@@ -539,6 +539,9 @@ class Organizations {
   listGroups() {
     return this.notUsed();
   }
+  listGroupIdsForMember() {
+    return this.notUsed();
+  }
   listGroupsForMember() {
     return this.notUsed();
   }
@@ -582,6 +585,7 @@ function organizationApi(organizations = new Organizations()): OrganizationApi {
 function authorizationApi(authorization = new Authorization()): AuthzApi {
   return createApiFixture<AuthzApi>({
     getDecision: (input) => authorization.getDecision(input),
+    passesOwnerOnlyRule: async () => true,
     getStanding: async () => ({ person: true, organization: true }),
   });
 }

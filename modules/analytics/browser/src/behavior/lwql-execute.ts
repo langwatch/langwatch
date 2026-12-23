@@ -42,7 +42,7 @@ export interface LangWatchQLQueryTransport {
 /**
  * Binds an executor to one project, over the app's typed tRPC mutation as a named transport port;
  * the request machine only knows a submission can be aborted. A run naming no projects reads the
- * bound one; it never sends "all", whose list holds other members' personal projects (ADR-003).
+ * bound one; it never sends "all" (ADR-003).
  */
 export function createLangWatchQLExecute({
   transport,

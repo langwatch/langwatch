@@ -1,8 +1,8 @@
 /**
- * `/api/insights`: an outside agent reads its person's own insights with their API key. Insights
- * are per person, so a key that stands for nobody is refused; another person's insight answers
- * as one the project does not have.
- * @see modules/insight/specs/insight-feed-card-actions.feature
+ * `/api/insights`: an outside agent lists its person's own insights, and reads one of them or a
+ * team insight by id, with their API key: one that stands for nobody is refused, and another
+ * person's insight answers as unknown. Any key with `analytics:view` reads a team's reactions.
+ * @see modules/insight/specs/insight-team-feed.feature
  */
 import {
   defineRestRouter,
@@ -13,6 +13,7 @@ import {
   InsightApi,
   insightEntrySchema,
   InsightPersonalKeyRequiredError,
+  insightReactionsSchema,
   insightRestParamsSchema,
 } from "@langwatch/insight-contract";
 
@@ -53,10 +54,14 @@ export const insightRest = defineRestRouter(InsightApi)
   .withOutput(insightEntrySchema)
   .withDocs({
     tags: ["Insights"],
-    description: "Get one of the key owner's own insights by its ID",
+    description:
+      "Get one of the key owner's insights, or one of the project's team insights, by its ID",
     errors: [
       ...REFUSALS,
-      { status: 404, description: "No insight of the key owner's has this ID in the project" },
+      {
+        status: 404,
+        description: "The project has no team insight or insight of the key owner's with this ID",
+      },
     ],
   })
   .withMiddlewareContext(projectRequestContext)
@@ -66,5 +71,22 @@ export const insightRest = defineRestRouter(InsightApi)
       insightId: input.insightId,
       userId: readerOf(project),
     }),
+  )
+
+  .get("/:insightId/reactions", "getApiInsightsByIdReactions")
+  .withParams(insightRestParamsSchema)
+  .withPermission("analytics:view")
+  .withOutput(insightReactionsSchema)
+  .withDocs({
+    tags: ["Insights"],
+    description: "Get each member's reactions to one of the project's team insights",
+    errors: [
+      { status: 403, description: "The key lacks analytics:view, or insights are off" },
+      { status: 404, description: "The project has no team insight with this ID" },
+    ],
+  })
+  // No reader: the key asks about the team, so one that stands for no person is answered too.
+  .handle(async ({ app, input, scope }) =>
+    app.getInsightReactions({ projectId: scope.id, insightId: input.insightId }),
   )
   .build();

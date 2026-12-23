@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { useDebounceValue } from "usehooks-ts";
 
 import { navigationApi } from "../../../behavior/navigation-api.ts";
+import { useIsProjectWithheld } from "../../../behavior/use-personal-project-privacy.ts";
 import { useNavigationHost } from "../../../model/navigation-host.ts";
 import { MIN_SEARCH_QUERY_LENGTH, SEARCH_DEBOUNCE_MS } from "../model/command-bar-constants.ts";
 import type { SearchResult } from "../model/command-bar-types.ts";
@@ -87,8 +88,9 @@ export function useCommandSearch(query: string, isOpen: boolean) {
   const [debouncedQuery] = useDebounceValue(query, SEARCH_DEBOUNCE_MS);
   const shouldSearch = debouncedQuery.length >= MIN_SEARCH_QUERY_LENGTH;
 
-  // Only fetch entities when the command bar is open
-  const canFetch = isOpen && !!projectId;
+  // Only fetch entities when the command bar is open, and never of a project closed to the reader
+  const isWithheld = useIsProjectWithheld();
+  const canFetch = isOpen && !!projectId && !isWithheld;
 
   const { data: prompts, isLoading: promptsLoading } =
     promptClient.prompts.getAllPromptsForProject.useQuery({ projectId }, { enabled: canFetch });

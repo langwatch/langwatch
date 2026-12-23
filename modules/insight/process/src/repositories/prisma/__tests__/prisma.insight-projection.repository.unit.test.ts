@@ -1,9 +1,10 @@
 /**
  * @vitest-environment node
- * The insight row as Postgres holds it: what the fold writes for a pointer and a window,
- * and how a row written before those columns existed reads.
+ * The insight row as Postgres holds it: what the fold writes for a pointer, a window and a team
+ * insight's turn source, and how a row written before those columns existed reads.
  * @see modules/insight/specs/insight-inbox.feature
  * @see modules/insight/specs/insight-feed-card-actions.feature
+ * @see modules/insight/specs/insight-team-feed.feature
  */
 
 import type { StoredProjection } from "@langwatch/eventing";
@@ -69,6 +70,9 @@ const ROW_BEFORE_COLUMNS: InsightRow = {
   findingKey: null,
   actions: null,
   draft: null,
+  audience: "person",
+  turnSource: null,
+  turnSourceKey: null,
 };
 
 function folded(state: Partial<InsightState> = {}): StoredProjection<InsightState> {
@@ -84,11 +88,13 @@ function folded(state: Partial<InsightState> = {}): StoredProjection<InsightStat
       source: null,
       board: null,
       filedVia: "chat",
+      audience: "person",
       ownerUserId: "user-filer",
       filedByUserId: "user-filer",
       findingKey: null,
       actions: [],
       draft: null,
+      turnSource: null,
       filedAt: FILED_AT,
       renewedAt: null,
       ...state,
@@ -119,6 +125,7 @@ function repositoryOverOneRow() {
               replayContext:
                 written.row.replayContext === Prisma.DbNull ? null : written.row.replayContext,
               draft: written.row.draft === Prisma.DbNull ? null : written.row.draft,
+              turnSource: written.row.turnSource === Prisma.DbNull ? null : written.row.turnSource,
             },
           ),
       },
@@ -277,6 +284,52 @@ describe("given an insight a run filed with actions and a draft", () => {
   });
 });
 
+describe("given a team insight filed from a turn with a source", () => {
+  const TURN_SOURCE = {
+    kind: "evaluation_investigation" as const,
+    ref: { monitorId: "m1", idempotencyKey: "k1" },
+  };
+
+  describe("when its row is written", () => {
+    it("holds the audience, the source as JSON and its exact-match key, and reads back the same", async () => {
+      const { repository, written } = repositoryOverOneRow();
+
+      await repository.store(
+        folded({ audience: "team", ownerUserId: null, turnSource: TURN_SOURCE }),
+        CONTEXT,
+      );
+
+      expect(written.row).toMatchObject({
+        audience: "team",
+        ownerUserId: null,
+        turnSource: TURN_SOURCE,
+        turnSourceKey: '["evaluation_investigation",[["idempotencyKey","k1"],["monitorId","m1"]]]',
+      });
+      const read = await repository.get("insight-1", CONTEXT);
+      expect(read.kind === "folded" && read.projection.state).toMatchObject({
+        audience: "team",
+        ownerUserId: null,
+        filedByUserId: "user-filer",
+        turnSource: TURN_SOURCE,
+      });
+    });
+  });
+
+  describe("when a personal insight with no source is written", () => {
+    it("writes SQL NULL for the source and no key", async () => {
+      const { repository, written } = repositoryOverOneRow();
+
+      await repository.store(folded(), CONTEXT);
+
+      expect(written.row).toMatchObject({
+        audience: "person",
+        turnSource: Prisma.DbNull,
+        turnSourceKey: null,
+      });
+    });
+  });
+});
+
 describe("given an insight row written before the pointer, window and owner columns existed", () => {
   describe("when the row is read", () => {
     /** @scenario "An insight stored before owners existed belongs to whoever filed it" */
@@ -304,6 +357,12 @@ describe("given an insight row written before the pointer, window and owner colu
       expect(
         insightEntryFromRows({ insight: ROW_BEFORE_COLUMNS, reader: undefined }),
       ).toMatchObject({ actions: [], draft: null, postponedUntil: null });
+    });
+
+    it("gives a personal insight with no turn source", () => {
+      expect(
+        insightEntryFromRows({ insight: ROW_BEFORE_COLUMNS, reader: undefined }),
+      ).toMatchObject({ audience: "person", turnSource: null });
     });
   });
 });

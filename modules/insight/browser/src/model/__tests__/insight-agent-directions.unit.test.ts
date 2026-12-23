@@ -43,3 +43,24 @@ describe("given one card's Copy directions for your agent", () => {
     });
   });
 });
+
+describe("given a team card's Copy directions for your agent", () => {
+  describe("when its directions are written", () => {
+    it("says the insight is the project team's, and that reading it still needs the person's own key", () => {
+      const directions = insightAgentDirections({
+        endpoint: ENDPOINT,
+        projectId: PROJECT_ID,
+        insightId: "insight-7",
+        audience: "team",
+      });
+
+      expect(directions).toContain("Read my project team's LangWatch insight insight-7.");
+      expect(directions).toContain(
+        "This insight belongs to the project's team, not to one person.",
+      );
+      expect(directions).toContain("Reading it still needs an API key I created for myself");
+      expect(directions).toContain(`GET ${ENDPOINT}/api/insights/insight-7,`);
+      expect(directions).not.toContain("insights belong to one person");
+    });
+  });
+});

@@ -134,6 +134,7 @@ export function createDashboardTestAuthz(
       ),
       organizationRole: null,
     }),
+    authorizeContentPermission: async () => undefined,
   });
 }
 

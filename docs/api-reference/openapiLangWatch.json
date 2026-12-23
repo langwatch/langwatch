@@ -18079,7 +18079,8 @@
                                           "opsFeatureFlag:update",
                                           "traces:delete",
                                           "opsPlusDomain:manage",
-                                          "models:call"
+                                          "models:call",
+                                          "personalProjects:view"
                                         ]
                                       }
                                     ]
@@ -18319,7 +18320,8 @@
                                     "opsFeatureFlag:update",
                                     "traces:delete",
                                     "opsPlusDomain:manage",
-                                    "models:call"
+                                    "models:call",
+                                    "personalProjects:view"
                                   ]
                                 }
                               ]
@@ -18959,7 +18961,8 @@
                                                   "opsFeatureFlag:update",
                                                   "traces:delete",
                                                   "opsPlusDomain:manage",
-                                                  "models:call"
+                                                  "models:call",
+                                                  "personalProjects:view"
                                                 ]
                                               }
                                             ]
@@ -19199,7 +19202,8 @@
                                             "opsFeatureFlag:update",
                                             "traces:delete",
                                             "opsPlusDomain:manage",
-                                            "models:call"
+                                            "models:call",
+                                            "personalProjects:view"
                                           ]
                                         }
                                       ]
@@ -19660,7 +19664,8 @@
                                         "opsFeatureFlag:update",
                                         "traces:delete",
                                         "opsPlusDomain:manage",
-                                        "models:call"
+                                        "models:call",
+                                        "personalProjects:view"
                                       ]
                                     }
                                   ]
@@ -107348,6 +107353,51 @@
                           }
                         ]
                       },
+                      "turnSource": {
+                        "anyOf": [
+                          {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "evaluation_investigation"
+                                  },
+                                  "ref": {
+                                    "type": "object",
+                                    "properties": {
+                                      "monitorId": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      },
+                                      "idempotencyKey": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      }
+                                    },
+                                    "required": [
+                                      "monitorId",
+                                      "idempotencyKey"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "ref"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "board": {
                         "anyOf": [
                           {
@@ -107408,6 +107458,13 @@
                         "enum": [
                           "chat",
                           "run"
+                        ]
+                      },
+                      "audience": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "team"
                         ]
                       },
                       "ownerUserId": {
@@ -107571,8 +107628,10 @@
                       "lwql",
                       "replay",
                       "source",
+                      "turnSource",
                       "board",
                       "filedVia",
+                      "audience",
                       "ownerUserId",
                       "filedByUserId",
                       "findingKey",
@@ -107782,6 +107841,51 @@
                         }
                       ]
                     },
+                    "turnSource": {
+                      "anyOf": [
+                        {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "evaluation_investigation"
+                                },
+                                "ref": {
+                                  "type": "object",
+                                  "properties": {
+                                    "monitorId": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    },
+                                    "idempotencyKey": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    }
+                                  },
+                                  "required": [
+                                    "monitorId",
+                                    "idempotencyKey"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "ref"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "board": {
                       "anyOf": [
                         {
@@ -107842,6 +107946,13 @@
                       "enum": [
                         "chat",
                         "run"
+                      ]
+                    },
+                    "audience": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "team"
                       ]
                     },
                     "ownerUserId": {
@@ -108005,8 +108116,10 @@
                     "lwql",
                     "replay",
                     "source",
+                    "turnSource",
                     "board",
                     "filedVia",
+                    "audience",
                     "ownerUserId",
                     "filedByUserId",
                     "findingKey",
@@ -108029,11 +108142,184 @@
             "content": {}
           },
           "404": {
-            "description": "No insight of the key owner's has this ID in the project",
+            "description": "The project has no team insight or insight of the key owner's with this ID",
             "content": {}
           }
         },
-        "description": "Get one of the key owner's own insights by its ID",
+        "description": "Get one of the key owner's insights, or one of the project's team insights, by its ID",
+        "tags": [
+          "Insights"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "analytics:view"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "insightId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/v1/insights/{insightId}/reactions": {
+      "get": {
+        "operationId": "getApiInsightsByIdReactions",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "insightId": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string"
+                          },
+                          "openedAt": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "format": "int64"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reaction": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "kept",
+                                  "done",
+                                  "postponed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reactedAt": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "format": "int64"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "postponedUntil": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "format": "int64"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "actedAt": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "format": "int64"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "actionKind": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "action",
+                                  "comment"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "actionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "openedAt",
+                          "reaction",
+                          "reactedAt",
+                          "postponedUntil",
+                          "actedAt",
+                          "actionKind",
+                          "actionId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "insightId",
+                    "members"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks analytics:view, or insights are off",
+            "content": {}
+          },
+          "404": {
+            "description": "The project has no team insight with this ID",
+            "content": {}
+          }
+        },
+        "description": "Get each member's reactions to one of the project's team insights",
         "tags": [
           "Insights"
         ],
@@ -143702,7 +143988,8 @@
                         "seatRequests:view",
                         "members:view",
                         "gatewayA2aTargets:view",
-                        "opsRead:view"
+                        "opsRead:view",
+                        "personalProjects:view"
                       ]
                     }
                   },
@@ -143876,7 +144163,8 @@
                               "seatRequests:view",
                               "members:view",
                               "gatewayA2aTargets:view",
-                              "opsRead:view"
+                              "opsRead:view",
+                              "personalProjects:view"
                             ]
                           }
                         },
@@ -144010,7 +144298,8 @@
                             "seatRequests:view",
                             "members:view",
                             "gatewayA2aTargets:view",
-                            "opsRead:view"
+                            "opsRead:view",
+                            "personalProjects:view"
                           ]
                         },
                         "generation": {
@@ -144127,7 +144416,8 @@
                 "seatRequests:view",
                 "members:view",
                 "gatewayA2aTargets:view",
-                "opsRead:view"
+                "opsRead:view",
+                "personalProjects:view"
               ]
             },
             "required": true

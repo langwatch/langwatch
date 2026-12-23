@@ -7665,7 +7665,7 @@ Each resource needs its own permission on the key:
 | Cache rules | `gatewayCacheRules:view` | `gatewayCacheRules:create`, `gatewayCacheRules:update`, `gatewayCacheRules:delete` |
 | Spend | `gatewaySpend:view` | `gatewaySpend:manage` |
 
-A legacy project key passes every check. A scoped API key is checked against its role bindings.
+A legacy project key passes every check, but not in a personal project: there it only sends data. A scoped API key is checked against its role bindings.
 
 ## Paging
 
@@ -7730,7 +7730,7 @@ const budget = await langwatch.gatewayBudgets.create(
   },
   {
     idempotencyKey: "signup-acme-4171",
-    onIdempotentReplay: () => console.log("replayed, nothing was created"),
+    onIdempotentReplay: () => console.log("replayed, no new resource was created"),
   },
 );
 
@@ -7758,7 +7758,7 @@ budget = langwatch.gateway_budgets.create(
     cycle_anchor_at="2026-01-17T09:00:00Z",
     external_id="acme-tenant-4171",
     idempotency_key="signup-acme-4171",
-    on_idempotent_replay=lambda: print("replayed, nothing was created"),
+    on_idempotent_replay=lambda: print("replayed, no new resource was created"),
 )
 
 langwatch.gateway_budgets.archive(budget["id"])
@@ -8017,6 +8017,7 @@ Body:
     // attributed_user takes exactly one of
     // anchor_virtual_key_id | anchor_project_id
   },
+
   "name": "project-monthly-cap",
   "description": "Standard monthly envelope",
   "window": "month", // minute | hour | day | week | month | total | manual
@@ -21111,10 +21112,8 @@ rotation lands in a future iteration if SOC2 review requests.)
 
 ### Can my org admin see my personal-workspace traces?
 
-No, not via this feature. Personal-project traces are scoped to your personal project; the
-admin's drill-in path (governance dashboards) requires the explicit drill-in flow
-described in the governance dashboard docs and is logged + persistent-banner'd.
-Templates do not change that.
+A template does not change who can look. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project)
+says who can look inside a personal project, and when a look is recorded.
 
 ### What if my tool isn't in the catalog?
 
@@ -21130,7 +21129,7 @@ and we'll evaluate.
 
 - [Personal Workspace](/ai-governance/personal-portal/end-user): broader personal-workspace
   feature surface (Datasets, Evaluations, Annotations, Automations).
-- [Personas](/ai-governance/personas): how admin drill-in works (and why it doesn't see personal-workspace traces by default).
+- [Personas](/ai-governance/personas): where each kind of person lands when they sign in.
 - [Governance REST API](/ai-governance/api): the same IngestionTemplate surface, exposed
   over Hono REST/JSON for agentic workflows.
 - `specs/ai-gateway/governance/ingestion-templates-catalog.feature` and siblings, the
@@ -22604,18 +22603,17 @@ What you can't do:
 
 - Invite other people into your Personal Workspace. It's not shared by design.
 - Create additional projects under it. The project count is locked at 1.
-- See another user's Personal Workspace. The picker, the workspace switcher, the audit log filter, and the team list all strip other users' personal teams from non-admin viewers (see [Personal-workspace privacy](#personal-workspace-privacy)).
+- See another member's Personal Workspace, unless your organization has overseer access (see [Personal-workspace privacy](#personal-workspace-privacy)).
 
 ### Personal-workspace privacy
 
-By default, _other users' Personal Workspaces are invisible to you_, outside the admin-only surfaces listed at the end of this section. The privacy contract is enforced at four layers:
+What is inside your Personal Workspace, such as traces, prompts, datasets and evaluations, is private to you. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project) lists who else can look, and when a look is recorded. Being an administrator is enough only where LangWatch has turned on [overseer access](/platform/rbac#overseer-access) for your organization.
 
-1. **Picker procedures** (`team.getTeamsWithMembers`, `team.getTeamWithMembers`, `organization.getOrganizationWithMembersAndTheirTeams`) strip personal teams owned by other users from the result, AND null-redact other members' email addresses while preserving the caller's own email.
-2. **Workspace data** (`useWorkspaceData` hook) fail-closes on null `ownerUserId`, an orphaned personal team without a clear owner is hidden from everyone.
-3. **Audit log Project filter** dropdown disambiguates same-name personal workspaces with a parent-team suffix (`Personal Workspace · Alice's Workspace`, `Personal Workspace · Bob's Workspace`).
-4. **NOT_FOUND on existence probes**: `team.getTeamWithMembers` with another user's personal-team slug returns NOT_FOUND for non-admins so existence itself isn't observable.
+Most other members are not told that your Personal Workspace exists. It is not in their pickers, their team list or their workspace switcher, and its address answers them as an address that does not exist.
 
-Org admins still see every Personal Workspace in admin-only surfaces (the audit log, the gateway/budgets list, the org members table), privacy is a non-admin restriction, not an admin one.
+Some members do learn that it exists. Someone who has a role or access that would open it if it were a shared project, but who may not look inside, reads "This project is private" at its address. People who can read the Governance pages find each member's workspace named there.
+
+Administrators can tell that it exists, for example from the audit log, the budgets list and the members table. They also see its spend and request counts, because those are billing data. None of that opens what is inside.
 
 ## Team
 
@@ -22655,7 +22653,7 @@ Click it to expand a tree:
 
 - **My Workspace** (top, your Personal scope, always visible to you).
 - One section per organization you belong to, showing the teams + projects in that org you can see. Section headers disambiguate when two orgs share a name (`Acme Inc.`, `Acme Inc. · acme-eu`).
-- Other users' Personal Workspaces are filtered out for non-admins (see [Personal-workspace privacy](#personal-workspace-privacy) above).
+- Other members' Personal Workspaces are not listed, for administrators either (see [Personal-workspace privacy](#personal-workspace-privacy) above).
 - Two same-named projects in the same scope get a parent-team suffix to keep them distinguishable.
 
 Changing the workspace updates the URL to the corresponding scope and the chrome continues to show the same switcher with the new selection, because the switcher is the chrome's persistent navigation.
@@ -27138,7 +27136,9 @@ Send your LangWatch API key in any one of these forms:
 | Bearer | `Authorization: Bearer <token>` |
 | Basic | `Authorization: Basic base64(projectId:token)` |
 
-Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on, and `GET /api/v1/query/schema` answers for every project the key can read. No project header is required.
+Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on.
+
+A key reads another member's personal project only where that key may [see inside it](/platform/rbac#looking-inside-personal-projects); otherwise `"all"` leaves it out and naming it is refused with `404 project_not_found`. `GET /api/v1/query/schema` answers for the projects `"all"` reads. No project header is required.
 
 To choose the projects for `POST /api/v1/query`, send `projects` in the request body: a list of project ids, or `"all"`. To read one project, you can send its id as `projectId` instead: the run then reads that project's rows alone, under that project's own content protections. A request that sends both is refused with `422 validation_error`. A key that reaches several projects and names none is refused with `422 projects_required`.
 
@@ -29826,7 +29826,7 @@ Engineers will ask who can read their sessions, so the answer belongs in the rol
 
 - **Their sessions land in a project only they own.** Teammates see them only in a team project the tool was pinned to. A managed settings file with one ingest key sends every machine to that key's project instead, so say which project in the email.
 - **Admins see spend as numbers.** Cost per person and per team, with no conversation content in it.
-- **Reading a session as an admin is never silent.** It goes through one audited path that shows a banner for the whole visit, and the engineer can read the audit log.
+- **An admin's look into someone's own project is recorded.** The [audit log](/platform/audit-log) keeps who looked, when, and whose project it was. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project) says who can look.
 - **The organization can drop the content entirely.** Set input, output and system instructions to **Drop** in the [data privacy policy](/platform/data-privacy), and LangWatch strips the content before it is stored. Cost and token numbers keep working. See [no-spy mode](/ai-governance/no-spy-mode).
 
 Credentials in prompts or tool output are replaced with `[SECRET]` at ingestion by default. See [Privacy](/coding-agents/privacy).
@@ -32826,7 +32826,7 @@ keywords:
   - track claude code without spying
 ---
 
-Your sessions land in a project that only you own. An administrator reads them only through an audited path that shows a banner for the whole visit. And you can drop the conversation content at the organization level, before it is ever stored.
+Your sessions land in a project that only you own, and other members cannot look inside it. An organization can have overseer access, and this page says who can then look. An organization can also drop the conversation content before it is ever stored.
 
 ## Where your data lands
 
@@ -32834,17 +32834,30 @@ By default, your sessions land in your **personal project**: one project, one ow
 
 ## What a teammate can see
 
-None of your personal project is shared. Teammates see your sessions only in a team project the tool was deliberately pinned to, under that project's access rules.
+None of your personal project is shared, and other members cannot look inside it. Teammates see your sessions only in a team project the tool was deliberately pinned to, under that project's access rules.
 
 ## What an administrator can see
 
 Spend and usage always aggregate: the governance dashboard shows cost per user, per team and per department, because cost accounting is the point of the product. The aggregation holds numbers only; conversation content is not in it.
 
-Reading your actual sessions is possible for an organization administrator, and it is deliberately never silent:
+## Who else can look inside your personal project
 
-- The only path is the drill-in from the governance dashboard, which shows a persistent **"Viewing as admin"** banner for the whole time. The banner is enforced on the server, not painted by the browser.
-- Every such read writes an audit-log row. You can read the log yourself at **Settings → Audit log** and see every administrator read of your sessions.
-- There is no bypass flag and no service-token side door around the audit hook.
+Nobody else in your organization can look inside your personal project, administrators included, unless your organization has overseer access. It is off by default. Only LangWatch can turn it on, when an administrator asks for it.
+
+With overseer access on, someone else can look inside in these cases:
+
+- **They are an administrator.** The same goes for an API key that an administrator made for themselves.
+- **An administrator named them.** An administrator can give a [separate permission](/platform/rbac#naming-an-overseer) to one person at a time, by name. No built-in role includes it, Admin included. It lets that person look, and no more than that.
+
+They can look, and that is all. Only you can change, create, share or delete what is inside. Only you can change the project's own settings, such as its name and how long it keeps data. An administrator can set a budget, revoke your gateway keys and handle erasure requests. Rules set for the whole organization or a team still apply to your project.
+
+No other role or access opens your project. Access given to a project itself, or to its team, counts only where our records do not clearly name one owner for the project.
+
+Looks are recorded in your organization's [audit log](/platform/audit-log): who looked, when, and whose project it was. When LangWatch support looks while acting as a member, the record names both.
+
+An administrator who looks in the app also sees a banner saying that this is not their data.
+
+You can see the recorded looks yourself, under **Coding agents > Personal configuration**. The list goes back 90 days and holds the newest 50 looks.
 
 Permissions gate what any viewer sees even inside an allowed project: a viewer without content permission gets session rows with the generated titles blanked, and a viewer without the cost permission sees no cost at all rather than a zero.
 
@@ -47037,7 +47050,9 @@ GROUP BY day ORDER BY day" --projects <project id>
 
 A key that reaches several projects must name the projects to read with `--projects` (the `projects` field over REST and in `run_query`). Without them the run is refused with `projects_required` (422): "Name the projects to query: send `projects`, a list of project ids, or \"all\"". A project API key, or any key that can read exactly one project, reads that project and needs none.
 
-Send `"all"` (the string, in any case; `--projects all` on the CLI) to read every project the key can read. It must stand alone: a list that holds it is refused with a 422: "all" stands alone; send it by itself, or list project ids. Only projects it holds `analytics:view` on, in its own organization, are read. `params.dashboard_context_projects` lists the projects that were read, in id order.
+Send `"all"` (the string, in any case; `--projects all` on the CLI) to read every project the key can read. It must stand alone: a list that holds it is refused with a 422: "all" stands alone; send it by itself, or list project ids. Only projects it holds `analytics:view` on, in its own organization, are read.
+
+A key's `"all"` holds another member's personal project only where that key may [see inside it](/platform/rbac#looking-inside-personal-projects). `params.dashboard_context_projects` lists the projects that were read, in id order.
 
 If the key reads no project and it sends `"all"` or names no project, the run is refused with `projects_unreadable` (422); ask an admin to grant it `analytics:view` on one. A project it names and cannot read is refused with `project_not_found` (404). A member who reads none gets `project_not_found` (404). If it reads more than 10,000, the run is refused with a 422 asking you to name the projects. A widget does not store `"all"`; name its project ids.
 
@@ -54271,7 +54286,9 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
-Insight tools read your own insights and need a personal API key: `platform_list_insights` lists them, and `platform_get_insight` returns one with the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+Insight tools need a personal API key: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
+`platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
 ### Organization Management (requires org-level API key)
 
@@ -74097,8 +74114,14 @@ LangWatch writes a row for:
 - Every LangWatch AI Gateway change: virtual keys, budgets, cache rules and guardrails, including the state before and after the change.
 - Every call to the management API on members, invites, SCIM tokens and API keys.
 - Support impersonation, with the impersonating operator recorded on the row.
+- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, someone given the permission to view personal projects, or an API key one of them made for themselves.
+- Looks into a project with no clear owner, through access given directly to it or its team.
 
-Sign-ins are not logged. Reads of product data (opening a trace, running a search) are not logged.
+Sign-ins are not logged. Other reads of product data (opening a trace, running a search) are not logged.
+
+A look into a personal project is one row per person or key, reason and set of projects every five minutes, however many pages are opened. The row holds who looked, whose project it was, the permission used and why it was allowed. It never holds what was searched for or seen. When LangWatch support looked while acting as a user, the row names both; when a LangWatch staff access key looked, it reads "LangWatch staff".
+
+The owner's own reads are not logged, whether they are signed in or use a key that they made and nobody else has rotated.
 
 ## What a row contains
 
@@ -74128,14 +74151,14 @@ The CSV export adds the user agent, the request arguments, and the before and af
 | ---------------- | --------------------------------------------------------------------------------------------------- |
 | Search by User   | Matches one member by name or email                                                                 |
 | Filter by Action | Case-insensitive substring match on the action name. `virtual_key` matches every virtual key action |
-| Project          | One project, or all. Rows with no project are always included                                       |
+| Project          | One project, or all. One shows its own rows, and looks at several projects that include it          |
 | Select Date      | A date range or a preset period. The default is the last 30 days                                    |
 
 Every filter is in the page URL, so you can share a filtered view. A virtual key or a budget page links here with its own target already filtered.
 
 ## Export
 
-Click **Export CSV** to download every row that matches the current filters as `audit_logs_<date>.csv`. JSON columns (arguments, before, after) are cut at 4096 characters per cell, and a cut cell ends with a marker that gives the number of characters removed.
+Click **Export CSV** to download every row that matches the current filters as `audit_logs_<date>.csv`. JSON columns (arguments, before, after) are cut at 4096 characters per cell, and a cut cell ends with a marker that gives the number of characters removed. A look at more than 20 projects names the first 20, then says how many more.
 
 ## Who can see it
 
@@ -74358,6 +74381,8 @@ When a category or an attribute is **Restricted**, the **Restricted content is v
 | A custom group | The members of that group |
 
 An empty audience means no one can read the restricted content. A department limits where a rule applies. It cannot be picked as an audience.
+
+With [overseer access](/platform/rbac#overseer-access) on, an overseer reads another person's personal project as a **Viewer**, so content restricted to **Admins** stays hidden from them there, organization admins included.
 
 ## Custom attributes
 
@@ -75254,12 +75279,15 @@ Each table lists the actions a resource accepts. Resources marked **organization
 
 ### Core
 
-| Resource       | Actions                              | Scope             |
-| -------------- | ------------------------------------ | ----------------- |
-| `organization` | view, manage, delete                 | organization only |
-| `sso`          | view, manage                         | organization only |
-| `team`         | view, manage                         | any               |
-| `project`      | view, create, update, delete, manage | any               |
+| Resource           | Actions                              | Scope             |
+| ------------------ | ------------------------------------ | ----------------- |
+| `organization`     | view, manage, delete                 | organization only |
+| `sso`              | view, manage                         | organization only |
+| `team`             | view, manage                         | any               |
+| `project`          | view, create, update, delete, manage | any               |
+| `personalProjects` | view                                 | organization only |
+
+`personalProjects:view` has rules of its own. See [Looking inside personal projects](#looking-inside-personal-projects).
 
 ### Product
 
@@ -75355,6 +75383,40 @@ organization, team or project scope.
 An organization Admin who also holds a
 custom team role keeps the Admin access.
 
+### Looking inside personal projects
+
+A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team count as its owner, as far as that access allows.
+
+Only the owner changes the settings of a personal project, such as its name and data retention, with overseer access on or off. Rules set on the organization or a team still apply to it. Admins keep budgets, gateway key revocation and erasure requests.
+
+Each personal project sits in a team of its own. An organization admin can set data retention, privacy and model cost rules on that team, and those rules then apply to the project.
+
+An API key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too. Every key reads only what its own permissions allow.
+
+#### Overseer access
+
+An organization can have overseer access, which makes its organization admins the overseers of its personal projects. It is off by default. An organization admin asks for it in **Settings > Users** with **Request overseer access**, and LangWatch turns it on. An organization admin is anyone with the Admin role on the organization, or with `organization:manage`.
+
+With overseer access on:
+
+- Organization admins can look inside personal projects. They cannot change, create, share, run or delete what is inside.
+- An organization admin can name other overseers, by giving them `personalProjects:view`. They can look, and no more than that.
+- An API key looks inside for an overseer only when that person made the key and every key it was made through, and nobody else has rotated any of them.
+- Every other role, access or API key stays refused, as while overseer access is off.
+- Looks by an overseer are recorded in the [audit log](/platform/audit-log). If a look cannot be recorded, a named overseer is refused, and an organization admin can still look.
+
+#### Naming an overseer
+
+`personalProjects:view` lets a person look inside other people's personal projects. It is read only: it does not change, share or run what is inside, and it does not open shared projects. It can be given, and does something, only while overseer access is on.
+
+No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
+
+`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and every key it was made through, and nobody else has rotated any of them.
+
+Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
+
+Giving it and taking it away are both in the [audit log](/platform/audit-log).
+
 ## Role assignments
 
 The API calls this a grant (formerly a role binding). In the product, a role
@@ -75405,7 +75467,7 @@ A group synced from your identity provider through SCIM keeps its name and membe
 
 LangWatch first checks that the caller is an active member of the organization; a disabled member is refused, and API keys skip this check. It then collects every binding on the scope chain of the request, the project, its team and the organization, including bindings held through groups.
 
-Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.
+Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission except `personalProjects:view`. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.
 
 ---
 

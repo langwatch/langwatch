@@ -107,6 +107,8 @@ type CodingAgentCallerScope = Pick<
 /** Who a cross-project read is answered for. */
 interface CodingAgentCaller {
   readonly id: string;
+  /** The operator acting as this person, when one is. */
+  readonly impersonatorId?: string;
 }
 
 /** One pull request, addressed the way both doors address it. */
@@ -594,7 +596,7 @@ export class CodingAgentModule implements CodingAgentApi {
   ): Promise<CodingAgentPullRequestDetail> {
     const organizationId = await this.requireOrganizationFor(pullRequest);
     const scope = await this.#scope.resolveCallerProjectScope({
-      caller: { kind: "user", userId: by.id },
+      caller: { kind: "user", userId: by.id, impersonatorId: by.impersonatorId ?? null },
       organizationId,
     });
     const detail = await this.#codingAgents.getPullRequestDetail({
@@ -625,7 +627,7 @@ export class CodingAgentModule implements CodingAgentApi {
     const organizationId = await this.#scope.findOrganizationForProject(input.projectId);
     const scope = organizationId
       ? await this.#scope.resolveCallerProjectScope({
-          caller: { kind: "user", userId: by.id },
+          caller: { kind: "user", userId: by.id, impersonatorId: by.impersonatorId ?? null },
           organizationId,
         })
       : emptyCallerScope();
