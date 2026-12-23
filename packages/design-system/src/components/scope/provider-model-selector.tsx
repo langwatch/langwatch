@@ -272,6 +272,16 @@ function ModelItem({ item, size }: { item: ModelOption; size: SelectorSize }) {
 }
 
 /**
+ * The row Enter takes after a search: the first match that can be picked, so Enter never lands on
+ * the entry that clears the field. With no pickable match nothing is highlighted, so Enter cannot
+ * take a disabled row. An empty search keeps the current highlight.
+ */
+function searchHighlight(options: ModelOption[], typed: string): string | null | undefined {
+  if (!typed.trim()) return undefined;
+  return filterModels(options, typed).find((option) => !option.disabled)?.value ?? null;
+}
+
+/**
  * One flat list in the caller's order, each row with its provider icon, so no headings.
  * `inheritOption` adds an "Inherit" entry (emits `INHERIT_SENTINEL`) on top, faint when unset.
  */
@@ -395,10 +405,11 @@ export function ProviderModelSelector({
 
   useEffect(() => {
     const highlightedItem = modelCollection.items.find((item) => item.value === highlightedValue);
-    if (!highlightedItem) {
+    // A search with no pickable match leaves nothing highlighted, so Enter picks nothing.
+    if (!highlightedItem && !(highlightedValue === null && modelSearch.trim())) {
       setHighlightedValue(modelCollection.items[0]?.value ?? null);
     }
-  }, [highlightedValue, modelCollection.items]);
+  }, [highlightedValue, modelCollection.items, modelSearch]);
 
   return (
     <>
@@ -412,7 +423,10 @@ export function ProviderModelSelector({
         // Every pick reaches the caller, the ticked row included, so a value shown by default can
         // be stored. `INHERIT_SENTINEL` rides the same callback; the caller maps it to a clear.
         onSelect={({ value: selectedValue }) => {
-          if (selectedValue) onChange(selectedValue);
+          if (!selectedValue) return;
+          // A row that cannot be picked (coming soon) never reaches the caller, Enter included.
+          if (selectOptions.find((option) => option.value === selectedValue)?.disabled) return;
+          onChange(selectedValue);
         }}
         loopFocus={true}
         scrollToIndexFn={scrollToListItem}
@@ -456,7 +470,11 @@ export function ProviderModelSelector({
                   placeholder="Search models"
                   type="search"
                   value={modelSearch}
-                  onChange={(e) => setModelSearch(e.target.value)}
+                  onChange={(e) => {
+                    setModelSearch(e.target.value);
+                    const next = searchHighlight(selectOptions, e.target.value);
+                    if (next !== undefined) setHighlightedValue(next);
+                  }}
                   border="none"
                   _focus={{ boxShadow: "none" }}
                   _focusVisible={{

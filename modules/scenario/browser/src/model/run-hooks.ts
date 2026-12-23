@@ -1,14 +1,18 @@
 /**
- * How a run's setup and teardown read on its detail view (ADR-180).
+ * How a run's hooks read on its detail view (ADR-180), and what they changed (ADR-237).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
 import {
+  extractRedTeamRunReport,
   isRunNotScored,
+  type ScenarioCallChanges,
   type ScenarioHookResult,
+  type SimulationMessage,
   type SimulationRunMetadata,
   type SimulationRunStatus as ScenarioRunStatus,
 } from "@langwatch/scenario-contract";
+import { flattenMessages } from "@langwatch/trace-contract/conversation";
 
 import { isFinishedRunStatus } from "./scenario-run-status.utils.ts";
 
@@ -33,6 +37,27 @@ export interface RunHooksView {
   noHooks: boolean;
   notScored: boolean;
   tag: RunHooksTag | null;
+  /** An old-style setup: it returned a state and no changes, so the judge still reads the state. */
+  asksForChanges: boolean;
+  /** What the call block reported it changed, by the turn it reported it on. */
+  calls: readonly ScenarioCallChanges[];
+  /** The record dropped the later turns' changes as over the cap. */
+  callsTooLarge: boolean;
+  /** A red team run: the attacker may roll a refused turn back, so no call maps to a reply. */
+  turnsRollBack: boolean;
+}
+
+const NO_CALLS: readonly ScenarioCallChanges[] = [];
+
+/** Whether a hook reported changes, including changes the record dropped as over a limit. */
+export function hookReportsChanges(result: ScenarioHookResult): boolean {
+  return result.changes !== undefined || result.changesTooLarge === true;
+}
+
+/** Whether setup returned a state and no changes, so the judge reads the state until it does. */
+export function setupAsksForChanges(setup: ScenarioHookResult | null): boolean {
+  if (setup?.status !== "ok" || hookReportsChanges(setup)) return false;
+  return Object.keys(setup.state ?? {}).length > 0;
 }
 
 function tagOf({
@@ -72,7 +97,50 @@ export function runHooksViewOf({
     noHooks: !setup && !teardown && isAgentTarget && isFinishedRunStatus(status),
     notScored: isRunNotScored(hooks),
     tag: tagOf({ setup, teardown }),
+    asksForChanges: setupAsksForChanges(setup),
+    calls: hooks?.calls ?? NO_CALLS,
+    callsTooLarge: hooks?.callsTooLarge ?? false,
+    // A record from before the mark has only the report, which an errored run lacks.
+    turnsRollBack: hooks?.turnsRollBack === true || extractRedTeamRunReport(metadata) !== undefined,
   };
+}
+
+/** Where a call block's changes sit in the conversation. */
+export interface PlacedCallChanges {
+  /** The id of each reply's last text part, with what that call block changed. */
+  underPart: ReadonlyMap<string, readonly string[]>;
+  /** Calls with no reply to sit under: a reply with no text, or one not stored yet. */
+  unplaced: readonly ScenarioCallChanges[];
+}
+
+/**
+ * Places each call's changes under its reply: a call answers with one agent message, so its turn
+ * is that message's position among the agent's (a run's turns may share one trace). Where turns
+ * may roll back, a removed reply shifts every later one, so all of them are unplaced.
+ */
+export function placeCallChanges({
+  messages,
+  calls,
+  turnsRollBack = false,
+}: {
+  messages: readonly SimulationMessage[];
+  calls: readonly ScenarioCallChanges[];
+  turnsRollBack?: boolean;
+}): PlacedCallChanges {
+  if (turnsRollBack) return { underPart: new Map(), unplaced: calls };
+  const replies = messages.filter((message) => message.role === "assistant");
+  const underPart = new Map<string, readonly string[]>();
+  const unplaced: ScenarioCallChanges[] = [];
+  for (const call of calls) {
+    const reply = replies[call.turn];
+    // Flattened alone, a message with an id keeps the part ids the whole thread gives it.
+    const anchor = reply?.id
+      ? flattenMessages({ messages: [reply] }).findLast((part) => part.kind === "text")
+      : undefined;
+    if (anchor) underPart.set(anchor.id, call.changes);
+    else unplaced.push(call);
+  }
+  return { underPart, unplaced };
 }
 
 /** A hook's duration as the band's title line shows it. */

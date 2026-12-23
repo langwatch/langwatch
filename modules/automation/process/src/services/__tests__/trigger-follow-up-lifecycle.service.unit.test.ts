@@ -12,6 +12,7 @@ import {
   inertPeerReactions,
 } from "../../__tests__/fixtures/pipeline-test-harness.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
+import { NOTHING_HELD } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerRepository } from "../../repositories/memory/memory.trigger.repository.ts";
@@ -59,6 +60,7 @@ function harness({
     graph: createApiFixture({}),
     templates: createApiFixture({}),
     persistCaps: createApiFixture({}),
+    holds: NOTHING_HELD,
     slackConnections: AutomationSlackConnectionService.create({
       slack: {
         getUsableSlackConnection: () => Promise.reject(new Error("unused")),

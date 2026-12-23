@@ -370,6 +370,13 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly OverseerAccessRequest: {
+    readonly organizationId: "String";
+    readonly requestedByUserId: "String";
+    readonly reason: "String?";
+    readonly requestedAt: "DateTime";
+    readonly staffNotifiedAt: "DateTime?";
+  };
   readonly OrganizationSeatLease: {
     readonly organizationId: "String";
     readonly holder: "String";
@@ -1008,6 +1015,11 @@ export interface LwqlPrismaRows {
     readonly replayContext: "Json?";
     readonly ownerUserId: "String?";
     readonly findingKey: "String?";
+    readonly actions: "Json?";
+    readonly draft: "Json?";
+    readonly audience: "String";
+    readonly turnSource: "Json?";
+    readonly turnSourceKey: "String?";
   };
   readonly InsightReaderProjection: {
     readonly id: "String";
@@ -1017,6 +1029,11 @@ export interface LwqlPrismaRows {
     readonly seenAt: "Float?";
     readonly archivedAt: "Float?";
     readonly keptAt: "Float?";
+    readonly postponedUntil: "Float?";
+    readonly postponedAt: "Float?";
+    readonly actedAt: "Float?";
+    readonly actionKind: "String?";
+    readonly actionId: "String?";
     readonly createdAt: "Float";
     readonly updatedAt: "Float";
     readonly occurredAt: "Float";
@@ -1036,6 +1053,7 @@ export interface LwqlPrismaRows {
     readonly hour: "Int?";
     readonly timezone: "String?";
     readonly maxInsights: "Int?";
+    readonly instructions: "String?";
     readonly lastRunId: "String?";
     readonly lastRunAt: "Float?";
     readonly lastRunOutcome: "String?";
@@ -1043,6 +1061,7 @@ export interface LwqlPrismaRows {
     readonly lastRunFiled: "Int?";
     readonly lastRunRenewed: "Int?";
     readonly lastRunConversationId: "String?";
+    readonly conversationId: "String?";
     readonly consecutiveSkips: "Int";
     readonly skipStreakSlot: "Float?";
     readonly createdAt: "Float";
@@ -1144,6 +1163,7 @@ export interface LwqlPrismaRows {
     readonly active: "Boolean";
     readonly pausedReason: "String?";
     readonly pausedAt: "DateTime?";
+    readonly savedById: "String?";
     readonly message: "String?";
     readonly deleted: "Boolean";
     readonly alertType: "AlertType?";
@@ -1485,6 +1505,7 @@ export interface LwqlPrismaRows {
     readonly MessageId: "String";
     readonly Role: "String";
     readonly Parts: "Json";
+    readonly UserId: "String?";
     readonly SourceEventId: "String";
     readonly OccurredAt: "Float";
     readonly AcceptedAt: "Float";

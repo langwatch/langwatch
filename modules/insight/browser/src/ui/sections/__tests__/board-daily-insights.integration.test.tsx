@@ -462,6 +462,61 @@ describe("given a member turned a board's daily run on", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
+    /** @scenario "A person writes notes in the daily run's settings and sees how much room is left" */
+    it("counts the writing notes against 500 characters, and saving sends them", async () => {
+      const board = openBoard({ setting: ON });
+      const dropdown = await openDropdown(board.user);
+
+      await board.user.click(dropdown.getByRole("button", { name: "Settings" }));
+      const settings = within(
+        await screen.findByRole("dialog", { name: "Daily insights for Checkout health" }),
+      );
+      const notes = settings.getByLabelText("Writing notes");
+      expect(notes).toHaveValue("");
+      expect(notes).toHaveAttribute("maxLength", "500");
+      expect(
+        settings.getByText(
+          "How should Langy write these? For example: shorter, plainer, in Dutch.",
+        ),
+      ).toBeInTheDocument();
+      expect(settings.getByText("0 / 500")).toBeInTheDocument();
+
+      await board.user.type(notes, "Shorter, in Dutch.");
+
+      expect(settings.getByText("18 / 500")).toBeInTheDocument();
+      await board.user.click(settings.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(board.sent(CONFIGURE)).toEqual([
+          {
+            projectId: "project-1",
+            board: { kind: "dashboard", id: "board-1", name: "Checkout health" },
+            hour: 9,
+            timezone: AMSTERDAM,
+            maxInsights: 3,
+            instructions: "Shorter, in Dutch.",
+          },
+        ]),
+      );
+    });
+
+    /** @scenario "A person writes notes in the daily run's settings and sees how much room is left" */
+    it("opens with the notes the person saved, counted", async () => {
+      const saved: InsightDailyRunSetting = {
+        ...ON,
+        settings: { hour: 9, timezone: AMSTERDAM, maxInsights: 3, instructions: "Plainer." },
+      };
+      const board = openBoard({ setting: saved });
+      const dropdown = await openDropdown(board.user);
+
+      await board.user.click(dropdown.getByRole("button", { name: "Settings" }));
+      const settings = within(
+        await screen.findByRole("dialog", { name: "Daily insights for Checkout health" }),
+      );
+
+      expect(settings.getByLabelText("Writing notes")).toHaveValue("Plainer.");
+      expect(settings.getByText("8 / 500")).toBeInTheDocument();
+    });
+
     /** @scenario "A board that is on shows one dropdown" */
     it("sends an off from the switch in the dropdown, and shows the quiet control", async () => {
       const board = openBoard({ setting: ON });
@@ -539,7 +594,7 @@ describe("given a member turned a board's daily run on", () => {
       [
         "failed",
         { outcome: "failed", reason: "turn_failed" },
-        `Failed ${RAN_AT} · nothing was filed, and the next run tries again`,
+        `Failed ${RAN_AT} · Langy's turn ended in an error; nothing was filed, the next run tries again`,
       ],
       ...INSIGHT_RUN_RECORDED_SKIP_REASONS.map(
         (reason) =>
@@ -1051,7 +1106,7 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
       [
         "failed before reaching Langy",
         { outcome: "failed", reason: "brief_changed" },
-        "The run failed: nothing was filed, and the next run tries again.",
+        "The run was interrupted: the board changed as it started. Nothing was filed; the next run tries again.",
       ],
     ])("says how it ended %s, and opens nothing", async (_name, lastRun, words) => {
       let read = ON;

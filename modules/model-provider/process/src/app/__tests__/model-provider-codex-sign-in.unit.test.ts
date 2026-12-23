@@ -133,6 +133,7 @@ function appWith(input: {
       }),
       permissions: createApiFixture<AuthzApi>({
         hasProjectPermission: async () => true,
+        passesOwnerOnlyRule: async () => true,
         getStanding: async () => ({ person: true, organization: true }),
         getDecision: async () => ({ permitted: true, organizationRole: null }),
       }),

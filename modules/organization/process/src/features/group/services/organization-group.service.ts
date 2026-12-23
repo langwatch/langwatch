@@ -129,6 +129,11 @@ export class OrganizationGroupService {
     }));
   }
 
+  /** For per-request callers: never reads the organization's bindings. */
+  async listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]> {
+    return this.groups.findIdsForMember(listMemberOrganizationGroupsInputSchema.parse(input));
+  }
+
   async createGroup(input: CreateOrganizationGroupInput): Promise<OrganizationGroup> {
     const parsed = createOrganizationGroupInputSchema.parse(input);
     const memberIds = [...new Set(parsed.memberIds ?? [])];
@@ -143,6 +148,7 @@ export class OrganizationGroupService {
       organizationId: parsed.organizationId,
       caller: parsed.caller,
       grants: bindings,
+      isForGroup: true,
     });
     const baseSlug = this.groupIdentities.slugify(parsed.name);
     const slug = await this.groups.nextAvailableSlug({
@@ -320,6 +326,7 @@ export class OrganizationGroupService {
       organizationId: parsed.organizationId,
       caller: parsed.caller,
       grants: parsed.grantsToCreate,
+      isForGroup: true,
     });
     const currentBindings = await this.bindings.readGroupBindings(parsed);
     const deletedIds = new Set(parsed.grantIdsToRevoke);

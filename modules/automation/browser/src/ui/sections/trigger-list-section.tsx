@@ -43,14 +43,15 @@ function NeverMatchesChip({ filters }: { filters: unknown }) {
   );
 }
 
-/** A row's status: the evaluation's pause wins over the trigger's own state. */
+/** A row's status: waiting for the owner, then the evaluation's pause, then the trigger's own. */
 function triggerStatusOf({
   trigger,
   firing,
 }: {
-  trigger: Pick<ListTrigger, "active" | "pausedReason" | "pausedWithEvaluation">;
+  trigger: Pick<ListTrigger, "active" | "heldForOwner" | "pausedReason" | "pausedWithEvaluation">;
   firing: boolean;
 }): { label: string; tone: "neutral" | "red" | "green" | "yellow" } {
+  if (trigger.heldForOwner) return { label: "Held", tone: "yellow" };
   if (trigger.pausedWithEvaluation) return { label: "Paused with the evaluation", tone: "yellow" };
   if (!trigger.active || trigger.pausedReason) return { label: "Paused", tone: "neutral" };
   if (firing) return { label: "Firing", tone: "red" };

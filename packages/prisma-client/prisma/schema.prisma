@@ -1207,6 +1207,17 @@ model SeatRequest {
   @@index([userId])
 }
 
+/// An admin asked for overseer access to the organization's personal projects (modules/organization/
+/// specs/overseer-access-request.feature). One row per organization; it never turns access on.
+model OverseerAccessRequest {
+  organizationId    String    @id
+  requestedByUserId String
+  reason            String?
+  requestedAt       DateTime
+  /// When LangWatch staff were told; null while they were not.
+  staffNotifiedAt   DateTime?
+}
+
 /// Held by the one seat-taking write running on an organization (seat-requests.feature). A
 /// row past expiresAt is free to take; a holder deletes its own row when its write is done.
 model OrganizationSeatLease {
@@ -2799,13 +2810,28 @@ model InsightProjection {
   /// and files no twin. NULL for an insight saved from a chat and on a row folded before
   /// the column existed.
   findingKey               String?
+  /// Up to three `{ id, label, prompt }` a run proposed, the primary first. NULL on a row
+  /// folded before the column existed, which reads as none.
+  actions                  Json?
+  /// `{ body, header }` the card previews; NULL when there is none.
+  draft                    Json?
+  /// person | team. A team insight is the project's, read by every reader, and its owner
+  /// column is NULL; every row folded before the column existed is "person".
+  audience                 String  @default("person")
+  /// `{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none.
+  turnSource               Json?
+  /// `turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by
+  /// source is an index probe and not a JSON comparison. NULL with `turnSource`.
+  turnSourceKey            String?
 
   @@index([projectId, filedAt])
   @@index([projectId, ownerUserId, filedAt])
+  @@index([projectId, audience, filedAt])
+  @@index([projectId, turnSourceKey])
 }
 
-/// One reader's own state on one insight (seen, done, kept), folded from the same stream.
-/// An insight has one reader today, its owner; a later forward may add more.
+/// One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the
+/// same stream: a personal insight's owner, or each member reading a team insight.
 model InsightReaderProjection {
   id                String @id
   projectId         String
@@ -2814,6 +2840,15 @@ model InsightReaderProjection {
   seenAt            Float?
   archivedAt        Float?
   keptAt            Float?
+  /// Out of the reader's Inbox until then; NULL when not postponed.
+  postponedUntil    Float?
+  /// When they postponed it; NULL when not postponed.
+  postponedAt       Float?
+  /// Their last press or comment on the card: when, action | comment, and the action a
+  /// press named (NULL for a comment). NULL until they made one.
+  actedAt           Float?
+  actionKind        String?
+  actionId          String?
   createdAt         Float
   updatedAt         Float
   occurredAt        Float
@@ -2845,6 +2880,9 @@ model InsightDailyScheduleProjection {
   hour                  Int?
   timezone              String?
   maxInsights           Int?
+  /// The person's writing notes for the run: plain text, at most 500 characters. NULL when
+  /// they wrote none.
+  instructions          String?
   /// The last run that recorded an outcome. NULL until one did.
   lastRunId             String?
   lastRunAt             Float?
@@ -2855,6 +2893,9 @@ model InsightDailyScheduleProjection {
   /// How many insights the run found still true and renewed.
   lastRunRenewed        Int?
   lastRunConversationId String?
+  /// The Langy conversation a card's actions and comments post into: the first one a settled
+  /// run named, kept. NULL until a run named one.
+  conversationId        String?
   /// The scheduled days in a row whose run ended skipped, and the slot of the newest counted.
   consecutiveSkips      Int     @default(0)
   skipStreakSlot        Float?
@@ -3063,6 +3104,9 @@ model Trigger {
   // and resuming must clear both. Today the only value is "runaway_volume".
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
+  // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
+  savedById            String?
   message              String?
   deleted              Boolean                   @default(false)
   alertType            AlertType?
@@ -3943,17 +3987,19 @@ model LangyPullRequest {
 
 /// Rebuildable operational message fact. One source event produces one row.
 model LangyMessageProjection {
-  id             String @id @default(nanoid())
+  id             String  @id @default(nanoid())
   projectId      String
-  ConversationId String @map("conversationId")
-  MessageId      String @map("messageId")
-  Role           String @map("role")
-  Parts          Json   @map("parts")
-  SourceEventId  String @map("sourceEventId")
-  OccurredAt     Float  @map("occurredAt")
-  AcceptedAt     Float  @map("acceptedAt")
-  CreatedAt      Float  @map("createdAt")
-  UpdatedAt      Float  @map("updatedAt")
+  ConversationId String  @map("conversationId")
+  MessageId      String  @map("messageId")
+  Role           String  @map("role")
+  Parts          Json    @map("parts")
+  /// Who sent the message; null for an answer, an import, or a row from before it was kept.
+  UserId         String? @map("userId")
+  SourceEventId  String  @map("sourceEventId")
+  OccurredAt     Float   @map("occurredAt")
+  AcceptedAt     Float   @map("acceptedAt")
+  CreatedAt      Float   @map("createdAt")
+  UpdatedAt      Float   @map("updatedAt")
 
   @@unique([projectId, ConversationId, MessageId])
   @@unique([projectId, SourceEventId])
@@ -5528,7 +5574,7 @@ model ApiKey {
   permissionMode  String        @default("all") // "all" | "readonly" | "restricted"
   userId          String?
   user            User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdByUserId String? // null = self-created; set when admin creates for another user
+  createdByUserId String? // who made the key, or who else last rotated it; null on older keys
   organizationId  String
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   roleBindings    RoleBinding[]
