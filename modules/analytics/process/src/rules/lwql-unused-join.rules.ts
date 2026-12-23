@@ -82,14 +82,35 @@ function mayReadJoinedColumn({
 /** `AS t (a, b)`, which names columns by position; the parser drops the list without a trace. */
 const POSITIONAL_COLUMN_ALIASES = /^\s+(?:AS\s+)?(?:`[^`]+`|"[^"]+"|\w+)\s*\(/i;
 
+/** `NATURAL JOIN` matches on every shared column; the parser reads the word as an alias. */
+const NATURAL_JOIN = /\bnatural\b/i;
+
+/** The names two sources of one FROM go by. As an alias, ClickHouse refuses such a name. */
+function findRepeatedSourceNames(statements: readonly SqlAstNode[]): ReadonlySet<string> {
+  const repeated = collectNodes(statements, (node) => nodesOf(node.from).length > 0)
+    .flatMap(({ from }) => nodesOf(from))
+    .flatMap(({ children }) => {
+      const names = (Array.isArray(children) ? children : [])
+        .flatMap(nodesOf)
+        .flatMap((element) => nodesOf(element.table_expression))
+        .flatMap((source) => Object.values(source).flatMap(nodesOf))
+        .map(({ alias, name }) => alias ?? name)
+        .filter((name) => typeof name === "string");
+      return names.filter((name, index) => names.indexOf(name) !== index);
+    });
+  return new Set(repeated);
+}
+
 /** The edit that reads `table` through its unjoined twin, unless a name would stop resolving. */
 function unjoinedEdit({
   table,
   facts,
+  repeatedNames,
   unread,
 }: {
   table: SqlAstNode;
   facts: FloorStatementFacts;
+  repeatedNames: ReadonlySet<string>;
   /** The views whose join the statement does not read, as `database.view`, lowercased. */
   unread: ReadonlySet<string>;
 }): { start: number; end: number; text: string }[] {
@@ -112,7 +133,10 @@ function unjoinedEdit({
     return POSITIONAL_COLUMN_ALIASES.test(facts.sql.slice(end)) ? [] : [{ start, end, text: twin }];
   }
   // The twin takes the view's name as an alias, which `db.view.column` would not resolve against.
-  const isNameTaken = facts.aliases.has(name) || facts.qualifiedColumnOwners.has(qualified);
+  const isNameTaken =
+    facts.aliases.has(name) ||
+    facts.qualifiedColumnOwners.has(qualified) ||
+    repeatedNames.has(name);
   return isNameTaken ? [] : [{ start, end, text: `${twin} AS ${name}` }];
 }
 
@@ -133,7 +157,7 @@ export function skipUnusedLangWatchQLJoins({
   views: readonly LangWatchQLViewDefinition[];
   blocks: readonly ColumnReads[];
 }): string {
-  if (blocks.length === 0) return sql;
+  if (blocks.length === 0 || NATURAL_JOIN.test(sql)) return sql;
   const lowered = sql.toLowerCase();
   const unread = new Set(
     views
@@ -149,11 +173,12 @@ export function skipUnusedLangWatchQLJoins({
   if (!parsed?.ok) return sql;
   const { statements } = parsed;
   const facts = floorStatementFacts({ sql, database, statements });
+  const repeatedNames = findRepeatedSourceNames(statements);
   // By position, because the tree reaches a `WITH` body from more than one field.
   const edits = new Map(
     collectNodes(statements, (node) => node.type === "TableExpression")
       .flatMap((source) => nodesOf(source.database_and_table_name))
-      .flatMap((table) => unjoinedEdit({ table, facts, unread }))
+      .flatMap((table) => unjoinedEdit({ table, facts, repeatedNames, unread }))
       .map((edit) => [edit.start, edit]),
   );
   return [...edits.values()]

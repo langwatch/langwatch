@@ -15,7 +15,7 @@ Feature: A statement that reads no joined column of a view does not run the view
   @unit
   Scenario: A statement that may read a joined column keeps the join
     Given statements that read Attributes in the projection, through an alias, a subquery, a WITH, a UNION branch, USING, a filter, ORDER BY, LIMIT BY, a window, a lambda or a subcolumn
-    And statements with a star, a COLUMNS matcher, the view's row named as a value or columns named by position
+    And statements with a star, a COLUMNS matcher, the view's row named as a value, columns named by position or a NATURAL JOIN
     When they are sent
     Then each is sent as written
 
@@ -27,7 +27,7 @@ Feature: A statement that reads no joined column of a view does not run the view
 
   @unit
   Scenario: A name the unjoined twin would break keeps the join
-    Given a statement that names a column as database.view.column, a WITH or a SELECT alias spelt like the view, or the view in quotes
+    Given a statement that names a column as database.view.column, a WITH or a SELECT alias spelt like the view, the view in quotes, or a FROM where two sources would take the view's name
     When it is sent
     Then it is sent as written
 

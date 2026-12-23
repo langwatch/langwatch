@@ -25,7 +25,8 @@ that never name `Attributes`.
    nothing needs. The decision is taken before the member windows add their own `SELECT *`.
 3. **Names keep resolving.** The twin is read under the name the statement wrote. Where that cannot
    hold (`db.view.column`, a `WITH` or `SELECT` alias spelt like the view, a quoted view name,
-   columns named by position), the statement is sent as written.
+   columns named by position, two sources of one `FROM` under the view's name), the statement is
+   sent as written. So is one with the word `NATURAL`, whose join matches on every shared column.
 4. **The completeness report follows the same rule**, over the walk of its own SQL.
 5. **A missing twin costs one refused try.** Until it is provisioned and granted, the statement is
    answered with its join, as a missing floored twin is (ADR-005).

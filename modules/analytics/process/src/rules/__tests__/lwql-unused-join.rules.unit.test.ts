@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { validateLangWatchQL } from "../../langwatch-ql/__tests__/lwql-validate.ts";
+import { scopeLangWatchQL } from "../langwatch-ql-query-scope.rules.ts";
 import { skipUnusedLangWatchQLJoins, unjoinedViewNames } from "../lwql-unused-join.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../lwql-view-catalog.rules.ts";
 
@@ -79,10 +80,20 @@ describe("given a statement that reads no joined column of coding_session_events
 
   /** @scenario "A member window's own star does not keep the join" */
   it("reads the twin inside a member window, whose star is not the caller's", () => {
-    const window = (view: string) =>
-      `SELECT Model FROM (SELECT * FROM ${view} WHERE TenantId IN ('project-1')) AS ${VIEW}`;
+    const sql = `SELECT Model FROM ${VIEW}`;
+    const scoped = scopeLangWatchQL({
+      sql,
+      database: "lwql",
+      views: LWQL_VIEW_CATALOG,
+      memberWindows: [{ projectId: "project-1", from: Date.parse("2026-03-01T00:00:00.000Z") }],
+      projectIds: ["project-1"],
+    });
+    const windowed = `(SELECT * FROM ${VIEW} WHERE `;
 
-    expect(send(`SELECT Model FROM ${VIEW}`, window(VIEW))).toBe(window(`${TWIN} AS ${VIEW}`));
+    expect(scoped).toContain(windowed);
+    expect(send(sql, scoped)).toBe(
+      scoped.replace(windowed, `(SELECT * FROM ${TWIN} AS ${VIEW} WHERE `),
+    );
   });
 });
 
@@ -125,6 +136,8 @@ describe("given a statement that may read a joined column of coding_session_even
     ["the view's row as a value", `SELECT toString(e) FROM ${VIEW} AS e`],
     ["the view's name as a value", `SELECT toString(${VIEW}) FROM ${VIEW}`],
     ["columns named by position", `SELECT c FROM ${VIEW} AS e (a, b, c)`],
+    ["a NATURAL JOIN", `SELECT Model FROM ${VIEW} NATURAL JOIN coding_sessions`],
+    ["a lowercase natural join", `SELECT Model FROM ${VIEW} natural join coding_sessions`],
   ])("is sent as written: %s", (_, sql) => {
     expect(send(sql)).toBe(sql);
   });
@@ -155,6 +168,12 @@ describe("given a statement whose names the twin would break", () => {
     ["a WITH spelt like the view", `WITH ${VIEW} AS (SELECT 1 AS n) SELECT n FROM ${VIEW}`],
     ["a SELECT alias spelt like the view", `SELECT count() AS ${VIEW} FROM ${VIEW}`],
     ["a quoted view name", `SELECT Model FROM \`${VIEW}\``],
+    ["the view twice in one FROM, unaliased", `SELECT count() FROM ${VIEW} CROSS JOIN ${VIEW}`],
+    ["the view twice in a comma join", `SELECT count() FROM ${VIEW}, lwql.${VIEW}`],
+    [
+      "another source aliased like the view",
+      `SELECT count() FROM ${VIEW} CROSS JOIN coding_sessions AS ${VIEW}`,
+    ],
   ])("is sent as written: %s", (_, sql) => {
     expect(send(sql)).toBe(sql);
   });

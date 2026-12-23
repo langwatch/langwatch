@@ -184,7 +184,11 @@ describe("given coding_session_events provisioned with its unjoined twin", () =>
   }
 
   beforeAll(async () => {
-    harness = await startLangWatchQLClickHouse({ suite: "unused-join", facts: "migrated" });
+    harness = await startLangWatchQLClickHouse({
+      suite: "unused-join",
+      facts: "migrated",
+      server: "native-when-configured",
+    });
     database = harness.names.database;
     const facts = harness.factDatabase;
     const row = ({ tenantId, event }: { tenantId: string; event: SeedEvent }) => ({
