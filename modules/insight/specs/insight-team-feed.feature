@@ -33,6 +33,12 @@ Feature: Insights team feed
       And member B reads it in neither feed
       And member B asking for it by id is answered as an unknown insight
 
+    @integration
+    Scenario: A personal API key reads a team insight by its id
+      Given a team insight in the project
+      When member A reads it by id over REST with their personal API key
+      Then the answer is 200 with the team insight
+
     @unit
     Scenario: An insight filed before the team feed stays personal
       Given an lw.insight.filed event stored before the audience field, owned by member A
@@ -288,6 +294,13 @@ Feature: Insights team feed
       And the page says everyone on the project's team sees these insights and done and postponed stay theirs
 
     @integration
+    Scenario: A personal project shows the personal feed only
+      Given a personal project whose Insights address asks for the Team feed
+      When its owner opens the Insights page
+      Then they read their own insights and no Mine or Team switch
+      And the Team feed is not read
+
+    @integration
     Scenario: A team card says how many people acted on it
       Given a team insight that members A and B pressed an action on and member C only opened
       When member C opens the Team feed
@@ -322,6 +335,13 @@ Feature: Insights team feed
       Then a team card's buttons that ask Langy something, and Comment, are disabled
       And Not needed, whose prompt is empty and only marks it done, stays enabled
       And pressing a disabled one records nothing and posts nothing
+
+    @integration
+    Scenario: A disabled button on a team card says why to a keyboard and a screen reader
+      Given the team-actor turn has not landed in Langy
+      When member A tabs to "Fix it" and Comment on a team card and presses each
+      Then each takes focus and is described by the reason it is disabled
+      And nothing is recorded, posted or opened
 
     @integration
     Scenario: Ask Langy on a team card opens a private draft in the clicker's own panel

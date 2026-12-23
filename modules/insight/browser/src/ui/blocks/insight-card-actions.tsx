@@ -130,7 +130,7 @@ function ActionButton({
         variant={primary ? "solid" : "outline"}
         data-variant={primary ? "primary" : "secondary"}
         colorPalette={primary ? "accent" : undefined}
-        disabled={heldBy !== undefined}
+        disabled={heldBy === FINISH_EDIT_FIRST}
         aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
         loading={isRunning}
         onClick={() => onRun(action)}

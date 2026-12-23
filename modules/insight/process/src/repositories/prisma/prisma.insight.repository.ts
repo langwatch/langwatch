@@ -19,8 +19,8 @@ import {
 
 /**
  * The person rows one person owns. A row folded before the owner column existed, or by an image
- * that does not know it, holds no owner: whoever filed it owns it. A team row is nobody's, even
- * though its filer is named (ADR-006, decision 11).
+ * that does not know it, holds no owner: whoever filed it owns it. A team row is nobody's and
+ * names neither an owner nor a filer (ADR-006, decision 11).
  */
 function ownedBy(userId: string): Prisma.InsightProjectionWhereInput {
   return {

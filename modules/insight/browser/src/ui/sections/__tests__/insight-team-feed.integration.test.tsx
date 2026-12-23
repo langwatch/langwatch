@@ -6,11 +6,11 @@
  */
 
 import type { InsightEntry, InsightReaction, InsightReactions } from "@langwatch/insight-contract";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { flushReads, renderWithInsightHost, type StubInsightHost } from "../../../testing.tsx";
+import { flushReads, renderWithInsightHost, StubInsightHost } from "../../../testing.tsx";
 import InsightsScreen from "../insights.screen.tsx";
 import {
   actionsOn,
@@ -101,6 +101,30 @@ describe("given member A's personal insight and a team insight in the project", 
   });
 });
 
+describe("given a personal project whose address asks for the Team feed", () => {
+  describe("when its owner opens the Insights page", () => {
+    /** @scenario "A personal project shows the personal feed only" */
+    it("shows their own insights with no switch, and never reads the Team feed", async () => {
+      const server = project({ entries: [CARD], team: [TEAM_CARD] });
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: new StubInsightHost({
+          actionsEnabled: true,
+          project: { id: "project-1", slug: "acme", isPersonal: true },
+          query: { feed: "team" },
+        }),
+        answer: server.answer,
+      });
+
+      expect(await card(CARD.title)).toBeTruthy();
+      expect(screen.queryByRole("radio", { name: "Team" })).not.toBeInTheDocument();
+      expect(screen.getByText("Only you see your insights.")).toBeInTheDocument();
+      await flushReads();
+      expect(server.callsTo("insights.getTeam")).toEqual([]);
+    });
+  });
+});
+
 describe("given a team insight that members A and B pressed an action on and member C only opened", () => {
   describe("when member C opens the Team feed", () => {
     /** @scenario "A team card says how many people acted on it" */
@@ -172,7 +196,7 @@ describe("given a team insight with the action Fix it", () => {
 
       const row = await card(TEAM_CARD.title);
       for (const name of ["Fix it", "Not needed", "Comment"]) {
-        expect(row.getByRole("button", { name })).toBeDisabled();
+        expect(row.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
       }
       await userEvent.hover(
         row.getByRole("button", { name: "Fix it" }).parentElement as HTMLElement,
@@ -193,9 +217,11 @@ describe("given the team-actor turn has not landed in Langy", () => {
       const row = await card(TEAM_CARD.title);
       const fixIt = row.getByRole("button", { name: "Fix it" });
       const comment = row.getByRole("button", { name: "Comment" });
-      expect(fixIt).toBeDisabled();
-      expect(comment).toBeDisabled();
-      expect(row.getByRole("button", { name: "Not needed" })).toBeEnabled();
+      expect(fixIt).toHaveAttribute("aria-disabled", "true");
+      expect(comment).toHaveAttribute("aria-disabled", "true");
+      const notNeeded = row.getByRole("button", { name: "Not needed" });
+      expect(notNeeded).toBeEnabled();
+      expect(notNeeded).not.toHaveAttribute("aria-disabled");
       expect(row.queryByRole("button", { name: "Edit draft" })).not.toBeInTheDocument();
 
       fireEvent.click(fixIt);
@@ -204,6 +230,35 @@ describe("given the team-actor turn has not landed in Langy", () => {
 
       expect(await screen.findByRole("tooltip")).toHaveTextContent(TEAM_TURN_UNAVAILABLE);
       expect(comment).toHaveAttribute("aria-expanded", "false");
+      await flushReads();
+      expect(callsTo("insights.runAction")).toEqual([]);
+      expect(callsTo("insights.comment")).toEqual([]);
+    });
+  });
+
+  describe("when member A tabs to Fix it and Comment and presses each", () => {
+    /** @scenario "A disabled button on a team card says why to a keyboard and a screen reader" */
+    it("focuses each, describes it with the reason, and does nothing", async () => {
+      const { callsTo } = renderTeamFeed({ host: memberA() });
+      await openTeamFeed();
+      const row = await card(TEAM_CARD.title);
+
+      // Tabbed back into from the button after it: one step proves each is in the tab order.
+      for (const { name, next } of [
+        { name: "Fix it", next: "Not needed" },
+        { name: "Comment", next: "Postpone" },
+      ]) {
+        const button = row.getByRole("button", { name });
+        act(() => row.getByRole("button", { name: next }).focus());
+        await userEvent.tab({ shift: true });
+
+        expect(button).toHaveFocus();
+        expect(button).toHaveAccessibleDescription(expect.stringContaining(TEAM_TURN_UNAVAILABLE));
+        await userEvent.keyboard("{Enter}");
+        await userEvent.click(button);
+      }
+
+      expect(row.queryByRole("textbox", { name: "Comment to Langy" })).not.toBeInTheDocument();
       await flushReads();
       expect(callsTo("insights.runAction")).toEqual([]);
       expect(callsTo("insights.comment")).toEqual([]);

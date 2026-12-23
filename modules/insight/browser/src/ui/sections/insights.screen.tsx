@@ -85,7 +85,9 @@ export default function InsightsScreen() {
   const folder = folderOf({ value: chosenFolder, actionsOn });
   const [chosenFeed, setFeed] = useState<InsightFeed>(() => insightFeedOf(host.query().feed));
   // A team insight is a feed card (ADR-006 decision 5), so the Team feed comes with the cards.
-  const feed: InsightFeed = actionsOn ? chosenFeed : "mine";
+  // A personal project has none, whatever the address asks for.
+  const hasTeamFeed = actionsOn && host.project()?.isPersonal !== true;
+  const feed: InsightFeed = hasTeamFeed ? chosenFeed : "mine";
   const reading = useInsightInbox({ feed });
   const [density, setDensity] = useState<InsightDensity>("expanded");
 
@@ -152,7 +154,7 @@ export default function InsightsScreen() {
         {/* They name the reader's own runs, so the Team feed goes without them. */}
         {feed === "mine" && folder === "inbox" && <DailyRunNotices notices={notices} />}
         {/* Outside the keyed body, so loading, day zero and a feed change never remount it. */}
-        {actionsOn && reading.unavailable !== "aggregate" && (
+        {hasTeamFeed && reading.unavailable !== "aggregate" && (
           <InsightFeedSwitch feed={feed} onSelect={selectFeed} />
         )}
         <InboxBody

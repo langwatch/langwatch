@@ -110,7 +110,7 @@ function CommentButton({
       color="fg.muted"
       aria-label="Comment"
       aria-expanded={open}
-      disabled={heldBy !== undefined || (open && isSending)}
+      disabled={open && isSending}
       onClick={onToggle}
     >
       <MessageCircle size={17} aria-hidden />

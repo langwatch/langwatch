@@ -1,7 +1,7 @@
 /**
- * `/api/insights`: an outside agent reads its person's own insights with their API key, so a key
- * that stands for nobody is refused and another person's insight answers as unknown. A team
- * insight's reactions are the team's, so any key with `analytics:view` reads them.
+ * `/api/insights`: an outside agent lists its person's own insights, and reads one of them or a
+ * team insight by id, with their API key: one that stands for nobody is refused, and another
+ * person's insight answers as unknown. Any key with `analytics:view` reads a team's reactions.
  * @see modules/insight/specs/insight-team-feed.feature
  */
 import {
@@ -54,10 +54,14 @@ export const insightRest = defineRestRouter(InsightApi)
   .withOutput(insightEntrySchema)
   .withDocs({
     tags: ["Insights"],
-    description: "Get one of the key owner's own insights by its ID",
+    description:
+      "Get one of the key owner's insights, or one of the project's team insights, by its ID",
     errors: [
       ...REFUSALS,
-      { status: 404, description: "No insight of the key owner's has this ID in the project" },
+      {
+        status: 404,
+        description: "The project has no team insight or insight of the key owner's with this ID",
+      },
     ],
   })
   .withMiddlewareContext(projectRequestContext)

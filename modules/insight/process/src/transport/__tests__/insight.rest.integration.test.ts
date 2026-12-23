@@ -129,6 +129,24 @@ describe("given two members who each have insights in the project", () => {
       expect(await response.json()).toMatchObject({ id: mine, ownerUserId: OWNER });
     });
   });
+
+  describe("when one reads a team insight of the project by id", () => {
+    /** @scenario "A personal API key reads a team insight by its id" */
+    it("answers 200 with the team insight", async () => {
+      installed = await installInsight();
+      const { app, fileByRun } = installed;
+      const teams = await fileByRun({ ownerUserId: null, audience: "team" });
+
+      const response = await keyOf({ app, viewerUserId: OWNER }).get(`/api/insights/${teams}`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        id: teams,
+        audience: "team",
+        ownerUserId: null,
+      });
+    });
+  });
 });
 
 describe("given a project API key that belongs to no person", () => {

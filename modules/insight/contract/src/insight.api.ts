@@ -27,7 +27,7 @@ import type {
   RunInsightActionInput,
 } from "./insight.ts";
 
-/** Who is asking. An insight is read and acted on by its owner alone. */
+/** Who is asking. A personal insight is read and acted on by its owner alone. */
 type Reader = { userId: string };
 
 /**
@@ -81,7 +81,7 @@ export interface InsightApi {
   findBySource(input: FindInsightsBySourceInput): Promise<InsightRecord[]>;
   /** The reader's own insights, for an outside agent reading them by REST or MCP. */
   listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
-  /** One of the reader's own insights, for an outside agent. */
+  /** One of the reader's own insights or a team insight, by id, for an outside agent. */
   getInsightForAgent(
     input: { projectId: string; insightId: string } & Reader,
   ): Promise<InsightEntry>;

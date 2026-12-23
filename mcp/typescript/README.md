@@ -177,11 +177,11 @@ sugar over a run plan, and creates or joins the plan `<suite name> <target name>
 
 ### Insights (requires a personal API key, except team reactions)
 
-| Tool                             | Description                                         |
-| -------------------------------- | --------------------------------------------------- |
-| `platform_list_insights`         | List your own insights in the project               |
-| `platform_get_insight`           | Get one of your insights with its actions and draft |
-| `platform_get_insight_reactions` | Get each member's reactions to one team insight     |
+| Tool                             | Description                                          |
+| -------------------------------- | ---------------------------------------------------- |
+| `platform_list_insights`         | List your own insights in the project                |
+| `platform_get_insight`           | Get one of your insights or a team insight by its ID |
+| `platform_get_insight_reactions` | Get each member's reactions to one team insight      |
 
 `platform_list_insights` and `platform_get_insight` need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
 
