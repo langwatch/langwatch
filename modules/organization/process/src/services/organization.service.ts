@@ -443,6 +443,12 @@ export class OrganizationService {
     return this.groupService.listGroupsForMember(input);
   }
 
+  async listGroupIdsForMember(
+    input: Parameters<OrganizationGroupService["listGroupIdsForMember"]>[0],
+  ): ReturnType<OrganizationGroupService["listGroupIdsForMember"]> {
+    return this.groupService.listGroupIdsForMember(input);
+  }
+
   async createGroup(
     input: Parameters<OrganizationGroupService["createGroup"]>[0],
   ): ReturnType<OrganizationGroupService["createGroup"]> {
