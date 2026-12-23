@@ -292,6 +292,29 @@ describe("the budget check of an online evaluation", () => {
       expect(world.warnings).toEqual([expect.stringContaining("the last reading decides")]);
     });
 
+    /** @scenario The last reading decides when the ledger cannot be read */
+    it("keeps the reading that landed while a fresh one was waiting to be taken", async () => {
+      const { world, check } = gateway();
+      await check({ cap: 1 });
+      world.now += 60_000;
+      world.spentUsd[DAY] = 1;
+      let release = () => {};
+      world.answerHeld = new Promise((resolve) => {
+        release = resolve;
+      });
+      world.reads.length = 0;
+      const ordinary = check({ cap: 1 });
+      await vi.waitFor(() => expect(world.reads).toHaveLength(1));
+
+      world.readable = false;
+      const fresh = check({ cap: 1, isFresh: true });
+      release();
+
+      expect(await ordinary).toMatchObject({ decision: "stop" });
+      expect(await fresh).toEqual({ decision: "unreadable" });
+      expect(await check({ cap: 1 })).toMatchObject({ decision: "stop" });
+    });
+
     /** @scenario A ledger that cannot be read is not asked before every call */
     it("asks it once in ten seconds while it is down", async () => {
       const { world, check } = gateway();

@@ -49,7 +49,8 @@ export class BudgetReadingCacheService {
       .catch((error: unknown) => {
         // The last reading stands for its normal age again, so a ledger that is down is not asked
         // before every call.
-        if (kept) this.#keep({ key, reading: { ...kept, readAt: now } });
+        const last = this.#readings.get(key);
+        if (last) this.#keep({ key, reading: { ...last, readAt: now } });
         throw error;
       })
       .finally(() => this.#running.delete(key));
