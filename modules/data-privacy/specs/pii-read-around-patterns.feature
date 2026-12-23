@@ -136,6 +136,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then the name is masked there too
 
   @unit
+  Scenario: A name found in one stretch is masked in its text however JSON escaped it
+    Given a text that writes one letter of a name as an escape in one place and not in another
+    When the model finds the name in a stretch around one of them
+    Then the name is masked in both places
+
+  @unit
   Scenario: Markers of earlier redaction are never masked again
     Given a text that holds a marker
     When a name of the batch is a word of that marker

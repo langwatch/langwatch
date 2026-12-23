@@ -89,6 +89,34 @@ describe("PiiReadAroundService", () => {
     expect(findings[0]?.[0]?.start).toBe(LETTER.indexOf("Oldenkamp"));
   });
 
+  /** @scenario "A name found in one stretch is masked in its text however JSON escaped it" */
+  it.each([
+    ["away from the stretch", "Zo\\u00eb", "Zoë"],
+    ["in the stretch", "Zoë", "Zo\\u00eb"],
+  ])("masks the name with a letter escaped %s", async (_, far, near) => {
+    const { find, reader } = setup({
+      read: async ({ texts }) => ({
+        kind: "read",
+        callDurationsMs: [CALL_MS],
+        findings: texts.map((sent) => {
+          const start = sent.indexOf("Zoë Oldenkamp");
+          return start === -1
+            ? []
+            : [{ entity_type: "PERSON", start, end: start + 13, score: 0.9 }];
+        }),
+      }),
+    });
+    const text = `The file of ${far} is open. ${FILLER}\nKind regards,\n${near} Oldenkamp`;
+    const { source, findings } = await find([text]);
+
+    expect(source).toBe("model");
+    expect(reader.read.mock.calls[0]?.[0].texts).toEqual(["Kind regards,\nZoë Oldenkamp"]);
+    expect(maskedWords(text, findings[0])).toEqual(
+      expect.arrayContaining([far, `${near} Oldenkamp`]),
+    );
+    expect(findings[0]?.[0]?.start).toBe(text.indexOf(far));
+  });
+
   /** @scenario "The same stretch in two texts is asked once" */
   it("asks one stretch for two texts", async () => {
     const { find, reader } = setup();
