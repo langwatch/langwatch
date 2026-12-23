@@ -26,7 +26,7 @@ import {
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
-  evaluatorResultCauseOf,
+  deriveEvaluatorResultCause,
   evaluatorResultErrorTextOf,
   evaluatorResultFailureOf,
   evaluatorCatalogueResponseSchema,
@@ -78,7 +78,7 @@ import {
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
   resultReasonFieldOf,
-  thrownFailureCauseOf,
+  deriveThrownFailureCause,
   type CausedEvaluationResult,
 } from "../rules/evaluation-failure-cause.rules.ts";
 import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
@@ -831,7 +831,7 @@ function failedRunResult({
 }): CausedEvaluationResult {
   const result = {
     ...internalErrorResult(detailOf(error)),
-    reason: thrownFailureCauseOf({ error, engine, evaluatorType }),
+    reason: deriveThrownFailureCause({ error, engine, evaluatorType }),
   };
   const { kind } = evaluatorResultFailureOf(result);
   const err = redactedErrorOf(error);
@@ -1262,7 +1262,7 @@ function stoppedAnswer({
 function timedOut(result: SingleEvaluationResult): boolean {
   if (result.status !== "error") return false;
 
-  const cause = evaluatorResultCauseOf(result);
+  const cause = deriveEvaluatorResultCause(result);
   if (cause) return cause === "evaluator_timeout";
   return (result.details ?? "").toLowerCase().includes("timed out");
 }

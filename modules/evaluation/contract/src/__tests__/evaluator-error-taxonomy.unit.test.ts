@@ -12,7 +12,7 @@ import {
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
   evaluatorFailureOf,
-  evaluatorResultCauseOf,
+  deriveEvaluatorResultCause,
   evaluatorResultErrorTextOf,
   evaluatorResultFailureOf,
   scrubbedErrorText,
@@ -177,11 +177,11 @@ describe("evaluatorResultFailureOf", () => {
   });
 
   it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
-    expect(evaluatorResultCauseOf({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
       "evaluator_timeout",
     );
     const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
-    expect(evaluatorResultCauseOf(provider)).toBeUndefined();
+    expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
     expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
   });
 });

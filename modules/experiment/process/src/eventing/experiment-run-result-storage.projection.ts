@@ -1,5 +1,5 @@
 import {
-  evaluatorResultCauseOf,
+  deriveEvaluatorResultCause,
   redactedText,
   safeEvaluatorDetails,
 } from "@langwatch/evaluation-contract";
@@ -185,7 +185,7 @@ export class ExperimentRunResultStorageMapProjection
       EvaluationDetails: safeEvaluatorDetails({
         status: event.data.status,
         details: event.data.details ?? null,
-        cause: evaluatorResultCauseOf({ error_type: event.data.errorType }),
+        cause: deriveEvaluatorResultCause({ error_type: event.data.errorType }),
       }),
       EvaluationCost: event.data.cost ?? null,
       EvaluationInputs: event.data.inputs ? JSON.stringify(event.data.inputs) : null,

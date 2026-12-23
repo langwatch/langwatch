@@ -2,7 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/evaluator-error-taxonomy.feature
  */
-import { EvaluatorExecutionError, evaluatorResultCauseOf } from "@langwatch/evaluation-contract";
+import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import {
   INSTANT_EVAL_JUDGE_REFUSAL_CODES,
   INSTANT_EVAL_SKIP_REASONS,
@@ -10,7 +10,10 @@ import {
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
-import { resultReasonFieldOf, thrownFailureCauseOf } from "../evaluation-failure-cause.rules.ts";
+import {
+  resultReasonFieldOf,
+  deriveThrownFailureCause,
+} from "../evaluation-failure-cause.rules.ts";
 import {
   instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
@@ -19,23 +22,40 @@ import {
 const LANGEVALS = { engine: null, evaluatorType: "langevals/llm_boolean" };
 const CODE = { engine: { kind: "code" }, evaluatorType: "code/evaluator-1" };
 
+/** Only an input that is too large is the trace's own shape, so it skips and keeps its code. */
+const REASON_OF_CODE = [
+  ["classifier_not_configured", "evaluator_model_disabled"],
+  ["classifier_key_invalid", "evaluator_credential_invalid"],
+  ["classifier_rate_limited", "evaluator_rate_limited"],
+  ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_input_too_large", "classifier_input_too_large"],
+  ["classifier_failed", "evaluator_error"],
+  ["query_cost_ceiling", "evaluator_error"],
+  ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
+] as const;
+
 describe("resultReasonFieldOf()", () => {
   describe("given each code Instant Evals skips or refuses with", () => {
     /** @scenario "Every code Instant Evals refuses with is filed under a cause without reading its text" */
-    it.each([
-      ...INSTANT_EVAL_SKIP_REASONS.map((code) => [code, instantEvalSkipResultOf(code)] as const),
-      ...INSTANT_EVAL_JUDGE_REFUSAL_CODES.map(
-        (code) => [code, instantEvalRefusalResultOf({ code, message: "Error code: 429" })] as const,
-      ),
-    ])("reads %s from the code", (code, result) => {
-      if (result.status === "skipped") {
-        expect(resultReasonFieldOf(result)).toEqual({ reason: code });
-        return;
-      }
-      if (result.status !== "error") throw new Error("expected no verdict");
-      const cause = evaluatorResultCauseOf({ error_type: result.error_type });
-      expect(cause).toBeDefined();
-      expect(resultReasonFieldOf(result)).toEqual({ reason: cause });
+    it.each(REASON_OF_CODE)("reads %s as %s", (code, reason) => {
+      const skips = INSTANT_EVAL_SKIP_REASONS.filter((each) => each === code);
+      const refusals = INSTANT_EVAL_JUDGE_REFUSAL_CODES.filter((each) => each === code);
+      const results = [
+        ...skips.map(instantEvalSkipResultOf),
+        ...refusals.map((each) =>
+          instantEvalRefusalResultOf({ code: each, message: "Error code: 429" }),
+        ),
+      ];
+      expect(results.map(resultReasonFieldOf)).toEqual(results.map(() => ({ reason })));
+    });
+
+    it("lists every code", () => {
+      expect(REASON_OF_CODE.map(([code]) => code).toSorted()).toEqual(
+        [
+          ...new Set([...INSTANT_EVAL_SKIP_REASONS, ...INSTANT_EVAL_JUDGE_REFUSAL_CODES]),
+        ].toSorted(),
+      );
     });
 
     /** @scenario "Every code Instant Evals refuses with is filed under a cause without reading its text" */
@@ -57,7 +77,7 @@ describe("resultReasonFieldOf()", () => {
   });
 });
 
-describe("thrownFailureCauseOf()", () => {
+describe("deriveThrownFailureCause()", () => {
   it.each([
     [{ reason: "model_not_enabled" }, "evaluator_model_disabled"],
     [{ field: "contexts" }, "evaluator_missing_field"],
@@ -65,20 +85,20 @@ describe("thrownFailureCauseOf()", () => {
   ])("reads a config error's meta %j as %s", (meta, cause) => {
     const error = new EvaluatorConfigError("Refused", { meta });
 
-    expect(thrownFailureCauseOf({ error, ...LANGEVALS })).toBe(cause);
+    expect(deriveThrownFailureCause({ error, ...LANGEVALS })).toBe(cause);
   });
 
   it("leaves our own refusal to its text, from a customer's engine too", () => {
     const error = new EvaluatorExecutionError("Evaluator cannot be reached");
 
-    expect(thrownFailureCauseOf({ error, ...LANGEVALS })).toBeUndefined();
-    expect(thrownFailureCauseOf({ error, ...CODE })).toBeUndefined();
+    expect(deriveThrownFailureCause({ error, ...LANGEVALS })).toBeUndefined();
+    expect(deriveThrownFailureCause({ error, ...CODE })).toBeUndefined();
   });
 
   it("files anything else a customer's engine throws under evaluator_error", () => {
     const error = new Error("order 401 has no items");
 
-    expect(thrownFailureCauseOf({ error, ...LANGEVALS })).toBeUndefined();
-    expect(thrownFailureCauseOf({ error, ...CODE })).toBe("evaluator_error");
+    expect(deriveThrownFailureCause({ error, ...LANGEVALS })).toBeUndefined();
+    expect(deriveThrownFailureCause({ error, ...CODE })).toBe("evaluator_error");
   });
 });

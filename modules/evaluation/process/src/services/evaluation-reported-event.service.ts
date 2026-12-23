@@ -3,7 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   evaluatorErrorTextOf,
-  evaluatorFailureCauseIn,
+  parseEvaluatorFailureCause,
   isOffloadedInputsMarker,
   scrubbedErrorText,
   safeEvaluatorDetails,
@@ -72,7 +72,7 @@ export class EvaluationReportedEventService {
       evaluatorId: data.evaluatorId,
     });
     // The cause set where the run failed; a customer's own message is stored as written.
-    const cause = evaluatorFailureCauseIn(result.columns?.reason);
+    const cause = parseEvaluatorFailureCause(result.columns?.reason);
     const eventData = evaluationReportedEventDataSchema.parse({
       evaluationId: data.evaluationId,
       evaluatorId: data.evaluatorId,

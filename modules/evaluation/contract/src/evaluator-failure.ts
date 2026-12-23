@@ -318,7 +318,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
 ]);
 
 /** A cause as a run's `Reason` stores it; undefined for a judge's reason code or none. */
-export function evaluatorFailureCauseIn(
+export function parseEvaluatorFailureCause(
   reason: string | null | undefined,
 ): EvaluatorFailureCause | undefined {
   const parsed = evaluatorFailureCauseSchema.safeParse(reason);
@@ -337,25 +337,29 @@ type ErroredResult = Readonly<{
  * The cause the place that failed set on a result. Undefined for langevals and provider errors,
  * whose text is all there is to read a cause from.
  */
-export function evaluatorResultCauseOf(result: ErroredResult): EvaluatorFailureCause | undefined {
-  return evaluatorFailureCauseIn(result.reason) ?? CAUSE_OF_ERROR_TYPE.get(result.error_type ?? "");
+export function deriveEvaluatorResultCause(
+  result: ErroredResult,
+): EvaluatorFailureCause | undefined {
+  return (
+    parseEvaluatorFailureCause(result.reason) ?? CAUSE_OF_ERROR_TYPE.get(result.error_type ?? "")
+  );
 }
 
 /** An errored result's named failure: by the cause set where it failed, else by its text. */
 export function evaluatorResultFailureOf(result: ErroredResult): EvaluatorFailure {
-  return evaluatorFailureOf(result.details, { cause: evaluatorResultCauseOf(result) });
+  return evaluatorFailureOf(result.details, { cause: deriveEvaluatorResultCause(result) });
 }
 
 /** An errored result's text as stored and shown; a customer's own message is never matched. */
 export function evaluatorResultErrorTextOf(result: ErroredResult): string {
-  return evaluatorErrorTextOf(result.details, { cause: evaluatorResultCauseOf(result) });
+  return evaluatorErrorTextOf(result.details, { cause: deriveEvaluatorResultCause(result) });
 }
 
 /**
  * The cause a run stores as its `Reason`: the known one, else the one its text names. Text that
  * names none stores nothing, so the run reads by its text as it always did.
  */
-export function storedFailureCauseOf({
+export function deriveStoredFailureCause({
   details,
   cause,
 }: {

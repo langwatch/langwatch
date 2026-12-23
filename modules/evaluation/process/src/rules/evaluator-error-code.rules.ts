@@ -1,12 +1,11 @@
 /**
- * The closed set of codes a stored evaluator error message reads as: the causes of the one
- * evaluator failure taxonomy (`@langwatch/evaluation-contract`). A run stores only free text,
- * which may hold trace text or a provider echo, so outside readers get the code alone. A run that
- * stored its cause reads as it; the text decides only for the others.
+ * The closed set of codes a stored error reads as: the evaluator failure taxonomy's causes. The
+ * stored cause decides, the text only without one. Outside readers get the code alone, since the
+ * text may hold trace text or a provider echo.
  */
 import {
   EVALUATOR_FAILURE_CAUSE_PATTERNS,
-  evaluatorFailureCauseIn,
+  parseEvaluatorFailureCause,
   evaluatorFailureCauseSchema,
 } from "@langwatch/evaluation-contract";
 
@@ -28,7 +27,7 @@ export function evaluatorErrorCodeOf(
   message: string | null,
   { reason }: { reason?: string | null | undefined } = {},
 ): string {
-  const cause = evaluatorFailureCauseIn(reason);
+  const cause = parseEvaluatorFailureCause(reason);
   if (cause) return cause === "evaluator_error" ? EVALUATOR_ERROR_OTHER_CODE : cause;
   const text = (message ?? "").replace(/^ +| +$/g, "");
   if (

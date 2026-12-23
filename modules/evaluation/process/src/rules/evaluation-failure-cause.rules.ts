@@ -4,9 +4,9 @@
  * Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
  */
 import {
-  evaluatorFailureCauseIn,
-  evaluatorResultCauseOf,
-  storedFailureCauseOf,
+  parseEvaluatorFailureCause,
+  deriveEvaluatorResultCause,
+  deriveStoredFailureCause,
   type EvaluationExecutionResult,
   type EvaluationResultColumns,
   type EvaluatorFailureCause,
@@ -33,7 +33,7 @@ const CAUSE_OF_CODE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
 /** The engines that run a customer's own code, whose errors are the customer's own words. */
 const CUSTOMER_ENGINES: ReadonlySet<string> = new Set(["code", "workflow"]);
 
-function configCauseOf(meta: Record<string, unknown>): EvaluatorFailureCause | undefined {
+function deriveConfigCause(meta: Record<string, unknown>): EvaluatorFailureCause | undefined {
   if (meta.reason === "model_not_enabled") return "evaluator_model_disabled";
   return typeof meta.field === "string" ? "evaluator_missing_field" : undefined;
 }
@@ -42,7 +42,7 @@ function configCauseOf(meta: Record<string, unknown>): EvaluatorFailureCause | u
  * The cause a thrown failure names by its code or engine; undefined when only its text can. A
  * handled refusal is our own words even from a customer's engine, such as one that is not up.
  */
-export function thrownFailureCauseOf({
+export function deriveThrownFailureCause({
   error,
   engine,
   evaluatorType,
@@ -54,7 +54,7 @@ export function thrownFailureCauseOf({
   if (HandledError.isHandled(error)) {
     const named =
       error.code === "evaluator_config_error"
-        ? configCauseOf(error.meta)
+        ? deriveConfigCause(error.meta)
         : CAUSE_OF_CODE.get(error.code);
     return named;
   }
@@ -64,13 +64,13 @@ export function thrownFailureCauseOf({
 }
 
 /** The cause a thrown failure is stored with: named where it was thrown, or read from its text. */
-export function storedThrownCauseOf(
-  thrown: Parameters<typeof thrownFailureCauseOf>[0],
+export function deriveStoredThrownCause(
+  thrown: Parameters<typeof deriveThrownFailureCause>[0],
 ): EvaluatorFailureCause | undefined {
   const { error } = thrown;
-  return storedFailureCauseOf({
+  return deriveStoredFailureCause({
     details: error instanceof Error ? error.message : String(error),
-    cause: thrownFailureCauseOf(thrown),
+    cause: deriveThrownFailureCause(thrown),
   });
 }
 
@@ -99,7 +99,10 @@ export function resultColumnsFieldOf({
   if (result.status === "processed") return columnsFieldOf({ columns, reason: undefined });
   const reason =
     result.status === "error"
-      ? storedFailureCauseOf({ details: error, cause: evaluatorFailureCauseIn(result.reason) })
+      ? deriveStoredFailureCause({
+          details: error,
+          cause: parseEvaluatorFailureCause(result.reason),
+        })
       : result.reason;
   return columnsFieldOf({ columns, reason });
 }
@@ -109,7 +112,10 @@ export function resultReasonFieldOf(result: SingleEvaluationResult): { reason?: 
   if (result.status === "processed") return decisionReasonFieldOf(result);
   const reason =
     result.status === "error"
-      ? storedFailureCauseOf({ details: result.details, cause: evaluatorResultCauseOf(result) })
+      ? deriveStoredFailureCause({
+          details: result.details,
+          cause: deriveEvaluatorResultCause(result),
+        })
       : (result as CausedEvaluationResult).reason;
   return reason === undefined ? {} : { reason };
 }

@@ -3,7 +3,7 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
   evaluatorErrorTextOf,
-  evaluatorFailureCauseIn,
+  parseEvaluatorFailureCause,
   scrubbedErrorText,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
@@ -25,7 +25,7 @@ import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
 import {
   columnsFieldOf,
   resultColumnsFieldOf,
-  storedThrownCauseOf,
+  deriveStoredThrownCause,
 } from "../../../rules/evaluation-failure-cause.rules.ts";
 import {
   evaluationFailureLogOf,
@@ -153,7 +153,7 @@ export class EvaluationExecutionOutcomeService {
       isGuardrail: !!data.isGuardrail,
       outcome: status,
       error,
-      cause: evaluatorFailureCauseIn(reason),
+      cause: parseEvaluatorFailureCause(reason),
     });
   }
 
@@ -380,7 +380,7 @@ export class EvaluationExecutionOutcomeService {
   }): Promise<EvaluationProcessingEvent[]> {
     const failure = evaluationFailureLogOf({ data, error, engine });
     const message = error instanceof Error ? error.message : String(error);
-    const cause = storedThrownCauseOf({ error, engine, evaluatorType: data.evaluatorType });
+    const cause = deriveStoredThrownCause({ error, engine, evaluatorType: data.evaluatorType });
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isRetriedLater(error)) throw error;
       const retry = this.planRetry({ data, error });
