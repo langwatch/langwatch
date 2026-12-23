@@ -17,8 +17,13 @@ import {
 import type { Monitor } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import {
+  contentRestriction,
+  REDACTED,
+} from "../../../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   OneProject,
   SilentLogger,
@@ -227,8 +232,10 @@ describe("ValueAlertEvaluatorService", () => {
   let monitors: Monitor[];
   let refusal: unknown;
   let latestEvaluations: TriggerLatestEvaluationService;
+  let hideRestrictedContent: TraceApi["hideRestrictedContent"];
 
   beforeEach(() => {
+    hideRestrictedContent = contentRestriction({ restricted: false });
     store = MemoryAutomationStore.create();
     incidents = MemoryValueAlertIncidentRepository.create(store);
     notifier = new RecordingNotifier();
@@ -270,6 +277,7 @@ describe("ValueAlertEvaluatorService", () => {
       monitorGate: monitorGateOver(monitors, () => now),
       incidents,
       analytics,
+      traces: { hideRestrictedContent },
       projects: new OneProject(),
       notifier,
       slackDestinations: createTestSlackDestinations(),
@@ -432,6 +440,45 @@ describe("ValueAlertEvaluatorService", () => {
     expect(open.map((row) => row.groupKey).toSorted()).toEqual(
       [groupKey("claude"), groupKey("gpt-5")].toSorted(),
     );
+  });
+
+  /** @scenario "A grouped value alert hides the group names and still alerts per group" */
+  it.each([
+    { rule: "an attribute", restriction: { restricted: false, hiddenMetadata: ["user_id"] } },
+    { rule: "only content", restriction: { restricted: true } },
+  ])("sends one alert per group without its name when $rule is restricted", async (given) => {
+    store.triggers.set("trigger-1", valueTrigger());
+    hideRestrictedContent = contentRestriction(given.restriction);
+    rows = [
+      { Model: "gpt-5", value: 0.5, n: 30 },
+      { Model: "claude", value: 0.4, n: 30 },
+    ];
+
+    await check();
+    await check();
+
+    expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
+      `fail rate (Model=${REDACTED})`,
+      `fail rate (Model=${REDACTED})`,
+    ]);
+    expect(new Set(notifier.sent.map((sent) => sent.fireDigest)).size).toBe(2);
+    const open = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(open.map((row) => row.groupKey).toSorted()).toEqual(
+      [groupKey("claude"), groupKey("gpt-5")].toSorted(),
+    );
+  });
+
+  /** @scenario "A value alert hides its group names when the privacy settings cannot be read" */
+  it("still sends the alert, without the group's name, when the settings read fails", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    hideRestrictedContent = () => Promise.reject(new Error("privacy settings unavailable"));
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+
+    expect(await check()).toMatchObject({ status: "fired" });
+
+    expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
+      `fail rate (Model=${REDACTED})`,
+    ]);
   });
 
   /** @scenario "A notification names the value for what it measures" */

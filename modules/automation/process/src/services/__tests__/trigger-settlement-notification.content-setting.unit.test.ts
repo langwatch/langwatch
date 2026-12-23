@@ -148,6 +148,24 @@ describe("the trace text a notification quotes", () => {
       expect(sent).not.toContain("my card is 4242");
     });
 
+    /** @scenario "A message hides an event detail that quotes a restricted step" */
+    it("hands over the trace's steps, whose hidden text an event may quote", async () => {
+      const { spans } = settlementTrace("trace-1");
+      let hide: unknown;
+      await settle({
+        trigger: SLACK_DEFAULT_TRIGGER,
+        restricted: true,
+        arrange: (fixture) => {
+          withTrackedEvent(fixture);
+          hide = vi.spyOn(fixture.traces, "hideRestrictedContent");
+        },
+      });
+
+      expect(hide).toHaveBeenCalledWith(
+        expect.objectContaining({ contents: [expect.objectContaining({ spans })] }),
+      );
+    });
+
     /** @scenario "Every match in a digest is hidden" */
     it("redacts each match of a digest", async () => {
       const { fixture } = await settle({

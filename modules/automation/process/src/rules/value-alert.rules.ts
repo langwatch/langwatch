@@ -151,6 +151,26 @@ export function valueAlertGroupsOf({
   return { kind: "groups", groups };
 }
 
+/**
+ * The groups with every label the project's privacy rules hide marked. The key stays as stored: it
+ * tells one group's incident from another's and is never shown.
+ */
+export function redactGroupLabels({
+  groups,
+  output,
+  readable,
+}: {
+  groups: readonly ValueAlertGroup[];
+  output: TriggerValueOutput;
+  /** Each group's label as an unknown reader may see it; empty when that could not be read. */
+  readable: readonly { derivedText: string }[];
+}): ValueAlertGroup[] {
+  const hidden = output.groupBy.map((column) => `${column}=[REDACTED]`).join(", ");
+  return groups.map((group, index) =>
+    readable[index]?.derivedText === group.label ? group : { ...group, label: hidden },
+  );
+}
+
 /** What one group's check decides. */
 export type ValueAlertGroupDecision =
   | "not_enough_results"

@@ -76,6 +76,12 @@ export interface TraceOutgoingContent {
   metadata?: Record<string, unknown>;
   /** The full record's events, whose fields the trace sent as `event.*` attributes. */
   trackedEvents?: TraceRecord["events"];
+  /** The full record's steps, read only to redact text that quotes one; answered as given. */
+  spans?: TraceRecord["spans"];
+  /** The models the trace used, which its steps named by attribute. */
+  models?: string[];
+  /** Text whose source the caller cannot name (a query's group): any restriction hides it. */
+  derivedText?: string;
 }
 
 /** What the viewer's plan withholds: nothing, or every trace started at or after `fromMs`. */

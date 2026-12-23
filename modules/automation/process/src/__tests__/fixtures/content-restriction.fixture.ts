@@ -8,7 +8,8 @@ function redactValues(record: Record<string, string>): Record<string, string> {
 
 /**
  * Trace's answer for a message's text: `restricted` hides input, output and event details,
- * `hiddenMetadata` names the metadata an attribute rule hides.
+ * `hiddenMetadata` names the metadata an attribute rule hides: "model" hides the models too, and
+ * either one hides text whose source nobody can name.
  */
 export function contentRestriction({
   restricted,
@@ -21,6 +22,10 @@ export function contentRestriction({
     contents.map((content) => ({
       ...content,
       ...(restricted ? { input: REDACTED, output: REDACTED } : {}),
+      ...(content.models && hiddenMetadata.includes("model") ? { models: [REDACTED] } : {}),
+      ...(content.derivedText !== undefined && (restricted || hiddenMetadata.length > 0)
+        ? { derivedText: REDACTED }
+        : {}),
       ...(restricted && content.trackedEvents
         ? {
             trackedEvents: content.trackedEvents.map((event) => ({

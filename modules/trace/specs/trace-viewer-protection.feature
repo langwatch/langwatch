@@ -216,3 +216,44 @@ Scenario: A failed group membership read hides group-restricted trace content
     When a trace's text is prepared for a message whose reader is unknown
     Then that detail is redacted and that metric is left out
     And the event's other details and metrics are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the metadata a restricted attribute feeds
+    Given a metadata field that is filled from an attribute with another name
+    And a project that restricts that attribute by its stored name or a wildcard
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that metadata field is redacted
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the thread a restricted session names
+    Given a trace whose thread was filled from the session its coding agent or framework sent
+    And a project that restricts that session attribute by its stored name
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the trace's thread is redacted and its other metadata is unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the models a restricted attribute names
+    Given a project that restricts the request or the response model attribute
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the trace's models read "[REDACTED]"
+
+  @unit
+  Scenario: Trace text for an unknown reader hides an event that quotes a step's hidden output
+    Given trace output on a project is visible to "Admins" only
+    And a trace with a tracked event whose detail quotes the output of one of its steps
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that detail is redacted and the event's other details are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides visible text that quotes hidden text
+    Given a project that restricts only the input or only the output of its traces
+    And a trace whose visible side quotes the hidden side of the trace or of one of its steps
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the visible side reads "[REDACTED]", as it does in the opened trace
+
+  @unit
+  Scenario: Trace text for an unknown reader hides text whose source is not named
+    Given a project that restricts any attribute or any one content category
+    And a text whose source its caller cannot name
+    When that text is prepared for a message whose reader is unknown
+    Then it reads "[REDACTED]"

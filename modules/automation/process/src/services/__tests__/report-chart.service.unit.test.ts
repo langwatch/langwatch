@@ -20,6 +20,7 @@ import {
   REPORT_CHART_QUERY_CONCURRENCY,
   type ReportChartDeps,
 } from "../../features/report/services/report-chart.service.ts";
+import { groupValueMetadata } from "../../rules/report-chart.rules.ts";
 
 const COUNT_SERIES = {
   metric: "metadata.trace_id",
@@ -320,6 +321,12 @@ describe("ReportChartService.loadReportCharts", () => {
         { label: `${REDACTED} 2`, value: 2 },
       ]);
       expect(chart!.total).toBe(7);
+    });
+
+    it("asks about a thumbs up or down slice by the attribute that holds the vote", () => {
+      expect(
+        groupValueMetadata({ groupBy: "sentiment.thumbs_up_down", label: "Thumbs Up" }),
+      ).toHaveProperty(["event.metrics.vote"], "Thumbs Up");
     });
 
     it("names the slices when another attribute is the restricted one", async () => {

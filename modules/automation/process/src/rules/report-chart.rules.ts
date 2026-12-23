@@ -112,11 +112,11 @@ function pieSegments({
     .filter((segment) => segment.value > 0);
 }
 
-/** The attributes behind a group whose field is not a metadata key of the same name. */
+/** The attributes behind a group whose field is not a metadata key. */
 const GROUP_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
-  "metadata.model": ["gen_ai.request.model", "gen_ai.response.model"],
   "metadata.span_type": ["langwatch.span.type"],
   "events.event_type": ["event.type"],
+  "sentiment.thumbs_up_down": ["event.metrics.vote"],
 };
 
 /** A slice's group value under every name a privacy rule may hide it by. */

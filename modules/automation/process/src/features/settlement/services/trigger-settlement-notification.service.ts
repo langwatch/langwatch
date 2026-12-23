@@ -178,8 +178,8 @@ export class TriggerSettlementNotificationService {
       candidates.map(async (candidate) => {
         const { traceId, fullTrace: fallback } = candidate;
         const fullTrace = await this.readTrace({ projectId, traceId, fallback });
-        const { metadata, events: trackedEvents } = fullTrace;
-        return { ...candidate, fullTrace, metadata, trackedEvents };
+        const { metadata, events: trackedEvents, spans } = fullTrace;
+        return { ...candidate, fullTrace, metadata, trackedEvents, spans };
       }),
     );
     const readable = await this.composition.traces.hideRestrictedContent({ projectId, contents });

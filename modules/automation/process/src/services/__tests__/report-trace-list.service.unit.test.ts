@@ -39,13 +39,19 @@ function listedTrace(traceId: string): TraceListItem {
 }
 
 /** The rows of a report over two traces, on a project that restricts their text or not. */
-async function reportRows({ restricted }: { restricted: boolean }) {
+async function reportRows({
+  restricted,
+  hiddenMetadata,
+}: {
+  restricted: boolean;
+  hiddenMetadata?: string[];
+}) {
   const readTraceList = vi.fn<TraceApi["readTraceList"]>(async () => ({
     items: [listedTrace("trace-1"), listedTrace("trace-2")],
     totalHits: 2,
     nextCursor: null,
   }));
-  const hideRestrictedContent = vi.fn(contentRestriction({ restricted }));
+  const hideRestrictedContent = vi.fn(contentRestriction({ restricted, hiddenMetadata }));
   const service = ReportTraceListService.create({
     traces: { readTraceList, translateTraceFilter: () => null, hideRestrictedContent },
     authz: { authorizeInternal: async () => PROOF },
@@ -116,6 +122,17 @@ describe("given a scheduled report with a trace query", () => {
       expect(hideRestrictedContent).toHaveBeenCalledWith(
         expect.objectContaining({ projectId: PROJECT_ID }),
       );
+    });
+  });
+
+  describe("when the project restricts the attribute that names the model", () => {
+    /** @scenario "A scheduled report hides the model the project restricts" */
+    it("lists the same traces with only the model redacted", async () => {
+      const open = await reportRows({ restricted: false });
+      const { rows } = await reportRows({ restricted: false, hiddenMetadata: ["model"] });
+
+      expect(open.rows.map(({ model }) => model)).toEqual(["gpt-5-mini", "gpt-5-mini"]);
+      expect(rows).toEqual(open.rows.map((row) => ({ ...row, model: REDACTED })));
     });
   });
 });

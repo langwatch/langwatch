@@ -1,6 +1,8 @@
 import {
+  canReadCapturedContent,
   RESERVED_INPUT_MEDIA_REFS,
   RESERVED_OUTPUT_MEDIA_REFS,
+  traceAttributeSources,
   type Protections,
   type TraceOutgoingContent,
 } from "@langwatch/trace-contract";
@@ -12,6 +14,7 @@ import {
 import {
   applyEventProtections,
   extractRedactionsForObject,
+  redactObject,
 } from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
   createAttributeRedactor,
@@ -22,7 +25,7 @@ import { redactV2Content } from "./trace-read-mappers.rules.ts";
 
 const REDACTED = "[REDACTED]";
 
-/** The attributes behind each metadata field that is not named after its attribute. */
+/** The trace attribute behind each metadata field that is not named after it. */
 const RENAMED_METADATA_SOURCES: readonly (readonly [string, string | number])[] = [
   ...Object.entries(RESERVED_ATTRIBUTE_MAPPINGS),
   ...Object.entries(FALLBACK_ATTRIBUTE_MAPPINGS),
@@ -32,11 +35,21 @@ const RENAMED_METADATA_SOURCES: readonly (readonly [string, string | number])[] 
 
 /** Every attribute a metadata field may have come from: a privacy rule names the attribute. */
 function attributeNamesOf(metadataKey: string): string[] {
-  return [
+  const attributes = [
     metadataKey,
     `metadata.${metadataKey}`,
     ...RENAMED_METADATA_SOURCES.filter(([, key]) => key === metadataKey).map(([name]) => name),
   ];
+  return attributes.flatMap((attribute) => [attribute, ...traceAttributeSources({ attribute })]);
+}
+
+/** The attributes a trace's models may have come from. */
+const MODEL_ATTRIBUTE_NAMES = ["model", "models"].flatMap(attributeNamesOf);
+
+/** A dotted name with every object it sits in: a rule on `event.details` covers all below it. */
+function pathsTo(name: string): string[] {
+  const parts = name.split(".");
+  return parts.map((_, index) => parts.slice(0, index + 1).join("."));
 }
 
 type TrackedEvent = NonNullable<TraceOutgoingContent["trackedEvents"]>[number];
@@ -56,32 +69,33 @@ function hiddenMediaRefs(protections: Protections): Set<string> {
   ]);
 }
 
-/** Every string of the hidden input and output, so an event quoting one is redacted too. */
+/** Every hidden string of the trace and its steps, so visible text quoting one is redacted too. */
 function hiddenStrings(content: TraceOutgoingContent, protections: Protections): Set<string> {
+  const stringsOf = (side: "input" | "output") =>
+    [content[side], ...(content.spans ?? []).map((span) => span[side])].flatMap((value) =>
+      extractRedactionsForObject(value),
+    );
+
   return new Set([
-    ...(protections.canSeeCapturedInput === true ? [] : extractRedactionsForObject(content.input)),
-    ...(protections.canSeeCapturedOutput === true
-      ? []
-      : extractRedactionsForObject(content.output)),
+    ...(protections.canSeeCapturedInput === true ? [] : stringsOf("input")),
+    ...(protections.canSeeCapturedOutput === true ? [] : stringsOf("output")),
   ]);
 }
 
 /** An event as the rules on its `event.*` attributes leave it; a hidden metric is left out. */
 function redactAttributesOf(event: TrackedEvent, read: ReadAttribute): TrackedEvent {
-  const namesOf = (part: string, key: string) => ["event", `event.${part}`, `event.${part}.${key}`];
-
   return {
     ...event,
-    event_type: String(read(["event", "event.type"], event.event_type)),
+    event_type: String(read(["event.type"], event.event_type)),
     metrics: Object.fromEntries(
       Object.entries(event.metrics).filter(
-        ([key, value]) => read(namesOf("metrics", key), value) === value,
+        ([key, value]) => read([`event.metrics.${key}`], value) === value,
       ),
     ),
     event_details: Object.fromEntries(
       Object.entries(event.event_details).map(([key, value]) => [
         key,
-        String(read(namesOf("details", key), value)),
+        String(read([`event.details.${key}`], value)),
       ]),
     ),
   };
@@ -108,24 +122,35 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
     protections,
     contentPrivacy,
   );
-  const redact = createAttributeRedactor({
-    hidden: [
-      ...(protections.hiddenAttributes ?? []),
-      ...hiddenContentCategoryRules({
-        protections,
-        contentKeyCatalog: contentPrivacy.contentKeyCatalog,
-      }),
-    ],
-  });
+  const hidden = [
+    ...(protections.hiddenAttributes ?? []),
+    ...hiddenContentCategoryRules({
+      protections,
+      contentKeyCatalog: contentPrivacy.contentKeyCatalog,
+    }),
+  ];
+  const redact = createAttributeRedactor({ hidden });
   const read: ReadAttribute = (names, value) =>
-    names.reduce((shownValue, name) => redact({ [name]: shownValue })[name], value);
+    names
+      .flatMap(pathsTo)
+      .reduce((shownValue, path) => redact({ [path]: shownValue })[path], value);
   const droppedKeys = hiddenMediaRefs(protections);
   const redactions = hiddenStrings(content, protections);
+  const hidesModels =
+    !!content.models?.length && read(MODEL_ATTRIBUTE_NAMES, content.models) !== content.models;
+  // Costs are left out: an unknown reader never sees them, so they would hide every project's text.
+  const hidesDerivedText =
+    content.derivedText !== undefined &&
+    (hidden.length > 0 || !canReadCapturedContent(protections));
 
   return {
     ...content,
-    input: shown.inputRedacted ? renderHiddenText(content.input) : shown.input,
-    output: shown.outputRedacted ? renderHiddenText(content.output) : shown.output,
+    input: shown.inputRedacted
+      ? renderHiddenText(content.input)
+      : redactObject(shown.input, redactions),
+    output: shown.outputRedacted
+      ? renderHiddenText(content.output)
+      : redactObject(shown.output, redactions),
     ...(shown.params
       ? {
           metadata: Object.fromEntries(
@@ -142,5 +167,7 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
           ),
         }
       : {}),
+    ...(hidesModels ? { models: [REDACTED] } : {}),
+    ...(hidesDerivedText ? { derivedText: REDACTED } : {}),
   };
 }

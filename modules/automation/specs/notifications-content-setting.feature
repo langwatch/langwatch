@@ -61,3 +61,33 @@ Feature: Notifications follow the project's content setting
     When the report reads its charts
     Then each slice reads "[REDACTED]" and a number instead of the user
     And the slices and their values are the same as without the restriction
+
+  @unit
+  Scenario: A message hides an event detail that quotes a restricted step
+    Given a project that restricts trace output
+    And a matching trace with a tracked event that quotes the output of one of its steps
+    When the matching trace settles
+    Then the trace's steps are read for the text to hide in that event
+
+  @unit
+  Scenario: A grouped value alert hides the group names and still alerts per group
+    Given a project that restricts an attribute or a content category
+    And an alert on a query's value for each group
+    When two groups pass the threshold
+    Then each group gets its own alert, once
+    And each alert reads "[REDACTED]" where the group's value would be
+
+  @unit
+  Scenario: A value alert hides its group names when the privacy settings cannot be read
+    Given an alert on a query's value for each group
+    And a project whose privacy settings cannot be read
+    When a group passes the threshold
+    Then the alert is sent and reads "[REDACTED]" where the group's value would be
+
+  @unit
+  Scenario: A scheduled report hides the model the project restricts
+    Given a project that restricts the attribute that names the model
+    And a scheduled report that lists traces
+    When the report reads its traces
+    Then each row reads "[REDACTED]" where the model would be
+    And the rest of the row is the same as without the restriction
