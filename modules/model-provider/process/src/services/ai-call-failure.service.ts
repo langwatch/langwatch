@@ -16,7 +16,7 @@ const bareErrorBodySchema = z
     try {
       return JSON.parse(text);
     } catch {
-      context.addIssue({ code: "custom", message: "not JSON" });
+      context.addIssue("not JSON");
       return z.NEVER;
     }
   })

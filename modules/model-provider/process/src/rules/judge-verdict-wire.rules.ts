@@ -8,8 +8,9 @@ import { pickServedModelMetadata } from "@langwatch/model-provider-contract";
 export type JudgeVerdictWire = "forced_tool" | "asked_tool" | "json_schema";
 
 /** What a model that cannot be forced is told, after the judge's own system turn. */
-export const ASKED_TOOL_INSTRUCTION =
-  "Answer only by calling the submit_verdict tool, exactly once. Write no other text.";
+export function askedToolInstruction(toolName: string): string {
+  return `Answer only by calling the ${toolName} tool, exactly once. Write no other text.`;
+}
 
 export function judgeVerdictWireOf(model: string): JudgeVerdictWire {
   if (refusesForcedTools(model)) return "asked_tool";

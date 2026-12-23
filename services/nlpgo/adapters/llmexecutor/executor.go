@@ -96,7 +96,14 @@ func (e *Executor) Execute(ctx context.Context, req app.LLMRequest) (*app.LLMRes
 			Provider:   provider,
 		}
 	}
-	return parseChatCompletionResponse(resp.Body, durationMS)
+	out, err := parseChatCompletionResponse(resp.Body, durationMS)
+	if err != nil {
+		return nil, err
+	}
+	if wasAskedForTool(req) && !answersWithJSON(out) {
+		return nil, errNoStructuredAnswer
+	}
+	return out, nil
 }
 
 // ExecuteStream opens a streaming /v1/chat/completions request and returns

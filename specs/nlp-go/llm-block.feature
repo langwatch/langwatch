@@ -251,6 +251,13 @@ Feature: LLM block — Studio signature node executes via the Go AI Gateway
     And a system message tells the model to answer only by calling it
     And the response Content is the tool call's JSON, even when the model wrote text before it
 
+  @integration @v1
+  Scenario: a Bedrock Claude model that answers in prose fails the block
+    Given a structured-output node on a Bedrock Claude model that refuses a forced tool
+    When the model answers in prose, with no tool call and no JSON
+    Then the block fails and asks the reader to run it again or pick another model
+    And no output of the block carries the prose
+
   # ============================================================================
   # Multi-turn chat history preserved across signature nodes
   # ============================================================================

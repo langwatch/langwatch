@@ -111,6 +111,8 @@ describe("evaluatorFailureOf", () => {
     expect(stored).toBe(`Azure OpenAI: ${text}`);
     expect(evaluatorFailureOf(stored).cause).toBe(cause);
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    const secret = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+    expect(evaluatorErrorTextOf(`${secret}: ${text}`)).not.toContain(secret);
     expect(evaluatorErrorTextOf("ValueError: rate limit")).toBe(
       evaluatorFailureHintOf("evaluator_rate_limited"),
     );

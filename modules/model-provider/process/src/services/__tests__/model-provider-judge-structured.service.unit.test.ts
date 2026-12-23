@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createModelProviderTestProjects } from "../../app/__tests__/model-provider.fixture.ts";
-import { ASKED_TOOL_INSTRUCTION } from "../../rules/judge-verdict-wire.rules.ts";
+import { askedToolInstruction } from "../../rules/judge-verdict-wire.rules.ts";
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../model-provider-judge-structured.service.ts";
@@ -369,7 +369,7 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(call?.toolChoice?.type).toBe(choice);
     expect(call?.tools).toHaveLength(1);
     const system = JSON.stringify(call?.prompt.find(({ role }) => role === "system"));
-    expect(system.includes(ASKED_TOOL_INSTRUCTION)).toBe(choice === "auto");
+    expect(system.includes(askedToolInstruction("submit_verdict"))).toBe(choice === "auto");
     expect(answer.object).toEqual({ reasoning: "Polite and correct.", verdict: true });
   });
 

@@ -39,7 +39,7 @@ import {
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
 import {
-  ASKED_TOOL_INSTRUCTION,
+  askedToolInstruction,
   judgeVerdictWireOf,
   type JudgeVerdictWire,
 } from "../rules/judge-verdict-wire.rules.ts";
@@ -178,7 +178,7 @@ async function verdictByJson({
 
 /** The system turn, ending in the instruction to call the tool when nothing else forces it. */
 function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire }): string {
-  return wire === "asked_tool" ? `${system}\n\n${ASKED_TOOL_INSTRUCTION}` : system;
+  return wire === "asked_tool" ? `${system}\n\n${askedToolInstruction(VERDICT_TOOL)}` : system;
 }
 
 type JudgeStructuredDependencies = {

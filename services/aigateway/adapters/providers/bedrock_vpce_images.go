@@ -50,7 +50,7 @@ func userContentBlock(ctx context.Context, part *bfschemas.ChatContentBlock) (br
 	}
 	image, err := converseImage(ctx, part.ImageURLStruct.URL)
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "image could not be read: " + err.Error()})
+		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"message": "image could not be read: " + err.Error()})
 	}
 	return &brtypes.ContentBlockMemberImage{Value: *image}, nil
 }

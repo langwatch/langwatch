@@ -334,8 +334,8 @@ export function evaluatorFailureOf(details: string | null | undefined): Evaluato
  * line of the evaluator's own message. Never the raw exception; applying it twice changes nothing.
  */
 export function evaluatorErrorTextOf(details: string | null | undefined): string {
-  const { cause, hint: plainHint } = evaluatorFailureOf(details);
-  const hint = `${NAMED_PROVIDER.exec(details?.trim() ?? "")?.[1] ?? ""}${plainHint}`;
+  const { cause, hint: plainHint, message } = evaluatorFailureOf(details);
+  const hint = `${NAMED_PROVIDER.exec(message)?.[1] ?? ""}${plainHint}`;
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
   if (cause !== "evaluator_error") {
     const refusal =
