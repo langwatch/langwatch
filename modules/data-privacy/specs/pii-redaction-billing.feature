@@ -104,10 +104,44 @@ Feature: A PII redaction model call is priced per character, written to the spen
 
     @unit
     Scenario: A priced fact that cannot be recorded never fails the redaction
-      Given the priced fact's command cannot be dispatched
+      Given the queue does not take the priced fact and the outbox does not keep it either
       When the model answers a strict batch
       Then the batch's redacted texts are returned as usual
-      And the failure is logged at error with the organization, the project, the request id and the price
+      And the failure is logged at error with both reasons and the whole fact, so it can be recorded by hand
+
+    @unit @integration @regression
+    Scenario: A priced fact whose write fails is recorded once the store is back, once
+      Given the queue refuses every write of a priced fact for hours
+      When the model answers a strict batch
+      Then the redacted texts are returned and the fact is kept in the outbox under its request id
+      And the worker sends it again with a growing wait while the queue stays down
+      And once the queue is back the fact is recorded exactly once, at its price
+
+    @unit @regression
+    Scenario: A priced fact that lands late and is sent again is recorded once
+      Given every write of a priced fact outlasts its deadline, so the fact is kept in the outbox
+      And those writes then reach the queue and the fact is recorded
+      When the worker sends the kept fact too
+      Then exactly one fact is stored
+
+    @integration
+    Scenario: A priced fact the queue takes needs no database
+      Given every Postgres connection is taken
+      When the model answers a strict batch and the queue is up
+      Then the fact is staged and later recorded once
+
+    @integration @regression
+    Scenario: A priced fact is staged past the organization's backlog bound
+      Given an organization at its backlog bound on the queue, and every Postgres connection taken
+      When the model answers a strict batch
+      Then the fact is staged, not refused, and later recorded once
+
+    @unit
+    Scenario: The daily prune clears recorded facts from the outbox and keeps the failed ones
+      Given one kept fact that was recorded and one that ended dead, both over two days old
+      When the daily prune runs
+      Then the recorded one's row is deleted
+      And the dead one stays for an operator to send again
 
     @unit
     Scenario: A free call's fact refused at shutdown is a warning, not an error
@@ -117,10 +151,11 @@ Feature: A PII redaction model call is priced per character, written to the spen
       And no error is logged, since nothing billable was lost
 
     @unit
-    Scenario: A priced call's fact refused at shutdown stays an error
+    Scenario: A priced call's fact refused at shutdown is kept in the outbox
       Given shutdown closed queue staging before the priced fact was sent
       When the model answers a priced batch
-      Then the failure is logged at error with the price, since nothing retries it on every path
+      Then the fact is kept in the outbox at once, without waiting to write it again
+      And a worker records it later under the same request id
 
   Rule: A self-hosted install is recorded at no charge
 
