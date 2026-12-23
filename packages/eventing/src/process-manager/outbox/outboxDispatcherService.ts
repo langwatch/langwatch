@@ -90,6 +90,8 @@ export interface OutboxDispatcherServiceOptions {
   processNames?: readonly string[];
   /** Max in-flight leased messages; default 1 (sequential), else serialize by key. */
   concurrency?: number;
+  /** The process's database pressure gate: a refused message goes back un-attempted (ADR-279). */
+  admission?: { tryAcquire(): boolean; release(): void };
   /**
    * Wall clock for measuring elapsed time inside one drain (the lease budget
    * check) — distinct from runOnce's `now`, the batch's logical time for lease
@@ -224,6 +226,7 @@ export class OutboxDispatcherService {
   private readonly maxSilenceMs: number;
   private readonly processNames: readonly string[] | undefined;
   private readonly concurrency: number;
+  private readonly admission: OutboxDispatcherServiceOptions["admission"];
   private readonly clock: () => number;
   private readonly leaseSafetyMarginMs: number;
   private readonly tracer: Tracer;
@@ -245,6 +248,7 @@ export class OutboxDispatcherService {
     this.maxSilenceMs = options.maxSilenceMs ?? DEFAULT_MAX_SILENCE_MS;
     this.processNames = options.processNames;
     this.concurrency = Math.max(1, options.concurrency ?? 1);
+    this.admission = options.admission;
     this.clock = options.clock ?? Date.now;
     this.leaseSafetyMarginMs = this.leaseDurationMs * LEASE_SAFETY_MARGIN_FRACTION;
     this.tracer = options.tracer ?? trace.getTracer("langwatch.process-manager");
@@ -326,11 +330,19 @@ export class OutboxDispatcherService {
 
     const elapsedMs = this.clock() - leaseStartedAt;
     if (this.leaseDurationMs - elapsedMs < this.leaseSafetyMarginMs) {
-      await this.releaseForLeaseBudget({ message, now, elapsedMs, report });
+      await this.releaseUnattempted({ message, now, elapsedMs, report, why: "lease budget" });
       return;
     }
 
-    await this.dispatchOne({ message, now, leaseStartedAt, report });
+    if (this.admission && !this.admission.tryAcquire()) {
+      await this.releaseUnattempted({ message, now, elapsedMs, report, why: "database pressure" });
+      return;
+    }
+    try {
+      await this.dispatchOne({ message, now, leaseStartedAt, report });
+    } finally {
+      this.admission?.release();
+    }
   }
 
   /** Retire a message whose leases kept lapsing, without running its handler. */
@@ -419,12 +431,13 @@ export class OutboxDispatcherService {
     }
   }
 
-  /** Hand a batch tail back to the pool because the lease budget ran out. */
-  private async releaseForLeaseBudget(params: {
+  /** Back to the pool, un-attempted: the batch ran out of lease budget, or the gate had no room. */
+  private async releaseUnattempted(params: {
     message: LeasedOutboxMessageRecord;
     now: number;
     elapsedMs: number;
     report: DispatchReport;
+    why: "lease budget" | "database pressure";
   }): Promise<void> {
     const { message, now, elapsedMs, report } = params;
     const { applied } = await this.store.releaseLease({
@@ -457,8 +470,8 @@ export class OutboxDispatcherService {
       status: "released",
     });
     this.logger.debug(
-      fields,
-      "Released a leased outbox message un-attempted; the batch ran out of " + "lease budget",
+      { ...fields, why: params.why },
+      "Released a leased outbox message un-attempted",
     );
   }
 

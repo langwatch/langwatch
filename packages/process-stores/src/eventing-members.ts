@@ -121,6 +121,9 @@ export function buildEventing(options: {
     consumersEnabled: config.consumersEnabled,
     executionTarget: config.executionTarget,
     processManagerMode: config.processManagerMode ?? "run",
+    ...(config.outboxDatabasePressure === undefined
+      ? {}
+      : { outboxDatabasePressure: config.outboxDatabasePressure }),
     warnWhenProjectionsRunInline: false,
     ...(options.participation === undefined ? {} : { participation: options.participation }),
     ...(queueFactory === undefined ? {} : { queueFactory }),

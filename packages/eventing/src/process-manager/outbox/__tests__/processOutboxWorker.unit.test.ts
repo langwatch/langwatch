@@ -26,6 +26,57 @@ afterEach(() => {
 });
 
 describe("ProcessOutboxWorker", () => {
+  describe("given a database pressure gate with no room", () => {
+    /** @scenario "A held outbox keeps polling at its base interval" */
+    it("leases nothing and asks again every interval, without backing off", async () => {
+      vi.useFakeTimers();
+      const runOnce = vi.fn().mockResolvedValue(report());
+      const leaseBudget = vi.fn().mockResolvedValue(0);
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 100,
+        admission: { leaseBudget, returnBudget: vi.fn() },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(450);
+
+      expect(runOnce).not.toHaveBeenCalled();
+      expect(leaseBudget).toHaveBeenCalledTimes(5);
+      expect(leaseBudget).toHaveBeenCalledWith({ batchSize: 10 });
+      await worker.stop();
+    });
+  });
+
+  describe("given a gate with room for two and a batch size of eight", () => {
+    /** @scenario "An outbox leases no more than the gate has room for" */
+    it("leases two and drains again at once when both were leased", async () => {
+      const runOnce = vi
+        .fn()
+        .mockResolvedValueOnce({ ...report(), dispatched: ["message-1", "message-2"] })
+        .mockResolvedValue(report());
+      const returnBudget = vi.fn();
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        batchSize: 8,
+        intervalMs: 60_000,
+        now: () => 123,
+        admission: { leaseBudget: () => Promise.resolve(2), returnBudget },
+      });
+
+      worker.start();
+      await vi.waitFor(() => expect(runOnce).toHaveBeenCalledTimes(2));
+
+      expect(runOnce).toHaveBeenNthCalledWith(1, { now: 123, limit: 2 });
+      expect(returnBudget).toHaveBeenNthCalledWith(1, { granted: 2 });
+      await worker.stop();
+    });
+  });
+
   it("drains immediately when composition starts it", async () => {
     const runOnce = vi.fn().mockResolvedValue(report());
     const worker = new ProcessOutboxWorker({

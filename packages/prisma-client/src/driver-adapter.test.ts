@@ -30,10 +30,20 @@ describe("PrismaDriverAdapterService", () => {
     });
   });
 
+  /** @scenario "A statement timeout URL parameter bounds every statement of the pool" */
+  it("maps a statement timeout in milliseconds onto pg", () => {
+    expect(service.poolConfig("postgresql://localhost/db?statement_timeout=30000")).toEqual({
+      connectionString: "postgresql://localhost/db?statement_timeout=30000",
+      schema: undefined,
+      options: "-c TimeZone=UTC",
+      statement_timeout: 30_000,
+    });
+  });
+
   /** @scenario "Absent or invalid pool parameters leave pg defaults untouched" */
   it.each([
     "postgresql://localhost/db",
-    "postgresql://localhost/db?connection_limit=nope&pool_timeout=0",
+    "postgresql://localhost/db?connection_limit=nope&pool_timeout=0&statement_timeout=soon",
   ])("leaves pg defaults untouched for %s", (databaseUrl) => {
     expect(service.poolConfig(databaseUrl)).toEqual({
       connectionString: databaseUrl,

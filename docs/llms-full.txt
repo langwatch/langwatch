@@ -82587,6 +82587,21 @@ Each project gets a fair share of the workers, so one busy project can't slow do
 
 To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs`: the number of traces one project can have in progress at once (default `50`). At the default, one project on its own processes about 60 spans per second. Setting it to `0` turns the limit off and lets one project take every worker.
 
+### Background work and a busy PostgreSQL
+
+Workers and the app share one PostgreSQL. Each worker times a small test query and runs less background work at once while that query is slow, so page loads and API calls are served first. Background work picks up again as the database calms.
+
+Two settings in `workers.extraEnvs` change this:
+
+| Setting                             | Default   | What it does                                                                                           |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `enforce` | `observe` measures and counts without slowing anything; `off` turns it off                             |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `10`      | How slow the test query must be, in milliseconds, before the database counts as busy. Raise it when the database is far away |
+
+The metric `es_process_outbox_pressure_limit` shows how much background work each worker allows at once (`0` while paused), and `es_process_outbox_pressure_paused_seconds_total` how long it has been paused.
+
+To also stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`. It is off unless you set it.
+
 ## Scaling Guidelines
 
 ### What to scale first
@@ -82598,6 +82613,7 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 | Trace ingestion is slow, each worker near one core | LangWatch Workers | Increase `workers.replicaCount` (about 350 spans per second each) |
 | One project falls behind while others keep up       | LangWatch Workers  | Raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs` (default `50`) |
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
+| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |

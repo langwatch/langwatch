@@ -62,6 +62,11 @@ export interface ProcessOutboxWorkerOptions {
    */
   jitter?: () => number;
   now?: () => number;
+  /** The process's database pressure gate: how many messages a drain may lease (ADR-279). */
+  admission?: {
+    leaseBudget(params: { batchSize: number }): Promise<number>;
+    returnBudget(params: { granted: number }): void;
+  };
 }
 
 /**
@@ -81,6 +86,11 @@ export class ProcessOutboxWorker {
   private readonly stuckDrainTimeoutMs: number;
   private readonly jitter: () => number;
   private readonly now: () => number;
+  private readonly admission: ProcessOutboxWorkerOptions["admission"];
+  /** The last drain leased nothing because the gate had no room: poll on, without backing off. */
+  private heldByAdmission = false;
+  /** What the last drain was allowed to lease: a drain that leased it all drains again at once. */
+  private leaseLimit: number;
 
   private timer: NodeJS.Timeout | null = null;
   private inFlight: Promise<DispatchReport | undefined> | null = null;
@@ -108,6 +118,8 @@ export class ProcessOutboxWorker {
     );
     this.jitter = options.jitter ?? Math.random;
     this.now = options.now ?? Date.now;
+    this.admission = options.admission;
+    this.leaseLimit = this.batchSize;
   }
 
   /** Starts an immediate drain plus the phase-shifted recovery poll. Idempotent. */
@@ -176,6 +188,10 @@ export class ProcessOutboxWorker {
 
   /** A failed drain backs off like an idle one: resetting would hammer a database that is down. */
   private settleBackoff(report: DispatchReport | undefined): void {
+    if (this.heldByAdmission) {
+      this.endIdleBackoff();
+      return;
+    }
     if (!report || leasedNothing(report)) {
       this.pollIntervalMs = Math.min(this.pollIntervalMs * 2, this.maxIdleIntervalMs);
       return;
@@ -289,7 +305,7 @@ export class ProcessOutboxWorker {
     }
     this.inFlight = null;
     if (this.started) this.settleBackoff(report);
-    if (leasedFullBatch(report, this.batchSize)) this.drainRequested = true;
+    if (leasedFullBatch(report, this.leaseLimit)) this.drainRequested = true;
     if (this.drainRequested) {
       this.drainRequested = false;
       this.triggerDrain();
@@ -299,13 +315,26 @@ export class ProcessOutboxWorker {
 
   private async runDrain(): Promise<DispatchReport | undefined> {
     try {
-      return await this.dispatcher.runOnce({
-        now: this.now(),
-        limit: this.batchSize,
-      });
+      // Awaited only where there is a gate: an ungated drain still leases in the same tick.
+      if (this.admission) return await this.runGatedDrain(this.admission);
+      return await this.dispatcher.runOnce({ now: this.now(), limit: this.batchSize });
     } catch (error) {
       this.logger.warn({ error }, "ProcessOutboxWorker drain failed; the next poll will retry");
       return undefined;
+    }
+  }
+
+  private async runGatedDrain(
+    admission: NonNullable<ProcessOutboxWorkerOptions["admission"]>,
+  ): Promise<DispatchReport | undefined> {
+    const granted = await admission.leaseBudget({ batchSize: this.batchSize });
+    try {
+      this.leaseLimit = granted;
+      this.heldByAdmission = granted <= 0;
+      if (this.heldByAdmission) return undefined;
+      return await this.dispatcher.runOnce({ now: this.now(), limit: granted });
+    } finally {
+      admission.returnBudget({ granted });
     }
   }
 }

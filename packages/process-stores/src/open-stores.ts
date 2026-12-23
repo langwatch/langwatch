@@ -180,6 +180,7 @@ function processConfigOf(options: {
       queueTenantCap: config.queueTenantCap,
       queueGlobalBudget: config.queueGlobalBudget,
       queueTenantBacklogBound: config.queueTenantBacklogBound,
+      outboxDatabasePressure: config.outboxDatabasePressure,
     }),
     objectStorage: objectStorageConfig({
       settings: config.objectStorage,

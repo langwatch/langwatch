@@ -33,6 +33,14 @@ Feature: Postgres access through the Prisma driver adapter
     Then the pg pool allows at most 7 connections
     And acquiring a connection gives up after 20 seconds
 
+  # Opt-in, with no default: a role that should never hold the database for long, the worker
+  # for one, states it on its own URL (ADR-279).
+  @unit
+  Scenario: A statement timeout URL parameter bounds every statement of the pool
+    Given a DATABASE_URL carrying "statement_timeout=30000"
+    When the driver adapter is created
+    Then every session of the pool cancels a statement that runs longer than 30 seconds
+
   @unit
   Scenario: Absent or invalid pool parameters leave pg defaults untouched
     Given a DATABASE_URL without pool parameters, or with non-numeric ones

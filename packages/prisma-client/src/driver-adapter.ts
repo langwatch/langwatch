@@ -73,6 +73,7 @@ export class PrismaDriverAdapterService extends PrismaDriverAdapterFactory {
     const schema = params.get("schema") ?? undefined;
     const connectionLimit = positiveIntParam(params, "connection_limit");
     const poolTimeoutSeconds = positiveIntParam(params, "pool_timeout");
+    const statementTimeoutMs = positiveIntParam(params, "statement_timeout");
     return {
       connectionString: databaseUrl,
       schema,
@@ -87,6 +88,8 @@ export class PrismaDriverAdapterService extends PrismaDriverAdapterFactory {
       ...(poolTimeoutSeconds !== undefined
         ? { connectionTimeoutMillis: poolTimeoutSeconds * 1000 }
         : {}),
+      // Opt-in, in milliseconds: Postgres cancels a statement that runs longer (ADR-279).
+      ...(statementTimeoutMs !== undefined ? { statement_timeout: statementTimeoutMs } : {}),
     };
   }
 }
