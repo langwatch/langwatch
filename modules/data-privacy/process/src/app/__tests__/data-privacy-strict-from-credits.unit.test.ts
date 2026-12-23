@@ -93,6 +93,7 @@ async function creditsCustomer({
   const acceptance = { accepted };
   const acceptances: { organizationId: string; userId: string }[] = [];
   const payerReads: string[] = [];
+  const ranOutNotices: string[] = [];
   const app = await createDataPrivacyTestApp({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -110,6 +111,9 @@ async function creditsCustomer({
         },
       }),
       billing: createApiFixture<BillingApi>({
+        noticeCreditsRanOut: async ({ organizationId }) => {
+          ranOutNotices.push(organizationId);
+        },
         getCreditPayer: async ({ organizationId }) => {
           payerReads.push(organizationId);
           if (balanceUnread) return { payer, balanceNanoUsd: null };
@@ -154,14 +158,15 @@ async function creditsCustomer({
     });
     return events.map((event) => piiRedactionSpendPricedEventDataSchema.parse(event.data));
   };
-  const detect = (requestKey: string) =>
+  const detect = (requestKey: string, { paidOnly }: { paidOnly?: boolean } = {}) =>
     app.detectPii({
       organizationId: ORGANIZATION_ID,
       projectId: PROJECT_ID,
       requestKey,
       text: SPAN_TEXT,
+      ...(paidOnly ? { paidOnly } : {}),
     });
-  return { app, send, detect, priced, model, presidio, acceptances, payerReads };
+  return { app, send, detect, priced, model, presidio, acceptances, payerReads, ranOutNotices };
 }
 
 describe("given release_strict_credits on for an organization that accepted Strict's price", () => {
@@ -308,5 +313,48 @@ describe("given a free organization with no credits", () => {
       expect(redacted).toBe("<redacted by Presidio>");
       expect(await customer.priced()).toEqual([]);
     });
+  });
+});
+
+describe("given a paid-only /v1/pii call, as the Models Playground makes", () => {
+  /** @scenario "A paid-only PII call always has a payer, never the free list" */
+  it("charges an organization on the free list that has credits", async () => {
+    const customer = await creditsCustomer({ free: true, payer: "credits" });
+
+    const detection = await customer.detect("detect-1", { paidOnly: true });
+
+    expect(detection.usage.costUsd).toBe((SPAN_TEXT.length * 500) / 1e9);
+    expect(await customer.priced()).toEqual([
+      expect.objectContaining({ priceNanoUsd: SPAN_TEXT.length * 500 }),
+    ]);
+  });
+
+  /** @scenario "A paid-only PII call always has a payer, never the free list" */
+  it.each([
+    { label: "the free list and nobody paying", free: true, released: true },
+    { label: "credits not released for Strict and nobody paying", free: false, released: false },
+  ])(
+    "refuses with pii_credits_required before the model runs, given $label",
+    async ({ free, released }) => {
+      const customer = await creditsCustomer({ free, released, payer: "none" });
+
+      await expect(customer.detect("detect-1", { paidOnly: true })).rejects.toMatchObject({
+        code: "pii_credits_required",
+        httpStatus: 402,
+      });
+      expect(customer.model.batches()).toEqual([]);
+      expect(await customer.priced()).toEqual([]);
+    },
+  );
+});
+
+describe("given a paid-only call where credits are not released for Strict", () => {
+  it("sends no credits ran out email, since that organisation never bought PII credits", async () => {
+    const customer = await creditsCustomer({ released: false, payer: "none" });
+
+    await expect(customer.detect("detect-1", { paidOnly: true })).rejects.toMatchObject({
+      code: "pii_credits_required",
+    });
+    expect(customer.ranOutNotices).toEqual([]);
   });
 });

@@ -874,9 +874,9 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   /**
-   * A key's own write. Nothing is authorized here: the door already held the key
-   * to `project:update` on its project, or to `organization:manage` when no
-   * project is named. The provider string names that scope's own row.
+   * A key's own write. The door already held the key to `project:update` on its project, or to
+   * `organization:manage` when none is named; only a personal project's owner rule is asked below.
+   * The provider string names that scope's own row.
    */
   async upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
@@ -925,7 +925,10 @@ export class ModelProviderModule implements ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   async validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict> {
+    await this.#assertChoosesModels({ projectId: input.projectId, by });
+
     return this.#credentialProbe.probeStored({
       projectId: input.projectId,
       provider: input.provider,
@@ -937,11 +940,26 @@ export class ModelProviderModule implements ModelProviderApi {
     });
   }
 
+  /** For routes whose door checked the permission: a personal project's owner alone (ADR-272). */
+  #assertChoosesModels({
+    projectId,
+    by,
+  }: {
+    projectId: string;
+    by: ModelProviderCaller;
+  }): Promise<void> {
+    return this.#providerAuthorization.assertPassesOwnerOnlyRule({ type: "user", id: by.id }, [
+      { scopeType: "PROJECT", scopeId: projectId },
+    ]);
+  }
+
   /** Codex step 1: the project's one live device code, bound to its starter (ADR-002). */
-  startCodexDeviceSignIn(
+  async startCodexDeviceSignIn(
     input: Readonly<{ projectId: string }>,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCodexDeviceSignIn> {
+    await this.#assertChoosesModels({ projectId: input.projectId, by });
+
     return this.#codexSignIn.start({ projectId: input.projectId, userId: by.id });
   }
 
@@ -949,6 +967,7 @@ export class ModelProviderModule implements ModelProviderApi {
     input: ModelProviderCodexSignInCompletionInput,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCodexSignInCompletion> {
+    await this.#assertChoosesModels({ projectId: input.projectId, by });
     const poll = await this.#codexSignIn.poll({
       projectId: input.projectId,
       userId: by.id,

@@ -71,7 +71,9 @@ function ms(raw) {
 export const DATES = `const utc = (value) => new Date(String(value).replace(" ", "T") + "Z");
 function bucketLabel(value) {
   const daily = LW.dashboardContext.granularitySeconds >= 86400;
-  const parts = daily ? { month: "short", day: "numeric" } : { day: "numeric", hour: "numeric" };
+  const parts = daily
+    ? { month: "short", day: "numeric" }
+    : { month: "short", day: "numeric", hour: "numeric" };
   return LW.formatTime(value, parts);
 }
 // The bucket's start as an ISO instant, which a click hands Langy beside the label.
@@ -81,6 +83,12 @@ function bucketUnit() {
   const seconds = LW.dashboardContext.granularitySeconds;
   return seconds >= 604800 ? "week" : seconds >= 86400 ? "day" : "hour";
 }`;
+
+/**
+ * A right axis's width in px. Recharts starts a tick label 8 px past the axis, and "100.0%" at
+ * AXIS's 14 px takes up to ~53 px in system-ui's widest fallback: 60 leaves slack.
+ */
+export const RIGHT_AXIS_WIDTH = 60;
 
 export const CHART_STYLE = `const AXIS = { fontSize: 14, fill: dark ? C.faint : "#666666" };
 const TIP = { background: C.panel, border: "1px solid " + C.border, borderRadius: 8, fontSize: 12 };

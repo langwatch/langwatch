@@ -97,6 +97,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
       open.push(harness);
       const { commands, queue } = harness;
       const removal = TraceRemovalService.create({
+        authz: { authorizeContentPermission: async () => {} },
         removals,
         retention: { getRetentionDays: async () => 90 },
         users: { getProfiles: async () => [] },

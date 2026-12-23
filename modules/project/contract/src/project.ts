@@ -425,3 +425,9 @@ export interface ProjectRestRegenerateApiKeyInputSchema extends Named<
 > {}
 export const projectRestRegenerateApiKeyInputSchema: ProjectRestRegenerateApiKeyInputSchema =
   projectRestRegenerateApiKeyInputSchemaDefinition;
+
+/** What every page of a closed personal project says in place of the page (ADR-272). */
+export const PERSONAL_PROJECT_PRIVATE_TITLE = "This project is private";
+
+/** Who can see inside, for a reader who can not. */
+export const PERSONAL_PROJECT_PRIVATE_DESCRIPTION = "Only its owner can see what's inside.";

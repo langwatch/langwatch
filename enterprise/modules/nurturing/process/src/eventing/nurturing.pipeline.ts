@@ -772,7 +772,7 @@ async function tellOnlineEvaluationCapped({
   };
   deliverSignal: (signal: NurturingSignal) => Promise<void>;
 }): Promise<void> {
-  // The budget's own notice tells the organization; a second message would repeat it.
+  // This message is about the daily cap. A budget has its own crossing fact and webhook event.
   if (data.budget) return;
   const organizationId = await deps.projectOrganization(data.projectId);
   if (organizationId === null) return;

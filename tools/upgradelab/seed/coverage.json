@@ -42,6 +42,16 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
     },
+    "analytics:reprovision-lwql-conversations-origin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the view and its floored twin."
+    },
+    "analytics:reprovision-lwql-session-events-unjoined-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the coding_session_events__unjoined twin."
+    },
     "analytics:reprovision-lwql-batch-evaluation-nullable-results": {
       "status": "pending",
       "seed": "unplanned",

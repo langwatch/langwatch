@@ -59,7 +59,8 @@ describe("given Topic clustering picked", () => {
     expect(isTopicClusteringEvaluator({ type: "code", config: write.config })).toBe(false);
   });
 
-  it("opens a topic's traces over the window, quoting a topic with spaces", () => {
+  /** @scenario "Clicking a topic opens the traces filtered to it" */
+  it("opens a topic's traces run in the window, quoting a topic with spaces", () => {
     const href = topicTracesHrefOf({
       projectSlug: "web-app",
       monitorId: "mon_1",
@@ -70,18 +71,24 @@ describe("given Topic clustering picked", () => {
     });
     const params = new URLSearchParams(href.split("#all-traces?")[1]);
     expect(href.startsWith("/web-app/traces#all-traces?")).toBe(true);
-    expect(params.get("q")).toBe('(evaluator:mon_1 AND evaluatorLabel:"Say \\"hi\\"")');
+    expect(params.get("q")).toBe(
+      '(evaluator:mon_1 AND evaluatorLabel:"Say \\"hi\\"" AND evaluatorRunAt:>=10 AND evaluatorRunAt:<20)',
+    );
     expect(params.get("from")).toBe("5");
     expect(params.get("to")).toBe("20");
   });
 
-  it("reaches back the window days, else one period and a clock-change hour, else the longest window", () => {
+  it("reaches back the window and the periods a late catch-up follows it by, else the longest window", () => {
     const hour = 60 * 60 * 1000;
     const day = 24 * hour;
     const zone = "Europe/Amsterdam";
-    expect(batchSourceSpanMsOf({ cron: "0 0 * * *", timezone: zone })).toBe(day + hour);
-    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone })).toBe(7 * day + hour);
-    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone, windowDays: 3 })).toBe(3 * day);
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * *", timezone: zone })).toBe(8 * day + hour);
+    expect(batchSourceSpanMsOf({ cron: "0 16 * * *", timezone: zone })).toBe(8 * day + hour);
+    expect(batchSourceSpanMsOf({ cron: "0 * * * *", timezone: zone })).toBe(9 * hour);
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone })).toBe(56 * day + hour);
+    expect(batchSourceSpanMsOf({ cron: "0 16 * * *", timezone: zone, windowDays: 14 })).toBe(
+      21 * day + hour,
+    );
     expect(batchSourceSpanMsOf({ cron: "0 9 * * 1-5", timezone: zone })).toBe(90 * day);
     expect(batchSourceSpanMsOf(null)).toBe(90 * day);
   });

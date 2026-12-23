@@ -78,6 +78,9 @@ const codingRow = z.object({
   commits: count.optional().describe("Absent when the agent reports none"),
   pullRequests: count.optional(),
   topRepository: z.object({ name: z.string().min(1) }).optional(),
+  sessionsAtLeast: z
+    .boolean()
+    .describe("The week saw more sessions than it keeps, so the session count is a floor"),
   totalsAtLeast: z
     .boolean()
     .describe("The week held more metric series than it keeps, so each total is a floor"),
@@ -390,6 +393,7 @@ const floodedCoding = {
   commits: 23,
   pullRequests: 7,
   topRepository: { name: "quillmark/checkout-service" },
+  sessionsAtLeast: false,
   totalsAtLeast: false,
   url: app(),
 } as const;
@@ -487,6 +491,13 @@ export const digestWeekTemplate = defineTemplate({
           totalsAtLeast: true,
         },
       ],
+      folded: [],
+      steadyEvals: [],
+    },
+    "coding sessions past the session cap": {
+      ...common,
+      organizationName: "Northwind Labs",
+      rows: [{ ...floodedCoding, sessions: 200, sessionsAtLeast: true }],
       folded: [],
       steadyEvals: [],
     },

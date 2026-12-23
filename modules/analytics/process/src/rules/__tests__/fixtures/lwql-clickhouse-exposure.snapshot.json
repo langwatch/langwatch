@@ -279,6 +279,7 @@
     "TraceCount <- TraceId",
     "UserId <- UserId, OccurredAt, TraceId, UpdatedAt",
     "CustomerId <- CustomerId, OccurredAt, TraceId, UpdatedAt",
+    "Origin <- Origin, OccurredAt, TraceId, UpdatedAt",
     "Models <- Models",
     "Labels <- Labels",
     "HasError <- HasError"

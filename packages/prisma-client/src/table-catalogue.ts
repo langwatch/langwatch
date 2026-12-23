@@ -29,6 +29,7 @@ export const prismaTableCatalogue = {
   "OrganizationUser": "OrganizationUser",
   "SeatHold": "SeatHold",
   "SeatRequest": "SeatRequest",
+  "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
@@ -691,6 +692,13 @@ export const prismaModelFieldCatalogue = {
     "seatPendingSince",
     "createdAt",
     "updatedAt"
+  ],
+  "OverseerAccessRequest": [
+    "organizationId",
+    "requestedByUserId",
+    "reason",
+    "requestedAt",
+    "staffNotifiedAt"
   ],
   "OrganizationSeatLease": [
     "organizationId",
@@ -1415,7 +1423,12 @@ export const prismaModelFieldCatalogue = {
     "replayGranularitySeconds",
     "replayContext",
     "ownerUserId",
-    "findingKey"
+    "findingKey",
+    "actions",
+    "draft",
+    "audience",
+    "turnSource",
+    "turnSourceKey"
   ],
   "InsightReaderProjection": [
     "id",
@@ -1425,6 +1438,11 @@ export const prismaModelFieldCatalogue = {
     "seenAt",
     "archivedAt",
     "keptAt",
+    "postponedUntil",
+    "postponedAt",
+    "actedAt",
+    "actionKind",
+    "actionId",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -1444,6 +1462,7 @@ export const prismaModelFieldCatalogue = {
     "hour",
     "timezone",
     "maxInsights",
+    "instructions",
     "lastRunId",
     "lastRunAt",
     "lastRunOutcome",
@@ -1451,6 +1470,7 @@ export const prismaModelFieldCatalogue = {
     "lastRunFiled",
     "lastRunRenewed",
     "lastRunConversationId",
+    "conversationId",
     "consecutiveSkips",
     "skipStreakSlot",
     "createdAt",
@@ -1562,6 +1582,7 @@ export const prismaModelFieldCatalogue = {
     "active",
     "pausedReason",
     "pausedAt",
+    "savedById",
     "message",
     "deleted",
     "alertType",
@@ -1925,6 +1946,7 @@ export const prismaModelFieldCatalogue = {
     "MessageId",
     "Role",
     "Parts",
+    "UserId",
     "SourceEventId",
     "OccurredAt",
     "AcceptedAt",
@@ -4270,6 +4292,7 @@ export const prismaRelationCatalogue = {
   },
   "SeatHold": {},
   "SeatRequest": {},
+  "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
   "OrganizationAccessNotice": {},
   "Team": {

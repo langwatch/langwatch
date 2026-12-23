@@ -346,6 +346,7 @@ export interface ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict>;
   /** Starts the project's one live device sign-in, bound to `by` (ADR-002). */
   startCodexDeviceSignIn(

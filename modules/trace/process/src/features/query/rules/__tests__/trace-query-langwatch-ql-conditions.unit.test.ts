@@ -51,6 +51,15 @@ describe("given a filter compiled into statement conditions", () => {
       ]);
     });
 
+    /** @scenario "An evaluator's results can be bounded by when they ran" */
+    it("writes a run-time bound over the view's run time in epoch milliseconds", () => {
+      expect(
+        conditionsOf("evaluator:judge AND evaluatorLabel:Billing AND evaluatorRunAt:>=1000"),
+      ).toEqual([
+        "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'judge' AND toUnixTimestamp64Milli(ScheduledAt) >= 1000 AND Label = 'Billing')",
+      ]);
+    });
+
     /** @scenario "A lone evaluator becomes a membership in its results" */
     it("writes a lone evaluator as a membership in its results", () => {
       expect(conditionsOf("evaluator:judge")).toEqual([

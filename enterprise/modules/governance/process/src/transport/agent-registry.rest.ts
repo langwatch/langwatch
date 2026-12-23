@@ -11,6 +11,7 @@ import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
 } from "@langwatch/api/rest";
+import { deriveKeyPrincipal } from "@langwatch/authz-contract";
 import {
   agentRegistryDetailResponseSchema,
   agentRegistryEntrySchema,
@@ -45,6 +46,7 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
   .withAddressing("literal", { v1Twin: true })
 
   .get("/api/governance/registry/agents", "listRegistryAgents")
+  .withCredential("organization", { key: true })
   .withQuery(agentRegistryListQuerySchema)
   .withPermission("governance:view")
   .withEntitlement("enterprise", { feature: "AGENT_REGISTRY" })
@@ -57,9 +59,10 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
       "Every agent LangWatch sees for the organisation: agents defined in its projects, agents a governance source listed (Databricks Genie, Copilot Studio, AWS Bedrock, Google Vertex AI, an ARD registry) and agents its traces name in `gen_ai.agent.name`. Ordered by last change, oldest first; pass `next_cursor` back as `cursor`. `updated_since` returns only entries changed at or after that instant. `posture` returns only `governed`, `shadow` or `dormant` entries.",
     responses: { ...canonicalBaseResponses, ...canonicalUnprocessableResponses },
   })
-  .handle(({ app, input, scope }) =>
+  .handle(({ app, input, scope, key }) =>
     app.listRegistryAgents({
       organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
       limit: input.limit,
       ...(input.cursor ? { cursor: input.cursor } : {}),
       ...(input.updated_since ? { updatedSince: input.updated_since } : {}),
@@ -69,6 +72,7 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
   )
 
   .get("/api/governance/registry/agents/:agentId", "getRegistryAgent")
+  .withCredential("organization", { key: true })
   .withParams(agentRegistryParamsSchema)
   .withPermission("governance:view")
   .withEntitlement("enterprise", { feature: "AGENT_REGISTRY" })
@@ -85,11 +89,16 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
       ...canonicalNotFoundResponses,
     },
   })
-  .handle(async ({ app, input, scope }) => ({
-    data: await app.getRegistryAgent({ organizationId: scope.id, id: input.agentId }),
+  .handle(async ({ app, input, scope, key }) => ({
+    data: await app.getRegistryAgent({
+      organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
+      id: input.agentId,
+    }),
   }))
 
   .get("/api/governance/registry/agents/:agentId/versions", "listRegistryAgentVersions")
+  .withCredential("organization", { key: true })
   .withParams(agentRegistryParamsSchema)
   .withQuery(agentRegistryEventsQuerySchema)
   .withPermission("governance:view")
@@ -107,9 +116,10 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
       ...canonicalNotFoundResponses,
     },
   })
-  .handle(({ app, input, scope }) =>
+  .handle(({ app, input, scope, key }) =>
     app.listRegistryAgentVersions({
       organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
       id: input.agentId,
       ...(input.cursor ? { cursor: input.cursor } : {}),
       limit: input.limit,
@@ -117,6 +127,7 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
   )
 
   .get("/api/governance/registry/events", "listRegistryEvents")
+  .withCredential("organization", { key: true })
   .withQuery(agentRegistryEventsQuerySchema)
   .withPermission("governance:view")
   .withEntitlement("enterprise", { feature: "AGENT_REGISTRY" })
@@ -129,9 +140,10 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
       "The organisation's registry events in order: `governance.agent.registered`, `.versioned`, `.tool_deprecated`, `.removed` and `.flagged_shadow`. Pass the last `sequence` read as `cursor`; the same events are pushed to webhook endpoints subscribed to `governance.agent.*`.",
     responses: { ...canonicalBaseResponses, ...canonicalUnprocessableResponses },
   })
-  .handle(({ app, input, scope }) =>
+  .handle(({ app, input, scope, key }) =>
     app.listRegistryEvents({
       organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
       limit: input.limit,
       ...(input.cursor ? { after: input.cursor } : {}),
     }),
@@ -152,6 +164,7 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
   .handle(() => registrySchemas)
 
   .get("/api/governance/registry/ard.json", "getRegistryArdManifest")
+  .withCredential("organization", { key: true })
   .withPermission("governance:view")
   .withEntitlement("enterprise", { feature: "AGENT_REGISTRY" })
   .withOutput(ardManifestSchema)
@@ -163,11 +176,14 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
       "The organisation's active agents, the 1,000 changed most recently, as an Agentic Resource Discovery (ARD v0.91) manifest. Each entry has a `urn:air:<host>:<organization id>:agent:<id>` identifier, type `application/agent-card+json` and the registry entry inline as `data`.",
     responses: { ...canonicalBaseResponses },
   })
-  .handle(({ app, scope }) => app.getRegistryArdManifest({ organizationId: scope.id }))
+  .handle(({ app, scope, key }) =>
+    app.getRegistryArdManifest({ organizationId: scope.id, reader: deriveKeyPrincipal(key) }),
+  )
 
   .post("/api/governance/registry/ard/search", "searchRegistryArd")
   .keepsRecords()
   .withoutAudit("a read over the registry sent as a POST, as ARD defines search")
+  .withCredential("organization", { key: true })
   .withInput(ardSearchRequestSchema)
   .withPermission("governance:view")
   .withEntitlement("enterprise", { feature: "AGENT_REGISTRY" })
@@ -180,8 +196,12 @@ export const agentRegistryRest = defineRestRouter(GovernanceRestApi)
       "ARD `POST /search`: `query.text` is matched against names, capabilities, descriptions, instructions and tools; `query.filter` keys are term paths (`tags`, `capabilities`, `data.source`, `data.shadow`), values within a key are OR-ed and keys AND-ed. Results carry a 0 to 100 relevance `score`. Searches the 1,000 active agents changed most recently. Federation is not performed.",
     responses: { ...canonicalBaseResponses, ...canonicalUnprocessableResponses },
   })
-  .handle(({ app, input, scope }) =>
-    app.searchRegistryArd({ organizationId: scope.id, request: input }),
+  .handle(({ app, input, scope, key }) =>
+    app.searchRegistryArd({
+      organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
+      request: input,
+    }),
   )
 
   .get("/api/governance/registry/settings", "getRegistrySettings")

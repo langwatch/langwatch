@@ -9,8 +9,9 @@ import {
   ROLE_DEFINED_EVENT_TYPE,
   ROLE_DELETED_EVENT_TYPE,
   ROLE_PERMISSIONS_CHANGED_EVENT_TYPE,
+  STORED_PRINCIPAL_KIND,
 } from "@langwatch/authz-contract";
-import type { TriggerContext } from "@langwatch/eventing";
+import type { PriorEventsRead, TriggerContext } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 
@@ -18,9 +19,17 @@ import {
   type AuthzAuditTrailRepository,
   type AuthzAuditRow,
 } from "../repositories/authz-audit-trail.repository.ts";
-import type { AuthzLedgerReadRepository } from "../repositories/authz-ledger-read.repository.ts";
+import type {
+  AuthzLedgerReadRepository,
+  LedgerStoredRole,
+} from "../repositories/authz-ledger-read.repository.ts";
 import { SYSTEM_API_KEY_ROLE_KIND } from "../repositories/eventing/eventing.authz-read.mapper.ts";
-import type { AuthzGrantsEvent } from "./authz-grant.events.ts";
+import { carriesViewerRight, extractCustomRoleId } from "../rules/viewer-right.rules.ts";
+import type {
+  AuthzGrantsEvent,
+  RoleDefinedEvent,
+  RolePermissionsChangedEvent,
+} from "./authz-grant.events.ts";
 
 const AUTHZ_AUDIT_ACTION_PREFIX = "authz.grants." as const;
 const AUTHZ_AUDIT_VERBS = [
@@ -163,11 +172,20 @@ function metadata(event: AuthzGrantsEvent): Record<string, unknown> {
 }
 
 type BraidReads = Pick<AuthzLedgerReadRepository, "findBraids">;
+/** What a row about the right to look inside personal projects reads back (ADR-272). */
+export type ViewerRightReads = Pick<
+  AuthzLedgerReadRepository,
+  "findStoredGrant" | "findStoredRoles" | "findApiKeyName"
+>;
 
 interface EventingAuthzAuditAdapterOptions {
   store: AuthzAuditTrailRepository;
   /** ADR-201 §2: a revoked braid's projects and condition, read from authz's own projection. */
   braids?: BraidReads;
+  /** Absent, no event is told apart as giving or taking that right. */
+  viewerRights?: ViewerRightReads;
+  /** This pipeline's own log, asked at delivery: it is handed over after the pipeline is built. */
+  findEventsRead?: () => PriorEventsRead | undefined;
 }
 
 /**
@@ -227,17 +245,170 @@ function braidRow({
   };
 }
 
+const SERVICE_KEY_ACTOR_PREFIX = "apikey:";
+
+/** A person's organization-wide grant moving off one custom role and onto another, or none. */
+type RoleMove = Readonly<{ userId: string; from?: string | undefined; to?: string | undefined }>;
+
+/** Null for an event that moves no such grant: nothing else confers the right. */
+async function findRoleMove({
+  event,
+  reads,
+}: {
+  event: AuthzGrantsEvent;
+  reads: ViewerRightReads;
+}): Promise<RoleMove | null> {
+  if (event.type === GRANT_ATTACHED_EVENT_TYPE) {
+    const { principal, scope, roleKey } = event.data;
+    if (principal.type !== "user" || !principal.id || scope.type !== "ORGANIZATION") return null;
+    return { userId: principal.id, to: extractCustomRoleId(roleKey) };
+  }
+  if (event.type !== GRANT_ROLE_CHANGED_EVENT_TYPE && event.type !== GRANT_REVOKED_EVENT_TYPE) {
+    return null;
+  }
+  const grant = await reads.findStoredGrant({
+    organizationId: event.tenantId,
+    grantId: event.data.grantId,
+  });
+  if (!grant?.principalId || grant.principalType !== STORED_PRINCIPAL_KIND.user) return null;
+  if (grant.scopeType !== "ORGANIZATION") return null;
+  const { from, to } =
+    event.type === GRANT_ROLE_CHANGED_EVENT_TYPE ? event.data : { from: grant.roleKey, to: null };
+  return {
+    userId: grant.principalId,
+    from: extractCustomRoleId(from),
+    to: extractCustomRoleId(to),
+  };
+}
+
+/** Who moved it when no person did: the key by name, the directory sync, or the system actor. */
+async function actingWithoutPerson({
+  event,
+  reads,
+}: {
+  event: AuthzGrantsEvent;
+  reads: ViewerRightReads;
+}): Promise<{ userId: string | null; named: Record<string, unknown> }> {
+  const actorId = guardFields(event).actor?.id ?? null;
+  if (!actorId?.startsWith(SERVICE_KEY_ACTOR_PREFIX)) {
+    const by = actorId === SYSTEM_ACTORS.scim ? "directory sync" : (actorId ?? "system");
+    return { userId: null, named: { by } };
+  }
+  const apiKeyId = actorId.slice(SERVICE_KEY_ACTOR_PREFIX.length);
+  const apiKeyName = await reads.findApiKeyName({ organizationId: event.tenantId, apiKeyId });
+  return { userId: actorId, named: { by: "API key", apiKeyId, apiKeyName } };
+}
+
+function isRoleContentEvent(
+  event: unknown,
+): event is RoleDefinedEvent | RolePermissionsChangedEvent {
+  return (
+    typeof event === "object" &&
+    event !== null &&
+    "type" in event &&
+    (event.type === ROLE_DEFINED_EVENT_TYPE || event.type === ROLE_PERMISSIONS_CHANGED_EVENT_TYPE)
+  );
+}
+
+/** The role as its own events had it when this one happened; undefined where they do not say. */
+async function findRoleAt({
+  roleId,
+  event,
+  readEvents,
+}: {
+  roleId: string;
+  event: AuthzGrantsEvent;
+  readEvents: PriorEventsRead;
+}): Promise<LedgerStoredRole | undefined> {
+  const history = await readEvents({
+    tenantId: event.tenantId,
+    aggregateId: roleId,
+    accepts: isRoleContentEvent,
+  });
+  let role: LedgerStoredRole | undefined;
+  for (const past of history) {
+    if (past.occurredAt > event.occurredAt) continue;
+    const { permissions } = past.data;
+    if (past.type === ROLE_DEFINED_EVENT_TYPE) {
+      role = { id: roleId, name: past.data.name, permissions };
+    } else if (role) role = { ...role, permissions };
+  }
+  return role;
+}
+
+/** These roles as they were when the event happened, or as stored where their events do not say. */
+async function findRolesAt({
+  roleIds,
+  event,
+  reads,
+  readEvents,
+}: {
+  roleIds: readonly string[];
+  event: AuthzGrantsEvent;
+  reads: ViewerRightReads;
+  readEvents: PriorEventsRead | undefined;
+}): Promise<LedgerStoredRole[]> {
+  const stored = await reads.findStoredRoles({ organizationId: event.tenantId, roleIds });
+  if (!readEvents) return stored;
+  return Promise.all(
+    stored.map(async (role) => (await findRoleAt({ roleId: role.id, event, readEvents })) ?? role),
+  );
+}
+
+/**
+ * ADR-272: giving or taking the right to look inside personal projects writes a row of its own,
+ * beside the grant's. It reads the role as it was at the event, so an edit, a rename or a
+ * deletion that follows changes no row.
+ */
+async function findViewerRightRow({
+  row,
+  event,
+  reads,
+  readEvents,
+}: {
+  row: AuthzAuditRow;
+  event: AuthzGrantsEvent;
+  reads: ViewerRightReads;
+  readEvents: PriorEventsRead | undefined;
+}): Promise<AuthzAuditRow | null> {
+  const move = await findRoleMove({ event, reads });
+  const roleIds = [move?.from, move?.to].filter((id): id is string => Boolean(id));
+  if (!move || roleIds.length === 0) return null;
+  const roles = await findRolesAt({ roleIds, event, reads, readEvents });
+  const carrying = roles.filter(({ permissions }) => carriesViewerRight(permissions));
+  const given = carrying.find(({ id }) => id === move.to);
+  const taken = carrying.find(({ id }) => id === move.from);
+  const role = given ?? taken;
+  if (!role || (given && taken)) return null;
+  const { userId, named } = row.userId
+    ? { userId: row.userId, named: {} }
+    : await actingWithoutPerson({ event, reads });
+  return {
+    id: `${row.id}:right`,
+    createdAt: row.createdAt,
+    userId,
+    organizationId: row.organizationId,
+    action: `personal_project.${given ? "right_given" : "right_taken"}`,
+    targetKind: "user",
+    targetId: move.userId,
+    metadata: {
+      grantId: row.metadata.grantId,
+      roleId: role.id,
+      roleName: role.name,
+      ...(given && userId === move.userId ? { selfGiven: true } : {}),
+      ...named,
+    },
+  };
+}
+
 /** Class-backed Eventing subscriber; replay never invokes event subscribers. */
 export class EventingAuthzAuditAdapter {
   readonly events = AUTHZ_AUDIT_EVENT_TYPES;
 
-  private constructor(
-    private readonly store: AuthzAuditTrailRepository,
-    private readonly braids: BraidReads | undefined,
-  ) {}
+  private constructor(private readonly options: EventingAuthzAuditAdapterOptions) {}
 
   static create(options: EventingAuthzAuditAdapterOptions): EventingAuthzAuditAdapter {
-    return new EventingAuthzAuditAdapter(options.store, options.braids);
+    return new EventingAuthzAuditAdapter(options);
   }
 
   when(event: AuthzGrantsEvent): boolean {
@@ -246,8 +417,16 @@ export class EventingAuthzAuditAdapter {
 
   async handler(event: AuthzGrantsEvent, _context?: TriggerContext<unknown>): Promise<void> {
     if (!isAuditable(event)) return;
-    await this.store.insert(
-      await withBraidTerms({ row: toRow(event), event, braids: this.braids }),
-    );
+    const row = toRow(event);
+    const { store, braids, viewerRights, findEventsRead } = this.options;
+    await store.insert(await withBraidTerms({ row, event, braids }));
+    if (!viewerRights) return;
+    const viewerRight = await findViewerRightRow({
+      row,
+      event,
+      reads: viewerRights,
+      readEvents: findEventsRead?.(),
+    });
+    if (viewerRight) await store.insert(viewerRight);
   }
 }

@@ -48,6 +48,9 @@ export type SidebarTestShellProps = {
   pathname?: string;
   mode?: "product-switcher" | "icon-rail";
   isLoading?: boolean;
+  /** Extra release flags and a Cloud deployment, for a product only Cloud shows. */
+  flags?: Readonly<Record<string, { enabled: boolean; isLoading: boolean }>>;
+  isSaaS?: boolean;
 };
 
 export function SidebarTestShell({
@@ -55,6 +58,8 @@ export function SidebarTestShell({
   pathname = "/demo/traces",
   mode = "product-switcher",
   isLoading = false,
+  flags = {},
+  isSaaS = false,
 }: SidebarTestShellProps) {
   const [queryClient] = useState(() => createUiQueryClient({ onMutationError: () => void 0 }));
   return (
@@ -73,7 +78,9 @@ export function SidebarTestShell({
           flags: {
             release_ui_ai_gateway_menu_enabled: { enabled: true, isLoading: false },
             release_ui_ai_governance_enabled: { enabled: true, isLoading: false },
+            ...flags,
           },
+          deployment: { isSaaS },
           commandBar: { shortcut: "⌘K", open: () => void 0, trigger: null },
         }}
       >
