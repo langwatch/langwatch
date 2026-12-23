@@ -107,7 +107,9 @@ export function DefaultModelsSection({
     // A LangWatch hosted model needs no provider key of the org's own, only that it is offered:
     // Judge (preview) on Cloud with its flag on, Instant by the access answer.
     if (isLangWatchHostedModelId(model)) {
-      return !(isLangWatchJudgeModelId(model) ? isJudgePreviewOffered : isHostedOffered);
+      if (!isLangWatchJudgeModelId(model)) return !isHostedOffered;
+      // No badge until the flag, or the organisation it is asked of, has answered.
+      return !isJudgePreviewOffered && !isJudgeUndecided;
     }
     if (enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "")) return true;
     return (
@@ -128,12 +130,16 @@ export function DefaultModelsSection({
   // LangWatch Judge (preview) is a hosted model too: runs only on Cloud, with its flag on for the
   // organization, which is asked of the organization only as the server's gate asks it.
   const { isSaaS } = useUiDeployment();
-  const { enabled: isJudgeFlagOn } = useFeatureFlag(FrontendFlags.release_langwatch_judge_preview, {
-    projectId: NOT_TARGETED,
-    organizationId: hierarchy.organization?.id ?? NOT_TARGETED,
-    enabled: !!projectId && !!hierarchy.organization,
-  });
+  const { enabled: isJudgeFlagOn, isLoading: isJudgeFlagLoading } = useFeatureFlag(
+    FrontendFlags.release_langwatch_judge_preview,
+    {
+      projectId: NOT_TARGETED,
+      organizationId: hierarchy.organization?.id ?? NOT_TARGETED,
+      enabled: !!projectId && !!hierarchy.organization,
+    },
+  );
   const isJudgePreviewOffered = isSaaS && isJudgeFlagOn;
+  const isJudgeUndecided = isSaaS && (isJudgeFlagLoading || !hierarchy.organization);
 
   const utils = modelProviderApi.useUtils();
   const deleteMutation = modelProviderApi.modelProvider.deleteDefaultModelsConfig.useMutation();

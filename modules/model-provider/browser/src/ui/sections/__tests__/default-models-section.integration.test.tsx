@@ -25,10 +25,11 @@ const mockDelete = vi.fn();
 
 // The section asks the judge preview flag; off unless a case turns it on.
 const flagsOn = new Set<string>();
+let flagsLoading = false;
 vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: (flag: { name: string }) => ({
-    enabled: flagsOn.has(flag.name),
-    isLoading: false,
+    enabled: !flagsLoading && flagsOn.has(flag.name),
+    isLoading: flagsLoading,
   }),
 }));
 const JUDGE_PREVIEW_FLAG = "release_langwatch_judge_preview";
@@ -185,6 +186,7 @@ describe("given the Default Models table", () => {
     mockInvalidate.mockReset();
     mockDelete.mockReset();
     flagsOn.clear();
+    flagsLoading = false;
   });
   afterEach(() => cleanup());
 
@@ -262,6 +264,43 @@ describe("given the Default Models table", () => {
 
       expect(judgeCell()).toHaveTextContent("LangWatch Judge (preview)");
       expect(judgeCell()).not.toHaveTextContent("Update needed");
+    });
+
+    /** @scenario A saved LangWatch Judge (preview) shows no badge while its flag is still loading */
+    it("shows no badge until the judge preview flag has answered", () => {
+      mockGetDefaultModels.mockReturnValue(JUDGE_ROW);
+      flagsLoading = true;
+      renderSection({ enabledProviderKeys: new Set(["openai"]), isSaaS: true });
+
+      expect(judgeCell()).not.toHaveTextContent("Update needed");
+    });
+
+    /** @scenario A saved LangWatch Instant (preview) is marked Update needed where Instant is not offered */
+    it("marks a saved LangWatch Instant (preview) only where Instant is not offered", () => {
+      const instantRow = {
+        data: {
+          ...FAKE_PAYLOAD,
+          configs: [
+            {
+              ...FAKE_PAYLOAD.configs[0]!,
+              config: { DEFAULT: "langwatch/instant-preview" },
+            },
+          ],
+        },
+        isLoading: false,
+      };
+      const defaultCell = () => screen.getByTestId("config-row-cfg_acme_org-cell-default");
+      mockGetDefaultModels.mockReturnValue(instantRow);
+      renderSection({ enabledProviderKeys: new Set(["openai"]) });
+      expect(defaultCell()).not.toHaveTextContent("Update needed");
+      cleanup();
+
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer: "contact_us" },
+        isLoading: false,
+      });
+      renderSection({ enabledProviderKeys: new Set(["openai"]) });
+      expect(defaultCell()).toHaveTextContent("Update needed");
     });
 
     /** @scenario A saved LangWatch Judge (preview) is marked Update needed where its runs are refused */

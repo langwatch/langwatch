@@ -128,6 +128,19 @@ Feature: Judge column in Default models
     Then the Judge cell carries the "Update needed" badge
 
   @integration
+  Scenario: A saved LangWatch Judge (preview) shows no badge while its flag is still loading
+    Given a Default models config stores langwatch/judge-preview for Judge
+    When I open Settings, Model providers and the flag answer has not arrived
+    Then the Judge cell shows no "Update needed" badge until it has
+
+  @integration
+  Scenario: A saved LangWatch Instant (preview) is marked Update needed where Instant is not offered
+    Given a Default models config stores langwatch/instant-preview under another column
+    And LangWatch Instant (preview) is not offered to my organization
+    When I open Settings, Model providers
+    Then that cell carries the "Update needed" badge, and without that offer's loss it does not
+
+  @integration
   Scenario: The Default models section renders before the organisation graph has loaded
     Given the organisation graph has not loaded
     When I open Settings, Model providers
