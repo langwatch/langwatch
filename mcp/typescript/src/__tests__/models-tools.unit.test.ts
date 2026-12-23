@@ -134,6 +134,49 @@ describe("LangWatch models MCP tools", () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
+    /** @scenario "platform_list_models shows every price tier with where it applies and when it starts" */
+    it("shows each tier's input price, token boundary and charge date", async () => {
+      mockFetch.mockResolvedValueOnce(
+        json({
+          object: "list",
+          data: [
+            {
+              id: "langwatch/evals-preview",
+              object: "model",
+              pricing: {
+                is_average: false,
+                input_per_1m_tokens_usd: 0.1,
+                output_per_1m_tokens_usd: 0,
+                tiers: [
+                  { input_per_1m_tokens_usd: 0.1, below_input_tokens: 8000 },
+                  { input_per_1m_tokens_usd: 0.3, charged_from: "2027-01-01" },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+
+      const result = await handleListLangWatchModels();
+
+      expect(result).toContain("$0.1 per 1M input tokens below 8,000 input tokens");
+      expect(result).toContain(
+        "$0.3 per 1M input tokens from 8,000 input tokens, charged from 2027-01-01",
+      );
+      expect(result).toContain("output free");
+      expect(result).not.toContain("lowest tier");
+    });
+
+    /** @scenario "platform_list_models refuses a gateway answer with no model list" */
+    it("refuses a 200 answer without a data array, naming the gateway", async () => {
+      mockFetch.mockResolvedValueOnce(json({ object: "list" }));
+
+      await expect(handleListLangWatchModels()).rejects.toMatchObject({
+        code: "gateway_unexpected_response",
+        message: expect.stringContaining("https://gateway.langwatch.ai"),
+      });
+    });
+
     /** @scenario "platform_list_models reports a gateway refusal by its code" */
     it("throws the gateway's status and code on a refusal", async () => {
       mockFetch.mockResolvedValueOnce(

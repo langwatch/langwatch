@@ -13,7 +13,11 @@ export interface LangWatchModelPricing {
   input_per_1m_tokens_usd?: number;
   output_per_1m_tokens_usd?: number;
   per_1m_characters_usd?: number;
-  tiers?: { input_per_1m_tokens_usd?: number; below_input_tokens?: number }[];
+  tiers?: {
+    input_per_1m_tokens_usd?: number;
+    below_input_tokens?: number;
+    charged_from?: string;
+  }[];
 }
 
 export interface LangWatchModel {
@@ -88,7 +92,32 @@ export async function listLangWatchModels(): Promise<LangWatchModel[]> {
   });
   const body = await response.text();
   if (!response.ok) throw gatewayErrorOf({ status: response.status, body });
-  return (JSON.parse(body) as { data?: LangWatchModel[] }).data ?? [];
+  return modelsOf({ gateway, status: response.status, body });
+}
+
+/** A 200 without a model list is a wrong gateway URL, not a key that can call nothing. */
+function modelsOf({
+  gateway,
+  status,
+  body,
+}: {
+  gateway: string;
+  status: number;
+  body: string;
+}): LangWatchModel[] {
+  let data: unknown;
+  try {
+    data = (JSON.parse(body) as { data?: unknown }).data;
+  } catch {
+    data = undefined;
+  }
+  if (Array.isArray(data)) return data as LangWatchModel[];
+  throw new LangWatchApiError(
+    `${gateway}/v1/models answered without a list of models. Check that LANGWATCH_GATEWAY_URL points at your LangWatch gateway.`,
+    status,
+    body,
+    { code: "gateway_unexpected_response" },
+  );
 }
 
 /** The organization's credits: balance, who pays, auto top-up and its monthly limit. */

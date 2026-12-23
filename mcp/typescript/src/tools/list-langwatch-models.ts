@@ -28,10 +28,29 @@ function priceOf(pricing: LangWatchModelPricing | undefined): string {
   if (pricing.per_1m_characters_usd !== undefined) {
     return `${usd(pricing.per_1m_characters_usd)} per 1M characters${average}`;
   }
-  const tiered = (pricing.tiers?.length ?? 0) > 1 ? " (lowest tier)" : "";
   const output = pricing.output_per_1m_tokens_usd ?? 0;
   const outputText = output === 0 ? "output free" : `${usd(output)} per 1M output tokens`;
-  return `${usd(pricing.input_per_1m_tokens_usd ?? 0)} per 1M input tokens${tiered}, ${outputText}${average}`;
+  const tiers = pricing.tiers ?? [];
+  if (tiers.length > 1) return `${tiersOf(tiers).join("; ")}; ${outputText}${average}`;
+  return `${usd(pricing.input_per_1m_tokens_usd ?? 0)} per 1M input tokens, ${outputText}${average}`;
+}
+
+const tokens = (count: number): string => `${count.toLocaleString("en-US")} input tokens`;
+
+/** Each tier as its price, the input tokens it covers, and the date it is charged from. */
+function tiersOf(tiers: NonNullable<LangWatchModelPricing["tiers"]>): string[] {
+  return tiers.map((tier, index) => {
+    const previous = tiers[index - 1]?.below_input_tokens;
+    const range = [
+      previous === undefined ? undefined : `from ${tokens(previous)}`,
+      tier.below_input_tokens === undefined
+        ? undefined
+        : `below ${tokens(tier.below_input_tokens)}`,
+    ].filter(Boolean);
+    const from = tier.charged_from ? `, charged from ${tier.charged_from}` : "";
+    const where = range.length > 0 ? ` ${range.join(" and ")}` : "";
+    return `${usd(tier.input_per_1m_tokens_usd ?? 0)} per 1M input tokens${where}${from}`;
+  });
 }
 
 const jobOf = (model: LangWatchModel): string =>

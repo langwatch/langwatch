@@ -25,6 +25,16 @@ Feature: MCP tools for LangWatch models and credits
     Then no request is sent
     And the response says to set LANGWATCH_GATEWAY_URL
 
+  Scenario: platform_list_models shows every price tier with where it applies and when it starts
+    Given a LangWatch model priced in tiers by input tokens, one of them charged from a later date
+    When the agent calls platform_list_models
+    Then each tier shows its input price, its input token boundary and the date it is charged from
+
+  Scenario: platform_list_models refuses a gateway answer with no model list
+    Given the gateway answers 200 without a list of models
+    When the agent calls platform_list_models
+    Then the error has the code "gateway_unexpected_response" and names the gateway URL
+
   Scenario: platform_list_models reports a gateway refusal by its code
     Given the gateway refuses the key with 400 "project_required"
     When the agent calls platform_list_models
