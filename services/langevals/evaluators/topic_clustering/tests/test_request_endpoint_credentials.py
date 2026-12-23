@@ -270,3 +270,12 @@ def test_a_naming_endpoint_the_policy_refuses_is_answered_without_retrying(clien
     assert response.json()["detail"]["code"] == "model_provider_endpoint_refused"
     assert time.monotonic() - started < 10, "a refused endpoint is not retried"
     assert {r["path"] for r in recorder.requests} == {"/go/proxy/v1/embeddings"}
+
+
+# @scenario "A clustering endpoint whose name does not resolve is retried"
+def test_a_name_that_does_not_resolve_is_not_a_permanent_refusal():
+    from langevals_core.egress import EgressDestinationRefusedError
+    from langevals_topic_clustering.refusals import is_refusal
+
+    assert is_refusal(EgressDestinationRefusedError("private_address", "refused"))
+    assert not is_refusal(EgressDestinationRefusedError("unresolvable_host", "no such host"))

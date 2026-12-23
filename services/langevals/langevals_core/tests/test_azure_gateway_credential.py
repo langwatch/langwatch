@@ -161,6 +161,27 @@ def test_a_gateway_call_without_a_request_key_is_refused_and_sends_nothing(
     assert gateway.requests == []
 
 
+# @scenario "A gateway call takes no key named for another call"
+@pytest.mark.parametrize("name", ["AZURE_OPENAI_API_KEY", "AZURE_API_KEY"])
+def test_a_gateway_call_does_not_take_an_unprefixed_key_from_the_request(gateway, name):
+    env = {**gateway_env(gateway.url, None), name: "server-azure-dummy"}
+    with request_env(env):
+        with pytest.raises(RequestEndpointWithoutKeyError):
+            complete_sync()
+
+    assert gateway.requests == []
+
+
+# @scenario "A gateway call takes no key named for another call"
+def test_a_gateway_call_with_its_own_key_ignores_an_unprefixed_one(gateway):
+    env = {**gateway_env(gateway.url, REQUEST_KEY), "AZURE_OPENAI_API_KEY": "server-azure-dummy"}
+    with request_env(env):
+        complete_sync()
+
+    assert len(gateway.requests) == 1
+    assert_only_the_provider_key(gateway.requests[0])
+
+
 # @scenario "Gateway parameters passed as call arguments follow the same rule"
 def test_gateway_params_given_as_call_arguments_carry_their_own_key(gateway):
     response = litellm.completion(

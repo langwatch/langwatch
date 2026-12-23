@@ -817,6 +817,9 @@ def _patch_litellm_params(kwargs, is_async: bool = False) -> tuple[dict, Fence]:
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
+    # A request's gateway call takes only the key the request named for it.
+    if request_env.get("X_LITELLM_use_azure_gateway") and not request_env.get("X_LITELLM_api_key"):
+        kwargs.pop("api_key", None)
     refuse_request_endpoint_without_key(kwargs, request_env)
     # Before the azure rewrite below, which moves api_base into a client object.
     fence = egress_fence(kwargs, request_env)

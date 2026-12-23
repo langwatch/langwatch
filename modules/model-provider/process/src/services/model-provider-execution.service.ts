@@ -1,5 +1,6 @@
 import {
   apiKeyHeaderValue,
+  headersToSend,
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
@@ -282,9 +283,7 @@ export class ModelProviderExecutionService {
     }
 
     if (provider.extraHeaders.length > 0) {
-      parameters.extra_headers = JSON.stringify(
-        Object.fromEntries(provider.extraHeaders.map(({ key, value }) => [key, value])),
-      );
+      parameters.extra_headers = JSON.stringify(headersToSend(provider.extraHeaders));
     }
   }
 

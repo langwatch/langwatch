@@ -54,8 +54,14 @@ def is_auth_refusal(error: BaseException) -> bool:
 
 
 def is_endpoint_refusal(error: BaseException) -> bool:
-    """True when the outbound policy refused the model endpoint before anything was sent."""
-    return any(isinstance(cause, EgressDestinationRefusedError) for cause in causes(error))
+    """True when the outbound policy refused the model endpoint before anything was sent.
+
+    A name that did not resolve may resolve on the next attempt, so it is not one.
+    """
+    return any(
+        isinstance(cause, EgressDestinationRefusedError) and cause.code != "unresolvable_host"
+        for cause in causes(error)
+    )
 
 
 def is_refusal(error: BaseException) -> bool:

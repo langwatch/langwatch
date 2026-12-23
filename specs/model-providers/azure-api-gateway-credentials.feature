@@ -24,6 +24,14 @@ Feature: An Azure API gateway is called with the provider's own key
       And no request reaches the gateway
 
     @unit
+    Scenario: A gateway call takes no key named for another call
+      Given an Azure gateway call with no key of its own
+      And the request carries an unprefixed Azure key, as an embeddings model's settings add
+      When an evaluator calls the model
+      Then the call is refused for a missing credential
+      And no request reaches the gateway
+
+    @unit
     Scenario: Gateway parameters passed as call arguments follow the same rule
       Given gateway parameters given as call arguments rather than request settings
       When the model is called with and without a key
@@ -55,6 +63,13 @@ Feature: An Azure API gateway is called with the provider's own key
       And no naming request is sent
 
     @unit
+    Scenario: A clustering endpoint whose name does not resolve is retried
+      Given the instance blocks local calls
+      And a clustering naming model whose endpoint name does not resolve
+      When the call fails
+      Then the failure is retried like any other, not answered as a refused endpoint
+
+    @unit
     Scenario: Clustering through the engine proxy keeps working under a blocking policy
       Given the instance blocks local calls
       And the clustering request's calls go to the engine proxy the server names
@@ -76,6 +91,7 @@ Feature: An Azure API gateway is called with the provider's own key
       When the model call parameters are prepared, or the AI gateway's credential is built
       Then the key is the header's value
       And the header is still sent
+      And with several api-key headers saved, the last one is both the key and the one header sent
 
     @unit
     Scenario: A gateway URL saved on the provider is never paired with a deployment key
