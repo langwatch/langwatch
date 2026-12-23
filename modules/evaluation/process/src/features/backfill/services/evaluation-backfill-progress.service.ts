@@ -76,6 +76,9 @@ export class EvaluationBackfillProgressService {
     if (row.limitUsd === null) return true;
     const check = await this.budgetOf({ row, model });
     if (check.decision !== "stop") return true;
+    // The reading may be older than a raise, and this stop is final, so it is read again now.
+    const latest = await this.budgetOf({ row, model, isFresh: true });
+    if (latest.decision === "allow") return true;
     const { budget } = check.stop;
     return this.stop({
       key,
@@ -88,9 +91,11 @@ export class EvaluationBackfillProgressService {
   private async budgetOf({
     row,
     model,
+    isFresh,
   }: {
     row: BackfillRecord;
     model: string | undefined;
+    isFresh?: boolean;
   }): Promise<OnlineEvaluationBudgetCheck> {
     try {
       return await this.deps.budgets.checkOnlineEvaluationBudget({
@@ -98,6 +103,7 @@ export class EvaluationBackfillProgressService {
         onlineEvaluationId: row.monitorId,
         dailyCapUsd: null,
         model,
+        ...(isFresh ? { isFresh } : {}),
       });
     } catch (error) {
       logger.warn(

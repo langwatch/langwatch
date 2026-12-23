@@ -309,7 +309,10 @@ export class ModelProviderExecutionHandleService {
       ? input.metering.metered(handle, {
           projectId,
           model: model_,
-          modelProviderId: modelProvider.id,
+          // An empty id leaves the spend ledger to name the row execution picked.
+          modelProviderId: rowNamesModel({ row: modelProvider, model: model_ })
+            ? modelProvider.id
+            : "",
           featureKey,
           onlineEvaluation: input.onlineEvaluation,
         })

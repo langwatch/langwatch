@@ -46,8 +46,8 @@ class PostApiMonitorsResponse201:
         end_rule (None | PostApiMonitorsResponse201EndRuleType0 | Unset):
         schedule (None | PostApiMonitorsResponse201ScheduleType0 | Unset):
         daily_cap_usd (float | None | Unset):
-        capped_until (None | str | Unset): When the online evaluation runs again after reaching its daily cap: the next
-            UTC midnight. Capped while in the future.
+        capped_until (None | str | Unset): When the online evaluation runs again after its daily cap or a budget
+            stopped it: the next UTC midnight at the latest. Stopped while in the future.
         match_plan (None | PostApiMonitorsResponse201MatchPlanType0 | Unset): Which conditions run on the arriving trace
             and which need the conversation or the window.
     """

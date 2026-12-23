@@ -38,6 +38,7 @@ import {
 import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import {
   budgetStopSkipOf,
+  checkCallsNoModel,
   judgeModelOf,
   onlineEvaluationSpendReferenceOf,
   spendDayOf,
@@ -174,14 +175,15 @@ export class EvaluationExecutionOutcomeService {
     if (callFree.kind === "answered") {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }
-    const { model } = judgeModelOf(prepared.settings);
-    const isAfforded = (await this.deps.backfills?.affords({ data, model })) ?? true;
+    const judge = judgeModelOf(prepared.settings);
+    const isAfforded = (await this.deps.backfills?.affords({ data, model: judge.model })) ?? true;
     if (!isAfforded) {
       return this.dropBackfilled({ data, prepared });
     }
-    const budget = data.backfill
+    const asksNoBudget = !!data.backfill || checkCallsNoModel(prepared.evaluatorType);
+    const budget = asksNoBudget
       ? undefined
-      : await this.deps.budgets?.check({ data, monitor: prepared.monitor, model });
+      : await this.deps.budgets?.check({ data, monitor: prepared.monitor, ...judge });
     if (budget?.kind === "stopped") {
       return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });
     }

@@ -72,6 +72,7 @@ function gateway({ budgets = [] }: { budgets?: GatewayResolvedBudget[] } = {}) {
   const world = {
     now: NOON,
     readable: true,
+    providersReadable: true,
     budgets,
     spentUsd: {} as Record<string, number>,
     reads: [] as string[][],
@@ -89,8 +90,10 @@ function gateway({ budgets = [] }: { budgets?: GatewayResolvedBudget[] } = {}) {
       listSpendTenantIds: async () => ["project-1", "project-2"],
     },
     servingProviders: {
-      servingProviderId: async ({ model }) =>
-        model.startsWith("openai/") ? "mp-openai" : "mp-other",
+      servingProviderId: async ({ model }) => {
+        if (!world.providersReadable) throw new Error("the provider rows are down");
+        return model.startsWith("openai/") ? "mp-openai" : "mp-other";
+      },
     },
     spend: {
       findSpendForTargetsAcrossTenants: async (
@@ -111,12 +114,15 @@ function gateway({ budgets = [] }: { budgets?: GatewayResolvedBudget[] } = {}) {
     clock: () => Temporal.Instant.fromEpochMilliseconds(world.now),
     logger: { warn: ((_meta: unknown, text: string) => world.warnings.push(text)) as never },
   });
-  const check = (input: { id?: string; cap?: number | null; model?: string } = {}) =>
+  const check = (
+    input: { id?: string; cap?: number | null; model?: string; isFresh?: boolean } = {},
+  ) =>
     service.check({
       projectId: "project-1",
       onlineEvaluationId: input.id ?? "eval-1",
       dailyCapUsd: input.cap ?? null,
       model: input.model,
+      isFresh: input.isFresh,
     });
   return { world, check };
 }
@@ -226,6 +232,19 @@ describe("the budget check of an online evaluation", () => {
       expect(await readsPerTenSeconds(1)).toBe(1);
     });
 
+    /** @scenario A check can ask for a reading taken now */
+    it("reads at once when a fresh reading is asked for, and never answers from the last one", async () => {
+      const { world, check } = gateway();
+      await check({ cap: 1 });
+      world.spentUsd[DAY] = 1;
+
+      expect(await check({ cap: 1 })).toEqual({ decision: "allow" });
+      expect(await check({ cap: 1, isFresh: true })).toMatchObject({ decision: "stop" });
+
+      world.readable = false;
+      expect(await check({ cap: 1, isFresh: true })).toEqual({ decision: "unreadable" });
+    });
+
     /** @scenario Many evaluations in one project share one reading of the project's budgets */
     it("reads the project's budgets once for ten evaluations", async () => {
       const { world, check } = gateway({ budgets: [blocking()] });
@@ -248,6 +267,35 @@ describe("the budget check of an online evaluation", () => {
 
       expect(await check({ cap: 1 })).toMatchObject({ decision: "stop" });
       expect(world.warnings).toEqual([expect.stringContaining("the last reading decides")]);
+    });
+
+    /** @scenario A ledger that cannot be read is not asked before every call */
+    it("asks it once in ten seconds while it is down", async () => {
+      const { world, check } = gateway();
+      world.spentUsd[DAY] = 0.1;
+      await check({ cap: 1 });
+      world.readable = false;
+      world.now += 60_000;
+      world.reads.length = 0;
+
+      for (let step = 0; step < 90; step += 1) {
+        expect(await check({ cap: 1 })).toEqual({ decision: "allow" });
+        world.now += 100;
+      }
+
+      expect(world.reads).toHaveLength(1);
+    });
+
+    /** @scenario A provider that cannot be looked up leaves the last reading deciding */
+    it("still stops on a one-provider budget when the provider cannot be looked up", async () => {
+      const { world, check } = gateway({ budgets: [blocking({ providerKey: "mp-openai" })] });
+      world.spentUsd["bdg-1"] = 10;
+      await check({ model: "openai/gpt-5-mini" });
+
+      world.providersReadable = false;
+      world.now += 60_000;
+
+      expect(await check({ model: "openai/gpt-5-mini" })).toMatchObject({ decision: "stop" });
     });
 
     /** @scenario An evaluation runs when the ledger was never readable */

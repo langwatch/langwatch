@@ -59,7 +59,7 @@ export class GatewaySpendCommandIngestService {
 
   private servingProviderId(input: { projectId: string; model: string }): Promise<string> {
     const { providerRows } = this.members;
-    return GatewayServingProviderService.create({ providerRows }).servingProviderId(input);
+    return GatewayServingProviderService.create({ providerRows }).servingProviderIdOfSpend(input);
   }
 
   async submitSpendCommands(

@@ -62,9 +62,11 @@ export function budgetHarness({
   failedRecords?: number;
   logger?: Logger;
 } = {}) {
-  const gateway = { answer };
+  /** `fresh` answers a check that reads the ledger now, when it differs from `answer`. */
+  const gateway: { answer: typeof answer; fresh?: OnlineEvaluationBudgetCheck } = { answer };
   const channel = MemoryProviderSpendChannel.create({
-    check: async () => {
+    check: async ({ isFresh }) => {
+      if (isFresh && gateway.fresh) return gateway.fresh;
       if (gateway.answer instanceof Error) throw gateway.answer;
       return gateway.answer;
     },

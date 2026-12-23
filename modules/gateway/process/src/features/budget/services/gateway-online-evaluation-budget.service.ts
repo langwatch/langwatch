@@ -73,7 +73,7 @@ export class GatewayOnlineEvaluationBudgetService {
     return { decision: "unreadable" };
   }
 
-  /** A fresh reading, else the last one; undefined when there was never one. */
+  /** A young reading, else the last one; undefined when there is none, or a fresh one was asked. */
   private async standingsOf({
     input,
     key,
@@ -84,9 +84,10 @@ export class GatewayOnlineEvaluationBudgetService {
     load: () => Promise<readonly BudgetStanding[]>;
   }): Promise<readonly BudgetStanding[] | undefined> {
     try {
-      return await this.#readings.read({ key, now: this.now().epochMilliseconds, load });
+      const now = this.now().epochMilliseconds;
+      return await this.#readings.read({ key, now, isFresh: input.isFresh, load });
     } catch (error) {
-      const [last] = this.#readings.findLast(key);
+      const [last] = input.isFresh ? [] : this.#readings.findLast(key);
       this.#logger.warn(
         { projectId: input.projectId, onlineEvaluationId: input.onlineEvaluationId, error },
         last

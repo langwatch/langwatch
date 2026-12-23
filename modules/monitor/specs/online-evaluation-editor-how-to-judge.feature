@@ -401,7 +401,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The daily cap says what happens when it is reached
     When the member points at the help next to the daily cap
     Then it says the evaluation stops for the rest of the UTC day
-    And that calls already running still finish and are charged, so a day can end over the cap
+    And that calls already running, and calls that start before the latest spend is read, still finish and are charged, so a day can end over the cap
+
+  @integration
+  Scenario: The daily cap says what it counts when the evaluator is a workflow
+    Given a saved online evaluation whose evaluator is a workflow
+    When the member points at the help next to the daily cap
+    Then it says only the workflow's LLM nodes count toward the cap
+    And that its evaluator nodes and nested workflows count toward budgets
 
   @integration
   Scenario: A daily cap that is not an amount is refused

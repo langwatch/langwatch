@@ -236,6 +236,12 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And the backfill stops and names the budget
 
   @unit
+  Scenario: A budget raised a moment ago does not stop a backfill
+    Given the last reading of a blocking budget says it is spent, and it was raised since
+    When a waiting trace reaches the judge
+    Then the budget is read again and the trace is judged
+
+  @unit
   Scenario: A budget that cannot be read does not stop a backfill
     Given the budget ledger does not answer
     When a waiting trace reaches the judge

@@ -39,6 +39,8 @@ export type OnlineEvaluationBudgetCheckInput = Readonly<{
   dailyCapUsd: number | null;
   /** The provider-prefixed model the judge calls, which budgets limited to one provider read. */
   model?: string | undefined;
+  /** Reads the ledger now; when it cannot be read the answer is `unreadable`, not the last one. */
+  isFresh?: boolean | undefined;
 }>;
 
 /** What stops an online evaluation: its own daily cap, or a blocking budget that is spent. */

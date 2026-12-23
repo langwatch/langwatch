@@ -203,6 +203,29 @@ describe("a backfilled trace at the judge", () => {
     });
   });
 
+  /** @scenario "A budget raised a moment ago does not stop a backfill" */
+  it("is judged when the budget was raised after its last reading", async () => {
+    const answers: OnlineEvaluationBudgetCheck[] = [
+      {
+        decision: "stop",
+        stop: { budget: { kind: "daily_cap" }, limitUsd: 1, spentUsd: 1, resumesAt: null },
+      },
+      { decision: "allow" },
+    ];
+    const { intent, judgeCalls, spend, read } = await executionOver({
+      budget: async () => answers.shift() ?? { decision: "allow" },
+    });
+
+    await intent.handle(backfilled());
+
+    expect(judgeCalls).toHaveBeenCalledTimes(1);
+    expect(spend.checked).toEqual([
+      expect.not.objectContaining({ isFresh: true }),
+      expect.objectContaining({ isFresh: true }),
+    ]);
+    expect(await read()).toMatchObject({ status: "running", judged: 1 });
+  });
+
   /** @scenario "A budget that cannot be read does not stop a backfill" */
   it.each([
     ["reads as unreadable", async () => ({ decision: "unreadable" }) as const],

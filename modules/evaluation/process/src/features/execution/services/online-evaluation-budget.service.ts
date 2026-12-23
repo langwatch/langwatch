@@ -15,9 +15,6 @@ import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.servi
 /** How many recorded stops one process remembers; a forgotten one is sent again and absorbed. */
 const STOPS_REMEMBERED = 5_000;
 
-/** As long as a budget reading is kept, so one from before the stop never ends its mark. */
-const RESUMED_AFTER_MS = 10_000;
-
 type BudgetedMonitor = Pick<
   MonitorWithEvaluator,
   "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil"
@@ -43,8 +40,6 @@ type OnlineEvaluationBudgetDeps = Readonly<{
  */
 export class OnlineEvaluationBudgetService {
   readonly #recorded = new Set<string>();
-  /** Since when each evaluation still marked stopped has been let through, by monitor. */
-  readonly #letThroughSince = new Map<string, number>();
 
   static create(deps: OnlineEvaluationBudgetDeps): OnlineEvaluationBudgetService {
     return new OnlineEvaluationBudgetService(
@@ -63,19 +58,27 @@ export class OnlineEvaluationBudgetService {
     data,
     monitor,
     model,
+    asksEveryBudget = true,
   }: {
     data: Pick<ExecuteEvaluationCommandData, "tenantId" | "isGuardrail">;
     monitor: BudgetedMonitor;
     /** The provider-prefixed model the judge calls, when its settings name one. */
     model?: string | undefined;
+    /** False when the judge's model is left out: such a check never ends a stop. */
+    asksEveryBudget?: boolean;
   }): Promise<OnlineEvaluationBudgetAnswer> {
     if (data.isGuardrail) return MAY_RUN;
     if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
-    const answer = await this.ask({ projectId: data.tenantId, monitor, model });
-    if (answer.decision === "allow") await this.endStop({ projectId: data.tenantId, monitor });
+    const projectId = data.tenantId;
+    let answer = await this.ask({ projectId, monitor, model });
+    const isMarked = (monitor.cappedUntil?.getTime() ?? 0) > nowEpochMs();
+    if (answer.decision === "allow" && isMarked && asksEveryBudget) {
+      // The reading may be older than the mark, so only one taken now ends it.
+      answer = await this.ask({ projectId, monitor, model, isFresh: true });
+      if (answer.decision === "allow") await this.endStop({ projectId, monitor });
+    }
     if (answer.decision !== "stop") return MAY_RUN;
-    this.#letThroughSince.delete(monitor.id);
-    await this.recordStop({ projectId: data.tenantId, monitor, stop: answer.stop });
+    await this.recordStop({ projectId, monitor, stop: answer.stop });
     return { kind: "stopped", stop: answer.stop };
   }
 
@@ -83,10 +86,12 @@ export class OnlineEvaluationBudgetService {
     projectId,
     monitor,
     model,
+    isFresh,
   }: {
     projectId: string;
     monitor: BudgetedMonitor;
     model: string | undefined;
+    isFresh?: boolean;
   }): Promise<OnlineEvaluationBudgetCheck> {
     try {
       return await this.deps.budgets.checkOnlineEvaluationBudget({
@@ -94,6 +99,7 @@ export class OnlineEvaluationBudgetService {
         onlineEvaluationId: monitor.id,
         dailyCapUsd: monitor.dailyCapUsd ?? null,
         model,
+        ...(isFresh ? { isFresh } : {}),
       });
     } catch (error) {
       this.logger.warn(
@@ -105,8 +111,9 @@ export class OnlineEvaluationBudgetService {
   }
 
   /**
-   * One fact per evaluation, UTC day, limit and revision: this process sends it once and the
-   * event's own key absorbs another's. Never throws: the run stays skipped either way.
+   * One fact per evaluation, UTC day, limit, revision and minute while the evaluation is not
+   * marked: a budget can stop it twice a day, and a late resume can clear a newer mark. The
+   * event's own key absorbs another process's. Never throws: the run stays skipped either way.
    */
   private async recordStop({
     projectId,
@@ -122,7 +129,11 @@ export class OnlineEvaluationBudgetService {
     const { budget, limitUsd } = stop;
     const monitorRevision = monitor.updatedAt.getTime();
     const budgetId = budget.kind === "budget" ? budget.id : "";
-    const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision].join(":");
+    // Each trace asks again, so a mark past today would outlast a budget raised sooner.
+    const resumesAt = Math.min(stop.resumesAt ?? endsAt, endsAt);
+    if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
+    const minute = Math.floor(now / 60_000);
+    const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");
     if (this.#recorded.has(key)) return;
     this.remember(key);
     this.logger.info(
@@ -138,8 +149,7 @@ export class OnlineEvaluationBudgetService {
         capUsd: limitUsd,
         monitorRevision,
         spentUsd: stop.spentUsd,
-        // Each trace asks again, so a mark past today would outlast a budget raised sooner.
-        resumesAt: Math.min(stop.resumesAt ?? endsAt, endsAt),
+        resumesAt,
         ...(budget.kind === "budget" ? { budget: { id: budget.id, name: budget.name } } : {}),
       });
     } catch (error) {
@@ -159,20 +169,11 @@ export class OnlineEvaluationBudgetService {
     projectId: string;
     monitor: BudgetedMonitor;
   }): Promise<void> {
-    const now = nowEpochMs();
     const cappedUntil = monitor.cappedUntil?.getTime() ?? 0;
-    if (cappedUntil <= now) {
-      this.#letThroughSince.delete(monitor.id);
-      return;
-    }
-    const since = this.#letThroughSince.get(monitor.id);
-    if (since === undefined) this.#letThroughSince.set(monitor.id, now);
-    if (since === undefined || now - since < RESUMED_AFTER_MS) return;
-    this.#letThroughSince.delete(monitor.id);
     const monitorRevision = monitor.updatedAt.getTime();
     try {
       await this.deps.lifecycle.onlineEvaluationResumed({
-        occurredAt: now,
+        occurredAt: nowEpochMs(),
         projectId,
         monitorId: monitor.id,
         monitorRevision,

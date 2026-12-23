@@ -301,6 +301,7 @@ describe("TopicWindowClusteringService", () => {
       );
 
       expect(calls.embeds[1]?.texts).toEqual(["Billing", "Shipping"]);
+      expect(calls.embeds[1]?.onlineEvaluation?.id).toBe(SCOPE.monitorId);
       expect(result).toMatchObject({
         kind: "clustered",
         mode: "stable",
