@@ -1074,6 +1074,10 @@ const presentations = {
     title: "This workflow has no saved version yet",
     describe: () => "Save a version of the workflow first, then try again.",
   },
+  workflow_version_taken: {
+    title: "That version number is already used",
+    describe: () => "Reload to see this workflow's latest version, then save again.",
+  },
   workflow_not_found: {
     title: "Workflow not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
@@ -2608,6 +2612,16 @@ const presentations = {
     describe: () =>
       "The migration cannot start for this organization right now — another pass appears to be working it. Wait a moment, then retry.",
   },
+  migration_waits_for_older_release: {
+    title: "Waiting for an older version to stop",
+    describe: (error) => {
+      const [, time] = /T(\d{2}:\d{2})/.exec(str(error, "until", "")) ?? [];
+      if (!time) {
+        return "A server or worker on an older version of LangWatch is still running. The migration starts by itself within about an hour after the last one stops. Finish the rollout if one is stuck.";
+      }
+      return `Servers from before this upgrade may still be running until ${time} UTC. The migration starts by itself within about an hour after that, or run it yourself then.`;
+    },
+  },
   migration_not_available_on_installation: {
     title: "This migration is not available here yet",
     describe: () =>
@@ -3302,6 +3316,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
+  },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",
     describe: () =>
@@ -3630,7 +3649,7 @@ const presentations = {
   },
   staff_access_rate_limited: {
     title: "Too many access requests",
-    describe: () => "An agent may make five access requests an hour.",
+    describe: () => "An agent may make fifteen access requests an hour.",
   },
   request_not_pending: {
     title: "This request was already decided",

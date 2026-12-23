@@ -60,6 +60,12 @@ export class WorkflowStudioDispatchService {
   ) {}
 
   async postEvent(input: WorkflowStudioDispatchInput): Promise<void> {
+    // Preparing can wait on a pending run key; a run stopped meanwhile never reaches the engine.
+    const isAborted = input.isAborted && notAbortedWhenUnreadable(input.isAborted);
+    if (isAborted && (await isAborted())) {
+      logger.info("Execution aborted before dispatch, not opening the stream");
+      return;
+    }
     let reader: ReadableStreamDefaultReader<Uint8Array>;
     try {
       await this.stripUnsupportedParams(input);
@@ -79,6 +85,7 @@ export class WorkflowStudioDispatchService {
     });
     const watched: WorkflowStudioDispatchInput = {
       ...input,
+      ...(isAborted ? { isAborted } : {}),
       onEvent(event) {
         meter?.observe(event);
         try {

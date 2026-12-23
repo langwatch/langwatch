@@ -139,9 +139,102 @@ describe("resultOf", () => {
     });
   });
 
+  describe("given traces judged without a verdict, a score or a label", () => {
+    /** @scenario Traces judged without a verdict are not read as skipped or waiting */
+    it("says there is no verdict or score, also when others were skipped", () => {
+      const result = resultOf({ metric: null, totals: totals({ runs: 3, skipped: 2 }) });
+
+      expect(result).toMatchObject({ headline: "No verdict or score", waiting: false });
+    });
+  });
+
   describe("given nothing judged", () => {
     it("waits for traces", () => {
       expect(resultOf({ metric: null, totals: totals() }).text).toBe("Waiting for traces");
+    });
+  });
+
+  describe("given runs that were all skipped as nothing to judge", () => {
+    it("says every conversation was skipped and why, instead of waiting for traces", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 12 }),
+        level: "thread",
+        skipReason: "Instant Evals skipped this evaluation: nothing_to_judge",
+      });
+
+      expect(result.text).toBe("All 12 conversations skipped: nothing to judge");
+      expect(result.waiting).toBe(false);
+    });
+  });
+
+  describe("given runs that were all skipped for a reason stored as a sentence", () => {
+    /** @scenario "A skip for a missing field names the field" */
+    it("names the field the traces miss", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 8 }),
+        skipReason: "This trace has no expected output, so the evaluator skipped it",
+      });
+
+      expect(result.text).toBe("All 8 traces skipped: no expected output");
+    });
+
+    /** @scenario "A skip for a spent cap or budget names the cap or the budget" */
+    it.each([
+      [
+        "Skipped: this online evaluation reached its daily cap. It evaluates again from 00:00 UTC, or sooner if the cap is raised.",
+        "All 3 traces skipped: this online evaluation reached its daily cap",
+      ],
+      [
+        'Skipped: the budget "Company AI" is spent. It evaluates again once the budget is raised or reset.',
+        'All 3 traces skipped: the budget "Company AI" is spent',
+      ],
+    ])("names what was spent for %s", (skipReason, text) => {
+      const result = resultOf({ metric: null, totals: totals({ skipped: 3 }), skipReason });
+
+      expect(result.text).toBe(text);
+    });
+
+    /** @scenario "A skip reason stored as a sentence reads as stored" */
+    it("reads any other sentence as stored, without its full stop", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 3 }),
+        skipReason: "The trace had no output to judge.",
+      });
+
+      expect(result.text).toBe("All 3 traces skipped: The trace had no output to judge");
+    });
+  });
+
+  describe("given runs that were all skipped for a code with no plain words", () => {
+    /** @scenario "A skip code the list does not know reads as skipped without a reason" */
+    it("says they were skipped without showing the code", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 3 }),
+        skipReason: "Instant Evals skipped this evaluation: some_new_code",
+      });
+
+      expect(result.text).toBe("All 3 traces skipped");
+    });
+
+    it("never reads an inherited object key as a reason", () => {
+      for (const code of ["constructor", "__proto__", "tostring"]) {
+        const result = resultOf({
+          metric: null,
+          totals: totals({ skipped: 3 }),
+          skipReason: `Instant Evals skipped this evaluation: ${code}`,
+        });
+        expect(result.text).toBe("All 3 traces skipped");
+      }
+    });
+
+    it("reads one skip without 'All'", () => {
+      expect(resultOf({ metric: null, totals: totals({ skipped: 1 }) }).text).toBe(
+        "1 trace skipped",
+      );
     });
   });
 });
@@ -171,7 +264,7 @@ describe("cappedWordsOf", () => {
         now: NOON,
         timeZone: AMSTERDAM,
       }),
-    ).toBe("Capped until tomorrow");
+    ).toBe("Stopped until tomorrow");
   });
 
   it("reads a cap ending later today by its time", () => {
@@ -184,7 +277,7 @@ describe("cappedWordsOf", () => {
         now: NOON,
         timeZone: AMSTERDAM,
       }),
-    ).toBe("Capped until 18:00");
+    ).toBe("Stopped until 18:00");
   });
 
   it("reads a cap further out by its date", () => {
@@ -197,7 +290,7 @@ describe("cappedWordsOf", () => {
         now: NOON,
         timeZone: AMSTERDAM,
       }),
-    ).toBe("Capped until 16 Dec");
+    ).toBe("Stopped until 16 Dec");
   });
 
   it("reads nothing for a cap that has passed", () => {
@@ -224,7 +317,7 @@ describe("cappedWordsOf on a day of 23 hours", () => {
         now: lateEvening,
         timeZone: "America/New_York",
       }),
-    ).toBe("Capped until 9 Mar");
+    ).toBe("Stopped until 9 Mar");
     expect(
       cappedWordsOf({
         cappedUntil: Date.parse("2026-03-09T00:00:00Z"),
@@ -232,7 +325,7 @@ describe("cappedWordsOf on a day of 23 hours", () => {
         now: lateEvening,
         timeZone: "America/New_York",
       }),
-    ).toBe("Capped until tomorrow");
+    ).toBe("Stopped until tomorrow");
   });
 });
 

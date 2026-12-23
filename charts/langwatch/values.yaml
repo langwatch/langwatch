@@ -1584,7 +1584,7 @@ langevals:
 # README. Sizing and measured memory: docs/self-hosting/configuration/sizing-and-scaling.mdx
 ## @section PII redaction model service
 piiRedactionModel:
-  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it.
+  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it. Strict redaction and the PII Detection evaluator and guardrail use it only with an Enterprise license.
   enabled: false
 
   # Like enabled, it forces release_pii_redaction_model_enabled: Strict
@@ -2179,7 +2179,7 @@ clickhouse:
   replicas: 1
   ## @param clickhouse.memory [string, default: 4Gi] Memory limit per ClickHouse pod. Image auto-tunes MAX_SERVER_MEMORY_USAGE (85%), per-query limits (20%), etc.
   memory: 4Gi
-  ## @param clickhouse.cpu [default: 2] CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc.
+  ## @param clickhouse.cpu [default: 2] CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc., and max_concurrent_queries (25 per core, at most 200; override with clickhouse.env.MAX_CONCURRENT_QUERIES), which also sizes the app and worker ClickHouse pools.
   cpu: 2
 
   ## @extra clickhouse.storage Hot storage configuration.

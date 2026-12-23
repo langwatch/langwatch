@@ -49,6 +49,10 @@ const piiRedactionSpendPricedEventDataSchemaDefinition = z.object({
   priceNanoUsd: z.number().int().nonnegative(),
   /** Our own estimated cost in integer nano-USD, for margin reports only. */
   costNanoUsd: z.number().int().nonnegative(),
+  /** The online evaluation a check was made for (ADR-275); trace redaction names none. */
+  onlineEvaluation: z
+    .object({ id: z.string().min(1), name: z.string(), backfillId: z.string().optional() })
+    .optional(),
 });
 export interface PiiRedactionSpendPricedEventDataSchema extends Named<
   typeof piiRedactionSpendPricedEventDataSchemaDefinition
