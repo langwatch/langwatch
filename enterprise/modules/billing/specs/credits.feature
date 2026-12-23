@@ -270,6 +270,32 @@ Feature: Prepaid credits are bought once and spent first
       But had Stripe already closed that later chargeback as won, it is stamped of no length and stops nothing
 
     @unit
+    Scenario: A won event sent again for a purchase disputed before disputes were kept apart is not announced again
+      Given a purchase stamped disputed and won before disputes were kept one by one, with no dispute kept on its own
+      When the won event of that dispute is sent again during the rollout
+      Then billing records the dispute as won at our clock now
+      And ops are not told again that the dispute was won
+
+    @unit
+    Scenario: The win of a dispute the previous release left open is announced
+      Given a purchase stamped disputed before disputes were kept one by one, still open, with no dispute kept on its own
+      When Stripe delivers that dispute's win
+      Then ops are told once that the dispute was won
+
+    @unit
+    Scenario: A win whose opening was never seen is announced once on a purchase whose disputes are kept apart
+      Given a purchase whose first dispute is kept on its own and was won
+      When Stripe delivers a second dispute's win before its opening
+      Then ops are told once that the dispute was won
+
+    @unit
+    Scenario: A chargeback the previous release dropped is announced once when a won event is sent again
+      Given a purchase stamped disputed and won before disputes were kept one by one, with no dispute kept on its own
+      And Stripe holds a later chargeback on its payment that was never stamped and is still open
+      When the won event of the first dispute is sent again
+      Then ops are told once that the payment was disputed, and not again that a dispute was won
+
+    @unit
     Scenario: A win the previous release recorded during the rollout is read again from Stripe
       Given this release stamped a chargeback on a purchase
       And the previous release, still serving, recorded its win on the purchase alone

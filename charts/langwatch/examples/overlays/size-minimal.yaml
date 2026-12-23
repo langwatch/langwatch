@@ -87,9 +87,11 @@ redis:
   master:
     persistence:
       size: 1Gi
+    # The limit is the chart default: a 64MiB ceiling filled in minutes under
+    # online evaluations. The request stays small, so it costs nothing idle.
     resources:
       requests: { cpu: 25m, memory: 32Mi }
-      limits: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 100m, memory: 512Mi }
 
 prometheus:
   chartManaged: false
