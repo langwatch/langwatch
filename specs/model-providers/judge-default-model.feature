@@ -113,6 +113,13 @@ Feature: Judge column in Default models
     Then LangWatch Judge (preview) comes first, with what it is optimized for under its name
     And the LLMs follow
 
+  @integration
+  Scenario: A saved LangWatch Judge (preview) is not marked Update needed in the Default models table
+    Given a Default models config stores langwatch/judge-preview for Judge
+    And my organization has providers, none of them named langwatch
+    When I open Settings, Model providers
+    Then the Judge cell reads "LangWatch Judge (preview)" with no "Update needed" badge
+
   @unit
   Scenario: The Judge picker never lists LangWatch Judge (preview) where its flag is off
     Given the judge preview flag is off, as on every self-hosted install by default

@@ -18,10 +18,15 @@ const mockGetDefaultModels = vi.fn();
 const mockInvalidate = vi.fn();
 const mockDelete = vi.fn();
 
-// The drawer asks the judge router flag; off unless a case turns it on.
+// The section asks the judge preview flag; off unless a case turns it on.
+const flagsOn = new Set<string>();
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+  useFeatureFlag: (flag: { name: string }) => ({
+    enabled: flagsOn.has(flag.name),
+    isLoading: false,
+  }),
 }));
+const JUDGE_PREVIEW_FLAG = "release_langwatch_judge_preview";
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   modelProviderApi: {
@@ -122,7 +127,9 @@ function renderSection({
   customModels,
   host = new FakeModelProviderHost(),
   noProvidersConfigured = false,
+  enabledProviderKeys = null,
 }: {
+  enabledProviderKeys?: Set<string> | null;
   displayNames?: Record<string, string>;
   customModels?: ComponentProps<typeof DefaultModelsSection>["customModels"];
   host?: FakeModelProviderHost;
@@ -131,7 +138,7 @@ function renderSection({
   return renderWithModelProviderHost(
     <DefaultModelsSection
       filter={{ kind: "all" }}
-      enabledProviderKeys={null}
+      enabledProviderKeys={enabledProviderKeys}
       noProvidersConfigured={noProvidersConfigured}
       hierarchy={HIERARCHY}
       displayNames={displayNames}
@@ -150,6 +157,7 @@ describe("given the Default Models table", () => {
     });
     mockInvalidate.mockReset();
     mockDelete.mockReset();
+    flagsOn.clear();
   });
   afterEach(() => cleanup());
 
@@ -183,6 +191,55 @@ describe("given the Default Models table", () => {
       renderSection({ noProvidersConfigured: true });
 
       expect(screen.getByTestId("default-models-section")).toHaveStyle({ display: "none" });
+    });
+  });
+
+  describe("given a project with no model provider offered only LangWatch Judge (preview)", () => {
+    /** @scenario A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered */
+    it("shows the table where the judge preview flag is on and Instant is not offered", () => {
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [] },
+        isLoading: false,
+      });
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer: "contact_us" },
+        isLoading: false,
+      });
+      flagsOn.add(JUDGE_PREVIEW_FLAG);
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).not.toHaveStyle({ display: "none" });
+    });
+  });
+
+  describe("given a saved LangWatch Judge (preview) row", () => {
+    /** @scenario A saved LangWatch Judge (preview) is not marked Update needed in the Default models table */
+    it("shows no Update needed badge though no provider is named langwatch", () => {
+      mockGetDefaultModels.mockReturnValue({
+        data: {
+          ...FAKE_PAYLOAD,
+          configs: [
+            {
+              ...FAKE_PAYLOAD.configs[0]!,
+              config: { DEFAULT: "openai/gpt-5.5", JUDGE: "langwatch/judge-preview" },
+            },
+          ],
+        },
+        isLoading: false,
+      });
+      renderSection({ enabledProviderKeys: new Set(["openai"]) });
+
+      const cell = screen.getByTestId("config-row-cfg_acme_org-cell-judge");
+      expect(cell).toHaveTextContent("LangWatch Judge (preview)");
+      expect(cell).not.toHaveTextContent("Update needed");
+    });
+
+    it("still marks a model of a provider that is not enabled", () => {
+      renderSection({ enabledProviderKeys: new Set(["anthropic"]) });
+
+      expect(screen.getByTestId("config-row-cfg_acme_org-cell-default")).toHaveTextContent(
+        "Update needed",
+      );
     });
   });
 

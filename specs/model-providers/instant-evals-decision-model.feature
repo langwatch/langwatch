@@ -512,6 +512,13 @@ Feature: Instant Evals decision model column in Default models
     Then the Default models table is shown, so I can see and change what runs Instant Evals
     But where LangWatch Instant (preview) is not offered, the empty table stays hidden
 
+  @integration
+  Scenario: A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is not offered, but the judge preview flag is on for my organization
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change the Judge default
+
   @unit
   Scenario: A decision model is described in a line a picker can show whole
     When Gemini Decision 2 is listed in a picker
