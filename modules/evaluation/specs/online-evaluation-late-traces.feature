@@ -4,9 +4,10 @@ Feature: Online evaluations judge traces that arrive late
   So that a delayed upload, an offline client or a slow queue leaves no gap in my results
 
   A trace is judged when it arrives at most three days after it started. The
-  limit is one constant for every online evaluation, with no setting; the daily
-  cap bounds what an import can cost. A trace's age is measured when it arrives,
-  so time it spends in our queues never counts against it. The one-minute
+  limit is one constant for every online evaluation, with no setting. A daily
+  cap, where one is set, limits what an import can cost; without one every trace
+  within the three days is judged. A trace's age is measured when it arrives, so
+  time it spends in our queues never counts against it. The one-minute
   micro-batch reads the same three days before a queued trace's arrival.
 
   A trace event delivered more than a day after it was written starts nothing.
