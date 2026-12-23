@@ -14,8 +14,8 @@ export interface CategoryVisibility {
   /** Whether the viewer may read this category's content. */
   canSee: boolean;
   /**
-   * Audience label for `restrict` rules ("Admins" or "no one"), shown on
-   * placeholders and in-audience viewers. Null for plain capture.
+   * Audience label for `restrict` rules ("Admins" or "no one"; a `drop` rule reads "no one"),
+   * shown on placeholders and in-audience viewers. Null for plain capture.
    */
   restrictVisibleTo: string | null;
 }

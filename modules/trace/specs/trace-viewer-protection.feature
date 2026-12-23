@@ -711,6 +711,38 @@ Scenario: A failed group membership read hides group-restricted trace content
     And all custom metadata reads as one "[REDACTED]" entry, with no name and no count
     And a viewer who can see tool calls reads every field as captured
 
+  # The collector also writes custom metadata on the resource, as `langwatch.metadata.*`.
+  @unit
+  Scenario: Resource attributes follow the rules of a trace's attributes
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads the resource of a trace, of one of its spans, or of a shared trace
+    Then custom metadata on it, plain or as JSON, reads as one "[REDACTED] (visible to Admins)" entry with no name
+    And any other attribute not known to be safe reads the same placeholder
+    And its service, SDK, user, labels and API key id are still visible to "dave"
+    And a viewer who can see tool calls reads the resource as captured
+
+  @unit
+  Scenario: Each span's resource attributes follow the project that owns the span
+    Given a trace with spans from two projects, one of which hides tool calls from "dave"
+    When "dave" reads the trace's resources
+    Then custom metadata is hidden on that project's span and visible on the other's
+    And every resource attribute of a project whose protections did not resolve is hidden
+
+  @unit
+  Scenario: A log record's resource attributes follow the same rules
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a trace's log records, recent or older than the plan's window
+    Then custom metadata on a record's resource is hidden with its names
+    And its service is still visible to "dave"
+    And an attribute hidden from a viewer by a custom rule is hidden on the resource too
+    And a viewer who can see tool calls reads the resource as captured
+
+  @unit
+  Scenario: The placeholder of a dropped category names no audience
+    Given a privacy rule drops tool calls, and a trace stored before it still holds one
+    When any member reads the trace
+    Then the tool call reads "[REDACTED] (visible to no one)"
+
   @unit
   Scenario: Hidden tool calls in trace-level span events are redacted
     Given "dave" can see input and output but not tool calls, which are restricted to "Admins"

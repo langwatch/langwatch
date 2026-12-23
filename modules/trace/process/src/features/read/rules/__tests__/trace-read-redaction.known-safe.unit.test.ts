@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import {
+  gateTraceLogVisibility,
   mapSpansToDetailDtos,
   redactTraceLogContent,
   redactV2Content,
@@ -532,6 +533,63 @@ describe("given a coding agent's log records", () => {
   /** @scenario "A coding agent's own figures stay visible on its log records" */
   it("shows a viewer who can see tool calls every record as captured", () => {
     expect(read({ attributes: unproven, protections: insider })).toEqual(unproven);
+  });
+});
+
+describe("given a log record whose resource carries custom metadata", () => {
+  const captured = {
+    "service.name": "support",
+    [`langwatch.metadata.account ${SECRET}`]: "open",
+    "langwatch.metadata.order": JSON.stringify({ note: SECRET }),
+  };
+  const read = ({
+    protections,
+    visibilityCutoffMs = null,
+  }: {
+    protections: Protections;
+    visibilityCutoffMs?: number | null;
+  }) =>
+    gateTraceLogVisibility({
+      row: {
+        spanId: "span-1",
+        timeUnixMs: 1_000,
+        body: "",
+        attributes: {},
+        resourceAttributes: captured,
+        scopeName: "support",
+        scopeVersion: null,
+      },
+      protections,
+      visibilityCutoffMs,
+      derivedAttrPrefixes: {
+        input: "langwatch.gen_ai.input.",
+        output: "langwatch.gen_ai.output.",
+      },
+    }).resourceAttributes;
+
+  /** @scenario "A log record's resource attributes follow the same rules" */
+  it("hides the metadata with its names from a viewer who cannot see tool calls", () => {
+    const hidden = { "service.name": "support", "langwatch.metadata.[REDACTED]": P };
+
+    expect(read({ protections: outsider })).toEqual(hidden);
+    expect(read({ protections: outsider, visibilityCutoffMs: 2_000 })).toEqual(hidden);
+  });
+
+  /** @scenario "A log record's resource attributes follow the same rules" */
+  it("applies a custom attribute rule to the resource, whatever the record's age", () => {
+    const protections: Protections = {
+      ...insider,
+      hiddenAttributes: [{ pattern: "langwatch.metadata.order", visibleTo: "Admins" }],
+    };
+    const hidden = { ...captured, "langwatch.metadata.order": P };
+
+    expect(read({ protections })).toEqual(hidden);
+    expect(read({ protections, visibilityCutoffMs: 2_000 })).toEqual(hidden);
+  });
+
+  /** @scenario "A log record's resource attributes follow the same rules" */
+  it("shows a viewer who can see tool calls the resource as captured", () => {
+    expect(read({ protections: insider })).toEqual(captured);
   });
 });
 

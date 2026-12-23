@@ -174,6 +174,145 @@ describe("gateResources", () => {
   });
 });
 
+describe("given resources that carry custom metadata", () => {
+  const visible = { canSee: true, restrictVisibleTo: null };
+  const viewerWith = (canSeeToolCalls: boolean): Protections => ({
+    canSeeCapturedInput: true,
+    canSeeCapturedOutput: true,
+    hiddenAttributes: [],
+    contentCategories: {
+      input: visible,
+      output: visible,
+      system: visible,
+      tools: { canSee: canSeeToolCalls, restrictVisibleTo: "Admins" },
+    },
+  });
+  const limited = viewerWith(false);
+  const permitted = viewerWith(true);
+  const placeholder = "[REDACTED] (visible to Admins)";
+  const safe = {
+    "service.name": "support",
+    "telemetry.sdk.language": "python",
+    "langwatch.sdk.version": "1.0.0",
+    "langwatch.user_id": "ana",
+    "langwatch.labels": '["billing"]',
+  };
+  const captured = {
+    ...safe,
+    "langwatch.metadata.account 4471": "open",
+    "langwatch.metadata.order": JSON.stringify({ items: [{ note: "pay 4471" }] }),
+    "langwatch.expected_output": "refund 4471",
+  };
+  const shownToLimited = {
+    ...safe,
+    "langwatch.metadata.[REDACTED]": placeholder,
+    "langwatch.expected_output": placeholder,
+  };
+  const row = {
+    parentSpanId: "root",
+    startTimeMs: 0,
+    resourceAttributes: captured,
+    scopeName: null,
+    scopeVersion: null,
+  };
+  const rows = [
+    { ...row, spanId: "root", parentSpanId: null },
+    { ...row, spanId: "owner-span", ownerProjectId: OWNER },
+  ];
+  const read = ({ reader, owner }: { reader: Protections; owner?: Protections }) => {
+    const info = resourceInfoOf({
+      rows,
+      protections: reader,
+      ownerProtections: new Map(owner ? [[OWNER, owner]] : []),
+    });
+
+    return {
+      trace: info.resourceAttributes,
+      spans: info.spans.map((span) => span.resourceAttributes),
+    };
+  };
+
+  describe("when the viewer cannot see tool calls", () => {
+    /** @scenario "Resource attributes follow the rules of a trace's attributes" */
+    it("hides custom metadata with its names and keeps the known safe attributes", () => {
+      expect(read({ reader: limited, owner: limited })).toEqual({
+        trace: shownToLimited,
+        spans: [shownToLimited, shownToLimited],
+      });
+    });
+  });
+
+  describe("when the receiver stamped the API key's id beside custom metadata", () => {
+    const readKeyId = (id: string) =>
+      resourceInfoOf({
+        rows: [
+          {
+            ...row,
+            spanId: "root",
+            parentSpanId: null,
+            resourceAttributes: {
+              "langwatch.api_key.id": id,
+              "langwatch.metadata.account": "4471",
+            },
+          },
+        ],
+        protections: limited,
+        ownerProtections: new Map(),
+      }).resourceAttributes;
+
+    /** @scenario "Resource attributes follow the rules of a trace's attributes" */
+    it("keeps the id readable, hides the metadata, and hides a value that is no key id", () => {
+      const hiddenMetadata = { "langwatch.metadata.[REDACTED]": placeholder };
+
+      expect(readKeyId("V1StGXR8_Z5jdHi6B-myT")).toEqual({
+        "langwatch.api_key.id": "V1StGXR8_Z5jdHi6B-myT",
+        ...hiddenMetadata,
+      });
+      expect(readKeyId("refund 4471")).toEqual({
+        "langwatch.api_key.id": placeholder,
+        ...hiddenMetadata,
+      });
+    });
+  });
+
+  describe("when the viewer can see tool calls", () => {
+    /** @scenario "Resource attributes follow the rules of a trace's attributes" */
+    it("shows every attribute as captured", () => {
+      expect(read({ reader: permitted, owner: permitted })).toEqual({
+        trace: captured,
+        spans: [captured, captured],
+      });
+    });
+  });
+
+  describe("when only one of the two projects hides tool calls", () => {
+    /** @scenario "Each span's resource attributes follow the project that owns the span" */
+    it("reads each span under its own project's protections", () => {
+      expect(read({ reader: permitted, owner: limited }).spans).toEqual([captured, shownToLimited]);
+      expect(read({ reader: limited, owner: permitted }).spans).toEqual([shownToLimited, captured]);
+    });
+  });
+
+  describe("when the other project's protections were not resolved", () => {
+    /** @scenario "Each span's resource attributes follow the project that owns the span" */
+    it("hides every one of its attributes and metadata names, and keeps the reader's", () => {
+      const [own, other] = read({ reader: permitted }).spans;
+      const hidden = "[REDACTED] (visible to members of the owning project)";
+
+      expect(own).toEqual(captured);
+      expect(other).toEqual({
+        "service.name": hidden,
+        "telemetry.sdk.language": hidden,
+        "langwatch.sdk.version": hidden,
+        "langwatch.user_id": hidden,
+        "langwatch.labels": hidden,
+        "langwatch.metadata.[REDACTED]": hidden,
+        "langwatch.expected_output": hidden,
+      });
+    });
+  });
+});
+
 describe("resourceInfoOf", () => {
   const ingestKey = { "langwatch.api_key.id": "key_1", "service.name": "svc" };
   const row = {

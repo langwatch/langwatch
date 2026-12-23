@@ -65,6 +65,7 @@ import {
 } from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
+  type CategoryProtections,
   createAttributeRedactor,
   hiddenCategoryAudience,
   hiddenContentCategoryRules,
@@ -912,22 +913,44 @@ function hideToolContentForViewer({
     // A checked text proves nothing about the media beside it, so no ref stays with it.
     dropRedactedMediaRefs(carriers, { inputRedacted: true, outputRedacted: true });
     if (typeof carriers.error === "string" && carriers.error !== "") carriers.error = placeholder;
-    const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
-    if (carriers.params) carriers.params = redact(carriers.params);
+    if (carriers.params) {
+      carriers.params = createSpanAttributeRedactor({ protections, showsMessages: false })(
+        carriers.params,
+      );
+    }
     if (carriers.attributes) {
-      carriers.attributes = hideMetadataNames({
-        attributes: redact(carriers.attributes),
-        placeholder,
-      });
+      carriers.attributes = protectAttributes({ attributes: carriers.attributes, protections });
     }
   }
   dropToolMediaRefs(carriers);
 }
 
-/** The prefix ingest gives each metadata key a caller sent. */
-const METADATA_ATTRIBUTE_PREFIX = "metadata.";
+/**
+ * A trace's or a resource's attributes as this viewer may read them: the key rules, the known safe
+ * keys alone under a hidden tools category, and custom metadata then without its names.
+ */
+export function protectAttributes({
+  attributes,
+  protections,
+}: {
+  attributes: Record<string, string>;
+  protections: CategoryProtections & Pick<Protections, "hiddenAttributes">;
+}): Record<string, string> {
+  const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
+  const redacted = redact(attributes);
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return redacted;
 
-/** A trace's attributes with every custom metadata name behind one entry, as the REST read does. */
+  return hideMetadataNames({
+    attributes: redacted,
+    placeholder: redactedPlaceholder(tools.visibleTo),
+  });
+}
+
+/** The prefixes of a metadata key a caller sent: on a trace, and on the collector's resource. */
+const METADATA_ATTRIBUTE_PREFIXES: readonly string[] = ["metadata.", "langwatch.metadata."];
+
+/** Attributes with every custom metadata name behind one entry, as the REST read does. */
 function hideMetadataNames({
   attributes,
   placeholder,
@@ -936,11 +959,11 @@ function hideMetadataNames({
   placeholder: string;
 }): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(attributes).map(([key, value]) =>
-      key.startsWith(METADATA_ATTRIBUTE_PREFIX)
-        ? [`${METADATA_ATTRIBUTE_PREFIX}${HIDDEN_METADATA_KEY}`, placeholder]
-        : [key, value],
-    ),
+    Object.entries(attributes).map(([key, value]) => {
+      const prefix = METADATA_ATTRIBUTE_PREFIXES.find((candidate) => key.startsWith(candidate));
+
+      return prefix === undefined ? [key, value] : [`${prefix}${HIDDEN_METADATA_KEY}`, placeholder];
+    }),
   );
 }
 
@@ -1115,6 +1138,7 @@ type LogVisibility = Readonly<{
   capturedInputVisibleTo?: string | null;
   capturedOutputVisibleTo?: string | null;
   contentCategories?: Readonly<Partial<Record<ContentCategory, CategoryVisibility>>>;
+  hiddenAttributes?: { pattern: string; visibleTo: string }[];
 }>;
 
 /** Protections without a tools entry show tool calls, as the span reads' category rules do. */
@@ -1236,7 +1260,13 @@ export function redactTraceLogContent({
   protections: LogVisibility;
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {
-  const row = withLogToolContentHidden({ row: capturedRow, protections, derivedAttrPrefixes });
+  const row = {
+    ...withLogToolContentHidden({ row: capturedRow, protections, derivedAttrPrefixes }),
+    resourceAttributes: protectAttributes({
+      attributes: capturedRow.resourceAttributes,
+      protections,
+    }),
+  };
   const eventName = row.attributes[LOG_EVENT_NAME_ATTR] ?? "";
 
   const contentKeys = logContentKeys(eventName);
@@ -1388,7 +1418,7 @@ export function gateTraceLogVisibility({
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {
   const isBeforeCutoff = visibilityCutoffMs !== null && row.timeUnixMs < visibilityCutoffMs;
-  const { contentCategories } = protections;
+  const { contentCategories, hiddenAttributes } = protections;
   return redactTraceLogContent({
     row,
     protections: isBeforeCutoff
@@ -1396,6 +1426,7 @@ export function gateTraceLogVisibility({
           canSeeCapturedInput: false,
           canSeeCapturedOutput: false,
           ...(contentCategories ? { contentCategories } : {}),
+          ...(hiddenAttributes ? { hiddenAttributes } : {}),
         }
       : protections,
     derivedAttrPrefixes,

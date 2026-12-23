@@ -7,7 +7,7 @@ import {
   type ContentCategory,
   matchesAnyAttributePattern,
 } from "@langwatch/data-privacy-contract";
-import type { Protections } from "@langwatch/trace-contract";
+import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
 
 /** One pattern whose values are hidden, and who may still read them. */
 export interface HiddenAttributeRule {
@@ -140,8 +140,9 @@ export type CategoryProtections = Pick<
   | "canSeeCapturedOutput"
   | "capturedInputVisibleTo"
   | "capturedOutputVisibleTo"
-  | "contentCategories"
->;
+> & {
+  contentCategories?: Readonly<Partial<Record<ContentCategory, CategoryVisibility>>>;
+};
 
 /** Whether the viewer may read a category, and the audience label when a rule restricts it. */
 function categoryVisibility(
@@ -151,20 +152,20 @@ function categoryVisibility(
 
   return {
     input: {
-      canSee: categories?.input.canSee ?? protections.canSeeCapturedInput === true,
-      visibleTo: categories?.input.restrictVisibleTo ?? protections.capturedInputVisibleTo,
+      canSee: categories?.input?.canSee ?? protections.canSeeCapturedInput === true,
+      visibleTo: categories?.input?.restrictVisibleTo ?? protections.capturedInputVisibleTo,
     },
     output: {
-      canSee: categories?.output.canSee ?? protections.canSeeCapturedOutput === true,
-      visibleTo: categories?.output.restrictVisibleTo ?? protections.capturedOutputVisibleTo,
+      canSee: categories?.output?.canSee ?? protections.canSeeCapturedOutput === true,
+      visibleTo: categories?.output?.restrictVisibleTo ?? protections.capturedOutputVisibleTo,
     },
     system: {
-      canSee: categories?.system.canSee ?? true,
-      visibleTo: categories?.system.restrictVisibleTo,
+      canSee: categories?.system?.canSee ?? true,
+      visibleTo: categories?.system?.restrictVisibleTo,
     },
     tools: {
-      canSee: categories?.tools.canSee ?? true,
-      visibleTo: categories?.tools.restrictVisibleTo,
+      canSee: categories?.tools?.canSee ?? true,
+      visibleTo: categories?.tools?.restrictVisibleTo,
     },
   };
 }
@@ -276,6 +277,7 @@ const KNOWN_SAFE_KEYS: readonly string[] = [
   "langwatch.origin",
   "langwatch.origin.*",
   "langwatch.ingestion_source.*",
+  "langwatch.api_key.id",
   // Model, timing, status, tokens and cost
   "model",
   "ai.model.id",
@@ -439,6 +441,10 @@ const isStandardErrorName = (value: unknown): boolean => STANDARD_ERROR_NAMES.ha
 const isHttpStatusCode = (value: unknown): boolean =>
   (typeof value === "number" || typeof value === "string") && /^[1-5]\d{2}$/.test(String(value));
 
+/** The database's id for an API key: a nanoid. */
+const isApiKeyId = (value: unknown): boolean =>
+  typeof value === "string" && /^[\w-]{21}$/.test(value);
+
 /** The known safe keys whose value anyone can choose, each with the values that may be read. */
 const VALUE_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map([
   // OpenTelemetry records a failed HTTP call's status code as its error type.
@@ -446,6 +452,8 @@ const VALUE_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map([
   ["exception.type", isStandardErrorName],
   ["http.status_code", isHttpStatusCode],
   ["http.response.status_code", isHttpStatusCode],
+  // The receiver stamps it on the resource, but a collector caller can name its metadata this.
+  ["langwatch.api_key.id", isApiKeyId],
 ]);
 
 /** Whether an attribute stays readable while tool calls are hidden. */

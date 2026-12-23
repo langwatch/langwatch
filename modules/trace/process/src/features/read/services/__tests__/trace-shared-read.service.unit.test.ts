@@ -391,6 +391,36 @@ describe("TraceSharedReadService", () => {
       expect(resources.spans[0]?.resourceAttributes).toEqual({ "service.name": "svc" });
     });
 
+    /** @scenario "Resource attributes follow the rules of a trace's attributes" */
+    it("hides custom metadata on the resource from a viewer who cannot see tool calls", async () => {
+      const captured = { "service.name": "svc", "langwatch.metadata.account": "4471" };
+      const read = async (canSeeToolCalls: boolean) => {
+        const { service } = setup({
+          canSeeToolCalls,
+          resources: [
+            {
+              spanId: "s1",
+              parentSpanId: null,
+              startTimeMs: 0,
+              resourceAttributes: captured,
+              scopeName: "x",
+              scopeVersion: null,
+            },
+          ],
+        });
+        const { resources } = await service.getSharedTrace(ANONYMOUS);
+
+        return [resources.resourceAttributes, resources.spans[0]?.resourceAttributes];
+      };
+      const hidden = {
+        "service.name": "svc",
+        "langwatch.metadata.[REDACTED]": "[REDACTED] (visible to Admins)",
+      };
+
+      expect(await read(false)).toEqual([hidden, hidden]);
+      expect(await read(true)).toEqual([captured, captured]);
+    });
+
     it("shows spend only to a viewer who may see it in-app", async () => {
       const hidden = await setup({ canSeeCosts: false }).service.getSharedTrace(ANONYMOUS);
       const shown = await setup({ canSeeCosts: true }).service.getSharedTrace(ANONYMOUS);
