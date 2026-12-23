@@ -319,42 +319,75 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
  * Follows redirects by hand: fetch keeps custom headers such as X-Auth-Token on a cross-origin
  * hop, so the key goes only to the endpoint's own origin and is dropped everywhere else.
  */
-async function fetchKeepingKeyOnOrigin({
-  url,
-  method,
-  headers,
-  body,
-}: {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  body: string | undefined;
-}): Promise<Response> {
-  const origin = new URL(url).origin;
-  const { "X-Auth-Token": _key, ...withoutKey } = headers;
-  let hop = { url, method, body };
+async function fetchKeepingKeyOnOrigin(first: RequestHop): Promise<Response> {
+  const origin = new URL(first.url).origin;
+  let hop = first;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const target = new URL(hop.url).origin;
+    if (target !== origin && hop.body !== undefined) {
+      throw redirectError({
+        message: `The LangWatch API at ${origin} redirected a request with a body to ${target}; it was not sent.`,
+        code: "cross_origin_redirect_refused",
+      });
+    }
+    const { "X-Auth-Token": _key, ...withoutKey } = hop.headers;
     const response = await fetch(hop.url, {
       method: hop.method,
-      headers: new URL(hop.url).origin === origin ? headers : withoutKey,
+      headers: target === origin ? hop.headers : withoutKey,
       redirect: "manual",
       ...(hop.body !== undefined ? { body: hop.body } : {}),
     });
     const location = response.headers?.get("location");
     if (!REDIRECT_STATUSES.has(response.status) || !location) return response;
-    const toGet = response.status === 303 || (response.status <= 302 && hop.method === "POST");
-    hop = toGet
-      ? { url: new URL(location, hop.url).toString(), method: "GET", body: undefined }
-      : { ...hop, url: new URL(location, hop.url).toString() };
+    await response.body?.cancel();
+    hop = nextHop({ hop, status: response.status, location });
   }
-  throw new LangWatchApiError(
-    `The LangWatch API at ${origin} redirected more than ${MAX_REDIRECTS} times.`,
-    0,
-    "",
-    {
-      code: "too_many_redirects",
-    },
+  throw redirectError({
+    message: `The LangWatch API at ${origin} redirected more than ${MAX_REDIRECTS} times.`,
+    code: "too_many_redirects",
+  });
+}
+
+type RequestHop = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string | undefined;
+};
+
+const BODY_HEADERS = new Set(["content-type", "content-length", "content-encoding"]);
+
+const redirectError = ({ message, code }: { message: string; code: string }): LangWatchApiError =>
+  new LangWatchApiError(`${message}\nCode: ${code}`, 0, "", { code });
+
+/** The next hop as fetch makes it: HTTP only; 303, and 301/302 after a POST, become a GET. */
+function nextHop({
+  hop,
+  status,
+  location,
+}: {
+  hop: RequestHop;
+  status: number;
+  location: string;
+}): RequestHop {
+  let url: URL | undefined;
+  try {
+    url = new URL(location, hop.url);
+  } catch {
+    url = undefined;
+  }
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    throw redirectError({
+      message: `The LangWatch API redirected to ${location}, which is not an HTTP URL.`,
+      code: "invalid_redirect",
+    });
+  }
+  const toGet = status === 303 || (status <= 302 && hop.method === "POST");
+  if (!toGet) return { ...hop, url: url.toString() };
+  const headers = Object.fromEntries(
+    Object.entries(hop.headers).filter(([name]) => !BODY_HEADERS.has(name.toLowerCase())),
   );
+  return { url: url.toString(), method: "GET", headers, body: undefined };
 }
 
 /**
