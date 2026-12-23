@@ -104,15 +104,15 @@ function touchesCutEdge({
 
 /** Every check-digit-valid national ID in `text`, in UTF-16 offsets, however its JSON is read. */
 function findNationalIds({ text, wanted }: { text: string; wanted: readonly string[] }): FoundId[] {
-  const byStart = new Map<number, FoundId>();
+  const ids: FoundId[] = [];
   for (const reading of allReadings(text)) {
     for (const found of findInView({ text: reading.view, wanted })) {
       const { start, end } = sourceRange(reading, found);
       const isEscaped = text.slice(start, end) !== found.raw;
-      byStart.set(start, { ...found, start, end, isEscaped });
+      ids.push({ ...found, start, end, isEscaped });
     }
   }
-  return mergeRanges([...byStart.values()]);
+  return mergeRanges(ids);
 }
 
 /**
@@ -206,9 +206,9 @@ export function withNationalIdFindings({
 type MaskedAnswer = { kind: "masked"; text: string } | { kind: "withheld" };
 
 /**
- * The anonymized text with the added numbers masked: rebuilt at the merged offsets when the
- * model's text is its findings' mask, else each written number made only of added ones is masked,
- * and rebuilt from the original after all if one still shows; withheld when it cannot be rebuilt.
+ * The anonymized text with the added numbers masked: rebuilt at the merged offsets when it is the
+ * findings' mask, else each written run of added numbers is masked, rebuilding if one still shows.
+ * Withheld when it cannot be rebuilt, or when an added number is written with escapes.
  */
 function maskedAnswer({
   text,
@@ -228,13 +228,13 @@ function maskedAnswer({
   if (model.kind === "rebuilt" && model.masked === anonymized && all.kind === "rebuilt") {
     return { kind: "masked", text: all.masked };
   }
+  // Rebuilt from the findings, the text would show again whatever else the model hid in it.
+  if (missed.some(({ found }) => found.isEscaped)) return { kind: "withheld" };
   const entityOf = new Map(missed.map(({ found }) => [found.raw, found.entity]));
   const masked = withWrittenIdsMasked({ text: anonymized, entityOf }).replace(DIGIT_RUN, (run) =>
     maskedRun({ run, entityOf }),
   );
-  const stillShown = missed.some(
-    ({ found }) => found.isEscaped || stillShows({ text: masked, raw: found.raw }),
-  );
+  const stillShown = missed.some(({ found }) => stillShows({ text: masked, raw: found.raw }));
   if (!stillShown) return { kind: "masked", text: masked };
   return all.kind === "rebuilt" ? { kind: "masked", text: all.masked } : { kind: "withheld" };
 }

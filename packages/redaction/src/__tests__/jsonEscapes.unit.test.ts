@@ -525,6 +525,25 @@ describe("redaction of JSON text", () => {
       expect(JSON.parse(text)).toEqual({ content: `Payment credentials:\n[SECRET]${rest}` });
     });
 
+    /** @scenario "A phone number split over a tab or a line break is masked whole" */
+    it.each([
+      [String.raw`phone: +31\t6 1234 5678\nend`, "phone: [PHONE_NUMBER]\nend"],
+      [String.raw`phone: +31\n6 1234 5678\nend`, "phone: [PHONE_NUMBER]\nend"],
+      [String.raw`tel +1\t415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
+      [String.raw`tel +1\r\n415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
+      [String.raw`Rows: 415 555 1891\t415\t555\t9812`, "Rows: [PHONE_NUMBER]"],
+      [String.raw`Rows:\n6/(415) 555-1557-536-22-1234`, "Rows:\n6/[US_SSN]"],
+    ])("masks the country code and the rest with the number: %s", (content, masked) => {
+      const strict = {
+        pii: { level: "strict", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+
+      const { text } = redactStringNative({ text: `{"content":"${content}"}`, policy: strict });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
     /** @scenario "A value that decoding would hide is still redacted" */
     it("masks a whole number when the lines after it end the match early", () => {
       const sent = String.raw`{"c":"x\n2) 529.982.247-25/020 388 5932\n7 +31 6 3422019`;

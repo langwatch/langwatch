@@ -64,6 +64,37 @@ describe("Strict redaction of JSON text", () => {
     expect(received).toEqual([String.raw`a pattern \u003c in prose`]);
   });
 
+  /** @scenario "Strict redaction leaves the escapes in a labelled password" */
+  it.each([
+    String.raw`password: 536\u002022\u00201234`,
+    String.raw`secret: 536\u002022\u00201234`,
+    String.raw`password: abc\u0026defgh`,
+    String.raw`\npwd=a\u003cbcdefgh`,
+  ])("masks the whole value the service reads after the label: %s", async (content) => {
+    // The service's own password rule: a value ends at a space, a quote, an "&" or a bracket.
+    const mask = (text: string) =>
+      text.replace(
+        /((?:password|pwd|secret)\s*[=:]\s*(?:\\?")?)[^\s"',;&<>]{6,}(?=")/g,
+        "$1[PASSWORD]",
+      );
+    const { clear } = setup({ mask });
+
+    const cleared = await clear(`{"content":"from \\u003cAda\\u003e ${content}"}`);
+
+    expect(JSON.parse(cleared!).content).toMatch(
+      /^from <Ada> \n?(?:password: |secret: |pwd=)\[PASSWORD\]$/,
+    );
+  });
+
+  it("keeps an escaped space, dash or digit as sent", async () => {
+    const { clear, received } = setup({ mask: () => null });
+    const sent = String.raw`{"content":"call 020 555 0134\u002d5\u00206\u0037"}`;
+
+    await clear(sent);
+
+    expect(received).toEqual([sent]);
+  });
+
   /** @scenario "Text with nothing to redact is stored as sent" */
   it("changes nothing when the service finds nothing", async () => {
     const { clear } = setup({ mask: () => null });

@@ -332,6 +332,19 @@ describe("maskNationalIdsInText", () => {
     });
   });
 
+  /** @scenario "A value the model masks without reporting it is not shown again" */
+  it("withholds the masked text when an escaped ID stands beside such a value", () => {
+    const merged = withNationalIdFindings({
+      text: String.raw`{"content":"id 065217\/9341, Ana"}`,
+      entities: ["cz_sk_birth_number"],
+      findings: [],
+      anonymized: '{"content":"id 065217/9341, <PERSON>"}',
+    });
+
+    expect(merged.findings.map((finding) => finding.entity_type)).toEqual(["CZ_SK_BIRTH_NUMBER"]);
+    expect(merged.anonymized).toBeUndefined();
+  });
+
   it("masks a CPF that stands past the native engine's scan limit", () => {
     const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 

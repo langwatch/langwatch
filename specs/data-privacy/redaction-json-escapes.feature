@@ -70,6 +70,14 @@ Feature: Redacting values that follow an escape in JSON text
     Then the analysis service is sent no part of that number
 
   @unit
+  Scenario: A phone number split over a tab or a line break is masked whole
+    Given a project on the Strict level
+    When a trace is ingested whose text is JSON with "+31" or "+1", an escaped
+      tab or line break, and the rest of a phone number
+    Then the country code is redacted with the rest of the number
+    And so is a second number after a tab in the same row
+
+  @unit
   Scenario: Values in JSON nested inside a JSON string are redacted
     When a trace is ingested whose input holds tool arguments, themselves JSON
       written inside a JSON string, with values after escaped line breaks
@@ -134,6 +142,12 @@ Feature: Redacting values that follow an escape in JSON text
     Then an evaluator reports the national ID
     And it is masked when the privacy policy is unreadable
 
+  @unit
+  Scenario: A value the model masks without reporting it is not shown again
+    When the model's masked text hides a value it did not report, and a national
+      ID written with escapes is still readable in it
+    Then the evaluator reports the national ID and returns no masked text
+
   # Strict sends text to an analysis service that answers with masked text. The
   # service reads "\u003c" as letters too, so the text is sent with such
   # characters written plainly, which means the same to a JSON reader.
@@ -145,6 +159,14 @@ Feature: Redacting values that follow an escape in JSON text
     Given a project on the Strict level
     When a trace is ingested whose input is JSON text with a name after "\u003c"
     Then the analysis service receives the name after "<"
+
+  @unit
+  Scenario: Strict redaction leaves the escapes in a labelled password
+    Given a project on the Strict level
+    When a trace is ingested whose input is JSON text with a value after
+      "password:" or "secret:" that holds "\u0020", "\u0026" or "\u003c"
+    Then the analysis service reads the value whole and masks it
+    And escaped punctuation outside the value is still read as its character
 
   @unit
   Scenario: Text with nothing to redact is stored as sent

@@ -5,8 +5,14 @@
  */
 import { z } from "zod";
 
-/** A `\u0020` to `\u007e` escape, after any escaped backslashes. */
-const ESCAPED_PRINTABLE = /(?<!\\)((?:\\\\)*)\\u00([2-7][0-9a-fA-F])/g;
+/**
+ * An escaped `<`, `>`, `&`, `'`, `=` or backtick, after any escaped backslashes. No other one is
+ * read as its character: a space, digit or dash beside a number can hide it from the service.
+ */
+const ESCAPED_PUNCTUATION = /(?<!\\)((?:\\\\)*)\\u00(26|27|3[c-e]|60)/gi;
+/** A labelled password as the service reads it: to the first space, quote or line break. */
+const PASSWORD_VALUE =
+  /(?:password|passwd|pwd|passphrase|secret)(?:\s|\\[ntr])*[=:](?:\s|\\[ntr])*["']?(?:(?!\\[ntr])[^\s"',;&<>]){6,}/gi;
 /** A backslash that escapes nothing, right before a mask. */
 const SPLIT_ESCAPE = /(?<!\\)((?:\\\\)*)\\(?=\[[A-Z_]+\])/g;
 /** A quoted string of valid JSON. */
@@ -14,9 +20,6 @@ const QUOTED_STRING = /"[^"\\]*(?:\\[^][^"\\]*)*"/g;
 const NESTED_JSON_START = /^\s*[[{]/;
 /** How deep JSON inside JSON strings is mended. */
 const MAX_LEVELS = 6;
-/** The printable characters a JSON string must escape, and DEL. */
-const KEPT_ESCAPED = new Set(['"', "\\", "\u007f"]);
-
 function isJson(text: string): boolean {
   try {
     JSON.parse(text);
@@ -26,13 +29,25 @@ function isJson(text: string): boolean {
   }
 }
 
-/** The text with escaped punctuation written plainly, when it is JSON, where both mean the same. */
+const punctuated = (text: string): string =>
+  text.replace(
+    ESCAPED_PUNCTUATION,
+    (_, before: string, code: string) => before + String.fromCharCode(Number.parseInt(code, 16)),
+  );
+
+/**
+ * The text with escaped punctuation written plainly, when it is JSON, where both mean the same.
+ * A password keeps its escapes: the service ends one at a plain `&` and leaves the rest readable.
+ */
 export function withPlainPunctuation(text: string): string {
   if (!text.includes("\\u00") || !isJson(text)) return text;
-  return text.replace(ESCAPED_PRINTABLE, (escape: string, before: string, code: string) => {
-    const char = String.fromCharCode(Number.parseInt(code, 16));
-    return KEPT_ESCAPED.has(char) ? escape : before + char;
-  });
+  let plain = "";
+  let cursor = 0;
+  for (const { index, 0: password } of text.matchAll(PASSWORD_VALUE)) {
+    plain += punctuated(text.slice(cursor, index)) + password;
+    cursor = index + password.length;
+  }
+  return plain + punctuated(text.slice(cursor));
 }
 
 /** Broken JSON text without its lone backslashes, when that makes it JSON again. */

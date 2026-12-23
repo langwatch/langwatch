@@ -581,6 +581,36 @@ export function numberEdge({
 }
 
 /**
+ * Phone numbers and IBANs as the Strict analysis service reads them: any whitespace, a line break
+ * or a tab included, may stand between two of their groups, and a word may touch either side.
+ */
+const GROUPED_VALUES: readonly RegExp[] = [
+  /(?<!\+)\+\d{1,3}(?:\r\n|[\s.-])?(?:\(\d{1,4}\)(?:\r\n|[\s.-])?)?\d{1,4}(?:(?:\r\n|[\s.-])?\d{2,5}){1,4}(?!\d)/y,
+  /\(\d{2,5}\)(?:\r\n|[\s.-])?\d{3,4}(?:\r\n|[\s.-])\d{3,4}(?!\d)/y,
+  /(?<![\d+./-])(?:\d{2,5}(?:\r\n|[\s.-])\d{3,4}(?:\r\n|[\s.-])\d{3,4}(?:(?:\r\n|[\s.-])\d{2,4})?|0\d{1,3}(?:(?:\r\n|[\s.-])\d{2}){3,4})(?!\d)/y,
+  /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s.-])?[A-Za-z0-9]{4}){2,7}(?:(?:\r\n|[\s.-])?[A-Za-z0-9]{1,4})?\b/y,
+];
+const GROUPED_VALUE_START = /[+(\dA-Z]/;
+/** More characters than any of those values holds. */
+const LONGEST_GROUPED_VALUE = 64;
+
+/** The grouped value of `view` that a mask starting or ending at `index` would cut in two. */
+function valueAcross(view: string, index: number): { start: number; end: number } | undefined {
+  const before = view.slice(Math.max(0, index - 4), index);
+  if (!/[\dA-Z)][\s.()-]{0,3}$/i.test(before)) return undefined;
+  if (!/^[\s.()-]{0,3}[\dA-Z]/i.test(view.slice(index, index + 4))) return undefined;
+  for (let start = Math.max(0, index - LONGEST_GROUPED_VALUE); start < index; start++) {
+    if (!GROUPED_VALUE_START.test(view[start]!)) continue;
+    for (const pattern of GROUPED_VALUES) {
+      pattern.lastIndex = start;
+      const end = start + (pattern.exec(view)?.[0].length ?? 0);
+      if (end > index) return { start, end };
+    }
+  }
+  return undefined;
+}
+
+/**
  * One text on its way through every redaction pass. The decoded readings and the text as written
  * are kept apart to the end, each with only its own markers, so what one shows a pass never hides
  * a value from a later pass over the other. All edits are applied together, once.
@@ -591,6 +621,8 @@ export class TextScan {
   readonly asWritten: JsonReading;
   /** The decoded readings, or the text itself when it holds no escapes. */
   decoded: JsonReading[];
+  /** The same readings before any pass. */
+  readonly unmasked: readonly JsonReading[];
   /** The text as written, when it holds escapes and so may show more. */
   written: JsonReading[];
   edits: TextEdit[] = [];
@@ -599,6 +631,7 @@ export class TextScan {
   constructor(text: string) {
     this.text = text;
     this.decoded = readJsonText(text);
+    this.unmasked = this.decoded;
     const first = this.decoded[0]!;
     this.asWritten = asWrittenReading(first);
     this.written = first.starts === null ? [] : [{ ...first, view: text, starts: null }];
@@ -642,22 +675,43 @@ export class TextScan {
    */
   keepNumbersWhole(): void {
     if (this.written.length === 0) return;
-    const { text, asWritten } = this;
     const starts = new Set(this.editsAsWritten.map(({ start }) => start));
     const ends = new Set(this.editsAsWritten.map(({ end }) => end));
     const widened: TextEdit[] = [];
     for (const edit of mergeRanges(this.edits)) {
-      let { start, end } = edit;
-      if (end <= (widened.at(-1)?.end ?? 0)) continue;
-      if (!starts.has(start) && isDigitAt(text, start)) {
-        start = numberEdge({ text, index: start, step: -1 });
-      }
-      if (!ends.has(end) && isDigitAt(text, end - 1)) {
-        end = numberEdge({ text, index: end - 1, step: 1 }) + 1;
-      }
-      widened.push({ ...edit, ...sourceRange(asWritten, { start, end }) });
+      if (edit.end <= (widened.at(-1)?.end ?? 0)) continue;
+      const whole = this.wholeNumber(edit);
+      const start = starts.has(edit.start) ? edit.start : whole.start;
+      const end = ends.has(edit.end) ? edit.end : whole.end;
+      widened.push({ ...edit, start, end });
     }
     this.edits = mergeRanges(widened);
+  }
+
+  /** The range with the rest of the numbers it cuts, their edges found in each decoded reading. */
+  private wholeNumber({ start, end }: { start: number; end: number }) {
+    const whole = { start, end };
+    for (const reading of this.unmasked) {
+      const { view, starts } = reading;
+      let from = firstFrom(starts!, start);
+      let to = firstFrom(starts!, end);
+      if (from >= to) continue;
+      // A value taken in whole can itself end inside the next one, as in a row of numbers.
+      for (let at = -1; at !== from;) {
+        at = from;
+        if (isDigitAt(view, from)) from = numberEdge({ text: view, index: from, step: -1 });
+        from = valueAcross(view, from)?.start ?? from;
+      }
+      for (let at = -1; at !== to;) {
+        at = to;
+        if (isDigitAt(view, to - 1)) to = numberEdge({ text: view, index: to - 1, step: 1 }) + 1;
+        to = valueAcross(view, to)?.end ?? to;
+      }
+      const sent = sourceRange(reading, { start: from, end: to });
+      whole.start = Math.min(whole.start, sent.start);
+      whole.end = Math.max(whole.end, sent.end);
+    }
+    return whole;
   }
 
   redacted(): string {
