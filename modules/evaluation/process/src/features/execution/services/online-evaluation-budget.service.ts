@@ -38,8 +38,7 @@ type OnlineEvaluationBudgetDeps = Readonly<{
 
 /**
  * Behind release_online_evaluations_editor, asks the gateway's budgets before a judge call and
- * records the first stop, and its end once there is room again. A gateway that cannot answer
- * lets the run through. ADR-275.
+ * records a stop and its end. A gateway that cannot answer lets the run through. ADR-275.
  * Spec: modules/evaluation/specs/online-evaluation-budgets.feature
  */
 export class OnlineEvaluationBudgetService {

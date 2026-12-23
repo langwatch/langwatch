@@ -110,7 +110,7 @@ export type EvaluationOnlineEvaluationCappedEventData = z.infer<
 export const EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE =
   "lw.evaluation.online_evaluation_resumed" as const;
 
-/** A stopped online evaluation runs again before its mark ends, as after a budget raise (ADR-275). */
+/** A stopped online evaluation runs again before its mark ends, as when a budget is raised. */
 const evaluationOnlineEvaluationResumedEventDataSchemaDefinition = z.object({
   tenantId: z.string().min(1),
   occurredAt: z.number().int().nonnegative(),
