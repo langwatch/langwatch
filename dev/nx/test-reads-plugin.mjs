@@ -26,6 +26,7 @@ export const reads = {
     "docs/governance/kill-switch.mdx",
     "docs/ai-governance/ingestion-sources/index.mdx",
     "docs/features/braids.mdx",
+    "docs/ai-gateway/langwatch-models.mdx",
   ],
   "@langwatch/agent-process": [
     "modules/agent/**/*",
