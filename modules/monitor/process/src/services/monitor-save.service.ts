@@ -7,11 +7,14 @@ import {
   type MonitorPatchInput,
   type MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
-import { fromDate, nowInstant } from "@langwatch/time";
+import { nowInstant } from "@langwatch/time";
 
-import type { MonitorRead } from "../repositories/monitor.repository.ts";
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
-import { keepsMarkedSettings, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
+import {
+  keepsMarkedSettings,
+  monitorReadOf,
+  storedPreconditionsOf,
+} from "../rules/monitor-move.rules.ts";
 import { monitorWriteMarksOf } from "../rules/monitor-write-marks.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
@@ -166,7 +169,7 @@ export class MonitorSaveService {
     const resumed = isFullSave && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
-    const read = existing && keepsMarkedSettings({ input, columns }) && readOf(existing);
+    const read = existing && keepsMarkedSettings({ input, columns }) && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
         await this.options.monitors.update({
@@ -207,8 +210,4 @@ function asWritten({
 }): MonitorUpdateInput {
   if (!kept.keepsCheckType || !existing) return given;
   return { ...given, checkType: existing.checkType };
-}
-
-function readOf(monitor: Monitor): MonitorRead {
-  return { query: monitor.query ?? null, revision: fromDate(monitor.updatedAt) };
 }

@@ -24,7 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
 
 /** One backend under test, plus the two projects the isolation cases read. */
@@ -646,6 +646,37 @@ function contractCases(backend: Backend): void {
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Answer relevancy v2");
       expect(second.slug).toBe("answer-relevancy");
+    });
+
+    /** @scenario "An evaluation written with a query judges nothing on the old path" */
+    it("refuses a publish over a row changed since it was read", async () => {
+      const published = {
+        projectId: backend.projectId(),
+        experimentId: id("experiment"),
+        name: "Answer relevancy",
+        checkType: "ragas/answer_relevancy",
+        slug: "answer-relevancy",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 0.5,
+        enabled: true,
+        executionMode: "ON_MESSAGE" as const,
+      };
+      const first = await backend
+        .repository()
+        .upsertForExperiment({ ...published, id: id("monitor") });
+      const read = { query: null, revision: fromDate(first.updatedAt) };
+      const again = (over: { name: string; read: MonitorRead }) =>
+        backend.repository().upsertForExperiment({ ...published, ...over, id: id("monitor") });
+
+      await expect(
+        again({ name: "Stale", read: { ...read, query: "SELECT TraceId FROM traces" } }),
+      ).rejects.toBeInstanceOf(MonitorNotFoundError);
+      await expect(again({ name: "As read", read })).resolves.toMatchObject({
+        id: first.id,
+        name: "As read",
+      });
     });
   });
 
