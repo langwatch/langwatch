@@ -113,7 +113,7 @@ function modelsOf({
   }
   if (Array.isArray(data)) return data as LangWatchModel[];
   throw new LangWatchApiError(
-    `${gateway}/v1/models answered without a list of models. Check that LANGWATCH_GATEWAY_URL points at your LangWatch gateway.`,
+    `${gateway}/v1/models answered without a list of models. Check that LANGWATCH_GATEWAY_URL points at your LangWatch gateway.\nCode: gateway_unexpected_response`,
     status,
     body,
     { code: "gateway_unexpected_response" },

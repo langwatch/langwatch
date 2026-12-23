@@ -173,7 +173,9 @@ describe("LangWatch models MCP tools", () => {
 
       await expect(handleListLangWatchModels()).rejects.toMatchObject({
         code: "gateway_unexpected_response",
-        message: expect.stringContaining("https://gateway.langwatch.ai"),
+        message: expect.stringMatching(
+          /https:\/\/gateway\.langwatch\.ai[\s\S]*Code: gateway_unexpected_response/,
+        ),
       });
     });
 
