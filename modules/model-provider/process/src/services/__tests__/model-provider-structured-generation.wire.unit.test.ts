@@ -1,0 +1,224 @@
+/**
+ * What a structured answer puts on the wire, and when it is asked again as JSON (ADR-236).
+ * The real AI SDK handle talks to a local server standing in for nlpgo's proxy.
+ * @vitest-environment node
+ * @see modules/model-provider/specs/model-provider-structured-generation.feature
+ */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { createTestLogger } from "@langwatch/test-harness";
+import { APICallError } from "ai";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { handleForParameters } from "../../rules/execution-handle.rules.ts";
+import { ModelProviderStructuredGenerationService } from "../model-provider-structured-generation.service.ts";
+
+type Reply = { status: number; body: unknown };
+type SentBody = Record<string, unknown> & { messages: { role: string; content: string }[] };
+
+const ANSWER = { name: "Refund request" };
+const USAGE = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+
+const completion = (message: Record<string, unknown>, finish: string): Reply => ({
+  status: 200,
+  body: {
+    id: "chatcmpl_1",
+    object: "chat.completion",
+    created: 1,
+    model: "m",
+    choices: [{ index: 0, finish_reason: finish, message: { role: "assistant", ...message } }],
+    usage: USAGE,
+  },
+});
+const byTool = completion(
+  {
+    content: null,
+    tool_calls: [
+      {
+        id: "call_1",
+        type: "function",
+        function: { name: "answer", arguments: JSON.stringify({ answer: ANSWER }) },
+      },
+    ],
+  },
+  "tool_calls",
+);
+const byJson = completion({ content: JSON.stringify(ANSWER) }, "stop");
+const refusal = (message: string, status = 400): Reply => ({
+  status,
+  body: { error: { message, type: "invalid_request_error" } },
+});
+
+let server: Server | undefined;
+
+/** A proxy that answers each request with `reply`, and the bodies it was sent. */
+async function harness({ model, reply }: { model: string; reply: (body: SentBody) => Reply }) {
+  const sent: SentBody[] = [];
+  const listening = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as SentBody;
+      sent.push(body);
+      const answer = reply(body);
+      response.writeHead(answer.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(answer.body));
+    });
+  });
+  server = listening;
+  await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", resolve));
+  const { port } = listening.address() as AddressInfo;
+  const handle = handleForParameters({
+    providerKey: model.split("/")[0]!,
+    model,
+    parameters: { api_key: "test" },
+    executionProxyBaseUrl: `http://127.0.0.1:${port}/go/proxy/v1`,
+  });
+  const service = ModelProviderStructuredGenerationService.create({
+    execution: { resolveWithModel: async () => ({ handle, model, dialect: "chat" }) },
+    logger: createTestLogger().logger,
+  });
+  const generate = () =>
+    service.generate({
+      projectId: "project_1",
+      featureKey: "scenarios.generator",
+      schema: z.object({ name: z.string() }),
+      system: "You generate scenarios.",
+      prompt: "A refund request",
+      maxRetries: 0,
+      timeoutMs: 5_000,
+    });
+  return { generate, sent };
+}
+
+afterEach(async () => {
+  const listening = server;
+  server = undefined;
+  if (listening) await new Promise((resolve) => listening.close(resolve));
+});
+
+describe("structured generation on the wire", () => {
+  describe("when the model takes a forced tool call", () => {
+    /** @scenario "The answer comes back through a forced tool call" */
+    it("forces the answer tool and sends no response format", async () => {
+      const { generate, sent } = await harness({ model: "custom/in-house", reply: () => byTool });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.tool_choice).toEqual({ type: "function", function: { name: "answer" } });
+      expect(sent[0]?.tools).toHaveLength(1);
+      expect(sent[0]).not.toHaveProperty("response_format");
+    });
+
+    /** @scenario "Claude on Bedrock answers through the tool and is never sent a JSON response format" */
+    it("answers for Claude on Bedrock, which refuses a response format", async () => {
+      const { generate, sent } = await harness({
+        model: "bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+        reply: (body) =>
+          "response_format" in body ? refusal("refusing to drop 'response_format'") : byTool,
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(1);
+    });
+
+    /** @scenario "An OpenAI reasoning model turns reasoning off for the answer tool" */
+    it("turns reasoning off on an OpenAI reasoning model", async () => {
+      const { generate, sent } = await harness({ model: "openai/gpt-5.2", reply: () => byTool });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent[0]?.reasoning_effort).toBe("none");
+    });
+  });
+
+  describe("when the provider refuses tools", () => {
+    /** @scenario "A model that refuses tools is asked once more for JSON" */
+    it.each([
+      ["Ollama", "registry.ollama.ai/library/gemma3:latest does not support tools", 400],
+      [
+        "vLLM",
+        '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set',
+        400,
+      ],
+      ["llama.cpp", "tools param requires --jinja flag", 500],
+      ["OpenRouter", "No endpoints found that support tool use.", 404],
+      ["Groq", "`tool calling` is not supported with this model", 400],
+      ["DeepSeek", "deepseek-reasoner does not support this tool_choice", 400],
+      ["Bedrock", "This model doesn't support the toolConfig.toolChoice.tool field.", 400],
+      ["Gemini", "Function calling is not enabled for models/gemma-3-27b-it", 400],
+    ])("asks for JSON after %s's refusal", async (_server, message, status) => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: (body) => ("tools" in body ? refusal(message, status) : byJson),
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).not.toHaveProperty("tools");
+      expect(sent[1]).not.toHaveProperty("tool_choice");
+      expect(sent[1]?.response_format).toEqual({ type: "json_object" });
+      const system = sent[1]?.messages.find((message) => message.role === "system")?.content;
+      expect(system).toContain("You generate scenarios.");
+      expect(system).toContain('"required":["name"]');
+    });
+
+    it("reads the refusal from an error body the SDK has no shape for", async () => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: (body) =>
+          "tools" in body
+            ? { status: 400, body: { detail: "this model does not support tools" } }
+            : byJson,
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(2);
+    });
+
+    /** @scenario "The JSON attempt happens once" */
+    it("stops after one JSON attempt", async () => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: (body) =>
+          "tools" in body
+            ? refusal("this model does not support tools")
+            : refusal("overloaded", 503),
+      });
+
+      await expect(generate()).rejects.toThrow("overloaded");
+
+      expect(sent).toHaveLength(2);
+    });
+  });
+
+  describe("when the provider refuses the call for another reason", () => {
+    /** @scenario "Any other failure is not asked again as JSON" */
+    it.each([
+      ["a bad key", "Incorrect API key provided", 401],
+      [
+        "a long prompt",
+        "This model's maximum context length is 8192 tokens. However, you requested 9000 tokens (8900 in the messages, 100 in the functions). Please reduce the length.",
+        400,
+      ],
+      ["an outage", "The server had an error while processing your request", 500],
+      ["an unsupported parameter", "Unsupported parameter: 'temperature' is not supported", 400],
+    ])("keeps the failure for %s", async (_reason, message, status) => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: () => refusal(message, status),
+      });
+
+      const failure = await generate().catch((error: unknown) => error);
+
+      expect(APICallError.isInstance(failure)).toBe(true);
+      expect(sent).toHaveLength(1);
+    });
+  });
+});

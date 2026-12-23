@@ -100,9 +100,9 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
 
 /**
  * Reasoning off on an OpenAI or Azure model whose entry can turn it off: their chat completions
- * refuse function tools, so the verdict tool, under any other reasoning effort.
+ * refuse function tools, so any forced tool, under any other reasoning effort.
  */
-function reasoningOffOptionsOf(model: string): ProviderOptions {
+export function reasoningOffOptionsOf(model: string): ProviderOptions {
   const providerKey = model.split("/")[0] ?? "";
   if (providerKey !== "openai" && providerKey !== "azure") return {};
   const reasoning = pickServedModelMetadata(model)?.reasoningConfig;

@@ -43,10 +43,16 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
 - **Metering.** The handle is the same metered handle every platform call uses, so the call
   reaches the spend ledger with no extra code.
 
+**Amended 2026-12-23.** `generateStructured` (scenario generation, the trace AI query, Describe
+it) also asks through a forced tool call, and Anthropic on Bedrock answers it where a JSON response
+format was refused. Projects choose any model for these features, self-hosted ones included, so when
+the provider's error says it takes no tools or no forced choice, the service asks once more for a
+JSON response format with the schema in the system turn. `judgeStructured` has no such second
+attempt.
+
 ## Rationale / Trade-offs
 
-Extending `generateStructured` would change the answer shape for its callers and keep the
-JSON response format that drops the schema. A separate operation keeps those callers untouched.
+Extending `generateStructured` would change the answer shape for its callers. A separate operation keeps those callers untouched.
 
 A forced tool call costs a few tokens for the tool definition and rules out providers that do
 not support tool calling. Every judge model the product offers supports it; the decision model

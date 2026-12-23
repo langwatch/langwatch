@@ -1,0 +1,46 @@
+Feature: A feature's own prompt gets a schema-shaped answer on any provider
+  Scenario generation, the trace AI query and Describe it ask for an object through
+  `ModelProviderApi.generateStructured`. The schema travels as a forced tool call (ADR-236),
+  because some providers refuse a JSON response format. Self-hosted servers may be the other way
+  round: they return JSON but refuse tools. Those are asked once more, for JSON.
+
+  @unit
+  Scenario: The answer comes back through a forced tool call
+    Given a model that takes a forced tool call
+    When a feature asks for a structured answer
+    Then the model is offered one answer tool and required to call it
+    And the call carries no JSON response format
+    And the feature gets the parsed answer from one provider call
+
+  @unit
+  Scenario: Claude on Bedrock answers through the tool and is never sent a JSON response format
+    Given a Claude model on Bedrock, which refuses a JSON response format
+    When a feature asks for a structured answer
+    Then the feature gets the parsed answer from one provider call
+
+  @unit
+  Scenario: A model that refuses tools is asked once more for JSON
+    Given a self-hosted model whose server refuses tools or a forced tool choice
+    When a feature asks for a structured answer
+    Then the second call asks for a JSON response format, with the schema written in the system turn
+    And it carries no tools
+    And the feature gets the parsed answer
+
+  @unit
+  Scenario: The JSON attempt happens once
+    Given a self-hosted model whose server refuses tools
+    When its JSON answer fails too
+    Then the feature gets that failure after two provider calls
+
+  @unit
+  Scenario: Any other failure is not asked again as JSON
+    Given a provider that refuses the call for another reason, such as a bad key or a long prompt
+    When a feature asks for a structured answer
+    Then the feature gets the provider's failure
+    And no JSON call is sent
+
+  @unit
+  Scenario: An OpenAI reasoning model turns reasoning off for the answer tool
+    Given an OpenAI model whose catalogue entry says reasoning can be turned off
+    When a feature asks for a structured answer
+    Then the call carries reasoning effort none, since those models refuse tools with any other effort
