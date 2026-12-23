@@ -168,6 +168,9 @@ import {
   VirtualKeyNotFoundError,
   assertPreviousGatewaySecretsUsable,
   assertHostedEgressFence,
+  LangwatchModelsPlaygroundNotEnabledError,
+  type PlaygroundRunInput,
+  type PlaygroundRunResult,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import {
@@ -337,6 +340,7 @@ import {
 } from "../services/langwatch-models-door-key.service.ts";
 import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
 import { LangwatchModelsPayerService } from "../services/langwatch-models-payer.service.ts";
+import { LangwatchModelsPlaygroundService } from "../services/langwatch-models-playground.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
 import type {
   GatewayInternalBucketRequest,
@@ -1498,10 +1502,20 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           vk: await repositories.virtualKeys.findById({ id, organizationId }),
         }),
     });
+    const modelsPlayground = LangwatchModelsPlaygroundService.create({
+      door: modelsDoor,
+      managedKeys: {
+        ensureForProjectInternal: (input) => virtualKeys.ensureLangwatchModelsKeyInternal(input),
+      },
+      projects: setup.dependencies.projects,
+      featureFlags: setup.dependencies.featureFlags,
+      isSaas: setup.config?.isSaas ?? false,
+    });
 
     return new GatewayModule({
       langwatchModels,
       modelsDoor,
+      modelsPlayground,
       infrastructure: { ...controlPlane, agentCache: repositories.agentCache },
       voice: {
         webhook: GatewayElevenLabsWebhookService.create({
@@ -1594,6 +1608,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #internalProtocol: GatewayInternalProtocolService;
   #internalAnswers: GatewayInternalDoorService;
   #modelsDoor: LangwatchModelsDoorService | undefined;
+  #modelsPlayground: LangwatchModelsPlaygroundService | undefined;
   #spendAnswers: GatewaySpendReconciliationService;
   #internalDoor: RestIdentity;
   #connectUpstream: GatewayConnectUpstreamService | undefined;
@@ -1625,9 +1640,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     traceErasure,
     langwatchModels,
     modelsDoor,
+    modelsPlayground,
   }: {
     langwatchModels?: LangwatchModelsKeyService;
     modelsDoor?: LangwatchModelsDoorService;
+    modelsPlayground?: LangwatchModelsPlaygroundService;
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
     internalProtocol: GatewayInternalProtocolService;
@@ -1660,6 +1677,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       langwatchModels,
     });
     this.#modelsDoor = modelsDoor;
+    this.#modelsPlayground = modelsPlayground;
     this.#spendAnswers = GatewaySpendReconciliationService.create({ collaborators: this });
     this.#internalDoor = internalDoor;
     this.#budgetOverviewDeps = budgetOverviewDeps;
@@ -2017,6 +2035,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>> {
     if (!this.#modelsDoor) return Promise.resolve(LangwatchModelsDoorService.unavailable());
     return this.#modelsDoor.answer(input);
+  }
+
+  runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult> {
+    if (!this.#modelsPlayground) throw new LangwatchModelsPlaygroundNotEnabledError();
+    return this.#modelsPlayground.run(input);
   }
 
   getAgentCacheEntry(input: { projectId: string; name: string }): Promise<{

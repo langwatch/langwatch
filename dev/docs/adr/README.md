@@ -158,6 +158,7 @@ Reusable framework decisions live with their packages:
 | [272](./272-a-personal-project-is-private-to-its-owner.md)                            | A personal project is private to its owner; one switch per organisation, off by default, lets its admins look inside       | Accepted                  |
 | [274](./274-online-evaluations-move-to-engines-and-queries.md)                        | Online evaluations move to LangWatch engines and trace queries by two tenant steps                                         | Proposed                  |
 | [275](./275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md)  | Online evaluation spend is checked and charged on the gateway budget ledger                                                | Proposed                  |
+| [276](./276-the-models-playground-runs-through-the-models-door.md)                    | The Models Playground runs through the models door, paid as a model call                                                   | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

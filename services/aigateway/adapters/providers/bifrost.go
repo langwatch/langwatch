@@ -778,7 +778,14 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return r.dispatchElevenLabsSpeechStream(ctx, req, cred)
 	}
 
-	// The OpenAI-wire audio routes. See audio_dispatch.go.
+	// The OpenAI-wire audio routes. See audio_dispatch.go. An Azure credential
+	// with no key is reported as such here, as on every other streamed route.
+	if (req.Type == domain.RequestTypeSpeech || req.Type == domain.RequestTypeTranscription) &&
+		cred.ProviderID == domain.ProviderAzure {
+		if err := credentialGap(ctx, credentialTarget{cred: cred, provider: r.mapProviderForDispatch(cred), model: model}); err != nil {
+			return nil, err
+		}
+	}
 	if req.Type == domain.RequestTypeSpeech {
 		return r.dispatchSpeechStream(ctx, audioCall{req: req, model: model, cred: cred})
 	}
@@ -1823,7 +1830,8 @@ type credentialTarget struct {
 
 // credentialProblem names what a credential is missing. A Bedrock credential with
 // no key pair is refused unless ambientAWS is set: bifrost would sign it with the
-// AWS identity this process runs as.
+// AWS identity this process runs as. An Azure credential needs its own key, as a
+// Bedrock one needs its key pair.
 func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider, ambientAWS bool) domain.ConfigProblem {
 	base := provider
 	if isURLDerivedProvider(provider) {
@@ -1838,6 +1846,9 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider,
 		return domain.ConfigProblemEndpointMissing
 	}
 	if base == bfschemas.Bedrock && !ambientAWS && !bedrockKeyPairSet(key) {
+		return domain.ConfigProblemAPIKeyMissing
+	}
+	if base == bfschemas.Azure && strings.TrimSpace(key.Value.GetValue()) == "" {
 		return domain.ConfigProblemAPIKeyMissing
 	}
 	if strings.TrimSpace(key.Value.GetValue()) == "" && !bifrost.CanProviderKeyValueBeEmpty(base) {

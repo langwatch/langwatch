@@ -24,6 +24,7 @@ from langevals_topic_clustering.types import (
 )
 from scipy.cluster.hierarchy import linkage, fcluster
 from langevals_topic_clustering.engine_route import with_engine_route
+from langevals_topic_clustering.request_endpoints import with_request_endpoints
 from langevals_topic_clustering.failures import (
     configured_model,
     failure_answer,
@@ -101,6 +102,7 @@ class BatchClusteringParams(BaseModel):
 def setup_endpoints(app: FastAPI):
     @app.post("/topics/batch_clustering")
     @with_usage
+    @with_request_endpoints
     def topics_batch_clustering(
         params: BatchClusteringParams,
         http_request: HttpRequest,

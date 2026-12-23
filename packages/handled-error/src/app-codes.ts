@@ -728,6 +728,7 @@ export const APP_ERROR_CODES = [
   "model_provider_unavailable",
   "model_restricted_for_execution",
   "model_restricted_for_feature",
+  "models_playground_not_enabled",
   "monitor_check_settings_invalid",
   "monitor_check_type_unknown",
   "monitor_evaluator_inputs_unmapped",
