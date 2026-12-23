@@ -255,7 +255,9 @@ describe("FollowUpActionsBlock", () => {
 
       await waitFor(() => expect(registered.blocked).toBe(true));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(screen.queryByText(/Add an email address/)).not.toBeInTheDocument();
+      expect(screen.getAllByText(/Add an email address/)).toEqual([
+        screen.getByTestId("send-test-reason"),
+      ]);
       const alert = screen.getByRole("checkbox", { name: "Send alert" });
       expect(alert).not.toHaveAttribute("aria-describedby");
       expect(alert).not.toBeInvalid();

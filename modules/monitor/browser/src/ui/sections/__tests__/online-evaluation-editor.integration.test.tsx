@@ -2371,7 +2371,7 @@ describe("given a saved online evaluation", () => {
 
     async function saveNewJudge() {
       const { host } = renderEdit();
-      setPrompt("Is {{output}} polite and short?");
+      await setPrompt("Is {{output}} polite and short?");
       await save();
       await screen.findByTestId("save-version-dialog");
       await user().click(screen.getByTestId("save-version"));
@@ -2435,7 +2435,7 @@ describe("given a saved online evaluation", () => {
       const { host } = renderEdit();
       await user().click(within(screen.getByTestId("when-it-runs")).getByRole("combobox"));
       await user().click(await screen.findByRole("option", { name: /production/ }));
-      setPrompt("Is {{output}} polite and short?");
+      await setPrompt("Is {{output}} polite and short?");
       await save();
       await screen.findByTestId("save-version-dialog");
       await user().click(screen.getByTestId("save-version"));

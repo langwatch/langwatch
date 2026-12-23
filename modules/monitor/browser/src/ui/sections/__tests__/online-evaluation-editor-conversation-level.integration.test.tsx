@@ -556,7 +556,7 @@ describe("given a saved conversation-level evaluation", () => {
     renderNew();
     await user().click(screen.getByTestId("engine-llm_judge"));
     const own = "Question: {{input}} / Answer: {{output}}";
-    fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value: own } });
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: own } });
 
     await pickLevel("Conversation");
     expect(screen.getByTestId("judge-prompt")).toHaveValue(

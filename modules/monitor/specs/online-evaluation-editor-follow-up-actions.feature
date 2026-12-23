@@ -120,7 +120,7 @@ Feature: Follow-up actions in the online evaluation editor
     Scenario: A just ticked action shows no issue before Save
       Given the member has no email address to default to
       When the member ticks "Send alert" and its settings open with no address yet
-      Then nothing turns red and no "Add an email address." shows
+      Then nothing turns red, and "Add an email address." shows only as why Send a test is off
       But the row still tells the editor it is blocked
       And once the member presses Save the issue shows next to "Send alert"
 

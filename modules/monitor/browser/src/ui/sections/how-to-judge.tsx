@@ -72,6 +72,11 @@ function issueOf(issues: readonly JudgeIssue[], field: JudgeIssue["field"]): str
   return found.length > 0 ? found.join(" ") : undefined;
 }
 
+/** Whether the engine reads only the variables it is given: a prompt judge or code. */
+function readsVariables({ engine }: JudgeDraft): boolean {
+  return engine === "llm_judge" || engine === "decision" || engine === "code";
+}
+
 function DecisionModelField({
   projectId,
   judge,
@@ -541,6 +546,11 @@ export function HowToJudgeSection({
                 variables={variables}
                 error={issueOf(issues, "code")}
               />
+            )}
+            {variables.length === 0 && readsVariables(judge) && (
+              <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
+                Nothing reaches the judge yet. Add a variable in What to evaluate.
+              </Text>
             )}
           </>
         )}
