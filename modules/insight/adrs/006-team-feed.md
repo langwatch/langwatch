@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 
-**Status:** Accepted 2026-12-19 (owner request, team channel, 19 Dec 2026), with decisions 11 to
+**Status:** Accepted 2026-12-19 (owner request, 19 Dec 2026), with decisions 11 to
 15 added. Decisions marked Assumed or Proposed below still wait for their own sign-off.
 Supersedes [ADR-003](./003-personal-insights.md), and with it the personal-only ruling of
 2026-10-10, for team items only: personal insights and existing insights stay as they are. Amends

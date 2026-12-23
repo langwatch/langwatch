@@ -1,7 +1,7 @@
 # ADR-003: An insight belongs to one person
 
 **Status:** Accepted; superseded for team items by [ADR-006](./006-team-feed.md) (one team feed
-per scope, accepted 2026-12-19: owner request, team channel, 19 Dec 2026). Personal insights and
+per scope, accepted 2026-12-19: owner request, 19 Dec 2026). Personal insights and
 insights filed before the team feed stay as they are: these rules keep holding for them.
 
 **Behavioural contract:** [Insights inbox](../specs/insight-inbox.feature), rules
