@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Monitor's side of the daily cap: evaluation's capped fact marks the monitor row. ADR-241.
+ * Monitor's side of the daily cap: evaluation's stop marks the monitor row. ADR-275.
  * @see modules/monitor/specs/monitor-daily-cap.feature
  */
 import type { EvaluationOnlineEvaluationCappedEventData } from "@langwatch/evaluation-contract";
@@ -74,6 +74,39 @@ describe("monitor's daily cap mark", () => {
 
       expect(markCapped).toHaveBeenCalledTimes(1);
       expect((await read())?.cappedUntil).toEqual(MIDNIGHT);
+    });
+  });
+
+  describe("when evaluation reports a budget stopped the monitor", () => {
+    /** @scenario "A stop by a budget marks a monitor whatever its own cap is" */
+    it.each([1, null])("marks it with a daily cap of %s", async (dailyCapUsd) => {
+      const { service, read } = harness([{ ...stored, dailyCapUsd }]);
+
+      await service.markCapped({
+        ...fact,
+        capUsd: 100,
+        budget: { id: "budget_1", name: "Company AI" },
+      });
+
+      expect((await read())?.cappedUntil).toEqual(MIDNIGHT);
+    });
+  });
+
+  describe("when evaluation reports the monitor runs again", () => {
+    /** @scenario "A resumed fact clears the capped mark" */
+    it("clears the mark and leaves the revision as it was", async () => {
+      const { service, read } = harness([{ ...stored, cappedUntil: MIDNIGHT }]);
+
+      await service.clearCapped({
+        tenantId: "project_1",
+        occurredAt: Date.parse("2026-12-13T16:00:00.000Z"),
+        projectId: "project_1",
+        monitorId: "monitor_1",
+        monitorRevision: UPDATED.getTime(),
+        cappedUntil: MIDNIGHT.getTime(),
+      });
+
+      expect(await read()).toMatchObject({ cappedUntil: null, updatedAt: UPDATED });
     });
   });
 

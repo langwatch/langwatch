@@ -75,6 +75,7 @@ export class ModelProviderEmbeddingService {
           model,
           modelProviderId,
           featureKey: input.featureKey,
+          onlineEvaluation: input.onlineEvaluation,
         };
         spent.model = model;
         const results = await this.embedBatches({ input, handle, call, spent });

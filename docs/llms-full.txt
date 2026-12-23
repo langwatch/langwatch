@@ -8943,6 +8943,16 @@ A budget is checked before a request and debited after it, so spend can pass the
 - **Requests in flight.** Requests admitted at the same moment are each checked against the spend recorded so far.
 - **The refresh.** The gateway reads budget spend from a configuration bundle refreshed every 60 seconds, so a key can serve for up to one minute after it crosses the limit.
 
+### Online evaluations
+
+An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped.
+
+- LangWatch checks the budgets before each evaluation. It reads their spend again every 10 seconds, and every second once half of the limit is spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
+- Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider.
+
+The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
+
 ### Voice and realtime sessions
 
 A voice call is one admission that bills for as long as it runs. It is checked when the session is created and debited while it runs: each usage report is its own debit, so budgets see a call in progress.
@@ -43123,6 +43133,18 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 
 The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
+## Daily cap and budgets
+
+An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
+
+The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read (up to 10 seconds, or 1 second once half of the cap is spent), so a day can end over the cap. If the spend cannot be read for a while, the last amount read decides.
+
+An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
+
+Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget. Built-in checks that call no model, such as a format or exact match check, have no cost and are never stopped either.
+
+When the evaluator is a workflow, the cap counts the calls of its LLM nodes. Calls made by the evaluator nodes and nested workflows inside it count toward budgets, not toward the cap.
+
 ## Add scores from your code
 
 Your own code can record an evaluation result on the current span, next to the results of the monitors:
@@ -75795,7 +75817,7 @@ Instant Evals are not events. A judged query or run is charged per input token s
 - Anything you create: prompts, evaluators, scenarios, agents, datasets, dashboards, custom graphs, automations, projects, or teams.
 - Users. Seats are priced separately from events, not metered as events.
 - Retries and replays of an event you already sent (see deduplication below).
-- The skipped result an online evaluation records when it has reached its daily cap. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
+- The skipped result an online evaluation records when its daily cap or a budget stopped it. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
 - Platform-internal work: projections, rollups, queue processing, and background jobs.
 
 ## Deduplication

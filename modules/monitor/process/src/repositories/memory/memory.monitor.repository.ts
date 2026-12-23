@@ -315,6 +315,19 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.cappedUntil?.getTime() !== input.until.epochMilliseconds) return false;
+    row.cappedUntil = null;
+    return true;
+  }
+
   async recordMove(input: {
     id: string;
     projectId: string;
