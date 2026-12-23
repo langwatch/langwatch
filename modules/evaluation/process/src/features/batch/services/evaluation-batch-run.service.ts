@@ -192,30 +192,6 @@ export class EvaluationBatchRunService {
     }
   }
 
-  /** The late traces of the windows before this run, once its first window is claimed. */
-  private async judgeLateTraces({
-    batch,
-    latestEndMs,
-    callerOf,
-  }: {
-    batch: BatchMonitor;
-    latestEndMs: number | undefined;
-    callerOf: () => Promise<LangWatchQLRunCaller>;
-  }): Promise<void> {
-    if (latestEndMs === undefined) return;
-    const { monitor, query: sql, byConversation } = batch;
-    const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
-    await this.deps.lateTraces.judge({
-      monitor,
-      sql,
-      byConversation,
-      latestEndMs,
-      admit: () => this.admitted({ callerOf, progress }),
-      isSpent: async () => batchCallsAModel(monitor) && (await this.isStopped(monitor)),
-      send: (item) => this.deps.dispatch(this.itemOf({ batch, ...item })),
-    });
-  }
-
   /** Claims the window; owed time a crash left failed is claimed again, so it is read once. */
   private async claimWindow({
     key,
@@ -258,6 +234,30 @@ export class EvaluationBatchRunService {
       this.deps.analytics.resolveProjectProtections({ projectId }),
     ]);
     return { project, protections };
+  }
+
+  /** The late traces of the windows before this run, once its first window is claimed. */
+  private async judgeLateTraces({
+    batch,
+    latestEndMs,
+    callerOf,
+  }: {
+    batch: BatchMonitor;
+    latestEndMs: number | undefined;
+    callerOf: () => Promise<LangWatchQLRunCaller>;
+  }): Promise<void> {
+    if (latestEndMs === undefined) return;
+    const { monitor, query: sql, byConversation } = batch;
+    const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
+    await this.deps.lateTraces.judge({
+      monitor,
+      sql,
+      byConversation,
+      latestEndMs,
+      admit: () => this.admitted({ callerOf, progress }),
+      isSpent: async () => batchCallsAModel(monitor) && (await this.isStopped(monitor)),
+      send: (item) => this.deps.dispatch(this.itemOf({ batch, ...item })),
+    });
   }
 
   /**
