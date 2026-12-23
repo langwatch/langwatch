@@ -18,6 +18,7 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import { bucketEndOf, type ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
 import { rowResultOf } from "../../model/online-evaluation-list-row.ts";
 import {
+  allSkippedWordsOf,
   bucketLabelOf,
   bucketLabelsOf,
   costHintOf,
@@ -285,6 +286,7 @@ function FailureReasons({
         }
       >
         <ListTable
+          headerCase="sentence"
           density="compact"
           tableLayout="fixed"
           minWidth="640px"
@@ -395,7 +397,7 @@ function Versions({
 }) {
   return (
     <Card title="By version" padding="none">
-      <ListTable>
+      <ListTable headerCase="sentence">
         <ListTable.Header>
           <ListTable.Row>
             <ListTable.ColumnHeader width="14%">Version</ListTable.ColumnHeader>
@@ -453,6 +455,21 @@ function Versions({
       </ListTable>
     </Card>
   );
+}
+
+/** What a window without a result says: everything in it was skipped, or nothing ran. */
+function emptyWordsOf({ skipped, level }: { skipped: number; level: string | undefined }) {
+  if (skipped > 0) {
+    return {
+      title: allSkippedWordsOf({ skipped, level }),
+      description: "This evaluation judged nothing in this window. The reasons are below.",
+    };
+  }
+  return {
+    title: "Nothing judged in this window",
+    description:
+      "This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates.",
+  };
 }
 
 /** The headline and Judged tiles over the results themselves. */
@@ -525,11 +542,7 @@ export function OnlineEvaluationResultsBody({
     return (
       <VStack align="stretch" gap={4}>
         <Card padding="lg" data-testid="results-empty">
-          <ChartEmptyState
-            title="Nothing judged in this window"
-            description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
-            height="220px"
-          />
+          <ChartEmptyState {...emptyWordsOf({ skipped: totals.skipped, level })} height="220px" />
         </Card>
         {failureReasons}
       </VStack>

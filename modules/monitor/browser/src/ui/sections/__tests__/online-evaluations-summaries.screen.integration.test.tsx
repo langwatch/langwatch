@@ -227,10 +227,10 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
         "2 hours ago",
       );
-      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveAttribute(
-        "title",
-        "Created by Ana on 4 Dec 2026",
-      );
+      expect(screen.getByRole("columnheader", { name: "Created" })).toBeInTheDocument();
+      const created = within(row).getByTestId("monitor-created-mon_judge");
+      expect(within(created).getByText("4 Dec 2026")).toBeInTheDocument();
+      expect(within(created).getByText("Ana")).toBeInTheDocument();
     });
 
     /** @scenario An evaluation without a recorded creator still says when it was created */
@@ -242,7 +242,9 @@ describe("given the online evaluations editor is on", () => {
       const row = rowOf("mon_judge");
       const lastRun = within(row).getByTestId("monitor-last-run-mon_judge");
       expect(lastRun).toHaveTextContent("Not this week");
-      expect(lastRun).toHaveAttribute("title", "Created 3 Dec 2026");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        /^3 Dec 2026$/,
+      );
     });
 
     /** @scenario Each row names the model its evaluator calls beside the cost a day */
@@ -444,6 +446,41 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-result-mon_judge-detail")).toHaveTextContent(
         "0 judged",
       );
+      expect(within(row).queryByRole("figure")).toBeNull();
+      expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("None");
+    });
+
+    /** @scenario An evaluation that is not running says so instead of waiting for traces */
+    it("says an evaluation is off or paused when it has no results", () => {
+      state.monitors = [
+        monitor({ id: "mon_off", enabled: false }),
+        monitor({ id: "mon_paused", enabled: false, autoPausedReason: "The judge failed" }),
+      ];
+      state.summaries = [
+        summary({ monitorId: "mon_paused", metric: null, totals: totals(), costPerDayUsd: null }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      for (const [id, word] of [
+        ["mon_off", "Off"],
+        ["mon_paused", "Paused"],
+      ] as const) {
+        const row = rowOf(id);
+        expect(within(row).getByTestId(`monitor-result-${id}-headline`)).toHaveTextContent(word);
+        expect(within(row).getByTestId(`monitor-result-${id}-detail`)).toHaveTextContent(
+          "no results in the last 7 days",
+        );
+        expect(within(row).queryByText("Waiting for traces")).toBeNull();
+      }
+    });
+
+    /** @scenario An evaluation that skipped everything reads the same in the list and on its page */
+    it("says everything was skipped, not that it waits for traces", () => {
+      state.monitors = [monitor({ level: "thread" })];
+      state.summaries = [summary({ metric: null, totals: totals({ skipped: 12 }) })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_judge")).getByText("All 12 conversations skipped")).toBeVisible();
     });
 
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
@@ -733,7 +770,8 @@ describe("given the online evaluations editor is off", () => {
 
 describe("given an evaluation that was paused automatically", () => {
   /** @scenario An evaluation paused automatically says so under its switch */
-  it("says Paused automatically under its switch", () => {
+  it("says Paused under its switch, and why on hover", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitors = [
       monitor({ enabled: false, autoPausedAt: 1, autoPausedReason: "Too many errors" }),
     ];
@@ -741,8 +779,15 @@ describe("given an evaluation that was paused automatically", () => {
 
     const badge = within(rowOf("mon_judge")).getByTestId("monitor-auto-paused");
     const toggle = screen.getByRole("checkbox", { name: "Resume Refund within policy" });
-    expect(badge).toHaveTextContent("Paused automatically");
+    expect(badge).toHaveTextContent("Paused");
     expect(badge.parentElement?.contains(toggle) ?? false).toBe(true);
+
+    await user.hover(badge);
+    expect(
+      await screen.findByText("Paused automatically: Too many errors", undefined, {
+        timeout: 2_000,
+      }),
+    ).toBeInTheDocument();
   });
 
   /** @scenario Resuming an automatically paused evaluation clears the automatic pause */

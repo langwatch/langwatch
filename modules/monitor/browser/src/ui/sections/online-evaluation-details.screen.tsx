@@ -6,12 +6,12 @@
 
 import { BackLink } from "@langwatch/design-system/back-link";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
-import { PageLayout, type PageTab } from "@langwatch/design-system/page-layout";
+import { PageLayout } from "@langwatch/design-system/page-layout";
 import {
   Badge,
   Box,
-  Heading,
   HStack,
+  Icon,
   Skeleton,
   Spacer,
   Text,
@@ -21,7 +21,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
-import { Activity, SearchX } from "lucide-react";
+import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
@@ -113,40 +113,6 @@ function editMonitor({
   } else {
     host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
   }
-}
-
-/** The editor page, when the viewer may manage the evaluation and the editor writes it in full. */
-function settingsHrefOf({
-  projectSlug,
-  canManage,
-  target,
-  monitor,
-}: {
-  projectSlug: string;
-  canManage: boolean;
-  target: EditTarget;
-  monitor: SavedMonitor | undefined;
-}): string | null {
-  if (!monitor || !canManage || target.kind !== "editor" || !isEditableInEditor(monitor)) {
-    return null;
-  }
-  return `/${projectSlug}/online-evaluations/${monitor.id}/edit`;
-}
-
-/** Results, picked, and Settings when the editor writes the evaluation. */
-function tabsOf({
-  resultsHref,
-  settingsHref,
-}: {
-  resultsHref: string;
-  settingsHref: string | null;
-}): PageTab[] {
-  const results = { label: "Results", href: resultsHref, testId: "monitor-details-tab-results" };
-  if (!settingsHref) return [results];
-  return [
-    results,
-    { label: "Settings", href: settingsHref, testId: "monitor-details-tab-settings" },
-  ];
 }
 
 /** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
@@ -399,46 +365,6 @@ function MonitorFacts({
   );
 }
 
-/**
- * The evaluation's name as the page title, its engine, level and status at its right, and the
- * Results and Settings tabs under it. The header above keeps the name small after the back link.
- */
-function MonitorTitle({
-  name,
-  facts,
-  status,
-  edit,
-  tabs,
-}: {
-  name: string;
-  facts: ReactNode;
-  status: ReactNode;
-  edit: ReactNode;
-  tabs: ReactNode;
-}) {
-  return (
-    <VStack align="stretch" gap={2} data-testid="monitor-details-title">
-      <HStack gap={4} flexWrap="wrap" rowGap={2}>
-        <Heading as="h1" textStyle="pageTitle" minWidth={0} truncate>
-          {name}
-        </Heading>
-        <Spacer />
-        <HStack gap={4} flexWrap="wrap">
-          {facts}
-          {status}
-          {edit}
-        </HStack>
-      </HStack>
-      <HStack align="stretch" height="40px" borderBottomWidth="1px" borderBottomColor="border">
-        {/* The tabs' own inset, taken back so the first tab's text lines up with the title. */}
-        <HStack align="stretch" marginStart={-6}>
-          {tabs}
-        </HStack>
-      </HStack>
-    </VStack>
-  );
-}
-
 /** The header's status: Active or Paused, and the switch that pauses or resumes. */
 function MonitorStatus({
   monitor,
@@ -556,14 +482,6 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
-  const resultsHref = `${listHref}/${monitorId}`;
-  const settingsHref = settingsHrefOf({
-    projectSlug,
-    canManage,
-    target: editTarget,
-    monitor: data,
-  });
-
   return (
     <>
       <PageLayout.Header>
@@ -571,46 +489,33 @@ export default function OnlineEvaluationDetailsScreen() {
           Online evaluations
         </BackLink>
         {data && (
-          <Text textStyle="body" fontWeight="medium" truncate data-testid="monitor-details-crumb">
-            {data.name}
-          </Text>
+          <>
+            <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
+            <PageLayout.Heading>{data.name}</PageLayout.Heading>
+            <MonitorFacts monitor={data} engine={engine} />
+            <Spacer />
+            <HStack gap={4}>
+              <MonitorStatus
+                monitor={data}
+                canManage={canManage}
+                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+              />
+              {canManage && (
+                <EditAction
+                  target={editTarget}
+                  onEdit={() =>
+                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                  }
+                />
+              )}
+            </HStack>
+          </>
         )}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
-          {data && (
-            <MonitorTitle
-              name={data.name}
-              facts={<MonitorFacts monitor={data} engine={engine} />}
-              status={
-                <MonitorStatus
-                  monitor={data}
-                  canManage={canManage}
-                  onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
-                />
-              }
-              edit={
-                canManage && !settingsHref ? (
-                  <EditAction
-                    target={editTarget}
-                    onEdit={() =>
-                      editMonitor({ host, projectSlug, target: editTarget, monitor: data })
-                    }
-                  />
-                ) : null
-              }
-              tabs={
-                <PageLayout.Tabs
-                  label="Online evaluation pages"
-                  tabs={tabsOf({ resultsHref, settingsHref })}
-                  activeHref={resultsHref}
-                  onNavigate={(href) => host.navigate(href)}
-                />
-              }
-            />
-          )}
           <EditLookupError target={editTarget} />
           {!data && monitor.isError && (
             <Box data-testid="monitor-details-error">

@@ -72,7 +72,7 @@ export function OnlineEvaluationTopicsCard({
       actions={<OutcomePicker topics={topics} onPick={onPickOutcome} />}
       data-testid="results-topics"
     >
-      <ListTable>
+      <ListTable headerCase="sentence">
         <ListTable.Header>
           <ListTable.Row>
             <ListTable.ColumnHeader width="28%">Topic</ListTable.ColumnHeader>

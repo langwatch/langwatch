@@ -292,32 +292,28 @@ describe("given an online evaluation with results", () => {
       ).toBeInTheDocument();
     });
 
-    /** @scenario The details page title carries the engine, level and status */
-    it("puts the engine and level beside the name, and Active with its switch beside Edit", () => {
+    /** @scenario The details page has one header row with the name, engine, level, status and Edit */
+    it("puts everything about the evaluation in one header row, its name once", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
       const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
-      const header = heading.closest<HTMLElement>('[data-testid="monitor-details-title"]');
+      const header = heading.closest<HTMLElement>("[data-page-header]");
       expect(header).not.toBeNull();
-      expect(heading.closest("[data-page-header]")).toBeNull();
-      const crumb = screen.getByTestId("monitor-details-crumb");
-      expect(crumb).toHaveTextContent("Refund within policy");
-      expect(crumb.closest("[data-page-header]")).toContainElement(
-        screen.getByRole("link", { name: /Online evaluations/ }),
-      );
+      expect(screen.getAllByText("Refund within policy")).toHaveLength(1);
+      expect(header).toContainElement(screen.getByRole("link", { name: /Online evaluations/ }));
+
       const facts = within(header as HTMLElement).getByTestId("monitor-details-facts");
-      expect(within(facts).getByText("LLM judge")).toBeInTheDocument();
-      expect(within(facts).getByTestId("engine-chip").querySelector("svg")).not.toBeNull();
-      const level = within(facts).getByTestId("level-chip");
-      expect(level).toHaveTextContent("Trace");
-      expect(level.querySelector("svg")).not.toBeNull();
-      expect(header).toContainElement(screen.getByTestId("monitor-details-status"));
-      const status = screen.getByTestId("monitor-details-status");
+      expect(heading.nextElementSibling).toBe(facts);
+      expect(within(facts).getByTestId("engine-chip")).toHaveTextContent("LLM judge");
+      expect(within(facts).getByTestId("level-chip")).toHaveTextContent("Trace");
+
+      const status = within(header as HTMLElement).getByTestId("monitor-details-status");
       expect(status).toHaveTextContent("Active");
       expect(
         within(status).getByRole("checkbox", { name: "Pause Refund within policy" }),
       ).toBeChecked();
-      expect(status.parentElement).toContainElement(screen.getByTestId("monitor-details-edit"));
+      expect(status.nextElementSibling).toBe(screen.getByTestId("monitor-details-edit"));
+      expect(screen.queryByRole("navigation", { name: "Online evaluation pages" })).toBeNull();
     });
 
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
@@ -712,48 +708,30 @@ describe("given an evaluation not published from an experiment", () => {
   };
 
   /** @scenario Edit on the details page opens the evaluation in the editor */
-  it("opens the evaluation's editor page from the Settings tab, not the drawer", async () => {
+  it("opens the evaluation's editor page from Edit, not the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = monitor(editable);
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
-    await user.click(screen.getByTestId("monitor-details-tab-settings"));
+    await user.click(screen.getByTestId("monitor-details-edit"));
 
     expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
     expect(fake.overlays).toEqual([]);
   });
 
-  /** @scenario "The details page reads as Results and Settings tabs under its name" */
-  it("reads Results, picked, and Settings in place of Edit, and only Results without manage", () => {
+  /** @scenario A viewer who may not manage evaluations sees no Edit */
+  it("offers no Edit and no status change without manage", () => {
     state.monitor = monitor(editable);
-    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
-
-    const tabs = screen.getByRole("navigation", { name: "Online evaluation pages" });
-    expect(screen.getByTestId("monitor-details-title")).toContainElement(tabs);
-    expect(
-      within(tabs)
-        .getAllByRole("link")
-        .map((tab) => tab.textContent),
-    ).toEqual(["Results", "Settings"]);
-    expect(screen.getByTestId("monitor-details-tab-results")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(screen.queryByTestId("monitor-details-edit")).toBeNull();
-    cleanup();
-
     renderWithMonitorHost(
       <OnlineEvaluationDetailsScreen />,
       host({ grants: new Set(["evaluations:view"]) }),
     );
-    const viewerTabs = screen.getByRole("navigation", { name: "Online evaluation pages" });
-    expect(
-      within(viewerTabs)
-        .getAllByRole("link")
-        .map((tab) => tab.textContent),
-    ).toEqual(["Results"]);
+
+    expect(screen.queryByTestId("monitor-details-edit")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Pause Refund within policy" })).toBeDisabled();
   });
+
   /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
   it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });

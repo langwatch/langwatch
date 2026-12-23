@@ -261,6 +261,18 @@ export type WeekResult = {
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
 
+/** "All 12 conversations skipped", "1 trace skipped": a window whose every run was skipped. */
+export function allSkippedWordsOf({
+  skipped,
+  level,
+}: {
+  skipped: number;
+  level?: string | undefined;
+}): string {
+  const counted = judgedCountOf({ value: skipped, level });
+  return skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
+}
+
 /** A score or label window, else what the runs did without a verdict. */
 function scoreOrLabelOf({
   metric,
@@ -293,6 +305,9 @@ function scoreOrLabelOf({
       bar: [],
       waiting: false,
     };
+  }
+  if (totals.skipped > 0) {
+    return { text: allSkippedWordsOf({ skipped: totals.skipped, level }), bar: [], waiting: false };
   }
   return { text: "Waiting for traces", bar: [], waiting: true };
 }

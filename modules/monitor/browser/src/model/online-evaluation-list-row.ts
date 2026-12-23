@@ -78,6 +78,21 @@ export function modelNameOf(modelId: string): string {
   return modelDisplayLabel({ fullModelId: modelId }) || modelId;
 }
 
+/**
+ * What a week without results reads: an evaluation that is on waits for traces, one that is not
+ * says whether a person turned it off or it was paused.
+ */
+export function idleWordsOf({
+  enabled,
+  autoPausedReason,
+}: {
+  enabled: boolean;
+  autoPausedReason: string | null;
+}): string {
+  if (enabled) return "Waiting for traces";
+  return `${autoPausedReason ? "Paused" : "Off"}, no results in the last 7 days`;
+}
+
 /** A row's result: its topics for topic clustering, each label's share for any other labels. */
 export function rowResultOf({
   metric,

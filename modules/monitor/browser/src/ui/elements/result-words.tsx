@@ -1,6 +1,7 @@
 /** The small pieces the list and the Results tab share: the result bar, cost and engine badge. */
 
 import { MeterBar } from "@langwatch/design-system/meter-bar";
+import { ModelPill } from "@langwatch/design-system/model-pill";
 import { Badge, Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { ProviderIcon } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
@@ -165,7 +166,7 @@ export function WeekTrend({
   testId?: string;
 }) {
   return (
-    <HStack gap={3} minWidth={0} title={title} data-testid={testId}>
+    <HStack gap={2} minWidth={0} maxWidth="full" title={title} data-testid={testId}>
       {graph}
       <VStack align="start" gap={0} minWidth={0}>
         <Text
@@ -199,12 +200,13 @@ export function ModelWords({ models, testId }: { models: readonly string[]; test
   if (models.length === 0) return null;
   const names = models.map(modelNameOf).join(", ");
   const ids = models.map((model) => (isRetiredModel(model) ? modelNameOf(model) : model));
+  const first = models[0];
   return (
-    <HStack gap={1.5} minWidth={0} maxWidth="100%" title={ids.join(", ")} data-testid={testId}>
-      {models[0] && !isRetiredModel(models[0]) && <ProviderIcon model={models[0]} size="compact" />}
-      <Text textStyle="xs" color="fg.muted" truncate>
-        {names}
-      </Text>
-    </HStack>
+    <ModelPill
+      name={names}
+      title={ids.join(", ")}
+      icon={first && !isRetiredModel(first) && <ProviderIcon model={first} size="compact" />}
+      data-testid={testId}
+    />
   );
 }

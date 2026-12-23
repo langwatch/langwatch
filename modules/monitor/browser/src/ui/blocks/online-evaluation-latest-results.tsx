@@ -28,7 +28,7 @@ export function OnlineEvaluationLatestResults({
   }
   return (
     <Card padding="none" data-testid="results-latest">
-      <ListTable tableLayout="fixed">
+      <ListTable headerCase="sentence" tableLayout="fixed">
         <ListTable.Header>
           <ListTable.Row>
             <ListTable.ColumnHeader>Latest results</ListTable.ColumnHeader>

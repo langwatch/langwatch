@@ -371,10 +371,22 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
       }),
     });
 
-    expect(screen.getByTestId("results-empty")).toHaveTextContent("Nothing judged in this window");
+    expect(screen.getByTestId("results-empty")).toHaveTextContent("All 4 traces skipped");
     const row = screen.getByTestId("results-failure-reason");
     expect(row).toHaveTextContent(NO_OUTPUT);
     expect(row).toHaveTextContent("4 traces");
+  });
+
+  /** @scenario "An evaluation that skipped everything reads the same in the list and on its page" */
+  it("reads a window that skipped everything as the list does", () => {
+    renderBody({
+      results: resultsOf({
+        overrides: { runs: 0, passed: 0, passCount: 0, passRate: null, skipped: 12 },
+      }),
+      level: "thread",
+    });
+
+    expect(screen.getByTestId("results-empty")).toHaveTextContent("All 12 conversations skipped");
   });
 
   /** @scenario "Each reason opens the traces behind it" */

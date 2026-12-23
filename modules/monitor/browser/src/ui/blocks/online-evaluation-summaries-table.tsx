@@ -1,6 +1,6 @@
 /**
  * The online evaluations list while the editor is on: engine and model, level, last seven days,
- * cost a day, last run and creator, and status. A click on a row opens its Results tab.
+ * cost a day, when it was created and last ran, and status. A click on a row opens its Results tab.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -23,13 +23,18 @@ import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
 import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
+  idleWordsOf,
   judgedWordsOf,
   resultLinesOf,
   rowResultOf,
   trendOf,
   trendPointsOf,
 } from "../../model/online-evaluation-list-row.ts";
-import { createdWordsOf, lastRunAgoOf } from "../../model/online-evaluation-provenance.ts";
+import {
+  createdOnOf,
+  createdWordsOf,
+  lastRunAgoOf,
+} from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
   engineBadgeOf,
@@ -78,17 +83,26 @@ export type OnlineEvaluationSummariesTableProps = {
 export const detailsHref = (projectSlug: string, monitorId: string) =>
   `/${projectSlug}/online-evaluations/${encodeURIComponent(monitorId)}`;
 
+/** Whether anything ran this week, judged or not: without a run there was nothing to cost. */
+function ranThisWeek({ summary }: OnlineEvaluationSummaryRow): boolean {
+  if (!summary) return false;
+  const { runs, errors, skipped } = summary.totals;
+  return runs + errors + skipped > 0;
+}
+
 /** The week as the row reads it: topics for topic clustering, each label's share for labels. */
 function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
   const summary = row.summary;
-  if (!summary) return { text: "Waiting for traces", bar: [], waiting: true };
-  return rowResultOf({
+  const idle = { text: idleWordsOf(row), bar: [], waiting: true };
+  if (!summary) return idle;
+  const result = rowResultOf({
     metric: summary.metric,
     totals: summary.totals,
     matches: matchReadingOf(row.evaluator),
     level: row.level,
     isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
+  return result.waiting ? idle : result;
 }
 
 /** The graph beside the words: labels as a strip, a pass rate or score as a line over the days. */
@@ -146,7 +160,7 @@ function WeekCell({
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <WeekTrend
-        graph={<WeekGraph row={row} result={result} />}
+        graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
         headline={lines.headline}
         detail={lines.detail}
         waiting={result.waiting}
@@ -162,32 +176,48 @@ function WeekCell({
   );
 }
 
-/** When it last ran; who created it and when reads on hover. */
+/** The day it was created over who created it. */
+function CreatedCell({ row, timeZone }: { row: OnlineEvaluationSummaryRow; timeZone: string }) {
+  const on = createdOnOf({ createdAt: row.createdAt, timeZone });
+  const { createdByName, createdAt } = row;
+  return (
+    <VStack
+      align="start"
+      gap={0}
+      minWidth={0}
+      title={createdWordsOf({ createdByName, createdAt, timeZone }) ?? undefined}
+      data-testid={`monitor-created-${row.id}`}
+    >
+      <Text textStyle="bodySm" color={on ? "fg.muted" : "fg.subtle"} whiteSpace="nowrap">
+        {on ?? "Not recorded"}
+      </Text>
+      {createdByName && (
+        <Text textStyle="xs" color="fg.subtle" truncate maxWidth="full">
+          {createdByName}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
+/** When it last ran. */
 function LastRunCell({
   row,
-  timeZone,
   now,
   summariesState,
 }: {
   row: OnlineEvaluationSummaryRow;
-  timeZone: string;
   now: number;
   summariesState: SummariesState;
 }) {
   if (summariesState === "loading") return <Skeleton height="14px" width="64px" />;
   const ago =
     summariesState === "ready" ? lastRunAgoOf({ lastRunAt: row.summary?.lastRunAt, now }) : null;
-  const created = createdWordsOf({
-    createdByName: row.createdByName,
-    createdAt: row.createdAt,
-    timeZone,
-  });
   return (
     <Text
       textStyle="bodySm"
       color={ago ? "fg.muted" : "fg.subtle"}
       whiteSpace="nowrap"
-      title={created ?? undefined}
       data-testid={`monitor-last-run-${row.id}`}
     >
       {ago ?? "Not this week"}
@@ -229,7 +259,7 @@ function StatusCell({
           whiteSpace="nowrap"
           data-testid="monitor-auto-paused"
         >
-          {autoPausedWordsOf(row.autoPausedReason).badge}
+          Paused
         </Badge>
       </Tooltip>
     </VStack>
@@ -312,7 +342,7 @@ function SummaryRow({
         </HStack>
       </ListTable.Cell>
       <ListTable.Cell>
-        <HStack gap={2} minWidth={0} overflow="hidden">
+        <VStack align="start" gap={1} minWidth={0}>
           <EngineChip
             engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
           />
@@ -320,7 +350,7 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
-        </HStack>
+        </VStack>
       </ListTable.Cell>
       <ListTable.Cell>
         <LevelWords level={row.level} testId={`monitor-level-${row.id}`} />
@@ -330,7 +360,12 @@ function SummaryRow({
       </ListTable.Cell>
       <ListTable.Cell>
         {summariesState === "loading" && <Skeleton height="14px" width="48px" />}
-        {summariesState === "ready" && (
+        {summariesState === "ready" && canViewCost && !ranThisWeek(row) && (
+          <Text textStyle="bodySm" color="fg.subtle" data-testid={`monitor-cost-${row.id}`}>
+            None
+          </Text>
+        )}
+        {summariesState === "ready" && (!canViewCost || ranThisWeek(row)) && (
           <CostWords
             costUsd={row.summary?.costPerDayUsd ?? null}
             canViewCost={canViewCost}
@@ -339,7 +374,10 @@ function SummaryRow({
         )}
       </ListTable.Cell>
       <ListTable.Cell>
-        <LastRunCell row={row} timeZone={timeZone} now={now} summariesState={summariesState} />
+        <CreatedCell row={row} timeZone={timeZone} />
+      </ListTable.Cell>
+      <ListTable.Cell>
+        <LastRunCell row={row} now={now} summariesState={summariesState} />
       </ListTable.Cell>
       <ListTable.Cell>
         <StatusCell row={row} canManage={canManage} onToggle={onToggle} />
@@ -359,16 +397,17 @@ export const OnlineEvaluationSummariesTable = ({
 }: OnlineEvaluationSummariesTableProps) => {
   const now = nowEpochMs();
   return (
-    <ListTable tableLayout="fixed">
+    <ListTable tableLayout="fixed" headerCase="sentence">
       <ListTable.Header>
         <ListTable.Row>
-          <ListTable.ColumnHeader width="17%">Online evaluation</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="21%">Engine</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="16%">Online evaluation</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="18.5%">Engine</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="23%">Last 7 days</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="8%">Cost a day</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="11%">Last ran</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="6%">Status</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="21.5%">Last 7 days</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="7.5%">Cost a day</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="8.5%">Created</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="8.5%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="5.5%">Status</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="4%" label="Actions" />
         </ListTable.Row>
       </ListTable.Header>

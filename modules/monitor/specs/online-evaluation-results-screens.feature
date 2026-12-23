@@ -35,7 +35,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: The list leads to a new evaluation from the templates and to the guardrail drawer
       When the viewer opens the online evaluations list
-      Then the header offers "New online evaluation", which opens the templates
+      Then the header offers "New online evaluation" as the orange main button, which opens the templates
       And "Set up guardrail", which opens the guardrail drawer with the code to add, not the templates
       And it offers no "More evaluation types"
       And the list starts with the table, without an explanation line above it
@@ -44,7 +44,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: An evaluation paused automatically says so under its switch
       Given an evaluation the platform paused because its judge failed
       When the viewer opens the online evaluations list
-      Then its status reads "Paused automatically" under the switch, with the reason on hover
+      Then its status reads "Paused" under the switch, with "Paused automatically" and the reason on hover
 
     # An evaluation set up by a former teammate keeps judging, and spending, unnoticed.
     @integration
@@ -53,26 +53,26 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the project's time zone is Europe/Amsterdam
       When the viewer opens the online evaluations list
       Then its "Last ran" column reads "2 hours ago" on one line
-      And pointing at it reads "Created by Ana on 4 Dec 2026", the day in the project's zone
+      And its "Created" column reads "4 Dec 2026", the day in the project's zone, over "Ana"
 
     @integration
     Scenario: An evaluation without a recorded creator still says when it was created
       Given an evaluation created on 3 December 2026 before creators were recorded, with no run this week
       When the viewer opens the online evaluations list
-      Then its "Last ran" column reads "Not this week", and pointing at it reads "Created 3 Dec 2026"
+      Then its "Last ran" column reads "Not this week" and its "Created" column reads "3 Dec 2026"
 
     @integration @regression
     Scenario: Each row names the model its evaluator calls beside the cost a day
       Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
       When the viewer opens the online evaluations list
-      Then its row reads "gpt-6-luna" with the OpenAI logo beside the engine
+      Then its row reads "gpt-6-luna" with the OpenAI logo in a pill under the engine, the pill the trace explorer shows
       And an evaluation whose evaluator calls no model names none
 
     @integration
     Scenario: A LangWatch model reads by its product name with the LangWatch logo
       Given a decision model evaluation whose evaluator calls "langwatch/instant-evals"
       When the viewer opens the online evaluations list
-      Then its row reads "LangWatch Instant (preview)" with the LangWatch logo beside the engine
+      Then its row reads "LangWatch Instant (preview)" in full, with the LangWatch logo, in a pill under the engine
 
     @integration
     Scenario: A model we no longer offer reads as no longer offered
@@ -106,7 +106,23 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: An evaluation without runs this week waits for traces
       Given an evaluation that has not run this week
       When the viewer opens the online evaluations list
-      Then its last seven days read "Waiting for traces" and "0 judged"
+      Then its last seven days read "Waiting for traces" and "0 judged", without a graph
+      And its cost a day reads "None"
+
+    @integration
+    Scenario: An evaluation that is not running says so instead of waiting for traces
+      Given an evaluation a person turned off and one the platform paused, neither with results this week
+      When the viewer opens the online evaluations list
+      Then the first reads "Off" over "no results in the last 7 days"
+      And the second reads "Paused" over "no results in the last 7 days"
+      And neither reads "Waiting for traces"
+
+    @integration
+    Scenario: An evaluation that skipped everything reads the same in the list and on its page
+      Given a conversation-level evaluation that skipped all 12 conversations this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 12 conversations skipped"
+      And its Results tab reads "All 12 conversations skipped" too
 
     @integration
     Scenario: An evaluation whose runs all errored says so instead of waiting for traces
@@ -186,6 +202,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its details page opens on the Results tab
       And a click on the row's status switch or its actions menu does not open it
 
+    @integration @regression
+    Scenario: The list opens with the evaluation just saved
+      Given the list was already read, and is not on screen
+      When the viewer turns on a template, or saves an evaluation in the editor
+      Then the list is read again before it opens, so the new evaluation is in it
+      And a read that fails does not fail the save
+
     @integration
     Scenario: The list stays as it was while the editor is off
       Given a project without the online evaluations editor
@@ -238,18 +261,18 @@ Feature: The online evaluations list and an evaluation's Results tab
   Rule: The Results tab shows one evaluation over the window the viewer picks
 
     @integration
-    Scenario: The details page title carries the engine, level and status
-      When the viewer opens an active evaluation's details page
-      Then the page title reads its name, then at its right its engine chip with its icon, its level as a chip with its icon
-      And "Active" as a green badge with the status switch
-      And the header above keeps the name small after the "Online evaluations" back link
+    Scenario: The details page has one header row with the name, engine, level, status and Edit
+      When a member who may manage evaluations opens an active evaluation's details page
+      Then one header row reads the "Online evaluations" back link, an icon and the evaluation's name, once on the page
+      And its engine chip and level chip sit beside the name
+      And "Active" as a green badge with the status switch, then Edit, sit at the right
+      And there are no tabs and no second title above the results
 
     @integration
-    Scenario: The details page reads as Results and Settings tabs under its name
-      When a member who may manage evaluations opens an evaluation the editor writes
-      Then the page title reads the evaluation's name, with the tabs "Results", picked, and "Settings" under it
-      And "Settings" opens the evaluation in the editor, in place of an Edit button
-      And a viewer who may not manage evaluations sees only the Results tab
+    Scenario: A viewer who may not manage evaluations sees no Edit
+      Given a viewer who may view evaluations but not manage them
+      When the viewer opens an evaluation's details page
+      Then the header offers no Edit and the status switch is off limits
 
     @integration
     Scenario: The pass rate reads as one bar per window, green when it held and orange when it dropped
@@ -452,7 +475,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: The Results tab shows why when every trace in the window was skipped
       Given a window where nothing was judged and 4 traces were skipped for one reason
       When the viewer opens its Results tab
-      Then it reads "Nothing judged in this window" and lists the skip reason with "4 traces"
+      Then it reads "All 4 traces skipped" and lists the skip reason with "4 traces"
 
     @integration
     Scenario: Results without failure reasons show no reasons list
@@ -550,7 +573,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: Edit on the details page opens the evaluation in the editor
       Given an evaluation that was not published from an experiment and that the editor writes in full
-      When the viewer picks the Settings tab on its details page
+      When the viewer clicks Edit on its details page
       Then the evaluation's editor page opens, not the drawer
 
     @integration

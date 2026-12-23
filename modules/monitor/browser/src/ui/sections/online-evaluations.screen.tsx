@@ -7,7 +7,15 @@
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Box,
+  Button,
+  HStack,
+  Skeleton,
+  Spacer,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { Activity, Plus, Shield } from "lucide-react";
 
@@ -55,18 +63,26 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
         <Shield size={16} />
         Set up guardrail
       </PageLayout.HeaderButton>
-      <PageLayout.HeaderButton
-        primary
-        data-testid="monitor-new-open"
-        onClick={() =>
-          isEditorOn
-            ? host.navigate(`/${projectSlug}/online-evaluations/templates`)
-            : host.openOverlay({ drawer: "onlineEvaluation" })
-        }
-      >
-        <Plus size={16} />
-        New online evaluation
-      </PageLayout.HeaderButton>
+      {isEditorOn ? (
+        <Button
+          size="sm"
+          colorPalette="orange"
+          data-testid="monitor-new-open"
+          onClick={() => host.navigate(`/${projectSlug}/online-evaluations/templates`)}
+        >
+          <Plus size={16} />
+          New online evaluation
+        </Button>
+      ) : (
+        <PageLayout.HeaderButton
+          primary
+          data-testid="monitor-new-open"
+          onClick={() => host.openOverlay({ drawer: "onlineEvaluation" })}
+        >
+          <Plus size={16} />
+          New online evaluation
+        </PageLayout.HeaderButton>
+      )}
     </>
   );
 }
