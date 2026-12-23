@@ -673,6 +673,9 @@ export class ClickHouseRead<
     const repeats = repeat.map(({ node }) => {
       const own =
         node.kind === "column" && node.table === table.name && node.name !== table.tenantColumn;
+      if (own && table.timeColumnMoves === true && node.name === table.timeColumn) {
+        throw new QueryBuilderError({ kind: "repeat-of-moving-time-column", table: table.name });
+      }
       if (own) return node.name;
       const column = node.kind === "column" ? `${node.table}.${node.name}` : node.kind;
       throw new QueryBuilderError({ kind: "repeat-outside-election", table: table.name, column });

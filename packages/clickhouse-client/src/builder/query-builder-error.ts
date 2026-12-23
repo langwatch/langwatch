@@ -16,6 +16,7 @@ export type QueryBuilderViolation =
   | { kind: "final-without-tenant-key"; table: string }
   | { kind: "no-version-column"; table: string }
   | { kind: "repeat-outside-election"; table: string; column: string }
+  | { kind: "repeat-of-moving-time-column"; table: string }
   | { kind: "version-outside-election"; table: string; column: string }
   | { kind: "latest-version-in-join" }
   | { kind: "foreign-column"; table: string; column: string }
@@ -84,6 +85,8 @@ function describe(violation: QueryBuilderViolation): string {
       return `Table "${violation.table}" does not hold its tenant column in its sort key, so FINAL could collapse rows across tenants.`;
     case "no-version-column":
       return `Table "${violation.table}" declares no version column, so it has no latest version to elect.`;
+    case "repeat-of-moving-time-column":
+      return `"${violation.table}" declares its time column moves between versions, so an election over it cannot repeat that column.`;
     case "repeat-outside-election":
       return `An election over "${violation.table}" repeats only its own non-tenant columns, not "${violation.column}".`;
     case "version-outside-election":

@@ -351,6 +351,19 @@ describe("given a descriptor whose time column moves between versions", () => {
     });
   });
 
+  describe("when the election is asked to repeat that time column", () => {
+    /** @scenario "A time column declared to move stays out of the election" */
+    it("refuses the repeat, which would bring the time filter back into the election", () => {
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope: single })
+            .from(analytics)
+            .latestVersion({ repeat: [analytics.OccurredAt] }),
+        ).kind,
+      ).toBe("repeat-of-moving-time-column");
+    });
+  });
+
   describe("when the descriptor does not declare it moves", () => {
     /** @scenario "A time column declared to move stays out of the election" */
     it("repeats the time filter in the election, as before", () => {
