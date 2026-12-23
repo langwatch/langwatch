@@ -130,6 +130,7 @@ import type {
   LangWatchQLRouter,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
+import type { ClickHouseAdminStatements } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import {
   filterFieldRequiresKey,
   filterFieldRequiresSubkey,
@@ -361,6 +362,12 @@ const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   fillProjectKeys: () => Promise.resolve({ inserted: 0, blankKeys: 0 }),
 };
 
+/** The admin seam with statements to send: what provisioning and the key map write through. */
+type LangWatchQlAdminWithStatements = Extract<
+  LangWatchQlSupply["admin"],
+  { statements: ClickHouseAdminStatements }
+>;
+
 /** The gate's provisioning read: who owns the access model on the admin target (ADR-200). */
 function lwqlAccessModelProbe({
   admin,
@@ -368,10 +375,12 @@ function lwqlAccessModelProbe({
 }: {
   admin: LangWatchQlSupply["admin"];
   connection: LangWatchQLConnection | null;
-}): { configured: boolean; probeOwner(): Promise<LwqlAccessModelOwner> } {
+}): { configured: boolean; probeOwner: (() => Promise<LwqlAccessModelOwner>) | null } {
   if (!admin.configured || !connection) {
     return { configured: false, probeOwner: () => Promise.resolve("none") };
   }
+  // A reader-only process holds no system credential: the worker's stored answer decides.
+  if (admin.statements === null) return { configured: true, probeOwner: null };
   const names = LangWatchQLProductionProvisioningService.create().names({ connection });
   const repository = ClickHouseLangWatchQLProvisioningRepository.create({
     statements: admin.statements,
@@ -415,7 +424,7 @@ function lwqlProvisioningOperations({
   settings,
   projectKeys,
 }: {
-  admin: Extract<LangWatchQlSupply["admin"], { configured: true }>;
+  admin: LangWatchQlAdminWithStatements;
   postgres: Extract<LangWatchQlSupply["postgres"], { configured: true }>;
   database: LangWatchQlSupply["database"];
   connection: LangWatchQLConnection;
@@ -752,7 +761,7 @@ export class AnalyticsModule
           }
         : null;
     const lwqlProvisioning =
-      admin.configured && postgres.configured && connection
+      admin.configured && admin.statements !== null && postgres.configured && connection
         ? lwqlProvisioningOperations({
             admin,
             postgres,
@@ -840,7 +849,7 @@ export class AnalyticsModule
         lwqlPlacement,
         lwqlKeyMap: LwqlKeyMapService.create({
           projects: setup.dependencies.projects,
-          ...(admin.configured && connection
+          ...(admin.configured && admin.statements !== null && connection
             ? {
                 target: {
                   connection,

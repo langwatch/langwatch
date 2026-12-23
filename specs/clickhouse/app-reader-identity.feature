@@ -269,6 +269,12 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     And the upgrade completes as it did before the reader existed
 
   @unit
+  Scenario: A reader-only process keeps LangWatchQL and never calls its absent admin
+    Given a process holding a reader's URL and no system URL, so its admin has a target and nothing to send
+    When analytics runs LangWatchQL and keeps the key map
+    Then a run is admitted on the worker's stored answer and the key-map row is left to the worker, never a call on the absent admin
+
+  @unit
   Scenario: A tenant read routes by the reader's own routes, not the system's
     Given a system private route for one organisation and a reader private route for another
     When a tenant-set read for the reader's organisation is sent
