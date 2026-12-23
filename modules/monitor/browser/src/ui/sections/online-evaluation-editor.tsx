@@ -48,10 +48,16 @@ import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
+import {
+  conditionsApplyOf,
+  hasKeptConditions,
+} from "../../model/online-evaluation-preconditions.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
+import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
+import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -150,6 +156,7 @@ function useEditorTest({
     statement: what.statement,
     level,
     schedule,
+    ownInputs: form.ownInputs,
     parses,
   });
   const savedCode = savedCodeOf(edit);
@@ -169,6 +176,7 @@ function useEditorTest({
     write: form.write,
     level,
     schedule,
+    mappings: form.ownInputs?.mappings,
     savedCodeEvaluatorId,
     savedCodeVersion,
   };
@@ -478,12 +486,21 @@ export function OnlineEvaluationEditor({
                 reading={sentenceReadingOf(form.judge)}
                 endRuleIssues={form.issues.endRule}
               />
+              {hasKeptConditions(form.conditions) && (
+                <OnlyWhenConditions
+                  conditions={form.conditions.conditions}
+                  onChange={form.setConditions}
+                  issue={issues.conditions}
+                  apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}
+                />
+              )}
               <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}
                 judge={form.judge}
                 onChange={form.setJudge}
                 variables={form.variables}
+                ownInputs={form.ownInputs}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 isBatch={what.isBatch}
@@ -537,6 +554,7 @@ export function OnlineEvaluationEditor({
               onRun={test.onRun}
               onRunOne={test.onRunOne}
             />
+            <KeptConditionsTestNote conditions={form.conditions} />
           </Box>
         </Grid>
         <CostStrip

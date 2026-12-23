@@ -86143,7 +86143,7 @@ The **Ops Console** (`/ops`) is a platform-wide operations interface built for t
 | Want to test trace ingestion against a project | [The Foundry](/self-hosting/ops/foundry): build and send synthetic traces                                    |
 | SSO setup or directory sync needs investigation | The identity and directory Backoffice pages below                                                            |
 | An upgrade is running, behind or failed       | `/ops/upgrades`: the installation's state, each release's steps and every run ([Upgrade Guide](/self-hosting/upgrade#while-it-runs-and-after)) |
-| An upgrade is waiting on an organization migration | `/ops/upgrades?tab=tenants`: Ops > Upgrades > Tenant migrations, to inspect its result and report         |
+| An upgrade is waiting on an organization migration | `/ops/upgrades?tab=organizations`: Ops > Upgrades > Organizations, to inspect its result and report         |
 | Failed jobs need reprocessing                  | [Queue Management](/self-hosting/ops/queue-management): redrive from the DLQ                                 |
 
 ## Feature Overview
@@ -86202,7 +86202,7 @@ across organizations.
 | `/ops/backoffice/sso-connections` | Inspect connection state and domain evidence, investigate setup, or pause and resume a connection. |
 | `/ops/backoffice/directory-sync` | Inspect SCIM sync failures, provisioning attempts and external user mappings. Retry a retired apply after fixing its cause. |
 | `/ops/upgrades` | Follow an upgrade: the installation's state, each release's steps and every run with its phases and error. |
-| `/ops/upgrades?tab=tenants` | Ops > Upgrades > Tenant migrations: inspect migration progress and reports, or run a targeted migration for an organization. |
+| `/ops/upgrades?tab=organizations` | Ops > Upgrades > Organizations: inspect migration progress and reports, or run a targeted migration for an organization. |
 
 Pausing SSO stops new sign-ins through the connection. It leaves existing
 sessions and SCIM provisioning in place. Removing a connection also stops
@@ -86690,7 +86690,7 @@ An automatic migration can still need operator assistance when historical data i
 
 ### Confirm the upgrade completed
 
-Use **Ops → Upgrades** (`/ops/upgrades`) or `pnpm task upgrade status` to inspect the installation ledger and the recorded steps. Check **Tenant migrations** separately for Finalized, Held and Parked counts. Smoke-test sign-in, trace ingestion and the integrations your team uses before declaring the rollout complete.
+Use **Ops → Upgrades** (`/ops/upgrades`) or `pnpm task upgrade status` to inspect the installation ledger and the recorded steps. Check **Organizations** separately for Finalized, Held and Parked counts. Smoke-test sign-in, trace ingestion and the integrations your team uses before declaring the rollout complete.
 
 Held or parked tenant migrations are retried automatically and can be targeted from the operator view. Review the reason before retrying; preserve existing sign-in connections and domain ownership while resolving conflicts. See [Check the migration results](/self-hosting/upgrade#check-the-migration-results).
 
@@ -88204,7 +88204,7 @@ resolve held or parked tenants; they are not a routine preflight.
 ## Check the migration results
 
 Sign in with an operator account from `ADMIN_EMAILS` and open **Ops >
-Upgrades > Tenant migrations** (`/ops/upgrades?tab=tenants`). It lists every
+Upgrades > Organizations** (`/ops/upgrades?tab=organizations`). It lists every
 registered tenant migration with its Finalized, Held and Parked counts, and
 lets you search for an organization to inspect its status, target a migration
 run for it, or start a fresh pass immediately rather than waiting for the next
@@ -88472,38 +88472,100 @@ For the split into api, worker and tasks applications, see [the chart's upgrade 
 
 ## Rollback
 
-A rollback never runs migrations and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. The pre-upgrade Job, where one renders, runs on `helm upgrade` only, never on `helm rollback`.
+A rollback applies no new migration and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. Its workers, or its pre-upgrade Job where one renders, still run `pnpm task upgrade` when they start, and find the schema already applied.
 
 - The previous version starts on the newer schema.
 - The Upgrades page shows **Rolled back** while the older version runs. Background steps that an older version can undo are reopened, and run again after you upgrade again.
 - Data the newer version wrote stays. Features the older version does not know about are unavailable until you upgrade again.
 - The agent registry's change feed and `/versions` skip an event type the running version does not know, so they keep answering after a rollback. LangWatch 3.25 and earlier refuse such an event, so a release adds a feed event type only once every version it can roll back to skips unknown types.
 
+### Before you roll back: turn off the online evaluations editor
+
+The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
+
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+
+An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
+
+The exception is an evaluation set up the way the upgrade sets one up: its query selects every trace or every conversation with no filter or variable, it has no daily cap or schedule, and a conversation ends only after its idle timeout. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
+
+While the older version runs, do not change the "Only when" conditions of an evaluation that has its own query. The older version's save removes the condition that makes it skip every trace, so it would run on the new conditions alone. Disable the evaluation first.
+
+For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Organizations** that it has finished. It starts only once no older version is running, so it can begin an hour or more after the upgrade.
+
+An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
+
+Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+
 ### Helm
 
+Do not use `helm rollback`: it restores the old revision's environment, which does not turn the flag off. Run `helm upgrade` to the previous chart version instead. First add the variable to `app.extraEnvs` and `workers.extraEnvs` in your values file. An explicit `0` there wins over anything loaded through `extraEnvFrom`.
+
+```yaml
+app:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+workers:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+```
+
+If your values file sets a tag under `images` (`app`, `langwatch_nlp`, `langevals` or `pii_redaction_model`), remove it or set it to the previous version. A tag you set wins over the chart's own, so the newer image would keep running.
+
 ```bash
-# List release history
+# Find the chart version you upgraded from
 helm history langwatch --namespace langwatch
 
-# Rollback to a previous revision
-helm rollback langwatch <revision> --namespace langwatch
+helm upgrade langwatch langwatch/langwatch --namespace langwatch \
+  --version <previous-chart-version> -f <your-values>.yaml \
+  --wait --timeout 45m
 ```
+
+Then check the image and the variable in the app and the workers. Each `printenv` must print `0`:
+
+```bash
+kubectl get deployments --namespace langwatch -o wide
+
+kubectl exec --namespace langwatch deploy/langwatch-app -c langwatch-app \
+  -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+kubectl exec --namespace langwatch deploy/langwatch-workers -c langwatch-workers \
+  -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+```
+
+With `workers.enabled: false` there is no `langwatch-workers` deployment: the worker is a container in the app pod. Use `deploy/langwatch-app -c langwatch-workers` in the last command. It still reads `workers.extraEnvs`.
+
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ### Docker Compose
 
-Pin image tags to a specific version instead of `latest`:
+Pin every LangWatch image to the previous version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
 
 ```yaml
 services:
   app:
     image: langwatch/langwatch:<previous-version> # the release you are rolling back to
+  workers:
+    image: langwatch/langwatch:<previous-version>
+  langwatch_nlp:
+    image: langwatch/langwatch_nlp:<previous-version>
+  langevals:
+    image: langwatch/langevals:<previous-version>
 ```
 
-Then restart:
+Then restart and check the images and the variable. Each `printenv` must print `0`:
 
 ```bash
-docker compose up -d
+docker compose -f infra/compose.yml --project-directory . up -d
+docker compose -f infra/compose.yml --project-directory . images
+for service in app workers; do
+  docker compose -f infra/compose.yml --project-directory . exec $service \
+    printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+done
 ```
+
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
 
@@ -88580,9 +88642,9 @@ The upgrade keeps existing accounts working with no manual step, apart from the 
 - SSO users land on their existing user and organization. The callback URL stays `/api/auth/callback/<provider>`, so the identity provider registration does not change.
 - Azure AD accounts move to the key the new sign-in looks them up by on each user's first sign-in after the upgrade. There is no SQL to run.
 - Browser sessions and API keys keep working.
-- The identity migrations run on first start. Check **Ops > Upgrades > Tenant migrations** afterwards; see [Check the migration results](#check-the-migration-results).
+- The identity migrations run on first start. Check **Ops > Upgrades > Organizations** afterwards; see [Check the migration results](#check-the-migration-results).
 
-The first start runs a migration preflight before the app reports ready. `--timeout 45m` on `helm upgrade` gives it room to start. A migration that cannot finish during the preflight stays gated and does not block startup, so check **Ops > Upgrades > Tenant migrations** once the rollout completes. The app can restart once or twice while the bundled ClickHouse restarts on its new image; that is expected.
+The first start runs a migration preflight before the app reports ready. `--timeout 45m` on `helm upgrade` gives it room to start. A migration that cannot finish during the preflight stays gated and does not block startup, so check **Ops > Upgrades > Organizations** once the rollout completes. The app can restart once or twice while the bundled ClickHouse restarts on its new image; that is expected.
 
 **Provider setting.** The chart now passes `app.nextAuth.provider` to the app as `AUTH_PROVIDER`. `NEXTAUTH_PROVIDER` is still read and logs a deprecation warning. If you select the provider with `NEXTAUTH_PROVIDER` in `app.extraEnvs`, the chart leaves the setting to you, as before. Outside the chart, set `AUTH_PROVIDER`; when both are set it wins.
 

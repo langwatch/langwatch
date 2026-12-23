@@ -6,6 +6,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  * @see modules/monitor/specs/online-evaluation-editor-pii.feature
+ * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
  */
 import {
   UiHostServicesContextProvider,
@@ -2657,5 +2658,147 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+});
+
+describe("given conditions kept from an earlier setup", () => {
+  const REFUND = { field: "input", rule: "contains", value: "refund" };
+  const CHANNEL = { field: "metadata.value", rule: "is", value: "web", key: "channel" };
+
+  function onlyWhen() {
+    return within(screen.getByTestId("only-when"));
+  }
+
+  /** @scenario "A moved evaluation shows its kept conditions under What to evaluate" */
+  it("shows each condition's field, rule and value with a note on where they came from", () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    const block = onlyWhen();
+    expect(block.getByLabelText("Condition 1 field")).toHaveDisplayValue("Input");
+    expect(block.getByLabelText("Condition 1 rule")).toHaveDisplayValue("contains");
+    expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
+    expect(screen.getByTestId("only-when")).toHaveTextContent(
+      "These conditions come from this evaluation's earlier setup.",
+    );
+  });
+
+  /** @scenario "Kept conditions the query does not answer to yet say so" */
+  it("says whether the conditions apply today", () => {
+    const monitor = savedMonitor({ preconditions: [REFUND] });
+    store.saved = { kind: "found", monitor };
+    const before = renderEdit();
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "They are not applied yet: everything the query matches is judged. Saving this evaluation applies them.",
+    );
+    before.unmount();
+
+    store.saved = { kind: "found", monitor: { ...monitor, preconditionsAfterQuery: true } };
+    renderEdit();
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "What the query matches is judged only when every one holds.",
+    );
+  });
+
+  /** @scenario "A new evaluation has no Only when block and saves no conditions" */
+  it("shows no block on a new evaluation and creates it with empty preconditions", async () => {
+    renderNew();
+    expect(screen.queryByTestId("only-when")).not.toBeInTheDocument();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ preconditions: [] });
+  });
+
+  /** @scenario "Editing a kept condition saves the edited condition" */
+  it("writes the edited rule and value back", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    fireEvent.change(onlyWhen().getByLabelText("Condition 1 rule"), {
+      target: { value: "not_contains" },
+    });
+    fireEvent.change(onlyWhen().getByLabelText("Condition 1 value"), {
+      target: { value: "chargeback" },
+    });
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      preconditions: [{ field: "input", rule: "not_contains", value: "chargeback" }],
+    });
+  });
+
+  /** @scenario "Removing kept conditions saves without them" */
+  it("writes the other condition after one is removed, and none after Remove all", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND, CHANNEL] }) };
+    const first = renderEdit();
+    await user().click(onlyWhen().getByRole("button", { name: "Remove condition 1" }));
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([CHANNEL]);
+    first.unmount();
+
+    store.writes = [];
+    renderEdit();
+    await user().click(onlyWhen().getByRole("button", { name: "Remove all" }));
+    expect(screen.queryByTestId("only-when")).not.toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([]);
+  });
+
+  /** @scenario "A kept condition left without a value stops the save" */
+  it("writes nothing and names the issue in the block", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    fireEvent.change(onlyWhen().getByLabelText("Condition 1 value"), { target: { value: "" } });
+    await save();
+    expect(
+      await onlyWhen().findByText("Fill in every condition under Only when, or remove it."),
+    ).toBeInTheDocument();
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveAttribute("aria-invalid", "true");
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveAccessibleDescription(
+      "Fill in every condition under Only when, or remove it.",
+    );
+    expect(wrote("monitors.update")).toHaveLength(0);
+  });
+
+  /** @scenario "A kept condition may match a single space" */
+  it("saves a condition whose value is one space", async () => {
+    const SPACE = { ...REFUND, value: " " };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [SPACE] }) };
+    renderEdit();
+    await name("Polite spaced answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE]);
+  });
+
+  /** @scenario "A kept condition may match a single space" */
+  it("saves a metadata condition whose key is one space, and refuses an empty key", async () => {
+    const SPACE_KEY = { ...CHANNEL, key: " " };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [SPACE_KEY] }) };
+    renderEdit();
+    await name("Polite spaced keys");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE_KEY]);
+
+    const key = onlyWhen().getByLabelText("Condition 1 metadata key");
+    fireEvent.change(key, { target: { value: "" } });
+    await save();
+    await waitFor(() => expect(key).toHaveAttribute("aria-invalid", "true"));
+    expect(wrote("monitors.update")).toHaveLength(1);
+  });
+
+  /** @scenario "A metadata condition keeps its key" */
+  it("shows the metadata key beside the field and writes it back", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [CHANNEL] }) };
+    renderEdit();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveDisplayValue("Metadata");
+    expect(onlyWhen().getByLabelText("Condition 1 metadata key")).toHaveValue("channel");
+    await name("Polite web answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([CHANNEL]);
   });
 });
