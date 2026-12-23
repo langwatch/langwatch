@@ -13,6 +13,7 @@ import {
   AuthzLedgerReadRepository,
   type LedgerDirectoryGrantRow,
   type LedgerGrantIdentity,
+  type LedgerHead,
   type LedgerBraidRow,
   type LedgerRoleDefinition,
   type LedgerStoredGrant,
@@ -248,6 +249,54 @@ export class MemoryAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
     return this.memory.grants
       .filter((row) => row.organizationId === organizationId && grantIds.includes(row.id))
       .map((row) => row.id);
+  }
+
+  async findGrantHeads({
+    organizationId,
+    grantIds,
+  }: {
+    organizationId: string;
+    grantIds: readonly string[];
+  }): Promise<(LedgerHead & { roleKey: string | null })[]> {
+    return this.memory.grants
+      .filter((row) => row.organizationId === organizationId && grantIds.includes(row.id))
+      .map(({ id, roleKey, occurredAt, revokedAt }) => ({
+        id,
+        roleKey,
+        occurredAt,
+        isEnded: revokedAt !== null,
+      }));
+  }
+
+  async findRoleHeads({
+    organizationId,
+    roleIds,
+  }: {
+    organizationId: string;
+    roleIds: readonly string[];
+  }): Promise<(LedgerHead & { kind: string })[]> {
+    return this.memory.roleHeads
+      .filter((row) => row.organizationId === organizationId && roleIds.includes(row.id))
+      .map(({ id, kind, occurredAt, deletedAt }) => ({
+        id,
+        kind,
+        occurredAt,
+        isEnded: deletedAt !== null,
+      }));
+  }
+
+  async findUnimportedBindingIds({
+    organizationId,
+    customRoleId,
+  }: {
+    organizationId: string;
+    customRoleId: string;
+  }): Promise<string[]> {
+    const grantIds = this.memory.bindings
+      .filter((row) => row.organizationId === organizationId && row.customRoleId === customRoleId)
+      .map(({ id }) => id);
+    const stored = new Set(await this.findStoredGrantIds({ organizationId, grantIds }));
+    return grantIds.filter((id) => !stored.has(id));
   }
 
   async findStoredGrant({

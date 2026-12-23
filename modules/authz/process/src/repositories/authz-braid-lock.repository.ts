@@ -9,9 +9,9 @@ export abstract class AuthzBraidLockRepository {
   }): Promise<T>;
 
   /**
-   * Held by whoever gives these custom roles to a person on the whole organization, and by whoever
-   * edits one: whether a role carries the right to look inside personal projects, and who holds
-   * it, is then one decision (ADR-272).
+   * Held by whoever gives these custom roles, to anybody at any scope, and by whoever edits one:
+   * whether a role carries the right to look inside personal projects, and who holds it, is then
+   * one decision (ADR-272).
    */
   abstract withRoleLocks<T>(input: {
     roleIds: readonly string[];

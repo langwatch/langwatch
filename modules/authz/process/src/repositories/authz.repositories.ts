@@ -9,6 +9,7 @@ import type { AuthzGrantProjectionRepository } from "./authz-grant-projection.re
 import type { AuthzLedgerReadRepository } from "./authz-ledger-read.repository.ts";
 import type { AuthzLineageEpochRepository } from "./authz-lineage-epoch.repository.ts";
 import type { AuthzListingRepository } from "./authz-listing.repository.ts";
+import type { AuthzLookRecordRepository } from "./authz-look-record.repository.ts";
 import type { AuthzManagedGrantRepository } from "./authz-managed-grant.repository.ts";
 import type { AuthzMembershipStampRepository } from "./authz-membership-stamp.repository.ts";
 import type { AuthzMigrationRepository } from "./authz-migration.repository.ts";
@@ -16,10 +17,11 @@ import type { AuthzOrganizationPolicyRepository } from "./authz-organization-pol
 import type { AuthzPlatformGrantRepository } from "./authz-platform-grant.repository.ts";
 import type { AuthzReadRepository } from "./authz-read.repository.ts";
 import type { AuthzRevocationRepository } from "./authz-revocation.repository.ts";
+import type { AuthzRoleWriteRepository } from "./authz-role-write.repository.ts";
 import type { AuthzSessionVersionRepository } from "./authz-session-version.repository.ts";
 import type { AuthzUserStandingRepository } from "./authz-user-standing.repository.ts";
 
-/** The rows the authz module selects at boot: Postgres facts, and the three Redis counters. */
+/** The stores the authz module selects at boot: Postgres facts, Redis counters and role writes. */
 export interface AuthzRepositories {
   readonly bindings: AuthzManagedGrantRepository;
   readonly cutover: AuthzCutoverRepository;
@@ -46,6 +48,10 @@ export interface AuthzRepositories {
   readonly braidLocks: AuthzBraidLockRepository;
   /** The braid writes sent into a reader, by command id (ADR-201 §1). */
   readonly braidWrites: AuthzBraidWriteRepository;
+  /** The gifts and edits of a custom role that have not landed yet (ADR-272). */
+  readonly roleWrites: AuthzRoleWriteRepository;
+  /** The audit rows of looks inside personal projects, one per window (ADR-272). */
+  readonly lookRecords: AuthzLookRecordRepository;
   /** An organisation's settings, read into its snapshot (ADR-201 §2). */
   readonly organizationPolicies: AuthzOrganizationPolicyRepository;
 }

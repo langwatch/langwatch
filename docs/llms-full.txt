@@ -74119,7 +74119,7 @@ Sign-ins are not logged. Other reads of product data (opening a trace, running a
 
 A look into a personal project is one row per person or key, reason and set of projects every five minutes, however many pages are opened. The row holds who looked, whose project it was, the permission used and why it was allowed. It never holds what was searched for or seen. When LangWatch support looked while acting as a user, the row names both; when a LangWatch staff access key looked, it reads "LangWatch staff".
 
-The owner's own reads are not logged, whether they are signed in or use a key that they made and nobody else has rotated.
+The owner's own reads are not logged, whether they are signed in or use an API key that counts as theirs. A key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too.
 
 ## What a row contains
 

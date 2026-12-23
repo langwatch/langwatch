@@ -23,6 +23,7 @@ import { PrismaAuthzProjectionRepository } from "../../repositories/prisma/prism
 import { PrismaAuthzRevocationRepository } from "../../repositories/prisma/prisma.authz-revocation.repository.ts";
 import { RedisAuthzEpochRepository } from "../../repositories/redis/redis.authz-epoch.repository.ts";
 import { AuthzGrantsCommandDispatcher } from "../authz-grants-command-dispatcher.service.ts";
+import { roleWritesOver } from "./support/role-writes.stub.ts";
 
 const DB_URL = process.env.DATABASE_URL ?? process.env.LANGWATCH_TEST_DATABASE_URL;
 const REDIS_URL = process.env.LANGWATCH_TEST_REDIS_URL ?? process.env.REDIS_URL;
@@ -82,6 +83,7 @@ describe.skipIf(!DB_URL || !REDIS_URL)("given a shared project read in the ledge
       epoch: epoch(),
       revocation: PrismaAuthzRevocationRepository.create({ database: prisma }),
       membershipStamps: PrismaAuthzMembershipStampRepository.create({ database: prisma }),
+      roleWrites: roleWritesOver(),
       poll: { intervalMs: 0, timeoutMs: 0 },
       ...(now ? { now } : {}),
     });

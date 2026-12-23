@@ -1,7 +1,7 @@
 /**
- * Every write that gives somebody a custom role, or edits one, each run with no other such write
- * of that role beside it: whether a role carries the right to look inside personal projects, and
- * who holds it, is then one decision (ADR-272).
+ * Every write that gives a custom role, to anybody at any scope, or edits one, each run with no
+ * other such write of that role beside it: whether a role carries the right to look inside
+ * personal projects, and who holds it, is then one decision (ADR-272).
  */
 import type { Actor } from "@langwatch/authorization";
 import {
@@ -29,7 +29,6 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import type { AuthzCompatibilityLedger } from "../app/authz.app.ts";
-import type { AuthzBraidLockRepository } from "../repositories/authz-braid-lock.repository.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
 import type {
   AuthzGrantRepository,
@@ -45,6 +44,7 @@ import {
 import { AuthzGrantGuardsService } from "./authz-grant-guards.service.ts";
 import type { AuthzGrantManagementService } from "./authz-grant-management.service.ts";
 import type { AuthzGrantWriterService } from "./authz-grant-writer.service.ts";
+import type { AuthzRoleWritesService } from "./authz-role-writes.service.ts";
 
 type AuthzRoleGivingOptions = Readonly<{
   repository: AuthzGrantRepository;
@@ -55,7 +55,7 @@ type AuthzRoleGivingOptions = Readonly<{
   grantManagement: AuthzGrantManagementService;
   guards: AuthzGrantGuardsService;
   /** Absent only where one caller writes at a time: the app always names it. */
-  roleLocks?: Pick<AuthzBraidLockRepository, "withRoleLocks">;
+  roleWrites?: Pick<AuthzRoleWritesService, "whileEditing" | "whileGiving">;
 }>;
 
 export type AuthzAttachGrantRequest = Omit<AuthzAttachGrantInput, "actor" | "where"> & {
@@ -87,13 +87,10 @@ export class AuthzRoleGivingService {
 
   /** INSERT (who, role, where) — visible on the next check. */
   attach(input: AuthzAttachGrantRequest): Promise<{ bindingId: string }> {
-    const { who, role, where } = input;
-    return this.withRolesHeld({
-      roleIds: [
-        who.type === "user" && where.type === "organization" && "customRoleId" in role
-          ? role.customRoleId
-          : null,
-      ],
+    const { role, where } = input;
+    return this.whileGiving({
+      organizationId: scopeOrganizationId(where),
+      roleIds: ["customRoleId" in role ? role.customRoleId : null],
       write: () => this.attachHeld(input),
     });
   }
@@ -155,8 +152,9 @@ export class AuthzRoleGivingService {
 
   /** UPDATE the row's role — visible on the next check. */
   update(input: AuthzUpdateGrantInput): Promise<void> {
-    const { role } = input;
-    return this.withRolesHeld({
+    const { organizationId, role } = input;
+    return this.whileGiving({
+      organizationId,
       roleIds: ["customRoleId" in role ? role.customRoleId : null],
       write: () => this.updateHeld(input),
     });
@@ -194,8 +192,9 @@ export class AuthzRoleGivingService {
    * repository runs the delete and the create as one transaction.
    */
   replace(input: AuthzReplaceGrantRequest): Promise<{ bindingId: string }> {
-    const { role } = input;
-    return this.withRolesHeld({
+    const { from, role } = input;
+    return this.whileGiving({
+      organizationId: scopeOrganizationId(from),
       roleIds: ["customRoleId" in role ? role.customRoleId : null],
       write: () => this.replaceHeld(input),
     });
@@ -260,10 +259,9 @@ export class AuthzRoleGivingService {
   }
 
   attachBindings(args: AuthzAttachBindingsInput): Promise<AuthzAttachBindingsOutput> {
-    return this.withRolesHeld({
-      roleIds: args.bindings.map(({ principal, scopeType, customRoleId }) =>
-        "userId" in principal && scopeType === "ORGANIZATION" ? customRoleId : null,
-      ),
+    return this.whileGiving({
+      organizationId: args.organizationId,
+      roleIds: args.bindings.map(({ customRoleId }) => customRoleId),
       write: () => this.attachBindingsHeld(args),
     });
   }
@@ -298,7 +296,8 @@ export class AuthzRoleGivingService {
   }
 
   async changeBindingRole({ caller, ...args }: AuthzChangeBindingRoleInput): Promise<void> {
-    return this.withRolesHeld({
+    return this.whileGiving({
+      organizationId: args.organizationId,
       roleIds: [args.customRoleId],
       write: async () => {
         await this.bindingWriter.assertRoleChangeWithinCaller({ ...args, caller });
@@ -307,64 +306,59 @@ export class AuthzRoleGivingService {
     });
   }
 
-  /** The ledger refuses an edit that moves the right to look while somebody holds the role. */
+  /** The ledger refuses an edit that moves the right to look while anybody has the role. */
   async defineRole(args: AuthzDefineRoleInput): Promise<void> {
-    return this.withRolesHeld({
-      roleIds: [args.kind === "custom" ? args.roleId : null],
-      write: () => this.options.ledger.defineRole(args),
-    });
+    const write = () => this.options.ledger.defineRole(args);
+    if (args.kind !== "custom" || !this.options.roleWrites) return write();
+    return this.options.roleWrites.whileEditing({ roleId: args.roleId, write });
   }
 
   createBinding(args: AuthzCreateBindingInput): Promise<AuthzCreateBindingOutput> {
-    return this.withRolesHeld({
-      roleIds: [args.userId && args.scopeType === "ORGANIZATION" ? args.customRoleId : null],
+    return this.whileGiving({
+      organizationId: args.organizationId,
+      roleIds: [args.customRoleId],
       write: () => this.bindingWriter.create(args),
     });
   }
 
   updateBinding(args: AuthzUpdateBindingInput): Promise<AuthzCreateBindingOutput> {
-    return this.withRolesHeld({
+    return this.whileGiving({
+      organizationId: args.organizationId,
       roleIds: [args.customRoleId],
       write: () => this.bindingWriter.update(args),
     });
   }
 
   applyMemberBindings(args: AuthzApplyMemberBindingsInput): Promise<AuthzBindingMutationSuccess> {
-    return this.withRolesHeld({
-      roleIds: args.bindingsToCreate.map(({ scopeType, customRoleId }) =>
-        scopeType === "ORGANIZATION" ? customRoleId : null,
-      ),
+    return this.whileGiving({
+      organizationId: args.organizationId,
+      roleIds: args.bindingsToCreate.map(({ customRoleId }) => customRoleId),
       write: () => this.bindingWriter.applyMemberBindings(args),
     });
   }
 
   createGrant(args: AuthzCreateGrantInput): Promise<Grant> {
-    const { principal, scope, roleId } = args.grant;
-    const isPersonsOrganizationWide = principal.type === "user" && scope.type === "organization";
-    return this.withRolesHeld({
-      roleIds: [isPersonsOrganizationWide ? storedRole(roleId).customRoleId : null],
+    return this.whileGiving({
+      organizationId: args.organizationId,
+      roleIds: [storedRole(args.grant.roleId).customRoleId],
       write: () => this.grantManagement.create(args),
     });
   }
 
   changeGrantRole(args: AuthzChangeGrantRoleInput): Promise<Grant> {
-    return this.withRolesHeld({
+    return this.whileGiving({
+      organizationId: args.organizationId,
       roleIds: [storedRole(args.roleId).customRoleId],
       write: () => this.grantManagement.changeRole(args),
     });
   }
 
-  /** Runs a write with no edit of these custom roles beside it; built-in roles need no hold. */
-  private withRolesHeld<T>({
-    roleIds,
-    write,
-  }: {
+  private whileGiving<T>(input: {
+    organizationId: string;
     roleIds: readonly (string | null | undefined)[];
     write: () => Promise<T>;
   }): Promise<T> {
-    const held = roleIds.flatMap((roleId) => (roleId ? [roleId] : []));
-    if (held.length === 0 || !this.options.roleLocks) return write();
-    return this.options.roleLocks.withRoleLocks({ roleIds: held, write });
+    return this.options.roleWrites?.whileGiving(input) ?? input.write();
   }
 
   private nowMs(): number {

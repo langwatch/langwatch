@@ -306,6 +306,29 @@ Feature: A personal project is private to its owner
       And he can still rename it
 
     @unit
+    Scenario: PP28j A role on its way to somebody counts as held
+      Given a role was given to Vera, and that has not taken effect yet, or it cannot be read whether it has
+      When Adam adds the right to the role, or takes the right out of it
+      Then he is refused, and the role is unchanged
+      When it has taken effect, and is taken away from Vera again
+      Then he can
+
+    @unit
+    Scenario: PP28k Giving a role and changing it never cross
+      Given a role nobody has
+      When it is given, to anybody and through any door, at the moment Adam adds the right to it
+      Then one is done before the other starts
+      And whoever gives it is asked for the right it holds by then
+
+    @unit
+    Scenario: PP28l A role whose change is on its way is not given yet
+      Given Adam added the right to a role, or took it out, and that has not taken effect yet
+      When the role is given to Vera
+      Then it is refused, and nothing is sent
+      When the change has taken effect
+      Then the role can be given
+
+    @unit
     Scenario: PP28g A key is never saved with the right
       When a key is created or changed with a permission on personal projects
       Then it is refused, naming the permission
@@ -349,6 +372,13 @@ Feature: A personal project is private to its owner
     Scenario: PP30b A change to a role without the right leaves the rows it always left
       When Adam gives Vera a role without the right, and takes it away
       Then only the grant's own two rows are written
+
+    @unit
+    Scenario: PP30e A role changed in the same moment hides no row
+      Given a role changed in the very millisecond it was given to Vera, or taken from her
+      When it held the right either before that change or after it
+      Then the giving or the taking writes its row
+      And a change a millisecond later adds none
 
     @unit @integration
     Scenario: PP30c The audit log names whose right it was, and every project of a look
@@ -535,6 +565,12 @@ Feature: A personal project is private to its owner
       And it names the member of our staff acting as Adam, when one is
       But nothing is recorded for a project whose details are hidden from the reader, or that the answer shows nothing of
       And a webhook and a pushed security event name no reader, and show nothing from inside
+
+    @unit @integration
+    Scenario: PP18j Two processes recording one look at once write one row
+      Given "Acme" is open
+      When two processes each answer Adam's first look at the same moment, on either side of a window's edge
+      Then one row is written
 
     @unit @integration
     Scenario: PP19 A look that cannot be recorded is refused

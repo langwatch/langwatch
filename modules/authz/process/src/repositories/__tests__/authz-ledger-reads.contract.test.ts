@@ -723,6 +723,65 @@ describe.each(backends)("given the ledger reads on the $name backend", (backend)
     },
   );
 
+  describe.skipIf(backend.skip)("when it is asked whether a role's writes have landed", () => {
+    /** @scenario "PP28j A role on its way to somebody counts as held" */
+    it("tells when each head was last written, whether it ended, and its role or whose it is", async () => {
+      const fixture = await open();
+      const { organizationId, repositories } = fixture;
+      const { grantProjection, ledgerReads } = repositories;
+      const holder = await fixture.user();
+      const role: RoleRowShape = {
+        id: id("role"),
+        organizationId,
+        name: id("name"),
+        description: null,
+        permissions: ["traces:view"],
+        kind: "custom",
+        occurredAt: at(T0),
+      };
+      await defineRole(fixture, role);
+      const roleKey = `custom:${role.id}`;
+      const live = grantRow({ organizationId, principalId: holder, roleKey });
+      const gone = grantRow({ organizationId, principalId: holder, roleKey });
+      await attach(fixture, live);
+      await attach(fixture, gone);
+      const revokedAt = at(T0 + 1_000);
+      await grantProjection.append(
+        {
+          kind: "grant.revoke",
+          organizationId,
+          grantId: gone.id,
+          reason: null,
+          occurredAt: revokedAt,
+        },
+        CONTEXT,
+      );
+
+      const heads = await ledgerReads.findGrantHeads({
+        organizationId,
+        grantIds: [live.id, gone.id, id("grant")],
+      });
+
+      expect(new Map(heads.map((head) => [head.id, [head.roleKey, head.isEnded]]))).toEqual(
+        new Map([
+          [live.id, [roleKey, false]],
+          [gone.id, [roleKey, true]],
+        ]),
+      );
+      const [roleHead, ...others] = await ledgerReads.findRoleHeads({
+        organizationId,
+        roleIds: [role.id, id("role")],
+      });
+      expect(others).toEqual([]);
+      expect(roleHead).toMatchObject({ id: role.id, kind: "custom", isEnded: false });
+      expect(roleHead?.occurredAt.epochMilliseconds).toBe(T0);
+      // The old binding row each live grant keeps is that grant, not one still to import.
+      expect(
+        await ledgerReads.findUnimportedBindingIds({ organizationId, customRoleId: role.id }),
+      ).toEqual([]);
+    });
+  });
+
   describe.skipIf(backend.skip)("when the directory's own grants are asked for", () => {
     it("names only scim organization grants, live for the ids and both orderings for history", async () => {
       const fixture = await open();

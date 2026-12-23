@@ -76,6 +76,7 @@ import { AuthzPersonalProjectLookService } from "../services/authz-personal-proj
 import { AuthzPersonalProjectSwitchService } from "../services/authz-personal-project-switch.service.ts";
 import { AuthzPlatformOperatorsService } from "../services/authz-platform-operators.service.ts";
 import { AuthzProjectMembersService } from "../services/authz-project-members.service.ts";
+import { AuthzRoleWritesService } from "../services/authz-role-writes.service.ts";
 import { AuthzSessionVersionService } from "../services/authz-session-version.service.ts";
 import { AuthzUserStandingService } from "../services/authz-user-standing.service.ts";
 import { AuthzViewerRightService } from "../services/authz-viewer-right.service.ts";
@@ -122,7 +123,10 @@ type OwnEventsSeat = { read: PriorEventsRead | undefined };
  * dispatcher as live writes, so there is one producer topology and error policy.
  */
 class DispatcherAuthzEngineLedger implements AuthzEngineLedger {
-  constructor(private readonly dispatcher: AuthzGrantsCommandDispatcher) {}
+  constructor(
+    private readonly dispatcher: AuthzGrantsCommandDispatcher,
+    private readonly roleWrites: Pick<AuthzRoleWritesService, "restate">,
+  ) {}
 
   private async commands() {
     return (await this.dispatcher.commands()).commands;
@@ -135,9 +139,20 @@ class DispatcherAuthzEngineLedger implements AuthzEngineLedger {
   }
 
   async defineRole({ organizationId, commandId, role, actor }: DefineRoleLedgerInput) {
-    await (
-      await this.commands()
-    ).defineRole.send({ tenantId: organizationId, organizationId, commandId, role, actor });
+    const { defineRole } = await this.commands();
+    await this.roleWrites.restate({
+      ...role,
+      organizationId,
+      send: async () => {
+        await defineRole.send({
+          tenantId: organizationId,
+          organizationId,
+          commandId,
+          role,
+          actor,
+        });
+      },
+    });
   }
 
   async changeGrantRole(input: ChangeGrantRoleLedgerInput): Promise<void> {
@@ -340,6 +355,11 @@ export class AuthzModule implements AuthzApi {
     const config = authzRuntimeConfig(serverConfig);
     const { epoch } = repositories;
     const cutover = AuthzCutoverGateService.create({ repository: repositories.cutover });
+    const roleWrites = AuthzRoleWritesService.create({
+      locks: repositories.braidLocks,
+      writes: repositories.roleWrites,
+      reads: repositories.ledgerReads,
+    });
     const ledger = EventingAuthzLedgerAdapter.create({
       reads: repositories.ledgerReads,
       lineage: repositories.read,
@@ -347,6 +367,7 @@ export class AuthzModule implements AuthzApi {
       epoch,
       revocation: repositories.revocation,
       membershipStamps: repositories.membershipStamps,
+      roleWrites,
     });
     const platformOperators = AuthzPlatformOperatorsService.create({
       grants: repositories.platformGrants,
@@ -380,7 +401,7 @@ export class AuthzModule implements AuthzApi {
       aggregateReads,
       findPersonalProjectSwitches: (input) => personalProjects.findSwitches(input),
       personalProjectLooks: AuthzPersonalProjectLookService.create({
-        auditTrail: repositories.auditTrail,
+        records: repositories.lookRecords,
         reads: repositories.read,
       }),
     });
@@ -404,7 +425,7 @@ export class AuthzModule implements AuthzApi {
       bindings: repositories.bindings,
       permissions,
       arePersonalProjectsOpen,
-      roleLocks: repositories.braidLocks,
+      roleWrites,
       offboarded: memberOffboardings,
       policies: repositories.organizationPolicies,
     });
@@ -460,7 +481,7 @@ export class AuthzModule implements AuthzApi {
     });
     const migration = LegacyImportAuthzGrantMigration.create({
       store: repositories.migration,
-      ledger: new DispatcherAuthzEngineLedger(dispatcher),
+      ledger: new DispatcherAuthzEngineLedger(dispatcher, roleWrites),
       engineSwitch: repositories.cutover,
       now: Date.now,
     });

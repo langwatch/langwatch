@@ -42,7 +42,6 @@ import {
 } from "@langwatch/authz-contract";
 
 import type { AuthzCompatibilityLedger } from "../app/authz.app.ts";
-import type { AuthzBraidLockRepository } from "../repositories/authz-braid-lock.repository.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
 import type { AuthzGrantRepository } from "../repositories/authz-grant.repository.ts";
 import type { AuthzManagedGrantRepository } from "../repositories/authz-managed-grant.repository.ts";
@@ -65,6 +64,7 @@ import {
   type AuthzAttachGrantRequest,
   type AuthzReplaceGrantRequest,
 } from "./authz-role-giving.service.ts";
+import type { AuthzRoleWritesService } from "./authz-role-writes.service.ts";
 import type { ArePersonalProjectsOpen } from "./authz-viewer-right.service.ts";
 
 /**
@@ -83,7 +83,7 @@ type AuthzGrantsServiceOptions = {
   permissions: AuthzGrantWriterPermissions;
   arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
   /** Absent only where one caller writes at a time: the app always names it. */
-  roleLocks?: Pick<AuthzBraidLockRepository, "withRoleLocks">;
+  roleWrites?: Pick<AuthzRoleWritesService, "whileEditing" | "whileGiving">;
   /** Absent where nothing offboards; an unconnected notice refuses loudly when one does. */
   offboarded?: AuthzMemberOffboardedNotice;
   /** The organisation's settings the offboarding proof's collector reads (ADR-201 §2). */

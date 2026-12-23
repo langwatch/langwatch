@@ -47,6 +47,9 @@ export type LedgerStoredGrant = Readonly<
 /** A role's definition as last written, whether it is live or deleted. */
 export type LedgerStoredRole = Readonly<{ id: string; name: string; permissions: unknown }>;
 
+/** A Grant or Role head: when a write last reached it, and whether it was revoked or deleted. */
+export type LedgerHead = Readonly<{ id: string; occurredAt: Instant; isEnded: boolean }>;
+
 /** One grant the directory wrote, with the two instants a change view orders on. */
 export type LedgerDirectoryGrantRow = Readonly<{
   id: string;
@@ -116,6 +119,24 @@ export abstract class AuthzLedgerReadRepository {
   abstract findStoredGrantIds(input: {
     organizationId: string;
     grantIds: readonly string[];
+  }): Promise<string[]>;
+
+  /** These grants' heads, live or revoked, each with the role it carries. */
+  abstract findGrantHeads(input: {
+    organizationId: string;
+    grantIds: readonly string[];
+  }): Promise<(LedgerHead & Readonly<{ roleKey: string | null }>)[]>;
+
+  /** These roles' heads, live or deleted, each with whose role it is. */
+  abstract findRoleHeads(input: {
+    organizationId: string;
+    roleIds: readonly string[];
+  }): Promise<(LedgerHead & Readonly<{ kind: string }>)[]>;
+
+  /** The old binding rows naming a custom role that the legacy import has not stated yet. */
+  abstract findUnimportedBindingIds(input: {
+    organizationId: string;
+    customRoleId: string;
   }): Promise<string[]>;
 
   /** One grant, live or revoked: the audit trail names whom a grant was taken from. */

@@ -27,6 +27,7 @@ import { MemoryAuthzGrantProjectionRepository } from "../../repositories/memory/
 import { MemoryAuthzLedgerReadRepository } from "../../repositories/memory/memory.authz-ledger-read.repository.ts";
 import { MemoryAuthzLineageEpochRepository } from "../../repositories/memory/memory.authz-lineage-epoch.repository.ts";
 import { MemoryAuthzListingRepository } from "../../repositories/memory/memory.authz-listing.repository.ts";
+import { MemoryAuthzLookRecordRepository } from "../../repositories/memory/memory.authz-look-record.repository.ts";
 import { MemoryAuthzManagedGrantRepository } from "../../repositories/memory/memory.authz-managed-grant.repository.ts";
 import { MemoryAuthzMembershipStampRepository } from "../../repositories/memory/memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzMigrationRepository } from "../../repositories/memory/memory.authz-migration.repository.ts";
@@ -34,6 +35,7 @@ import { MemoryAuthzOrganizationPolicyRepository } from "../../repositories/memo
 import { MemoryAuthzPlatformGrantRepository } from "../../repositories/memory/memory.authz-platform-grant.repository.ts";
 import { MemoryAuthzReadRepository } from "../../repositories/memory/memory.authz-read.repository.ts";
 import { MemoryAuthzRevocationRepository } from "../../repositories/memory/memory.authz-revocation.repository.ts";
+import { MemoryAuthzRoleWriteRepository } from "../../repositories/memory/memory.authz-role-write.repository.ts";
 import { MemoryAuthzUserStandingRepository } from "../../repositories/memory/memory.authz-user-standing.repository.ts";
 import {
   MemoryAuthzCutoverRepository,
@@ -81,6 +83,8 @@ export function repositoriesOver(memory: AuthzMemoryStore): AuthzRepositories {
     billingGrants: MemoryAuthzBillingGrantRepository.create({ memory }),
     braidLocks: MemoryAuthzBraidLockRepository.create(),
     braidWrites: MemoryAuthzBraidWriteRepository.create(),
+    roleWrites: MemoryAuthzRoleWriteRepository.create(),
+    lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
     organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
   };
 }

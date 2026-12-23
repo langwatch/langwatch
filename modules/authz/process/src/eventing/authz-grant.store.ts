@@ -60,8 +60,8 @@ import {
   userIdsNeedingStamp,
   validateMembershipBootstrap,
 } from "../rules/membership-stamp-fence.rules.ts";
-import { carriesViewerRight } from "../rules/viewer-right.rules.ts";
 import type { AuthzGrantsCommandDispatcher } from "../services/authz-grants-command-dispatcher.service.ts";
+import type { AuthzRoleWritesService } from "../services/authz-role-writes.service.ts";
 
 const logger = createLogger("langwatch:authz:ledger");
 
@@ -119,6 +119,8 @@ type EventingAuthzLedgerAdapterOptions = {
   lineage: Pick<ScopeLineageRepository, "findProjectLineage">;
   epoch: AuthzEpochRepository;
   revocation: AuthzRevocationRepository;
+  /** Decides an edit of a custom role, and keeps the gifts and edits still on their way. */
+  roleWrites: Pick<AuthzRoleWritesService, "admitEdit" | "forget" | "recordGifts">;
   /** The membership lifetime a USER attach is fenced to. */
   membershipStamps: AuthzMembershipStampRepository;
   now?: () => number;
@@ -269,6 +271,13 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     // so a retry of the same attach dedupes per grant at the event store.
     const batchId = commandId ?? this.options.newCommandId?.() ?? newCommandId();
     const senders = (await this.commands()).commands;
+    const gifts = await this.options.roleWrites.recordGifts({
+      organizationId,
+      gifts: fresh.flatMap(({ bindingId, customRoleId }) =>
+        customRoleId ? [{ roleId: customRoleId, grantId: bindingId }] : [],
+      ),
+      occurredAtMs,
+    });
     await Promise.all(
       fresh.map((binding) =>
         senders.attachGrant.send({
@@ -294,7 +303,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     );
 
     const wanted = fresh.map((binding) => binding.bindingId);
-    const held =
+    const { held, isConfirmed } =
       awaitProjection || requireProjection
         ? await this.confirmAttach({
             organizationId,
@@ -303,7 +312,12 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
             onDuplicate,
             requireProjection,
           })
-        : new Map<string, string>();
+        : { held: new Map<string, string>(), isConfirmed: false };
+    if (isConfirmed) {
+      // A gift an identical grant stands in for may still land after that one is revoked.
+      const landed = new Set(splitByHeld({ fresh, held, duplicates: [] }).attached);
+      await this.options.roleWrites.forget(gifts.filter(({ id }) => landed.has(id)));
+    }
     await this.options.epoch.bump({ organizationId });
     if (held.size === 0) return { attached: wanted, duplicates };
     return splitByHeld({ fresh, held, duplicates });
@@ -326,9 +340,9 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     occurredAtMs: number;
     onDuplicate: "attach" | "skip";
     requireProjection: boolean;
-  }): Promise<Map<string, string>> {
+  }): Promise<{ held: Map<string, string>; isConfirmed: boolean }> {
     const held = new Map<string, string>();
-    await this.awaitProjection({
+    const isConfirmed = await this.awaitProjection({
       what: `attach of ${fresh.length} binding(s)`,
       organizationId,
       // The CANONICAL Grant head, not the compat RoleBinding rows: a
@@ -350,7 +364,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       },
       required: requireProjection,
     });
-    return held;
+    return { held, isConfirmed };
   }
 
   /**
@@ -780,9 +794,14 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     const to = roleKeyFor({ role, customRoleId });
     if (row.roleKey === to) return;
 
-    await (
-      await this.commands()
-    ).commands.changeGrantRole.send({
+    const occurredAtMs = this.now();
+    const senders = (await this.commands()).commands;
+    const gifts = await this.options.roleWrites.recordGifts({
+      organizationId,
+      gifts: customRoleId ? [{ roleId: customRoleId, grantId: bindingId, isSwap: true }] : [],
+      occurredAtMs,
+    });
+    await senders.changeGrantRole.send({
       tenantId: organizationId,
       organizationId,
       commandId: this.options.newCommandId?.() ?? newCommandId(),
@@ -790,7 +809,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       from: roleKeyFor(compat.row),
       to,
       actor,
-      occurredAtMs: this.now(),
+      occurredAtMs,
     });
     await this.awaitProjection({
       what: `role change on binding ${bindingId}`,
@@ -803,6 +822,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
         return updated?.roleKey === to;
       },
     });
+    await this.options.roleWrites.forget(gifts);
     await this.options.epoch.bump({ organizationId });
   }
 
@@ -971,7 +991,6 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     refuseMintedOnlyPermissions(permissions);
     if (kind === "custom") {
       await this.refuseAddedPlatformPermissions({ organizationId, roleId, permissions });
-      await this.refuseMovedViewerRight({ organizationId, roleId, permissions });
     }
     // A caller's fixed time keeps a late retry of its fact older than any later define.
     const occurredAtMs = callerOccurredAtMs ?? this.now();
@@ -983,9 +1002,18 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       occurredAtMs,
     };
     if (description) role.description = description;
-    await (
-      await this.commands()
-    ).commands.defineRole.send({
+    const senders = (await this.commands()).commands;
+    // Decided last, right before the send: the role module asks first, and says who holds it.
+    const edits =
+      kind === "custom"
+        ? await this.options.roleWrites.admitEdit({
+            organizationId,
+            roleId,
+            permissions,
+            occurredAtMs,
+          })
+        : [];
+    await senders.defineRole.send({
       tenantId: organizationId,
       organizationId,
       // A caller's own id makes its retry the same fact; without one, every define is a new one.
@@ -998,7 +1026,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     // that write fails if the role row is not there yet. Commands are queued
     // per command name, not per organization, so `attachGrants` can be picked
     // up before `defineRoles` and cannot stand in for this hold.
-    await this.awaitProjection({
+    const hasLanded = await this.awaitProjection({
       what: `definition of role ${roleId}`,
       organizationId,
       // The CANONICAL Role head, like every other read-your-writes check
@@ -1018,6 +1046,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       },
       required: requireProjection,
     });
+    if (hasLanded) await this.options.roleWrites.forget(edits);
     await this.options.epoch.bump({ organizationId });
   }
 
@@ -1092,32 +1121,6 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     const kept = new Set(storedPermissionsSchema.safeParse(found?.permissions).data ?? []);
     const added = platformOnly.filter((permission) => !kept.has(permission));
     if (added.length > 0) throw new PlatformPermissionNotAssignableError({ permissions: added });
-  }
-
-  /**
-   * An edit never gives or takes the right to look inside personal projects while somebody holds
-   * the role (ADR-272). The role module asks first and says who; this decides, under the role's
-   * lock.
-   */
-  private async refuseMovedViewerRight({
-    organizationId,
-    roleId,
-    permissions,
-  }: {
-    organizationId: string;
-    roleId: string;
-    permissions: readonly string[];
-  }): Promise<void> {
-    const found = await this.options.reads.findLiveRole({ roleId, organizationId });
-    if (carriesViewerRight(found?.permissions) === carriesViewerRight(permissions)) return;
-    const holders = await this.options.reads.findLiveGrantIds({
-      where: { organizationId, roleKey: roleKeyFor({ role: "CUSTOM", customRoleId: roleId }) },
-    });
-    if (holders.length === 0) return;
-    throw new GrantValidationError(
-      "A role somebody holds cannot gain or lose the right to look inside personal projects",
-      { roleId },
-    );
   }
 
   /**

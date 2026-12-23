@@ -12,6 +12,7 @@ import {
   PrismaAuthzMembershipStampRepository,
 } from "../../../repositories/prisma/prisma.authz-membership-stamp.repository.ts";
 import { PrismaAuthzRevocationRepository } from "../../../repositories/prisma/prisma.authz-revocation.repository.ts";
+import { roleWritesOver } from "../../../services/__tests__/support/role-writes.stub.ts";
 import {
   AuthzGrantsCommandDispatcher,
   type AuthzGrantsCommandSenders,
@@ -112,6 +113,7 @@ export function harness({
     epoch,
     revocation,
     membershipStamps,
+    roleWrites: roleWritesOver(),
     now: () => 1_700_000_000_000,
     newCommandId: () => "authzcmd_test",
     poll: poll ?? { intervalMs: 0, timeoutMs: 0 },

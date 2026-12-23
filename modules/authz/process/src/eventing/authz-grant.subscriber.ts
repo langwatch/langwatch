@@ -310,8 +310,12 @@ function isRoleContentEvent(
   );
 }
 
-/** The role as its own events had it when this one happened; undefined where they do not say. */
-async function findRoleAt({
+/**
+ * The role as its own events had it when this one happened; empty where they do not say. No order
+ * is stored between events of one millisecond in two streams, so an edit made in this event's own
+ * millisecond gives two readings, the role before it and after.
+ */
+async function findRoleReadings({
   roleId,
   event,
   readEvents,
@@ -319,24 +323,26 @@ async function findRoleAt({
   roleId: string;
   event: AuthzGrantsEvent;
   readEvents: PriorEventsRead;
-}): Promise<LedgerStoredRole | undefined> {
+}): Promise<LedgerStoredRole[]> {
   const history = await readEvents({
     tenantId: event.tenantId,
     aggregateId: roleId,
     accepts: isRoleContentEvent,
   });
   let role: LedgerStoredRole | undefined;
-  for (const past of history) {
-    if (past.occurredAt > event.occurredAt) continue;
+  let readings: LedgerStoredRole[] = [];
+  for (const past of history.toSorted((a, b) => a.occurredAt - b.occurredAt)) {
+    if (past.occurredAt > event.occurredAt) break;
     const { permissions } = past.data;
     if (past.type === ROLE_DEFINED_EVENT_TYPE) {
       role = { id: roleId, name: past.data.name, permissions };
     } else if (role) role = { ...role, permissions };
+    if (role) readings = past.occurredAt === event.occurredAt ? [...readings, role] : [role];
   }
-  return role;
+  return readings;
 }
 
-/** These roles as they were when the event happened, or as stored where their events do not say. */
+/** Each role's readings at the event, or the role as stored where its events do not say. */
 async function findRolesAt({
   roleIds,
   event,
@@ -347,20 +353,35 @@ async function findRolesAt({
   event: AuthzGrantsEvent;
   reads: ViewerRightReads;
   readEvents: PriorEventsRead | undefined;
-}): Promise<LedgerStoredRole[]> {
+}): Promise<Map<string, LedgerStoredRole[]>> {
   const stored = await reads.findStoredRoles({ organizationId: event.tenantId, roleIds });
-  if (!readEvents) return stored;
-  return Promise.all(
-    stored.map(async (role) => (await findRoleAt({ roleId: role.id, event, readEvents })) ?? role),
+  const readings = await Promise.all(
+    stored.map(async (role): Promise<[string, LedgerStoredRole[]]> => {
+      const read = readEvents ? await findRoleReadings({ roleId: role.id, event, readEvents }) : [];
+      return [role.id, read.length > 0 ? read : [role]];
+    }),
   );
+  return new Map(readings);
+}
+
+/** The role in its newest reading with the right, and whether every reading has it. */
+function rightIn(readings: readonly LedgerStoredRole[] = []): {
+  role: LedgerStoredRole | undefined;
+  isCertain: boolean;
+} {
+  const carrying = readings.filter(({ permissions }) => carriesViewerRight(permissions));
+  return {
+    role: carrying.at(-1),
+    isCertain: carrying.length > 0 && carrying.length === readings.length,
+  };
 }
 
 /**
  * ADR-272: giving or taking the right to look inside personal projects writes a row of its own,
- * beside the grant's. It reads the role as it was at the event, so an edit, a rename or a
- * deletion that follows changes no row.
+ * beside the grant's. It reads the role as it was at the event, so an edit, a rename or a deletion
+ * that follows changes no row. Where two readings differ, a row either calls for is written.
  */
-async function findViewerRightRow({
+async function findViewerRightRows({
   row,
   event,
   reads,
@@ -370,35 +391,37 @@ async function findViewerRightRow({
   event: AuthzGrantsEvent;
   reads: ViewerRightReads;
   readEvents: PriorEventsRead | undefined;
-}): Promise<AuthzAuditRow | null> {
+}): Promise<AuthzAuditRow[]> {
   const move = await findRoleMove({ event, reads });
   const roleIds = [move?.from, move?.to].filter((id): id is string => Boolean(id));
-  if (!move || roleIds.length === 0) return null;
+  if (!move || roleIds.length === 0) return [];
   const roles = await findRolesAt({ roleIds, event, reads, readEvents });
-  const carrying = roles.filter(({ permissions }) => carriesViewerRight(permissions));
-  const given = carrying.find(({ id }) => id === move.to);
-  const taken = carrying.find(({ id }) => id === move.from);
-  const role = given ?? taken;
-  if (!role || (given && taken)) return null;
+  const to = rightIn(roles.get(move.to ?? ""));
+  const from = rightIn(roles.get(move.from ?? ""));
+  const moved = [
+    ...(to.role && !from.isCertain ? [{ verb: "right_given", role: to.role }] : []),
+    ...(from.role && !to.isCertain ? [{ verb: "right_taken", role: from.role }] : []),
+  ];
+  if (moved.length === 0) return [];
   const { userId, named } = row.userId
     ? { userId: row.userId, named: {} }
     : await actingWithoutPerson({ event, reads });
-  return {
-    id: `${row.id}:right`,
+  return moved.map(({ verb, role }, index) => ({
+    id: index === 0 ? `${row.id}:right` : `${row.id}:right:${verb}`,
     createdAt: row.createdAt,
     userId,
     organizationId: row.organizationId,
-    action: `personal_project.${given ? "right_given" : "right_taken"}`,
+    action: `personal_project.${verb}`,
     targetKind: "user",
     targetId: move.userId,
     metadata: {
       grantId: row.metadata.grantId,
       roleId: role.id,
       roleName: role.name,
-      ...(given && userId === move.userId ? { selfGiven: true } : {}),
+      ...(verb === "right_given" && userId === move.userId ? { selfGiven: true } : {}),
       ...named,
     },
-  };
+  }));
 }
 
 /** Class-backed Eventing subscriber; replay never invokes event subscribers. */
@@ -421,12 +444,12 @@ export class EventingAuthzAuditAdapter {
     const { store, braids, viewerRights, findEventsRead } = this.options;
     await store.insert(await withBraidTerms({ row, event, braids }));
     if (!viewerRights) return;
-    const viewerRight = await findViewerRightRow({
+    const rightRows = await findViewerRightRows({
       row,
       event,
       reads: viewerRights,
       readEvents: findEventsRead?.(),
     });
-    if (viewerRight) await store.insert(viewerRight);
+    for (const right of rightRows) await store.insert(right);
   }
 }

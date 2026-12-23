@@ -11,6 +11,7 @@ import { PrismaAuthzBraidLockRepository } from "./prisma.authz-braid-lock.reposi
 import { PrismaAuthzBraidWriteRepository } from "./prisma.authz-braid-write.repository.ts";
 import { PrismaAuthzCutoverRepository } from "./prisma.authz-cutover.repository.ts";
 import { PrismaAuthzLedgerReadRepository } from "./prisma.authz-ledger-read.repository.ts";
+import { PrismaAuthzLookRecordRepository } from "./prisma.authz-look-record.repository.ts";
 import { PrismaAuthzManagedGrantRepository } from "./prisma.authz-managed-grant.repository.ts";
 import { PrismaAuthzMembershipStampRepository } from "./prisma.authz-membership-stamp.repository.ts";
 import { PrismaAuthzMigrationRepository } from "./prisma.authz-migration.repository.ts";
@@ -21,7 +22,7 @@ import { PrismaAuthzUserStandingRepository } from "./prisma.authz-user-standing.
 
 type AuthzPostgresRepositories = Omit<
   AuthzRepositories,
-  "epoch" | "lineageEpochs" | "sessionVersions"
+  "epoch" | "lineageEpochs" | "roleWrites" | "sessionVersions"
 >;
 
 /**
@@ -48,6 +49,7 @@ export class PostgresAuthzRepositories {
       ledgerReads: PrismaAuthzLedgerReadRepository.create({ prisma }),
       braidLocks: PrismaAuthzBraidLockRepository.create({ prisma }),
       braidWrites: PrismaAuthzBraidWriteRepository.create({ database: prisma }),
+      lookRecords: PrismaAuthzLookRecordRepository.create({ prisma }),
       organizationPolicies: PrismaAuthzOrganizationPolicyRepository.create({ database: prisma }),
     };
   }
