@@ -75,6 +75,7 @@ Feature: Online evaluations judge traces that arrive late
       When the evaluation trigger runs on the origin resolution
       Then the trace is queued for the project's online evaluations
       And so is one whose summary was first written after it waited in our queues
+      And so is one that also got another span past the limit while it waited
 
     @integration
     Scenario: A judge that is briefly unavailable is tried again on a trace that arrived late

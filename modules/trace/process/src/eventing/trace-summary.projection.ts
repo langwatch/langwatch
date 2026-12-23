@@ -280,7 +280,21 @@ export class TraceSummaryFoldProjection
         runtime: this.runtime,
       }),
       createdAt: state.createdAt,
+      firstSpanArrivedAt: TraceSummaryFoldProjection.firstArrivalWith({ state, event }),
     };
+  }
+
+  /** A state holding spans but no first arrival stays without: this span is not its first. */
+  private static firstArrivalWith({
+    state,
+    event,
+  }: {
+    state: TraceSummaryData;
+    event: SpanReceivedEvent;
+  }): number | undefined {
+    if (state.spanCount === 0) return event.occurredAt;
+    if (state.firstSpanArrivedAt === undefined) return undefined;
+    return Math.min(state.firstSpanArrivedAt, event.occurredAt);
   }
 
   handleTraceTopicAssigned(event: TopicAssignedEvent, state: TraceSummaryData): TraceSummaryData {
