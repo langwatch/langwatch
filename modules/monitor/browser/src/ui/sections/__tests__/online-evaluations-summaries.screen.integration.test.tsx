@@ -769,14 +769,17 @@ describe("given the online evaluations editor is off", () => {
 });
 
 describe("given an evaluation that was paused automatically", () => {
-  /** @scenario An evaluation paused automatically says so under its switch */
-  it("says Paused under its switch, and why on hover", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+  beforeEach(() => {
     state.monitors = [
       monitor({ enabled: false, autoPausedAt: 1, autoPausedReason: "Too many errors" }),
     ];
     renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+  });
 
+  /** @scenario An evaluation paused automatically says so under its switch */
+  it("says Paused under its switch, and why on hover", async () => {
     const badge = within(rowOf("mon_judge")).getByTestId("monitor-auto-paused");
     const toggle = screen.getByRole("checkbox", { name: "Resume Refund within policy" });
     expect(badge).toHaveTextContent("Paused");
@@ -792,12 +795,6 @@ describe("given an evaluation that was paused automatically", () => {
 
   /** @scenario Resuming an automatically paused evaluation clears the automatic pause */
   it("writes it as resumed with no automatic pause left", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    state.monitors = [
-      monitor({ enabled: false, autoPausedAt: 1, autoPausedReason: "Too many errors" }),
-    ];
-    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
-
     await user.click(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
 
     expect(calls.written).toHaveBeenCalledWith(
