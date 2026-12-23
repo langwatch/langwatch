@@ -27132,7 +27132,9 @@ Send your LangWatch API key in any one of these forms:
 | Bearer | `Authorization: Bearer <token>` |
 | Basic | `Authorization: Basic base64(projectId:token)` |
 
-Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on, and `GET /api/v1/query/schema` answers for every project the key can read. No project header is required.
+Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on.
+
+A key reads another member's personal project only where that key may [see inside it](/platform/rbac#looking-inside-personal-projects); otherwise `"all"` leaves it out and naming it is refused with `404 project_not_found`. `GET /api/v1/query/schema` answers for the projects `"all"` reads. No project header is required.
 
 To choose the projects for `POST /api/v1/query`, send `projects` in the request body: a list of project ids, or `"all"`. To read one project, you can send its id as `projectId` instead: the run then reads that project's rows alone, under that project's own content protections. A request that sends both is refused with `422 validation_error`. A key that reaches several projects and names none is refused with `422 projects_required`.
 
@@ -47031,7 +47033,9 @@ GROUP BY day ORDER BY day" --projects <project id>
 
 A key that reaches several projects must name the projects to read with `--projects` (the `projects` field over REST and in `run_query`). Without them the run is refused with `projects_required` (422): "Name the projects to query: send `projects`, a list of project ids, or \"all\"". A project API key, or any key that can read exactly one project, reads that project and needs none.
 
-Send `"all"` (the string, in any case; `--projects all` on the CLI) to read every project the key can read. It must stand alone: a list that holds it is refused with a 422: "all" stands alone; send it by itself, or list project ids. Only projects it holds `analytics:view` on, in its own organization, are read. `params.dashboard_context_projects` lists the projects that were read, in id order.
+Send `"all"` (the string, in any case; `--projects all` on the CLI) to read every project the key can read. It must stand alone: a list that holds it is refused with a 422: "all" stands alone; send it by itself, or list project ids. Only projects it holds `analytics:view` on, in its own organization, are read.
+
+A key's `"all"` holds another member's personal project only where that key may [see inside it](/platform/rbac#looking-inside-personal-projects). `params.dashboard_context_projects` lists the projects that were read, in id order.
 
 If the key reads no project and it sends `"all"` or names no project, the run is refused with `projects_unreadable` (422); ask an admin to grant it `analytics:view` on one. A project it names and cannot read is refused with `project_not_found` (404). A member who reads none gets `project_not_found` (404). If it reads more than 10,000, the run is refused with a 422 asking you to name the projects. A widget does not store `"all"`; name its project ids.
 
@@ -74091,8 +74095,13 @@ LangWatch writes a row for:
 - Every LangWatch AI Gateway change: virtual keys, budgets, cache rules and guardrails, including the state before and after the change.
 - Every call to the management API on members, invites, SCIM tokens and API keys.
 - Support impersonation, with the impersonating operator recorded on the row.
+- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, an API key that belongs to an admin or to nobody, or someone given the permission to view personal projects. A look with an API key in the owner's name that somebody else made or rotated is logged too. While overseer access is off, a look into a project with no clear owner, through access given directly to it or its team, is logged.
 
-Sign-ins are not logged. Reads of product data (opening a trace, running a search) are not logged.
+Sign-ins are not logged. Other reads of product data (opening a trace, running a search) are not logged.
+
+A look into a personal project is one row per person or key, reason and set of projects every five minutes, however many pages are opened. The row holds who looked, whose project it was, the permission used and why it was allowed. It never holds what was searched for or seen. When LangWatch support looked while acting as a user, the row names both; when a LangWatch staff access key looked, it reads "LangWatch staff".
+
+The owner's own reads are not logged, whether they are signed in or use a key that they made and nobody else has rotated.
 
 ## What a row contains
 
@@ -74122,14 +74131,14 @@ The CSV export adds the user agent, the request arguments, and the before and af
 | ---------------- | --------------------------------------------------------------------------------------------------- |
 | Search by User   | Matches one member by name or email                                                                 |
 | Filter by Action | Case-insensitive substring match on the action name. `virtual_key` matches every virtual key action |
-| Project          | One project, or all. Rows with no project are always included                                       |
+| Project          | One project, or all. One shows its own rows, and looks at several projects that include it          |
 | Select Date      | A date range or a preset period. The default is the last 30 days                                    |
 
 Every filter is in the page URL, so you can share a filtered view. A virtual key or a budget page links here with its own target already filtered.
 
 ## Export
 
-Click **Export CSV** to download every row that matches the current filters as `audit_logs_<date>.csv`. JSON columns (arguments, before, after) are cut at 4096 characters per cell, and a cut cell ends with a marker that gives the number of characters removed.
+Click **Export CSV** to download every row that matches the current filters as `audit_logs_<date>.csv`. JSON columns (arguments, before, after) are cut at 4096 characters per cell, and a cut cell ends with a marker that gives the number of characters removed. A look at more than 20 projects names the first 20, then says how many more.
 
 ## Who can see it
 
@@ -75248,12 +75257,15 @@ Each table lists the actions a resource accepts. Resources marked **organization
 
 ### Core
 
-| Resource       | Actions                              | Scope             |
-| -------------- | ------------------------------------ | ----------------- |
-| `organization` | view, manage, delete                 | organization only |
-| `sso`          | view, manage                         | organization only |
-| `team`         | view, manage                         | any               |
-| `project`      | view, create, update, delete, manage | any               |
+| Resource           | Actions                              | Scope             |
+| ------------------ | ------------------------------------ | ----------------- |
+| `organization`     | view, manage, delete                 | organization only |
+| `sso`              | view, manage                         | organization only |
+| `team`             | view, manage                         | any               |
+| `project`          | view, create, update, delete, manage | any               |
+| `personalProjects` | view                                 | organization only |
+
+`personalProjects:view` has rules of its own. See [Looking inside personal projects](#looking-inside-personal-projects).
 
 ### Product
 
@@ -75349,6 +75361,33 @@ organization, team or project scope.
 An organization Admin who also holds a
 custom team role keeps the Admin access.
 
+### Looking inside personal projects
+
+A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team can see inside, as far as that access allows.
+
+An API key counts as the owner's when the owner made it and nobody else has rotated it. Every key reads only what its own permissions allow.
+
+#### Overseer access
+
+An organization can have overseer access, which makes its organization admins the overseers of its personal projects. It is off by default. An organization admin asks for it in **Settings > Users** with **Request overseer access**, and LangWatch turns it on. An organization admin is anyone with the Admin role on the organization, or with `organization:manage`.
+
+With overseer access on:
+
+- Organization admins can look inside personal projects, and so can API keys that belong to an admin or to nobody.
+- Other roles and access count in a personal project as they do in any other project: a custom role held on the whole organization, or access given to the project or its team.
+- An organization admin can name other overseers, by giving them `personalProjects:view`.
+- Every look by an overseer is in the [audit log](/platform/audit-log).
+
+#### Naming an overseer
+
+`personalProjects:view` lets a person look inside other people's personal projects. It is read only: it changes, shares and runs nothing, and it opens no shared project. It can be given, and does something, only while overseer access is on.
+
+No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project. It cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and nobody else has rotated it.
+
+Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
+
+Giving it and taking it away are both in the [audit log](/platform/audit-log).
+
 ## Role assignments
 
 The API calls this a grant (formerly a role binding). In the product, a role
@@ -75399,7 +75438,7 @@ A group synced from your identity provider through SCIM keeps its name and membe
 
 LangWatch first checks that the caller is an active member of the organization; a disabled member is refused, and API keys skip this check. It then collects every binding on the scope chain of the request, the project, its team and the organization, including bindings held through groups.
 
-Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.
+Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission except `personalProjects:view`. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.
 
 ---
 

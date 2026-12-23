@@ -12,6 +12,18 @@ const blankIsAbsent = z
   .optional()
   .transform((value) => value?.trim() || void 0);
 
+const commaSeparatedIds = z
+  .string()
+  .optional()
+  .transform((value): readonly string[] => [
+    ...new Set(
+      (value ?? "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  ]);
+
 const EPOCH_CACHE_OFF = new Set(["0", "false", "off", "no"]);
 
 export const authzServerConfig = Config.define((c) => ({
@@ -28,6 +40,11 @@ export const authzServerConfig = Config.define((c) => ({
   demoProjectUserId: c.env("DEMO_PROJECT_USER_ID", blankIsAbsent),
   /** The demo project's address-bar slug, which the browser recognises. */
   demoProjectSlug: c.env("DEMO_PROJECT_SLUG", blankIsAbsent),
+  /** Organizations whose personal projects only their owners open, whatever the flag says. */
+  personalProjectsSealedOrganizationIds: c.env(
+    "PERSONAL_PROJECTS_SEALED_ORG_IDS",
+    commaSeparatedIds,
+  ),
 }));
 
 export type AuthzServerConfig = ConfigOf<typeof authzServerConfig>;

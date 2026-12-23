@@ -73,7 +73,8 @@ export interface AuthzApi {
     principal: AuthzPrincipalRef;
     permission: Permission;
     scope: Extract<AuthzScopeRef, { type: Tier }>;
-    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose }>;
+    /** `apiKeyId` names the key a user's request came in on: personal projects are judged by it. */
+    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose; apiKeyId?: string }>;
   }): Promise<Authorized<Tier, Permission> & Readonly<{ authorization: Authorization | null }>>;
   /** The own-only proof platform code reads its own project with (ADR-177); evaluates nothing.
    *  A project that no longer exists throws `ProjectNotFoundError`. */
@@ -92,6 +93,28 @@ export interface AuthzApi {
   canBatchPermissionsByIds(
     args: Queries.AuthzCanBatchPermissionsByIdsInput,
   ): Promise<Queries.AuthzCanBatchPermissionsByIdsOutput>;
+  /**
+   * The personal projects among these closed to the asker, archived included, shared never; for a
+   * reader no permission check fronts. Name a permission wherever content is read: it answers as
+   * that check would. With overseer access on, none of the organization's own: grants alone decide.
+   */
+  findClosedPersonalProjects(
+    args: Queries.AuthzFindClosedPersonalProjectsInput,
+  ): Promise<ReadonlySet<string>>;
+  /**
+   * Of these projects, other people's personal ones that the asker sees inside as an admin, by the
+   * right, or by a direct grant while overseer access is off (ADR-272). What a grant alone opens
+   * while it is on is no look and is left out, as is the asker's own. It records nothing.
+   */
+  findPersonalProjectLooks(
+    args: Queries.AuthzPersonalProjectLooksInput,
+  ): Promise<ReadonlySet<string>>;
+  /**
+   * Records a bulk read's look into the personal projects among these: one audit row per reason,
+   * however many there are. `canBatch*` records nothing, so whoever reads by it calls this first.
+   * Throws `PersonalProjectLookNotRecordedError` where a look that is not recorded is refused.
+   */
+  recordPersonalProjectLooks(args: Queries.AuthzPersonalProjectLooksInput): Promise<void>;
   /** Throws `AuthzScopeNotFoundError` when no id names a live scope. */
   getScope(args: Queries.AuthzResolveScopeInput): Promise<AuthzScopeRef>;
   checkScopeLineage(args: AuthzScopeLineageInput): Promise<AuthzScopeLineageResult>;
@@ -206,8 +229,9 @@ export interface AuthzApi {
   /** Revokes a braid touching `projectId` with reason `braid_removed`. */
   removeBraid(args: Braids.AuthzRemoveBraidInput): Promise<Braids.AuthzBraidRemoved>;
   /**
-   * ADR-201 §8: one `braided_spans.viewed` audit row per actor, reader and owner per five
-   * minutes, naming the braids and never a span. Never fails the read that calls it.
+   * ADR-201 §8: one `braided_spans.viewed` audit row per actor, staff member acting as them,
+   * reader and owner per five minutes, naming the braids and never a span. Throws when it cannot
+   * be written, so the read is refused.
    */
   recordBraidedSpansView(args: Braids.AuthzRecordBraidedSpansViewInput): Promise<void>;
   /** The organisation's authz settings; one with no stored row has every setting off. */
@@ -309,6 +333,14 @@ export interface AuthzApi {
   findPermissionsBeyondCaller(
     args: Grants.AuthzFindPermissionsBeyondCallerInput,
   ): Promise<string[]>;
+  /**
+   * The same, for a door that gives them: the right to look inside personal projects (ADR-272) is
+   * missing until overseer access is on, whoever holds it, and then given in person alone.
+   * @throws PersonalProjectRightInPersonOnlyError
+   */
+  findPermissionsBeyondGiver(args: Grants.AuthzFindPermissionsBeyondGiverInput): Promise<string[]>;
+  /** Whether overseer access is on for the organization, so that right can be given (ADR-272). */
+  arePersonalProjectsOpen(args: { organizationId: string }): Promise<boolean>;
   applyMemberBindings(
     args: Binding.AuthzApplyMemberBindingsInput,
   ): Promise<Binding.AuthzBindingMutationSuccess>;

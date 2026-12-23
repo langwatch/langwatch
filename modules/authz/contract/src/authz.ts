@@ -28,6 +28,10 @@ const projectScopeRefSchema = z
     organizationId: z.string(),
     /** `Project.kind` (ADR-177), when the scope was read from the project. */
     kind: z.string().optional(),
+    /** Whether it sits in a personal workspace; left out, authz looks it up where it matters. */
+    isPersonal: z.boolean().optional(),
+    /** Whose personal workspace; null when nobody is on record. */
+    ownerUserId: z.string().nullable().optional(),
   })
   .strict();
 
@@ -37,6 +41,7 @@ const teamScopeRefSchema = z
     id: z.string(),
     organizationId: z.string(),
     isPersonal: z.boolean().optional(),
+    ownerUserId: z.string().nullable().optional(),
     name: z.string().optional(),
   })
   .strict();
@@ -71,6 +76,8 @@ const resourceScopeRefSchema = z
     projectId: z.string(),
     teamId: z.string(),
     organizationId: z.string(),
+    isPersonal: z.boolean().optional(),
+    ownerUserId: z.string().nullable().optional(),
   })
   .strict();
 
@@ -135,6 +142,8 @@ const resourceGrantSchemaDefinition = z
     // Legacy rows may carry unknown strings. New write schemas are stricter.
     permission: z.string(),
     audience: grantAudienceSchema,
+    /** Who made the share link; absent where the record names nobody. */
+    createdByUserId: z.string().optional(),
   })
   .strict();
 export interface ResourceGrantSchema extends Named<typeof resourceGrantSchemaDefinition> {}
@@ -220,8 +229,23 @@ export const authzGrantViaSchema = z.enum([
   "org-role-floor",
   "demo-project",
   "resource-grant",
+  "personal-project-right",
 ]);
 export type AuthzGrantVia = z.infer<typeof authzGrantViaSchema>;
+
+/** Why an allowed read inside a personal project was allowed (ADR-272), for its record. */
+const personalProjectLookSchemaDefinition = z
+  .object({
+    ownerUserId: z.string().nullable(),
+    because: z.enum(["own", "right", "admin", "direct-grant"]),
+  })
+  .strict();
+export interface PersonalProjectLookSchema extends Named<
+  typeof personalProjectLookSchemaDefinition
+> {}
+export const personalProjectLookSchema: PersonalProjectLookSchema =
+  personalProjectLookSchemaDefinition;
+export type PersonalProjectLook = z.infer<typeof personalProjectLookSchema>;
 
 const authzDecisionSchemaDefinition = z
   .object({
@@ -233,6 +257,8 @@ const authzDecisionSchemaDefinition = z
     via: authzGrantViaSchema.optional(),
     matchedBinding: collectedBindingSchema.optional(),
     denialReason: authzDenialReasonSchema.optional(),
+    /** Set when a personal project was opened for a reason ADR-272 names. */
+    personalProjectLook: personalProjectLookSchema.optional(),
     audience: z.enum(["member", "public"]),
   })
   .strict();

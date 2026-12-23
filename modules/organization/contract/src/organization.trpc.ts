@@ -10,6 +10,7 @@ import { signUpDataSchema } from "@langwatch/onboarding-contract";
 import { PROJECT_CREATED_EVENT_TYPE } from "@langwatch/project-contract";
 import { z } from "zod";
 
+import { organizationAuditLogPageSchema } from "./organization-audit-log.responses.ts";
 import {
   INVITE_ACCEPTED_EVENT_TYPE,
   MEMBERS_INVITED_EVENT_TYPE,
@@ -20,7 +21,6 @@ import {
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
 } from "./organization-lifecycle.events.ts";
 import {
-  organizationAuditLogPageSchema,
   organizationCreatedSchema,
   organizationDirectoryCountsSchema,
   organizationMemberDirectorySchema,

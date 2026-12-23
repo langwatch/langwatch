@@ -8,6 +8,7 @@ import type { WireOf } from "@langwatch/api/web";
 import type { EnrichedAuditLog as StoredEnrichedAuditLog } from "@langwatch/organization-contract";
 import { type Instant, toDate, readableDate } from "@langwatch/time";
 
+import { auditProjectsCsvCell } from "./audit-log-projects.ts";
 import { auditActor } from "./audit-log-rows.ts";
 
 /** An audit row as the browser receives it: its instant is an ISO string. */
@@ -71,7 +72,7 @@ export function auditLogCsvRow(log: EnrichedAuditLog): string[] {
     log.action,
     log.targetKind ?? "",
     log.targetId ?? "",
-    log.project?.name ?? log.projectId ?? "",
+    log.project?.name ?? log.projectId ?? auditProjectsCsvCell(log.projects ?? []),
     log.ipAddress ?? "",
     log.userAgent ?? "",
     log.error ?? "",

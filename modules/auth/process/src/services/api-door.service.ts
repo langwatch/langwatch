@@ -207,6 +207,7 @@ export class ApiDoorService {
     permission,
     projectId,
     purpose,
+    apiKeyId,
   }: Parameters<NonNullable<ApiDoor["authz"]["authorization"]>>[0]): Promise<Authorization> {
     const { authz } = this.#peers;
     if (actor.type === "internal" && actor.codePath === OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH) {
@@ -225,7 +226,7 @@ export class ApiDoorService {
       principal: proofPrincipalOf({ actor, permission, projectId }),
       permission,
       scope,
-      proof: { actor, purpose },
+      proof: { actor, purpose, ...(apiKeyId ? { apiKeyId } : {}) },
     });
     if (!authorization) throw new Error("authz minted no proof for a project read");
 

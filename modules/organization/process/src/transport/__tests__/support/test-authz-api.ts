@@ -205,6 +205,15 @@ export class TestAuthzApi implements AuthzApi {
   effectivePermissions = unsupported<AuthzApi["effectivePermissions"]>("effectivePermissions");
   checkByIds = unsupported<AuthzApi["checkByIds"]>("checkByIds");
   canAnyByIds = unsupported<AuthzApi["canAnyByIds"]>("canAnyByIds");
+  findClosedPersonalProjects = unsupported<AuthzApi["findClosedPersonalProjects"]>(
+    "findClosedPersonalProjects",
+  );
+  findPersonalProjectLooks = unsupported<AuthzApi["findPersonalProjectLooks"]>(
+    "findPersonalProjectLooks",
+  );
+  recordPersonalProjectLooks = unsupported<AuthzApi["recordPersonalProjectLooks"]>(
+    "recordPersonalProjectLooks",
+  );
   canBatchByIds = unsupported<AuthzApi["canBatchByIds"]>("canBatchByIds");
   canBatchPermissionsByIds = unsupported<AuthzApi["canBatchPermissionsByIds"]>(
     "canBatchPermissionsByIds",
@@ -283,6 +292,11 @@ export class TestAuthzApi implements AuthzApi {
   findPermissionsBeyondCaller = unsupported<AuthzApi["findPermissionsBeyondCaller"]>(
     "findPermissionsBeyondCaller",
   );
+  findPermissionsBeyondGiver = unsupported<AuthzApi["findPermissionsBeyondGiver"]>(
+    "findPermissionsBeyondGiver",
+  );
+  arePersonalProjectsOpen =
+    unsupported<AuthzApi["arePersonalProjectsOpen"]>("arePersonalProjectsOpen");
   retireDirectoryGrants = unsupported<AuthzApi["retireDirectoryGrants"]>("retireDirectoryGrants");
   findDirectoryCausedChanges = unsupported<AuthzApi["findDirectoryCausedChanges"]>(
     "findDirectoryCausedChanges",

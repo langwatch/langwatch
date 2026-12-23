@@ -44,4 +44,21 @@ describe("authz server configuration", () => {
       expect(read({ DEMO_PROJECT_ID: "project-1" }).demoProjectId).toBe("project-1");
     });
   });
+
+  describe("given organizations whose personal projects are sealed", () => {
+    it("names none when unset or blank", () => {
+      expect(read({}).personalProjectsSealedOrganizationIds).toEqual([]);
+      expect(
+        read({ PERSONAL_PROJECTS_SEALED_ORG_IDS: "  " }).personalProjectsSealedOrganizationIds,
+      ).toEqual([]);
+    });
+
+    /** @scenario "PP15b The sealed list is read with care and never printed" */
+    it("keeps every id through spaces, empty items and repeats", () => {
+      expect(
+        read({ PERSONAL_PROJECTS_SEALED_ORG_IDS: " org-a, ,org-b,,org-a , " })
+          .personalProjectsSealedOrganizationIds,
+      ).toEqual(["org-a", "org-b"]);
+    });
+  });
 });

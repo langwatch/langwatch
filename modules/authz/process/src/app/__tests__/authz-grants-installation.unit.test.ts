@@ -23,6 +23,7 @@ const AUTHZ_CONFIG = {
     demoProjectId: undefined,
     demoProjectUserId: undefined,
     demoProjectSlug: undefined,
+    personalProjectsSealedOrganizationIds: [],
   },
 };
 

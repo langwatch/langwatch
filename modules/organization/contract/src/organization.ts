@@ -169,13 +169,15 @@ export type EnrichedAuditLog = {
   args: unknown;
   user: { id: string; name: string | null; email: string | null } | null;
   project: { id: string; name: string } | null;
+  /** All that one look inside personal projects covered, when `project` names none (ADR-272). */
+  projects?: { id: string; name: string | null }[];
   /** Computed: gateway = `targetKind` populated, platform = otherwise. */
   source: "platform" | "gateway";
   /** Gateway resource kind — only set when source="gateway". */
   targetKind: string | null;
   /** Gateway resource id — only set when source="gateway". */
   targetId: string | null;
-  /** The target's name as the row recorded it (`metadata.targetName`), shown in place of its id. */
+  /** The target's name, shown in place of its id: as recorded, or a person's own name or email. */
   targetName: string | null;
   /** Gateway-side diff (before state). Only set when source="gateway". */
   before: unknown;

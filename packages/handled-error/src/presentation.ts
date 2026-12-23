@@ -250,6 +250,12 @@ const reachableSentence = (error: HandledErrorShape): string => {
 const strEq = (error: HandledErrorShape, key: string, expected: string): boolean =>
   str(error, key, "") === expected;
 
+/** No permission to ask for: what is inside is its owner's while overseer access is off (ADR-272). */
+const PERSONAL_PROJECT_PRIVATE =
+  "This personal project belongs to someone else, and what is inside is private to them. An organization admin can request overseer access in Settings.";
+const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
+  strEq(error, "denialReason", "personal-project-private");
+
 /**
  * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
@@ -273,6 +279,40 @@ const describeMissingModel = (error: HandledErrorShape): string =>
 const num = (error: HandledErrorShape, key: string, fallback: number): number => {
   const value = error.meta[key];
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+};
+
+const VIEW_PERSONAL_PROJECTS = "personalProjects:view";
+
+/**
+ * What a refused role lacks. Looking inside personal projects is told apart (ADR-272): an admin
+ * gives it without holding it, once overseer access is on for the organization.
+ */
+const missingPermissions = (
+  error: HandledErrorShape,
+): { ownLack: string[]; viewingIsOff: boolean } => {
+  const missing = error.meta.missingPermissions;
+  return {
+    ownLack: strList(error, "missingPermissions").filter((name) => name !== VIEW_PERSONAL_PROJECTS),
+    viewingIsOff: Array.isArray(missing) && missing.includes(VIEW_PERSONAL_PROJECTS),
+  };
+};
+
+/** A headline for a role refused over nothing but looking inside personal projects. */
+const titleWhenOnlyViewingIsOff =
+  (title: string) =>
+  (error: HandledErrorShape): string | undefined => {
+    const { ownLack, viewingIsOff } = missingPermissions(error);
+    return viewingIsOff && ownLack.length === 0 ? title : undefined;
+  };
+
+/**
+ * How many times a role is assigned. The two counts are two records of the same assignments, so
+ * the larger one stands; undefined when neither arrived.
+ */
+const roleAssignments = (error: HandledErrorShape): string | undefined => {
+  const count = Math.max(num(error, "userCount", 0), num(error, "bindingCount", 0));
+  if (count === 0) return undefined;
+  return `${count} role ${count === 1 ? "assignment" : "assignments"}`;
 };
 
 /**
@@ -2277,6 +2317,34 @@ const presentations = {
     describe: () =>
       "Every personal workspace keeps its own project. Archive a team project instead.",
   },
+  personal_project_right_in_person_only: {
+    title: "This permission is given in person",
+    describe: () =>
+      "Looking inside other people's personal projects can only be given by an organization admin who is signed in as themselves, not by an API key.",
+  },
+  personal_project_right_people_only: {
+    title: "This role can only be given to a person",
+    describe: () =>
+      "It lets its holder look inside other people's personal projects, so it goes to one person by name, on the whole organization. Pick a role without that permission for a group, an API key, a team or a project.",
+  },
+  personal_project_look_not_recorded: {
+    title: "We couldn't open this personal project",
+    describe: () =>
+      "Every look inside someone else's personal project is recorded, and the record could not be written just now. Try again in a moment.",
+  },
+  personal_project_key_owner_only: {
+    title: "Only its owner can rotate this key",
+    describe: () => "You can revoke it.",
+  },
+  personal_project_gateway_key_owner_only: {
+    title: "Only its owner can point this key elsewhere",
+    describe: () => "You can still rename it, change its budget, and enable or disable it.",
+  },
+  personal_project_model_settings_owner_only: {
+    title: "Only its owner can change these model settings",
+    describe: () =>
+      "They belong to someone's personal project. Change them on a project or team you share instead.",
+  },
   personal_workspace_pending: {
     title: "Your personal workspace is still being set up",
     describe: () => "Try again in a moment.",
@@ -2348,7 +2416,13 @@ const presentations = {
   },
   custom_role_in_use: {
     title: "This role is still in use",
-    describe: () => "Remove its member assignments and role bindings first, then delete it.",
+    describe: (error) => {
+      const held = roleAssignments(error);
+      const inUse = held ? `It has ${held}.` : "Somebody still has it.";
+      return strEq(error, "attempted", "edit")
+        ? `${inUse} Take it away from everyone in Roles & access first. Then you can change whether it looks inside other people's personal projects.`
+        : `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
+    },
   },
   custom_role_id_required: {
     title: "Pick the custom role to use",
@@ -3147,11 +3221,16 @@ const presentations = {
   },
   role_exceeds_caller_permissions: {
     title: "You cannot give a role more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("Overseer access isn't on"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `You do not hold these permissions yourself: ${missing.join(", ")}.`
-        : "You can only add permissions you hold yourself.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      const viewing =
+        "A role can look inside personal projects only while overseer access is on for your organization. An organization admin can request it in Settings.";
+      if (ownLack.length === 0) {
+        return viewingIsOff ? viewing : "You can only add permissions you hold yourself.";
+      }
+      const lack = `You do not hold these permissions yourself: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   role_is_built_in: {
@@ -3331,6 +3410,7 @@ const presentations = {
       if (str(error, "denialReason", "") === "braids-kept-to-organisation-admins") {
         return "Your organisation keeps braids to its admins, so only they can create, change or remove them. Ask an organisation admin.";
       }
+      if (isPersonalProjectPrivate(error)) return PERSONAL_PROJECT_PRIVATE;
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}" on this project.`
@@ -3360,6 +3440,7 @@ const presentations = {
     // cause; this copy is what everyone else reads.
     title: "You don't have access to this",
     describe: (error) => {
+      if (isPersonalProjectPrivate(error)) return PERSONAL_PROJECT_PRIVATE;
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}".`
@@ -3368,11 +3449,19 @@ const presentations = {
   },
   grant_exceeds_caller_permissions: {
     title: "You cannot grant more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("This role can't be given here"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `This role includes permissions you do not hold at that scope: ${missing.join(", ")}.`
-        : "This role includes permissions you do not hold at that scope.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      // True at every door: one that takes no person refuses it with overseer access on too.
+      const viewing =
+        "It looks inside other people's personal projects, so it needs overseer access. An organization admin can request that in Settings. Once it is on, an admin can give the role to a person, on the whole organization.";
+      if (ownLack.length === 0) {
+        return viewingIsOff
+          ? viewing
+          : "This role includes permissions you do not hold at that scope.";
+      }
+      const lack = `This role includes permissions you do not hold at that scope: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   grant_limit_reached: {

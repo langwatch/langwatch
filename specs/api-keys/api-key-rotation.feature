@@ -48,6 +48,13 @@ Feature: Reopen an API key and rotate its secret
       And the key's secret is unchanged
       And when "ada" rotates the key "ci" the rotation succeeds
 
+    @unit @integration
+    Scenario: A key somebody else rotated names them as its maker
+      When "ada" rotates the key "ci" of "max"
+      Then the key still belongs to "max", and names "ada" as its maker
+      And it still does once "max" rotates it again
+      But rotating one's own key, or a key with no owner, leaves its maker as it was
+
     @unit
     Scenario: A revoked, expired, system or foreign key cannot be rotated
       When a member rotates a key that is revoked, expired, platform-minted or in another organization

@@ -39,8 +39,10 @@ function makeWorld({
     findUserBindings: vi.fn(() => Promise.resolve(aliceBindings)),
     findApiKeyBindings: vi.fn(() => Promise.resolve(keyBindings)),
     findApiKeyOwner: vi.fn().mockResolvedValue({ userId: alice.id }),
-    findProjectLineage: vi.fn(() => Promise.resolve(currentLineage)),
-    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+    findProjectLineage: vi.fn(() =>
+      Promise.resolve(currentLineage && { isPersonal: false, ...currentLineage }),
+    ),
+    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
   });
   const epochPort = new StubAuthzEpoch();
   epochPort.findEpoch.mockImplementation(async () => epoch);
@@ -225,8 +227,10 @@ function makeCutoverWorld() {
   let passes = 0;
   const reader = makeReader({
     findApiKeyOwner: vi.fn().mockResolvedValue({ userId: alice.id }),
-    findProjectLineage: vi.fn().mockResolvedValue({ teamId: TEAM, organizationId: ORG }),
-    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+    findProjectLineage: vi
+      .fn()
+      .mockResolvedValue({ teamId: TEAM, organizationId: ORG, isPersonal: false }),
+    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
     beginPass: vi.fn(() => (passes++ === 0 ? current : stale)),
   });
   const authz = AuthzService.create({
@@ -401,6 +405,7 @@ describe("AuthzService scope lineage cache", () => {
       reader.findTeamOrganization.mockResolvedValue({
         organizationId: ORG,
         isPersonal: true,
+        ownerUserId: "user-ada",
         name: "Ada's workspace",
       });
 
@@ -409,6 +414,7 @@ describe("AuthzService scope lineage cache", () => {
         id: TEAM,
         organizationId: ORG,
         isPersonal: true,
+        ownerUserId: "user-ada",
         name: "Ada's workspace",
       });
     });

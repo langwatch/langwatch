@@ -19,7 +19,6 @@ import {
   type User,
   type OrganizationAdmission,
   auditImpersonationMetadataSchema,
-  auditTargetNameMetadataSchema,
   ORGANIZATION_KIND,
   PricingModel,
   readDirectorySeat,
@@ -29,6 +28,12 @@ import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
 import type { DeveloperAdmissionVia } from "../../rules/admission-audit.rules.ts";
 import { auditOriginOf } from "../../rules/audit-origin.rules.ts";
+import {
+  auditLookProjectIds,
+  auditLookProjects,
+  extractAuditRightReceiverId,
+  pickAuditTargetName,
+} from "../../rules/audit-personal-project.rules.ts";
 import { extractAuditStaffAccess } from "../../rules/audit-staff-access.rules.ts";
 import { isCustomRole } from "../../rules/custom-role-naming.rules.ts";
 import {
@@ -100,7 +105,9 @@ function matchesAuditFilters(row: MemoryAuditLogRow, filters: AuditLogFilters): 
   return (
     row.organizationId === filters.organizationId &&
     (!filters.userId || row.userId === filters.userId) &&
-    (!filters.projectId || row.projectId === filters.projectId) &&
+    (!filters.projectId ||
+      row.projectId === filters.projectId ||
+      auditLookProjectIds(row).includes(filters.projectId)) &&
     (!filters.action || row.action.includes(filters.action)) &&
     (!filters.targetKind || row.targetKind === filters.targetKind) &&
     (!filters.targetId || row.targetId === filters.targetId)
@@ -1087,10 +1094,14 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       args: isGateway ? { before: row.before, after: row.after } : row.args,
       user: user ? { id: user.id, name: user.name, email: user.email } : null,
       project: project ? { id: project.id, name: project.name } : null,
+      ...auditLookProjects({ row, findName: (id) => this.memory.projects.get(id)?.name }),
       source: isGateway ? "gateway" : "platform",
       targetKind: row.targetKind,
       targetId: row.targetId,
-      targetName: auditTargetNameMetadataSchema.safeParse(row.metadata).data?.targetName ?? null,
+      targetName: pickAuditTargetName({
+        metadata: row.metadata,
+        receiver: this.memory.users.get(extractAuditRightReceiverId(row) ?? ""),
+      }),
       before: row.before,
       after: row.after,
       actorUserId,

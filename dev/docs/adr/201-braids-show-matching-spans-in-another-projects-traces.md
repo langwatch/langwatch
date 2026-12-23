@@ -1,8 +1,11 @@
 # ADR-201: Braids show one project's matching spans in another project's traces
 
-**Date:** 2026-10-21
+**Date:** 2026-10-21, revised 2026-12-22
 
 **Status:** Proposed
+
+**Amended by:** [ADR-272](272-a-personal-project-is-private-to-its-owner.md) (§2 and §8: a braid out of a
+personal project)
 
 **Builds on:** [ADR-166](166-grant-scoped-data-access.md) (the sealed `Authorization` proof, the shared grant
 and its `condition`, the OTTL grant compiler in authz's portable engine, §4),
@@ -129,6 +132,10 @@ each project, named by route parameters:
   organisation admin or someone the reader's team lets read its traces. The preview asks the same (§7),
   so the dialog works for exactly the people who may save it. The door declares one target per route
   today; it is extended to take one per project (§10, package 2).
+- **A personal project is braided out by its owner alone** (ADR-272). While overseer access is off,
+  the door refuses anyone else a braid out of it, and a braid someone else made shows no spans. With it on, an
+  admin may make one, and its spans show to the reader project's members as any braid's do. The right to look inside
+  makes no braid. A braid the owner made shows its spans to the reader project's members either way.
 - **The ceiling runs on the owner project.** The grant ceiling refuses a braid conferring more on the owner
   than the caller holds there, so a custom role holding `braids:manage` without `traces:view` braids nothing.
 - **Either project's admins may remove a braid.** The remove route declares `braids:manage` at the project
@@ -376,11 +383,13 @@ The braid dialog previews what the reader will see before anything is saved.
 ### 8. Audit and revocation
 
 - **Reads.** The read audit generalises from "the project is an aggregate" to "the proof carries a shared
-  grant": opening a trace with braided spans writes one `braided_spans.viewed` row per actor, reader and
-  owner, deduplicated for five minutes (`ADMIN_WORKSPACE_VIEW_DEDUP_MS`). The row names the owner and the
-  braid, never a span. The audit metadata of a braid event carries its condition text: its writer can read
-  both projects, and only organisation-wide `auditLog:view` holders read the log (ADR-177 v4.4 deferred
-  this to the compiler's arrival).
+  grant": opening a trace with braided spans writes one `braided_spans.viewed` row per actor, staff member
+  acting as them, reader and owner, deduplicated for five minutes (`ADMIN_WORKSPACE_VIEW_DEDUP_MS`). The
+  row names the owner and the braid, never a span. The audit metadata of a braid event carries its
+  condition text: its writer can read both projects, and only organisation-wide `auditLog:view` holders
+  read the log (ADR-177 v4.4 deferred this to the compiler's arrival).
+- **Reads of a personal project** through a braid are recorded by that same row, which is written or the
+  read is refused. They add no `personal_project.view` row (ADR-272).
 - **A removed braid stops showing within `BRAID_REVOCATION_BOUND_MS`**, on every read. Two things hold it
   there. New proofs read the organisation's epoch-cached snapshot, whose ceiling is that bound. And a proof
   carrying a braid lives at most `BRAID_REVOCATION_BOUND_MS`, not `AUTHORIZATION_MAX_AGE_MS` (five minutes),
@@ -771,3 +780,8 @@ not operations.
   Enterprise and audited. Off refuses management with `braids_turned_off` (`braids_not_enabled` first
   while the release flag is off too) and pauses braids in the
   trace read, as leaving Enterprise does; on resumes them (§9, "The organisation turns Braids on").
+- v1.25 (2026-12-22, ADR-272: a personal project is private to its owner). A braid out of a personal project
+  works when its owner made it. One anybody else made shows its spans only while overseer access is on
+  (§2). Such a read leaves its `braided_spans.viewed` row (§8), and no second one. Braids
+  between shared projects are unchanged. Spec: `specs/ai-gateway/governance/personal-project-privacy.feature`,
+  PP06b, PP06d and PP24c.

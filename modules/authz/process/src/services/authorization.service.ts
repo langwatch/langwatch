@@ -26,6 +26,15 @@ import { nowInstant, Temporal } from "@langwatch/time";
 
 import type { AuthzReadRepository, SharedReadRow } from "../repositories/authz-read.repository.ts";
 import type { AuthzCollectorService } from "./authz-collector.service.ts";
+import type {
+  AuthzPersonalProjectLookService,
+  OpenedPlace,
+} from "./authz-personal-project-look.service.ts";
+import type {
+  AuthzPersonalProjectsService,
+  JudgedPersonalProject,
+  JudgedPersonalProjects,
+} from "./authz-personal-projects.service.ts";
 import type { AuthzService } from "./authz.service.ts";
 
 /** A proof never outlives this, whatever the grants say: the ceiling on
@@ -55,6 +64,9 @@ type AuthorizationServiceDeps = {
   authz: Pick<AuthzService, "effectivePermissions">;
   collector: Pick<AuthzCollectorService, "findScopeRef">;
   sharedReads: Pick<AuthzReadRepository, "findLiveSharedReads">;
+  /** The rule on personal projects (ADR-272): what a proof leaves out, and what it records. */
+  personalProjects: Pick<AuthzPersonalProjectsService, "judgeEach">;
+  looks: Pick<AuthzPersonalProjectLookService, "record">;
   /** The organisation's authz epoch, bumped on every grant write, or null when nothing may be
    *  cached. With none wired, or the flag off, every mint reads the ledger. */
   epochReader?: (input: { organizationId: string }) => Promise<number | null>;
@@ -143,9 +155,9 @@ export class AuthorizationService {
   }
 
   /**
-   * One route call's proof: the own grant carries the caller's effective set, each shared grant
-   * the one permission project-reader confers and its row's window. An unknown project and a
-   * denied permission both read as not granted: the door does not say which.
+   * One route call's proof: the own grant carries the caller's effective set, each shared grant the
+   * one permission project-reader confers. What it opens inside personal projects is recorded
+   * first. An unknown project and a denied permission both read as not granted, never saying which.
    */
   async authorize({
     actor,
@@ -153,12 +165,15 @@ export class AuthorizationService {
     permission,
     scope,
     purpose,
+    apiKeyId,
   }: {
     actor: Actor;
     principal: AuthzPrincipalRef;
     permission: AuthzPermission;
     scope: { projectId: string };
     purpose: AuthorizationPurpose;
+    /** The key the principal's request came in on: a key opens no more than it could by itself. */
+    apiKeyId?: string | undefined;
   }): Promise<Authorization> {
     const { authz, collector } = this.deps;
     const now = this.now();
@@ -197,11 +212,31 @@ export class AuthorizationService {
           now,
         })
       : { rows: [], readAt: now };
+    const asker: AuthzPrincipalRef = apiKeyId ? { type: "apiKey", id: apiKeyId } : principal;
+    const judged = await this.deps.personalProjects.judgeEach({
+      organizationId: scopeRef.organizationId,
+      projectIds: [
+        ...(scopeRef.isPersonal === false ? [] : [scope.projectId]),
+        ...new Set(snapshot.rows.map((row) => row.memberProjectId)),
+      ],
+      principal: asker,
+      permission,
+    });
     const { shared, expiresAt } = sharedGrantsFrom({
       ...snapshot,
+      closedGrantIds: closedGrantIdsAmong({ rows: snapshot.rows, judged }),
       readerProjectId: scope.projectId,
       permission,
       now,
+    });
+    await this.deps.looks.record({
+      principal: asker,
+      keyOrigin: judged.keyOrigin,
+      organizationId: scopeRef.organizationId,
+      permission,
+      isOpen: judged.isOpen,
+      opened: openedByProof({ judged, own, shared }),
+      impersonatorId: actor.type === "user" ? (actor.impersonatorId ?? null) : null,
     });
 
     return sealAuthorization({
@@ -262,19 +297,77 @@ export class AuthorizationService {
 }
 
 /**
- * One shared grant per applicable row, and the earliest expiry among them under the ceiling. A
- * row that cannot apply - a where clause, an expired grant, the reader naming itself, a replaced
- * braid (ADR-201 §2), a braid read longer ago than the bound (§8) - is left out.
+ * The rows out of a personal project that a proof leaves out while overseer access is off: a
+ * braid its owner did not make, whoever reads, and a member the reader could not open by itself.
+ */
+function closedGrantIdsAmong({
+  rows,
+  judged,
+}: {
+  rows: readonly SharedReadRow[];
+  judged: JudgedPersonalProjects;
+}): ReadonlySet<string> {
+  if (judged.isOpen) return new Set();
+  const personal = new Map(judged.projects.map((project) => [project.projectId, project]));
+  return new Set(
+    rows.flatMap((row) => {
+      const project = personal.get(row.memberProjectId);
+      return project && isClosedRow({ row, project }) ? [row.grantId] : [];
+    }),
+  );
+}
+
+function isClosedRow({
+  row,
+  project: { access, ownerUserId },
+}: {
+  row: SharedReadRow;
+  project: JudgedPersonalProject;
+}): boolean {
+  const isMember = row.condition !== "unreadable" && row.condition.type !== "span";
+  if (isMember) return access === "closed";
+  return ownerUserId === null || row.createdByUserId !== ownerUserId;
+}
+
+/** The personal projects a proof opens. A braid is not among them: its spans have their own row. */
+function openedByProof({
+  judged,
+  own,
+  shared,
+}: {
+  judged: JudgedPersonalProjects;
+  own: AuthorizationGrant;
+  shared: readonly AuthorizationGrant[];
+}): OpenedPlace[] {
+  const members = new Set(
+    shared.flatMap(({ projectId, condition }) => (condition?.type === "span" ? [] : [projectId])),
+  );
+  return judged.projects.flatMap(({ projectId, ownerUserId, access, look }): OpenedPlace[] => {
+    const place = { type: "project", id: projectId } as const;
+    if (projectId === own.projectId) return look ? [{ ...place, ...look }] : [];
+    // An aggregate opens its members by its own grant, so what the reader is decides, not the
+    // grants they hold there; what grants alone open is no look.
+    if (!members.has(projectId) || access === "closed" || access === "grant") return [];
+    return [{ ...place, ownerUserId, because: access }];
+  });
+}
+
+/**
+ * One shared grant per applicable row, and the earliest expiry under the ceiling. Left out: a where
+ * clause, an expired grant, the reader naming itself, a replaced braid (ADR-201 §2), one read
+ * longer ago than the bound (§8), and one out of a closed personal project (ADR-272).
  */
 function sharedGrantsFrom({
   rows,
   readAt,
+  closedGrantIds,
   readerProjectId,
   permission,
   now,
 }: {
   rows: SharedReadRow[];
   readAt: number;
+  closedGrantIds: ReadonlySet<string>;
   readerProjectId: string;
   permission: AuthzPermission;
   now: number;
@@ -282,7 +375,7 @@ function sharedGrantsFrom({
   const shared: AuthorizationGrant[] = [];
   let expiresAt = now + AUTHORIZATION_MAX_AGE_MS;
   const replaced = new Set(rows.map((row) => row.replacesGrantId));
-  for (const row of rows) {
+  for (const row of rows.filter(({ grantId }) => !closedGrantIds.has(grantId))) {
     const applied = appliedRow({ row, replaced, readerProjectId, readAt, now });
     if (applied === "not_applicable") continue;
     // A braid carries its own permission alone, which only the span read accepts (ADR-201 §3).

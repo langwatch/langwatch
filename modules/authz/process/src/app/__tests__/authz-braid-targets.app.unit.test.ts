@@ -44,6 +44,7 @@ function composeOver(
       demoProjectId: undefined,
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
+      personalProjectsSealedOrganizationIds: [],
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: createApiFixture<AuthzSetup["secrets"]>(),
@@ -147,23 +148,38 @@ describe("AuthzApi.listBraidTargets", () => {
 
   describe("when many projects are asked about", () => {
     /** @scenario "The picker decides every listed project for the viewer at once" */
-    it("reads every project's lineage, the braid's own included, in one call", async () => {
+    it("reads projects in three batches, however many are asked about", async () => {
       const memory = await organisation();
+      const more = ["proj_more_1", "proj_more_2", "proj_more_3", "proj_more_4"];
+      for (const id of more) {
+        memory.projects.push({
+          id,
+          teamId: SPECIALISTS_TEAM,
+          name: id,
+          isPersonal: false,
+          apiKey: `key_${id}`,
+          createdAt: EPOCH,
+        });
+      }
       const read = MemoryAuthzReadRepository.create({ memory });
       const batched = vi.spyOn(read, "findProjectLineages");
+      const ownerships = vi.spyOn(read, "findProjectOwnerships");
       const single = vi.spyOn(read, "findProjectLineage");
       const app = composeOver(memory, read);
 
       await app.listBraidTargets({
         projectId: SPECIALISTS,
-        projectIds: EVERY_PROJECT,
+        projectIds: [...EVERY_PROJECT, ...more],
         caller: { type: "user", id: "user_ana" },
       });
 
-      // The release_braids gate reads the braid's own project first; the picker reads in one.
       expect(batched.mock.calls).toEqual([
         [{ projectIds: [SPECIALISTS] }],
-        [{ projectIds: [SPECIALISTS, ...EVERY_PROJECT] }],
+        [{ projectIds: [SPECIALISTS, ...EVERY_PROJECT, ...more] }],
+      ]);
+      // The permission check's one read of which are personal, and whose.
+      expect(ownerships.mock.calls).toEqual([
+        [{ projectIds: [SPECIALISTS, ORCHESTRATOR, ROLLUP, ...more] }],
       ]);
       expect(single).not.toHaveBeenCalled();
     });

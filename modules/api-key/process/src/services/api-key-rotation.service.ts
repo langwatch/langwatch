@@ -76,6 +76,9 @@ export class ApiKeyRotationService {
       throw new ApiKeyExpiredError(input.id);
     }
 
+    // Whoever else rotates a person's key is given its secret, so the key names them as its maker
+    // (ADR-272). The person rotating it back never undoes that: keys made with it still work.
+    const isSomebodyElses = existing.userId !== null && existing.userId !== input.callerUserId;
     const generated = this.tokens.generate({
       prefix: existing.ingestSourceType ? INGEST_KEY_PREFIX : API_KEY_PREFIX,
     });
@@ -84,6 +87,7 @@ export class ApiKeyRotationService {
       organizationId: input.organizationId,
       lookupId: generated.lookupId,
       hashedSecret: generated.hashedSecret,
+      ...(isSomebodyElses ? { createdByUserId: input.callerUserId } : {}),
     });
     await this.answers.forget({ lookupId: existing.lookupId, revoked: true });
 

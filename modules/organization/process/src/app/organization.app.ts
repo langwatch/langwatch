@@ -155,6 +155,8 @@ import {
   type TeamAccessContacts,
   type TeamAccessRequestOutcome,
   type OpenSeatRequests,
+  type OverseerAccessStatus,
+  type RequestOverseerAccessInput,
   type CompleteSeatApprovalInput,
   type MyAccessRequest,
   type RequestSeatAccessInput,
@@ -287,6 +289,7 @@ import type { OrganizationSignals } from "../services/organization-signals.servi
 import { OrganizationVisibilityService } from "../services/organization-visibility.service.ts";
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
+import { OverseerAccessService } from "../services/overseer-access.service.ts";
 import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
 import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
@@ -744,6 +747,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       organizations,
       seats: infrastructure.seats,
     });
+    application.#overseerAccess = OverseerAccessService.create({
+      requests: setup.repositories.overseerAccessRequests,
+      permissions: setup.dependencies.permissions,
+      users: setup.dependencies.users,
+      organizationName: async (input) => (await organizations.getBillingProfile(input)).name,
+      staffSlack: setup.channels.signUpCards,
+      appUrl: setup.config.publicBaseUrl ?? DEFAULT_APP_URL,
+      now: () => nowInstant().epochMilliseconds,
+      logger,
+    });
 
     return application;
   }
@@ -981,6 +994,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #operatorDirectory!: OrganizationOperatorDirectoryService;
   #inviteFacts!: OrganizationInviteFactsService;
   #seatRequests!: SeatRequestService;
+  #overseerAccess!: OverseerAccessService;
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
@@ -1694,6 +1708,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       organizationId: input.organizationId,
       userId: by.id,
       projectSlug: input.projectSlug ?? null,
+    });
+  }
+
+  getOverseerAccess(input: Readonly<{ organizationId: string }>): Promise<OverseerAccessStatus> {
+    return this.#overseerAccess.status(input);
+  }
+
+  requestOverseerAccess(
+    input: RequestOverseerAccessInput,
+    by: OrganizationCaller,
+  ): Promise<OverseerAccessStatus> {
+    return this.#overseerAccess.request({
+      organizationId: input.organizationId,
+      userId: by.id,
+      reason: input.reason ?? null,
     });
   }
 

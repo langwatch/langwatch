@@ -7,6 +7,7 @@ import { applyAggregateAdminGate, type AuthzPermission } from "@langwatch/author
 import {
   type AuthzEngine,
   scopeOrganizationId,
+  type AuthzAsker,
   type AuthzDecision,
   type AuthzPrincipalRef,
   type AuthzScopeRef,
@@ -14,8 +15,11 @@ import {
   AuthzScopeNotFoundError,
 } from "@langwatch/authz-contract";
 
+import type { ProjectLineage } from "../repositories/authz-read.repository.ts";
 import type { AuthzCollectorService } from "./authz-collector.service.ts";
 import type { AuthzGrantSnapshotService } from "./authz-grant-snapshot.service.ts";
+import type { AuthzPersonalProjectLookService } from "./authz-personal-project-look.service.ts";
+import type { AuthzPersonalProjectsService } from "./authz-personal-projects.service.ts";
 
 type ScopeIds = {
   projectId?: string | undefined;
@@ -51,13 +55,31 @@ function isClosedAggregate({
     .permitted;
 }
 
+/** One project of a batch; its lineage, when the caller has just read it, is not read again. */
+type BatchProject = Readonly<{
+  projectId: string;
+  teamId?: string | undefined;
+  lineage?: ProjectLineage | undefined;
+}>;
+
+/** What `AuthzApi.canBatchPermissionsByIds` takes, and the lineages a service here already read. */
+export type BatchPermissionsInput = Readonly<{
+  principal: AuthzPrincipalRef;
+  permissions: readonly AuthzPermission[];
+  organizationId: string;
+  teams: readonly { teamId: string }[];
+  projects: readonly BatchProject[];
+}>;
+
 type AuthzIdDecisionsOptions = {
   engine: AuthzEngine;
   collector: AuthzCollectorService;
   snapshots: AuthzGrantSnapshotService;
   /** The owning service's own resolution, so both seams read the same most-specific-first order. */
   getScope: (ids: ScopeIds) => Promise<AuthzScopeRef>;
-  recordDenial: (decision: AuthzDecision) => void;
+  recordDenial: (denial: { decision: AuthzDecision; asker: AuthzAsker }) => void;
+  personalProjects: Pick<AuthzPersonalProjectsService, "findAt" | "findAtEach">;
+  looks: Pick<AuthzPersonalProjectLookService, "recordDecision">;
 };
 
 export class AuthzIdDecisionsService {
@@ -78,10 +100,12 @@ export class AuthzIdDecisionsService {
     teamId,
     organizationId,
     ceiling = true,
+    impersonatorId,
   }: ScopeIds & {
     principal: AuthzPrincipalRef;
     permission: AuthzPermission;
-    ceiling?: boolean;
+    ceiling?: boolean | undefined;
+    impersonatorId?: string | null | undefined;
   }): Promise<{
     allowed: boolean;
     organizationRole: OrganizationRoleOrNull;
@@ -95,19 +119,26 @@ export class AuthzIdDecisionsService {
       throw error;
     }
 
-    const { grants, ownerGrants } = await this.deps.snapshots.collectWithOwnerCeiling({
-      principal,
-      organizationId: scopeOrganizationId(scope),
-      ceiling,
-    });
+    const [asker, personalProject] = await Promise.all([
+      this.deps.snapshots.collectWithOwnerCeiling({
+        principal,
+        organizationId: scopeOrganizationId(scope),
+        ceiling,
+      }),
+      this.deps.personalProjects.findAt({ scope, permissions: [permission] }),
+    ]);
+    const { grants, ownerGrants, keyOrigin } = asker;
     const decision = this.deps.engine.decideWithCeiling({
       keyGrants: grants,
       ownerGrants,
+      keyOrigin,
       permission,
       scope,
+      personalProject,
       demoProjectId: this.deps.snapshots.findDemoProjectId(),
     });
-    this.deps.recordDenial(decision);
+    this.deps.recordDenial({ decision, asker });
+    await this.deps.looks.recordDecision({ decision, asker, personalProject, impersonatorId });
 
     return {
       allowed: decision.allowed,
@@ -125,10 +156,12 @@ export class AuthzIdDecisionsService {
     principal,
     permissions,
     projectId,
+    impersonatorId,
   }: {
     principal: AuthzPrincipalRef;
     permissions: readonly AuthzPermission[];
     projectId: string;
+    impersonatorId?: string | null | undefined;
   }): Promise<{
     allowed: boolean;
     matchedPermission?: AuthzPermission;
@@ -145,23 +178,31 @@ export class AuthzIdDecisionsService {
     // The owner ceiling is null for a user principal, and `decideWithCeiling` with a null
     // ceiling is a plain decide — so this is a no-op for the user callers this has today and
     // closes the hole before an api-key caller reaches it.
-    const { grants, ownerGrants } = await this.deps.snapshots.collectWithOwnerCeiling({
-      principal,
-      organizationId: scopeOrganizationId(scope),
-    });
+    const [asker, personalProject] = await Promise.all([
+      this.deps.snapshots.collectWithOwnerCeiling({
+        principal,
+        organizationId: scopeOrganizationId(scope),
+      }),
+      this.deps.personalProjects.findAt({ scope, permissions }),
+    ]);
+    const { grants, ownerGrants, keyOrigin } = asker;
     const demoProjectId = this.deps.snapshots.findDemoProjectId();
     let matched: AuthzPermission | undefined;
+    let allowed: AuthzDecision | undefined;
     let firstDenied: AuthzDecision | undefined;
     for (const permission of permissions) {
       const decision = this.deps.engine.decideWithCeiling({
         keyGrants: grants,
         ownerGrants,
+        keyOrigin,
         permission,
         scope,
+        personalProject,
         demoProjectId,
       });
       if (decision.allowed) {
         matched = permission;
+        allowed = decision;
         break;
       }
 
@@ -177,6 +218,14 @@ export class AuthzIdDecisionsService {
         organizationRole: grants.organizationRole,
         denialReason: "no-grant",
       };
+    }
+    if (allowed) {
+      await this.deps.looks.recordDecision({
+        decision: allowed,
+        asker,
+        personalProject,
+        impersonatorId,
+      });
     }
 
     const result: {
@@ -243,13 +292,7 @@ export class AuthzIdDecisionsService {
     organizationId,
     teams,
     projects,
-  }: {
-    principal: AuthzPrincipalRef;
-    permissions: readonly AuthzPermission[];
-    organizationId: string;
-    teams: readonly { teamId: string }[];
-    projects: readonly { projectId: string; teamId?: string | undefined }[];
-  }): Promise<{
+  }: BatchPermissionsInput): Promise<{
     byPermission: Map<
       AuthzPermission,
       { teams: Map<string, boolean>; projects: Map<string, boolean> }
@@ -259,30 +302,47 @@ export class AuthzIdDecisionsService {
     // The api-key owner ceiling, off the same snapshot as the key's grants —
     // see `canAnyByIds`. Null for a user or service-key principal, and
     // `decideWithCeiling` with a null ceiling is a plain decide.
-    const { grants, ownerGrants } = await this.deps.snapshots.collectWithOwnerCeiling({
+    const { grants, ownerGrants, keyOrigin } = await this.deps.snapshots.collectWithOwnerCeiling({
       principal,
       organizationId,
     });
     const demoProjectId = this.deps.snapshots.findDemoProjectId();
+    const projectScopes = await Promise.all(
+      projects.map(
+        async ({ projectId, teamId, lineage }): Promise<[string, AuthzScopeRef | null]> => {
+          if (lineage) return [projectId, { type: "project", id: projectId, ...lineage }];
+          return [
+            projectId,
+            teamId
+              ? { type: "project", id: projectId, teamId, organizationId }
+              : await this.deps.collector.findScopeRef({ projectId }),
+          ];
+        },
+      ),
+    );
+    const teamScopes = teams.map(({ teamId }): [string, AuthzScopeRef] => [
+      teamId,
+      { type: "team", id: teamId, organizationId },
+    ]);
+    const personalProjects = await this.deps.personalProjects.findAtEach({
+      scopes: [...projectScopes, ...teamScopes].flatMap(([, scope]) =>
+        scope?.type === "project" || scope?.type === "team" ? [scope] : [],
+      ),
+      permissions,
+    });
     const allowedAt = (permission: AuthzPermission, scope: AuthzScopeRef | null): boolean =>
       scope
         ? this.deps.engine.decideWithCeiling({
             keyGrants: grants,
             ownerGrants,
+            keyOrigin,
             permission,
             scope,
+            personalProject: personalProjects.get(scope) ?? null,
             demoProjectId,
           }).allowed
         : false;
 
-    const projectScopes = await Promise.all(
-      projects.map(async ({ projectId, teamId }): Promise<[string, AuthzScopeRef | null]> => [
-        projectId,
-        teamId
-          ? { type: "project", id: projectId, teamId, organizationId }
-          : await this.deps.collector.findScopeRef({ projectId }),
-      ]),
-    );
     const projectAnswers = new Map(
       permissions.map((permission) => [
         permission,
@@ -304,10 +364,7 @@ export class AuthzIdDecisionsService {
           permission,
           {
             teams: new Map(
-              teams.map(({ teamId }) => [
-                teamId,
-                allowedAt(permission, { type: "team", id: teamId, organizationId }),
-              ]),
+              teamScopes.map(([teamId, scope]) => [teamId, allowedAt(permission, scope)]),
             ),
             projects: new Map(
               [...(projectAnswers.get(permission) ?? [])].map(([projectId, permitted]) => [

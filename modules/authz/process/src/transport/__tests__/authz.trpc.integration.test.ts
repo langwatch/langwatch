@@ -167,6 +167,7 @@ describe("the application's AuthZ tRPC adapter", () => {
         "listOrganizationBraids",
         "countProjectTraceViewers",
         "listBraidTargets",
+        "arePersonalProjectsOpen",
         "listBillingMembers",
         "setMemberBillingRole",
       ];
@@ -184,7 +185,7 @@ describe("the application's AuthZ tRPC adapter", () => {
       const { accesses } = harness();
 
       // The grant, braid and billing procedures beside it each declare a permission.
-      expect(accesses).toEqual(["service-authorized", ...Array(19).fill("permission")]);
+      expect(accesses).toEqual(["service-authorized", ...Array(20).fill("permission")]);
     });
   });
 });

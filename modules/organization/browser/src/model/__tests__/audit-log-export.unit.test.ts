@@ -157,6 +157,32 @@ describe("given one audit row bound for a report", () => {
     it("falls back to the project id so the column is never blank for a scoped row", () => {
       expect(auditLogCsvRow(row({ project: null }))[7]).toBe("proj-1");
     });
+
+    /** @scenario PP30c The audit log names whose right it was, and every project of a look */
+    it("names every project of a look over several", () => {
+      const projects = [
+        { id: "p-1", name: "Olive" },
+        { id: "p-2", name: null },
+      ];
+      expect(auditLogCsvRow(row({ project: null, projectId: null, projects }))[7]).toBe(
+        "Olive, A project no longer here",
+      );
+    });
+
+    /** @scenario PP30c The audit log names whose right it was, and every project of a look */
+    it("names the first 20 projects of a wide look, then says how many more", () => {
+      const cellFor = (count: number) =>
+        auditLogCsvRow(
+          row({
+            project: null,
+            projectId: null,
+            projects: Array.from({ length: count }, (_, at) => ({ id: `p-${at}`, name: `N${at}` })),
+          }),
+        )[7];
+
+      expect(cellFor(32)).toMatch(/^N0, .*, N19, and 12 more$/);
+      expect(cellFor(20)).toMatch(/, N19$/);
+    });
   });
 });
 

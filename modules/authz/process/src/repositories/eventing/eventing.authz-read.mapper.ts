@@ -1,5 +1,7 @@
 // The grant-head rows a decision reads, translated one way whichever backing read them.
 import {
+  type ApiKeyMaking,
+  type ApiKeyOrigin,
   BILLING_ROLE_KEY,
   type BindingRoleKey,
   type CollectedBinding,
@@ -21,6 +23,33 @@ export const SYSTEM_API_KEY_ROLE_KIND = "system_api_key" as const;
  *  no PR-3 decision reads, so neither belongs in a binding list. */
 export const BINDING_SCOPE_TYPES: readonly GrantScopeTier[] = ["ORGANIZATION", "TEAM", "PROJECT"];
 
+/** How many keys one may come from; the platform's own chains are at most two deep. */
+export const MAX_API_KEY_ANCESTORS = 8;
+
+/**
+ * A key with every key it came from. A chain with a deleted key, a cycle or too many keys is left
+ * out, which the rule reads as made by somebody else. A key not made through another costs no read.
+ */
+export async function withApiKeyAncestors({
+  key,
+  findKey,
+}: {
+  key: ApiKeyMaking;
+  findKey: (apiKeyId: string) => Promise<ApiKeyMaking | null>;
+}): Promise<ApiKeyOrigin> {
+  if (!key.lineageApiKeyId) return key;
+  const ancestors: ApiKeyMaking[] = [];
+  let next: string | null = key.lineageApiKeyId;
+  while (next) {
+    const found: ApiKeyMaking | null =
+      ancestors.length < MAX_API_KEY_ANCESTORS ? await findKey(next) : null;
+    if (!found) return key;
+    ancestors.push(found);
+    next = found.lineageApiKeyId;
+  }
+  return { ...key, ancestors };
+}
+
 export type BindingGrantRow = {
   roleKey: string | null;
   scopeType: string;
@@ -39,6 +68,7 @@ export type ShareLinkGrantCandidateRow = {
   projectId: string | null;
   expiresAt: Instant | null;
   maxViews: number | null;
+  createdByUserId: string | null;
 };
 
 /** Who holds a grant naming a role, as `rolesExclusiveToApiKey` reads it. */
@@ -143,6 +173,7 @@ export function shareLinkRowFrom({
       expiresAt: row.expiresAt,
       maxViews: row.maxViews,
       viewCount: viewCounts.get(row.id) ?? 0,
+      ...(row.createdByUserId ? { createdByUserId: row.createdByUserId } : {}),
     },
   ];
 }

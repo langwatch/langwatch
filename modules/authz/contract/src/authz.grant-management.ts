@@ -1,4 +1,4 @@
-import { ledgerActorSchema, organizationRoleSchema } from "@langwatch/authorization";
+import { type Actor, ledgerActorSchema, organizationRoleSchema } from "@langwatch/authorization";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -20,6 +20,18 @@ const authzBindingWriteSchemaDefinition = z
 export interface AuthzBindingWriteSchema extends Named<typeof authzBindingWriteSchemaDefinition> {}
 export const authzBindingWriteSchema: AuthzBindingWriteSchema = authzBindingWriteSchemaDefinition;
 export type AuthzBindingWrite = z.infer<typeof authzBindingWriteSchema>;
+
+/**
+ * The signed-in person giving a grant themselves, with nobody acting as them (ADR-272); left out,
+ * the right to look inside personal projects is refused. Never in a schema: a request that could
+ * send it could claim it.
+ */
+export type GivenInPerson = Readonly<{ givenInPersonBy?: string | undefined }>;
+
+/** What a session's own door states: a person, with no staff member signed in as them. */
+export function givenInPerson(actor: Actor): { givenInPersonBy?: string } {
+  return actor.type === "user" && !actor.impersonatorId ? { givenInPersonBy: actor.id } : {};
+}
 
 const authzListManagedBindingsForUserInputSchemaDefinition = z
   .object({ organizationId: z.string().min(1), userId: z.string().min(1) })
@@ -268,7 +280,8 @@ export interface AuthzApplyMemberBindingsInputSchema extends Named<
 > {}
 export const authzApplyMemberBindingsInputSchema: AuthzApplyMemberBindingsInputSchema =
   authzApplyMemberBindingsInputSchemaDefinition;
-export type AuthzApplyMemberBindingsInput = z.infer<typeof authzApplyMemberBindingsInputSchema>;
+export type AuthzApplyMemberBindingsInput = z.infer<typeof authzApplyMemberBindingsInputSchema> &
+  GivenInPerson;
 
 const authzBindingMutationSuccessSchemaDefinition = z.object({ success: z.literal(true) }).strict();
 export interface AuthzBindingMutationSuccessSchema extends Named<

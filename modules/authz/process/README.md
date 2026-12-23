@@ -37,7 +37,7 @@ the grant or role aggregate ID.
 
 ## Installation
 
-`defineProcessModule("authz").withRepositories(authzRepositories).withChannels(authzChannels).withApi(AuthzModule).withTransports(authzGrantRest, authzRoleBindingRest, authzTrpcTransport).provideMiddlewareContext(…).withEventing(authzEventing).withEventing(authzAggregateReadEventing).withEventing(authzMemberOffboardedEventing).withMigrations(…)`, `src/authz.module.ts:31`.
+`defineProcessModule("authz").withRepositories(authzRepositories).withChannels(authzChannels).withApi(AuthzModule).withTransports(authzGrantRest, authzRoleBindingRest, authzTrpcTransport).provideMiddlewareContext(…).withEventing(authzEventing).withEventing(authzAggregateReadEventing).withEventing(authzMemberOffboardedEventing).withMigrations(…)`, `src/authz.module.ts:30`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -92,7 +92,7 @@ can(args: Queries.AuthzCanInput): Promise<boolean>;
 With `proof` on a project scope, also mints the sealed `Authorization` its reads carry (ADR-166, ADR-177 block B); `authorization` is null everywhere else.
 
 ```typescript
-authorize(args: { principal: AuthzPrincipalRef; permission: Permission; scope: Extract<AuthzScopeRef, { type: Tier }>; proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose }>; }): Promise<Authorized<Tier, Permission> & Readonly<{ authorization: Authorization | null }>>;
+authorize(args: { principal: AuthzPrincipalRef; permission: Permission; scope: Extract<AuthzScopeRef, { type: Tier }>; /** `apiKeyId` names the key a user's request came in on: personal projects are judged by it. */ proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose; apiKeyId?: string }>; }): Promise<Authorized<Tier, Permission> & Readonly<{ authorization: Authorization | null }>>;
 ```
 
 #### `authorizeInternal`
@@ -131,6 +131,30 @@ canBatchByIds(args: Queries.AuthzCanBatchByIdsInput): Promise<Queries.AuthzCanBa
 
 ```typescript
 canBatchPermissionsByIds(args: Queries.AuthzCanBatchPermissionsByIdsInput): Promise<Queries.AuthzCanBatchPermissionsByIdsOutput>;
+```
+
+#### `findClosedPersonalProjects`
+
+The personal projects among these closed to the asker, archived included, shared never; for a reader no permission check fronts. Name a permission wherever content is read: it answers as that check would. With overseer access on, none of the organization's own: grants alone decide.
+
+```typescript
+findClosedPersonalProjects(args: Queries.AuthzFindClosedPersonalProjectsInput): Promise<ReadonlySet<string>>;
+```
+
+#### `findPersonalProjectLooks`
+
+Of these projects, other people's personal ones that the asker sees inside as an admin, by the right, or by a direct grant while overseer access is off (ADR-272). What a grant alone opens while it is on is no look and is left out, as is the asker's own. It records nothing.
+
+```typescript
+findPersonalProjectLooks(args: Queries.AuthzPersonalProjectLooksInput): Promise<ReadonlySet<string>>;
+```
+
+#### `recordPersonalProjectLooks`
+
+Records a bulk read's look into the personal projects among these: one audit row per reason, however many there are. `canBatch*` records nothing, so whoever reads by it calls this first. Throws `PersonalProjectLookNotRecordedError` where a look that is not recorded is refused.
+
+```typescript
+recordPersonalProjectLooks(args: Queries.AuthzPersonalProjectLooksInput): Promise<void>;
 ```
 
 #### `getScope`
@@ -429,7 +453,7 @@ removeBraid(args: Braids.AuthzRemoveBraidInput): Promise<Braids.AuthzBraidRemove
 
 #### `recordBraidedSpansView`
 
-ADR-201 §8: one `braided_spans.viewed` audit row per actor, reader and owner per five minutes, naming the braids and never a span. Never fails the read that calls it.
+ADR-201 §8: one `braided_spans.viewed` audit row per actor, staff member acting as them, reader and owner per five minutes, naming the braids and never a span. Throws when it cannot be written, so the read is refused.
 
 ```typescript
 recordBraidedSpansView(args: Braids.AuthzRecordBraidedSpansViewInput): Promise<void>;
@@ -671,6 +695,22 @@ The escalation rule every door shares: what of these the caller lacks at that sc
 findPermissionsBeyondCaller(args: Grants.AuthzFindPermissionsBeyondCallerInput): Promise<string[]>;
 ```
 
+#### `findPermissionsBeyondGiver`
+
+The same, for a door that gives them: the right to look inside personal projects (ADR-272) is missing until overseer access is on, whoever holds it, and then given in person alone.
+
+```typescript
+findPermissionsBeyondGiver(args: Grants.AuthzFindPermissionsBeyondGiverInput): Promise<string[]>;
+```
+
+#### `arePersonalProjectsOpen`
+
+Whether overseer access is on for the organization, so that right can be given (ADR-272).
+
+```typescript
+arePersonalProjectsOpen(args: { organizationId: string }): Promise<boolean>;
+```
+
 #### `applyMemberBindings`
 
 ```typescript
@@ -736,7 +776,7 @@ Permission `organization:manage`. Entitlement `enterprise` (feature `MANAGEMENT_
 Answers at `/api/grants`, `/api/v1/grants`; also, undocumented, `/api/grants/2026-08-07`, `/api/v1/grants/2026-08-07`, `/api/grants/latest`, `/api/v1/grants/latest`.
 
 ```typescript
-// Query: grantListQuerySchema, ../contract/src/authz-grants-rest.schemas.ts:106
+// Query: grantListQuerySchema, ../contract/src/authz-grants-rest.schemas.ts:107
 interface Query {
   principalType?: "user" | "group" | "apiKey";
   principalId?: string;
@@ -748,7 +788,7 @@ interface Query {
   cursor?: string;
   order?: "newest" | "oldest";
 }
-type Response = z.infer<typeof grantPageSchema>; // ../contract/src/authz-grants-rest.schemas.ts:115
+type Response = z.infer<typeof grantPageSchema>; // ../contract/src/authz-grants-rest.schemas.ts:116
 ```
 
 #### `POST /` · `createGrant`
@@ -760,7 +800,7 @@ Permission `organization:manage`. Entitlement `enterprise` (feature `MANAGEMENT_
 Answers at `/api/grants`, `/api/v1/grants`; also, undocumented, `/api/grants/2026-08-07`, `/api/v1/grants/2026-08-07`, `/api/grants/latest`, `/api/v1/grants/latest`.
 
 ```typescript
-// Body: grantCreateSchema, ../contract/src/authz-grants-rest.schemas.ts:77
+// Body: grantCreateSchema, ../contract/src/authz-grants-rest.schemas.ts:78
 interface Body {
   principal: {
     type: "user" | "group" | "apiKey";
@@ -773,7 +813,7 @@ interface Body {
   };
   expiresAt?: unknown;
 }
-type Response = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:64
+type Response = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:65
 ```
 
 #### `GET /:grantId` · `getGrant`
@@ -785,11 +825,11 @@ Permission `organization:manage`. Entitlement `enterprise` (feature `MANAGEMENT_
 Answers at `/api/grants/:grantId`, `/api/v1/grants/:grantId`; also, undocumented, `/api/grants/2026-08-07/:grantId`, `/api/v1/grants/2026-08-07/:grantId`, `/api/grants/latest/:grantId`, `/api/v1/grants/latest/:grantId`.
 
 ```typescript
-// Params: grantParamsSchema, ../contract/src/authz-grants-rest.schemas.ts:120
+// Params: grantParamsSchema, ../contract/src/authz-grants-rest.schemas.ts:121
 interface Params {
   grantId: string;
 }
-type Response = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:64
+type Response = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:65
 ```
 
 #### `PATCH /:grantId` · `updateGrant`
@@ -801,12 +841,12 @@ Permission `organization:manage`. Entitlement `enterprise` (feature `MANAGEMENT_
 Answers at `/api/grants/:grantId`, `/api/v1/grants/:grantId`; also, undocumented, `/api/grants/2026-08-07/:grantId`, `/api/v1/grants/2026-08-07/:grantId`, `/api/grants/latest/:grantId`, `/api/v1/grants/latest/:grantId`.
 
 ```typescript
-type Params = z.infer<typeof grantParamsSchema>; // ../contract/src/authz-grants-rest.schemas.ts:120
-// Body: grantUpdateSchema, ../contract/src/authz-grants-rest.schemas.ts:83
+type Params = z.infer<typeof grantParamsSchema>; // ../contract/src/authz-grants-rest.schemas.ts:121
+// Body: grantUpdateSchema, ../contract/src/authz-grants-rest.schemas.ts:84
 interface Body {
   roleId: string;
 }
-type Response = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:64
+type Response = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:65
 ```
 
 #### `DELETE /:grantId` · `revokeGrant`
@@ -818,8 +858,8 @@ Permission `organization:manage`. Entitlement `enterprise` (feature `MANAGEMENT_
 Answers at `/api/grants/:grantId`, `/api/v1/grants/:grantId`; also, undocumented, `/api/grants/2026-08-07/:grantId`, `/api/v1/grants/2026-08-07/:grantId`, `/api/grants/latest/:grantId`, `/api/v1/grants/latest/:grantId`.
 
 ```typescript
-type Params = z.infer<typeof grantParamsSchema>; // ../contract/src/authz-grants-rest.schemas.ts:120
-// Response: grantRevokedSchema, ../contract/src/authz-grants-rest.schemas.ts:125
+type Params = z.infer<typeof grantParamsSchema>; // ../contract/src/authz-grants-rest.schemas.ts:121
+// Response: grantRevokedSchema, ../contract/src/authz-grants-rest.schemas.ts:126
 interface Response {
   id: string;
   revoked: true;
@@ -923,7 +963,7 @@ interface Response {
 
 ### `authz`
 
-Contract `src/transport/authz.trpc.ts:50`, router `src/transport/authz.trpc.ts:156`.
+Contract `src/transport/authz.trpc.ts:51`, router `src/transport/authz.trpc.ts:166`.
 
 | Procedure                        | Kind     | Gate                                                                                                                                                                       | Input                                                | Output                                                |
 | -------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
@@ -945,17 +985,18 @@ Contract `src/transport/authz.trpc.ts:50`, router `src/transport/authz.trpc.ts:1
 | `authz.listOrganizationBraids`   | query    | Permission `organization:manage`                                                                                                                                           | `authzOrganizationInputSchema`                       | `authzOrganizationBraidsSchema`                       |
 | `authz.countProjectTraceViewers` | query    | Permission `traces:view`                                                                                                                                                   | inline                                               | `authzProjectMembersHoldingSchema`                    |
 | `authz.listBraidTargets`         | query    | Permission `braids:manage`                                                                                                                                                 | inline                                               | `authzBraidTargetsSchema`                             |
+| `authz.arePersonalProjectsOpen`  | query    | Permission `organization:manage`                                                                                                                                           | `authzOrganizationInputSchema`                       | inline                                                |
 | `authz.listBillingMembers`       | query    | Permission `members:view`                                                                                                                                                  | `authzListBillingMembersInputSchema`                 | inline                                                |
 | `authz.setMemberBillingRole`     | mutation | Permission `organization:manage`                                                                                                                                           | inline                                               | inline                                                |
 
 ```typescript
 // authz.effectivePermissions
-// Input: authzOwnStandingInputSchema, ../contract/src/authz.queries.ts:671
+// Input: authzOwnStandingInputSchema, ../contract/src/authz.queries.ts:716
 interface Input {
   projectId?: string;
   organizationId?: string;
 }
-// Output: authzOwnStandingSchema, ../contract/src/authz.queries.ts:655
+// Output: authzOwnStandingSchema, ../contract/src/authz.queries.ts:700
 interface Output {
   scope: {
     type: "project" | "team" | "organization" | "resource";
@@ -966,44 +1007,44 @@ interface Output {
 }
 
 // authz.listGrants
-type Input = z.infer<typeof authzListGrantsInputSchema>; // ../contract/src/authz-grants-rest.schemas.ts:137
-type Output = z.infer<typeof grantPageSchema>; // ../contract/src/authz-grants-rest.schemas.ts:115
+type Input = z.infer<typeof authzListGrantsInputSchema>; // ../contract/src/authz-grants-rest.schemas.ts:138
+type Output = z.infer<typeof grantPageSchema>; // ../contract/src/authz-grants-rest.schemas.ts:116
 
 // authz.createGrant
-// Input: authzCreateGrantInputSchema.omit(IMPLIED_BY_SESSION) (inline, src/transport/authz.trpc.ts:60)
-type Output = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:64
+// Input: authzCreateGrantInputSchema.omit(IMPLIED_BY_SESSION) (inline, src/transport/authz.trpc.ts:61)
+type Output = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:65
 
 // authz.changeGrantRole
-// Input: inline, src/transport/authz.trpc.ts:64
+// Input: inline, src/transport/authz.trpc.ts:65
 interface Input {
   organizationId: string;
   grantId: string;
   roleId: string;
 }
-type Output = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:64
+type Output = z.infer<typeof grantSchema>; // ../contract/src/authz-grants-rest.schemas.ts:65
 
 // authz.revokeGrant
-// Input: inline, src/transport/authz.trpc.ts:68
+// Input: inline, src/transport/authz.trpc.ts:69
 interface Input {
   organizationId: string;
   grantId: string;
 }
-type Output = z.infer<typeof grantRevokedSchema>; // ../contract/src/authz-grants-rest.schemas.ts:125
+type Output = z.infer<typeof grantRevokedSchema>; // ../contract/src/authz-grants-rest.schemas.ts:126
 
 // authz.listManagedGrants
-// Input: authzListManagedBindingsForOrganizationInputSchema, ../contract/src/authz.grant-management.ts:75
+// Input: authzListManagedBindingsForOrganizationInputSchema, ../contract/src/authz.grant-management.ts:87
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof authzListManagedBindingsForOrganizationOutputSchema>; // ../contract/src/authz.grant-management.ts:118
+type Output = z.infer<typeof authzListManagedBindingsForOrganizationOutputSchema>; // ../contract/src/authz.grant-management.ts:130
 
 // authz.listMemberGrants
-// Input: authzListManagedBindingsForUserInputSchema, ../contract/src/authz.grant-management.ts:31
+// Input: authzListManagedBindingsForUserInputSchema, ../contract/src/authz.grant-management.ts:43
 interface Input {
   organizationId: string;
   userId: string;
 }
-// Output: authzListManagedBindingsForUserOutputSchema, ../contract/src/authz.grant-management.ts:63
+// Output: authzListManagedBindingsForUserOutputSchema, ../contract/src/authz.grant-management.ts:75
 type Output = {
   id: string;
   userId: string | null;
@@ -1017,7 +1058,7 @@ type Output = {
 }[];
 
 // authz.applyMemberGrants
-// Input: inline, src/transport/authz.trpc.ts:80
+// Input: inline, src/transport/authz.trpc.ts:81
 interface Input {
   organizationId: string;
   userId: string;
@@ -1029,7 +1070,7 @@ interface Input {
     scopeId: string;
   }[];
 }
-// Output: authzBindingMutationSuccessSchema, ../contract/src/authz.grant-management.ts:278
+// Output: authzBindingMutationSuccessSchema, ../contract/src/authz.grant-management.ts:291
 interface Output {
   success: true;
 }
@@ -1042,7 +1083,7 @@ interface Input {
 type Output = z.infer<typeof authzProjectBraidsSchema>; // ../contract/src/authz-braids.commands.ts:175
 
 // authz.createBraid
-// Input: inline, src/transport/authz.trpc.ts:88
+// Input: inline, src/transport/authz.trpc.ts:89
 interface Input {
   projectId: string;
   readerProjectId: string;
@@ -1064,7 +1105,7 @@ interface Output {
 }
 
 // authz.changeBraid
-// Input: inline, src/transport/authz.trpc.ts:92
+// Input: inline, src/transport/authz.trpc.ts:93
 interface Input {
   projectId: string;
   readerProjectId: string;
@@ -1077,7 +1118,7 @@ interface Input {
 type Output = z.infer<typeof authzBraidSchema>; // ../contract/src/authz-braids.commands.ts:161
 
 // authz.removeBraid
-// Input: inline, src/transport/authz.trpc.ts:96
+// Input: inline, src/transport/authz.trpc.ts:97
 interface Input {
   projectId: string;
   braidId: string;
@@ -1102,7 +1143,7 @@ interface Output {
 }
 
 // authz.setBraidsPolicy
-// Input: inline, src/transport/authz.trpc.ts:104
+// Input: inline, src/transport/authz.trpc.ts:105
 interface Input {
   organizationId: string;
   braidsOrganizationAdminsOnly: boolean;
@@ -1110,7 +1151,7 @@ interface Input {
 type Output = z.infer<typeof authzOrganizationPolicySchema>; // ../contract/src/authz-braids.commands.ts:219
 
 // authz.setBraidsEnabled
-// Input: inline, src/transport/authz.trpc.ts:108
+// Input: inline, src/transport/authz.trpc.ts:109
 interface Input {
   organizationId: string;
   braidsEnabled: boolean;
@@ -1132,7 +1173,7 @@ type Output = {
 }[];
 
 // authz.countProjectTraceViewers
-// Input: inline, src/transport/authz.trpc.ts:116
+// Input: inline, src/transport/authz.trpc.ts:117
 interface Input {
   projectId: string;
 }
@@ -1143,7 +1184,7 @@ interface Output {
 }
 
 // authz.listBraidTargets
-// Input: inline, src/transport/authz.trpc.ts:120
+// Input: inline, src/transport/authz.trpc.ts:121
 interface Input {
   projectId: string;
   projectIds: string[];
@@ -1155,24 +1196,31 @@ type Output = {
   reason?: "this_project" | "aggregate";
 }[];
 
+// authz.arePersonalProjectsOpen
+type Input = z.infer<typeof authzOrganizationInputSchema>; // ../contract/src/authz-braids.commands.ts:227
+// Output: inline, src/transport/authz.trpc.ts:126
+interface Output {
+  isOpen: boolean;
+}
+
 // authz.listBillingMembers
 // Input: authzListBillingMembersInputSchema, ../contract/src/authz-billing-role.commands.ts:18
 interface Input {
   organizationId: string;
 }
-// Output: inline, src/transport/authz.trpc.ts:125
+// Output: inline, src/transport/authz.trpc.ts:130
 type Output = {
   userId: string;
 }[];
 
 // authz.setMemberBillingRole
-// Input: inline, src/transport/authz.trpc.ts:129
+// Input: inline, src/transport/authz.trpc.ts:134
 interface Input {
   organizationId: string;
   userId: string;
   holds: boolean;
 }
-// Output: inline, src/transport/authz.trpc.ts:131
+// Output: inline, src/transport/authz.trpc.ts:136
 interface Output {
   success: true;
 }
@@ -1194,28 +1242,28 @@ Declared at `src/eventing/authz-aggregate-read.pipeline.ts:18`. Events: `authzAg
 
 ### Pipeline `authz_grant` (aggregate `authz_grant`)
 
-Declared at `src/eventing/authz-grant.pipeline.ts:89`. Events: `authzGrantEventSchemas`.
+Declared at `src/eventing/authz-grant.pipeline.ts:91`. Events: `authzGrantEventSchemas`.
 
-The chain builds early when `!sessionVersions` (`src/eventing/authz-grant.pipeline.ts:189`); the rows built only past that return say so. The caller's arguments decide which role gets which build.
+The chain builds early when `!sessionVersions` (`src/eventing/authz-grant.pipeline.ts:192`); the rows built only past that return say so. The caller's arguments decide which role gets which build.
 
 | Kind                      | Name                                                           | Handles                                                               | Declared at                                | Built                |
 | ------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------ | -------------------- |
-| command                   | `attachGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:106` | always               |
-| command                   | `changeGrantRole`                                              | –                                                                     | `src/eventing/authz-grant.pipeline.ts:110` | always               |
-| command                   | `revokeGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:114` | always               |
-| command                   | `defineRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:118` | always               |
-| command                   | `changeRolePermissions`                                        | –                                                                     | `src/eventing/authz-grant.pipeline.ts:119` | always               |
-| command                   | `deleteRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:120` | always               |
-| subscriber                | `auditTrail`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:97`  | always               |
-| subscriber                | `braidChangeRevoke`                                            | `lw.authz.grant.attached` from [authz](../README.md)                  | `src/eventing/authz-grant.pipeline.ts:124` | always               |
-| peer subscriber           | `engineMigrationRolledBack`                                    | `lw.ops.tenant_migration.rolled_back` from [ops](../../ops/README.md) | `src/eventing/authz-grant.pipeline.ts:142` | always               |
-| peer subscriber           | `projectMoved`                                                 | `lw.project.moved` from [project](../../project/README.md)            | `src/eventing/authz-grant.pipeline.ts:159` | always               |
-| peer subscriber           | `projectArchived`                                              | `lw.project.archived` from [project](../../project/README.md)         | `src/eventing/authz-grant.pipeline.ts:164` | always               |
-| peer subscriber           | `userDeactivated`                                              | `lw.user.deactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:173` | always               |
-| peer subscriber           | `userReactivated`                                              | `lw.user.reactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:178` | always               |
-| peer subscriber           | `userErased`                                                   | `lw.identity.user_erased` from [identity](../../identity/README.md)   | `src/eventing/authz-grant.pipeline.ts:183` | always               |
-| ClickHouse map projection | `≈ AuthzGrantProjection.create(options.authzGrantsWriteStore)` | –                                                                     | `src/eventing/authz-grant.pipeline.ts:96`  | always               |
-| projection subscriber     | `sessionVersion`                                               | –                                                                     | `src/eventing/authz-grant.pipeline.ts:193` | past the early build |
+| command                   | `attachGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:109` | always               |
+| command                   | `changeGrantRole`                                              | –                                                                     | `src/eventing/authz-grant.pipeline.ts:113` | always               |
+| command                   | `revokeGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:117` | always               |
+| command                   | `defineRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:121` | always               |
+| command                   | `changeRolePermissions`                                        | –                                                                     | `src/eventing/authz-grant.pipeline.ts:122` | always               |
+| command                   | `deleteRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:123` | always               |
+| subscriber                | `auditTrail`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:99`  | always               |
+| subscriber                | `braidChangeRevoke`                                            | `lw.authz.grant.attached` from [authz](../README.md)                  | `src/eventing/authz-grant.pipeline.ts:127` | always               |
+| peer subscriber           | `engineMigrationRolledBack`                                    | `lw.ops.tenant_migration.rolled_back` from [ops](../../ops/README.md) | `src/eventing/authz-grant.pipeline.ts:145` | always               |
+| peer subscriber           | `projectMoved`                                                 | `lw.project.moved` from [project](../../project/README.md)            | `src/eventing/authz-grant.pipeline.ts:162` | always               |
+| peer subscriber           | `projectArchived`                                              | `lw.project.archived` from [project](../../project/README.md)         | `src/eventing/authz-grant.pipeline.ts:167` | always               |
+| peer subscriber           | `userDeactivated`                                              | `lw.user.deactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:176` | always               |
+| peer subscriber           | `userReactivated`                                              | `lw.user.reactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:181` | always               |
+| peer subscriber           | `userErased`                                                   | `lw.identity.user_erased` from [identity](../../identity/README.md)   | `src/eventing/authz-grant.pipeline.ts:186` | always               |
+| ClickHouse map projection | `≈ AuthzGrantProjection.create(options.authzGrantsWriteStore)` | –                                                                     | `src/eventing/authz-grant.pipeline.ts:98`  | always               |
+| projection subscriber     | `sessionVersion`                                               | –                                                                     | `src/eventing/authz-grant.pipeline.ts:196` | past the early build |
 
 ### Pipeline `authz_member_offboarded` (aggregate `authz_member_offboarded`)
 
@@ -1227,11 +1275,12 @@ Declared at `src/eventing/authz-member-offboarded.pipeline.ts:18`. Events: `auth
 
 ## Configuration
 
-| Kind   | Leaf                | Environment variable   | Declared at                          |
-| ------ | ------------------- | ---------------------- | ------------------------------------ |
-| config | `epochCacheEnabled` | `AUTHZ_EPOCH_CACHE`    | `../contract/src/authz.config.ts:19` |
-| config | `demoProjectId`     | `DEMO_PROJECT_ID`      | `../contract/src/authz.config.ts:26` |
-| config | `demoProjectUserId` | `DEMO_PROJECT_USER_ID` | `../contract/src/authz.config.ts:28` |
-| config | `demoProjectSlug`   | `DEMO_PROJECT_SLUG`    | `../contract/src/authz.config.ts:30` |
+| Kind   | Leaf                                    | Environment variable               | Declared at                          |
+| ------ | --------------------------------------- | ---------------------------------- | ------------------------------------ |
+| config | `epochCacheEnabled`                     | `AUTHZ_EPOCH_CACHE`                | `../contract/src/authz.config.ts:31` |
+| config | `demoProjectId`                         | `DEMO_PROJECT_ID`                  | `../contract/src/authz.config.ts:38` |
+| config | `demoProjectUserId`                     | `DEMO_PROJECT_USER_ID`             | `../contract/src/authz.config.ts:40` |
+| config | `demoProjectSlug`                       | `DEMO_PROJECT_SLUG`                | `../contract/src/authz.config.ts:42` |
+| config | `personalProjectsSealedOrganizationIds` | `PERSONAL_PROJECTS_SEALED_ORG_IDS` | `../contract/src/authz.config.ts:44` |
 
 <!-- readme:generated:end -->

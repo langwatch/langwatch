@@ -66,7 +66,7 @@ const routes = defineRestRouter(TracesApi)
   .build()
   .router();
 
-type Minted = Readonly<{ actor: Actor; projectId: string }>;
+type Minted = Readonly<{ actor: Actor; projectId: string; apiKeyId?: string | undefined }>;
 
 /** A staff access gate that records nothing and admits every request. */
 const ADMIT_ALL: RestStaffAccessGate = {
@@ -89,6 +89,7 @@ async function search({
   actor?: Actor | null;
 }) {
   const minted: Minted[] = [];
+  const keys: (string | undefined)[] = [];
   const ran: string[] = [];
   const door: RestIdentity = {
     authenticate: ({ request }) => {
@@ -101,6 +102,7 @@ async function search({
       ...authorizationPort.forRequest(),
       authorization: async (input: Minted) => {
         minted.push({ actor: input.actor, projectId: input.projectId });
+        keys.push(input.apiKeyId);
         return sealAuthorization({
           actor: input.actor,
           principal: { type: "internal", codePath: OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH },
@@ -133,7 +135,7 @@ async function search({
       body: "{}",
     });
 
-  return { response, minted, ran };
+  return { response, minted, keys, ran };
 }
 
 const OWN_PROOF = { actor: internalActor(OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH) };
@@ -197,6 +199,20 @@ describe("a trace read with a key that stands for nobody", () => {
       });
 
       expect(minted).toEqual([{ actor: person, projectId: "project-1" }]);
+    });
+
+    it("names the key the request came in on, and none for a legacy project key", async () => {
+      const person: Actor = { type: "user", id: "user-1" };
+
+      const owned = await search({
+        credential: apiKey("user-1"),
+        scope: "project-1",
+        actor: person,
+      });
+      const legacy = await search({ credential: LEGACY, scope: "project-1" });
+
+      expect(owned.keys).toEqual(["key-1"]);
+      expect(legacy.keys).toEqual([undefined]);
     });
   });
 });

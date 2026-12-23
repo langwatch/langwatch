@@ -248,6 +248,76 @@ Feature: Permission resolution
     And a permission it does not list is denied
 
   # ==========================================================================
+  # Personal workspaces (ADR-272, specs/ai-gateway/governance/personal-project-privacy.feature)
+  # ==========================================================================
+
+  Scenario: An organization-wide role stops at a personal workspace
+    Given a member who is no organization admin
+    And they hold a custom role on the whole organization, directly or through a group
+    And overseer access is off, which is the default
+    When they ask to read a project or team in another person's personal workspace
+    Then the request is refused as private, and nothing is read from the store
+    But the same role reaches every shared project and team
+
+  Scenario: With overseer access on, a personal workspace answers as a shared one does
+    Given overseer access is on for the organization
+    And people and keys with every kind of role and grant, but not the right to look inside
+    When they ask for any permission in a personal workspace, whether its owner is clear or not
+    Then the answer is the one their grants give in a shared one, by the same grant
+
+  Scenario: Every grant an owner holds counts in their own personal workspace
+    Given someone who owns a personal workspace
+    And they hold a role on its team, or a custom role on the whole organization
+    When they ask to read it, with overseer access on or off
+    Then the request is allowed as far as that role goes
+
+  Scenario: Every way of asking gives the same answer about a personal workspace
+    Given people and keys with every kind of grant on one personal project
+    When each asks by id, in a batch, for a proof, or with a scope built by hand
+    Then each gets the same answer however it asks
+
+  Scenario: An organization admin's grants reach a personal workspace
+    Given someone with the Admin role, or holding "organization:manage" on the organization
+    And they hold it directly or through a group
+    When they ask to read another person's personal project with overseer access on
+    Then the request is allowed
+    But with overseer access off it is refused
+
+  Scenario: A grant on a personal workspace itself keeps its reach
+    Given a personal project, with one owner on record, with none, or with two different ones
+    When someone holding a grant on that project or its team asks to read it, alone, in a batch or in bulk
+    Then with overseer access on the request is allowed as far as that grant goes
+    And with overseer access off it is allowed only to the owner, or where the owner is not clear
+
+  Scenario: An API key reaches a personal workspace only as far as its user does
+    Given a personal project and keys granted a role on the whole organization
+    When the owner's key asks to read it
+    Then the request is allowed, with overseer access on or off
+    When an admin's key, a key with no user, or the key of a member with an organization-wide role asks
+    Then the request is allowed only with overseer access on
+
+  Scenario: An organization-wide role runs a personal workspace
+    Given a member whose organization-wide role carries budgets, virtual keys and project settings
+    And overseer access is off
+    When they use those permissions on a personal project
+    Then each is allowed
+    And reading the project itself is refused
+
+  Scenario: A permission only the organization confers is kept in a personal workspace
+    Given a member, a Billing-role holder and someone whose custom role lists "sso:view"
+    And none of them is an organization admin, and overseer access is off
+    When they open their own personal project or ask about a colleague's
+    Then each keeps every permission that only an organization-wide grant can confer
+    But reading a colleague's traces, analytics or project is refused
+
+  Scenario: A scope that leaves out whether it is personal is never taken as shared
+    Given a scope that does not say whether it is in a personal workspace
+    When someone asks for what is inside
+    Then the workspace is looked up before the decision
+    And it counts as a personal one with no owner when nothing answers
+    And nothing is looked up for a permission that only runs the workspace or belongs to the organization
+
+  # ==========================================================================
   # Carrying the verdict into a request
   # ==========================================================================
 

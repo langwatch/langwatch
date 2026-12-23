@@ -1207,6 +1207,17 @@ model SeatRequest {
   @@index([userId])
 }
 
+/// An admin asked for overseer access to the organization's personal projects (modules/organization/
+/// specs/overseer-access-request.feature). One row per organization; it never turns access on.
+model OverseerAccessRequest {
+  organizationId    String    @id
+  requestedByUserId String
+  reason            String?
+  requestedAt       DateTime
+  /// When LangWatch staff were told; null while they were not.
+  staffNotifiedAt   DateTime?
+}
+
 /// Held by the one seat-taking write running on an organization (seat-requests.feature). A
 /// row past expiresAt is free to take; a holder deletes its own row when its write is done.
 model OrganizationSeatLease {
@@ -5539,7 +5550,7 @@ model ApiKey {
   permissionMode  String        @default("all") // "all" | "readonly" | "restricted"
   userId          String?
   user            User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdByUserId String? // null = self-created; set when admin creates for another user
+  createdByUserId String? // who made the key, or who else last rotated it; null on older keys
   organizationId  String
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   roleBindings    RoleBinding[]

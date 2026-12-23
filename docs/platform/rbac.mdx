@@ -112,12 +112,15 @@ Each table lists the actions a resource accepts. Resources marked **organization
 
 ### Core
 
-| Resource       | Actions                              | Scope             |
-| -------------- | ------------------------------------ | ----------------- |
-| `organization` | view, manage, delete                 | organization only |
-| `sso`          | view, manage                         | organization only |
-| `team`         | view, manage                         | any               |
-| `project`      | view, create, update, delete, manage | any               |
+| Resource           | Actions                              | Scope             |
+| ------------------ | ------------------------------------ | ----------------- |
+| `organization`     | view, manage, delete                 | organization only |
+| `sso`              | view, manage                         | organization only |
+| `team`             | view, manage                         | any               |
+| `project`          | view, create, update, delete, manage | any               |
+| `personalProjects` | view                                 | organization only |
+
+`personalProjects:view` has rules of its own. See [Looking inside personal projects](#looking-inside-personal-projects).
 
 ### Product
 
@@ -213,6 +216,33 @@ organization, team or project scope.
 An organization Admin who also holds a
 custom team role keeps the Admin access.
 
+### Looking inside personal projects
+
+A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team can see inside, as far as that access allows.
+
+An API key counts as the owner's when the owner made it and nobody else has rotated it. Every key reads only what its own permissions allow.
+
+#### Overseer access
+
+An organization can have overseer access, which makes its organization admins the overseers of its personal projects. It is off by default. An organization admin asks for it in **Settings > Users** with **Request overseer access**, and LangWatch turns it on. An organization admin is anyone with the Admin role on the organization, or with `organization:manage`.
+
+With overseer access on:
+
+- Organization admins can look inside personal projects, and so can API keys that belong to an admin or to nobody.
+- Other roles and access count in a personal project as they do in any other project: a custom role held on the whole organization, or access given to the project or its team.
+- An organization admin can name other overseers, by giving them `personalProjects:view`.
+- Every look by an overseer is in the [audit log](/platform/audit-log).
+
+#### Naming an overseer
+
+`personalProjects:view` lets a person look inside other people's personal projects. It is read only: it changes, shares and runs nothing, and it opens no shared project. It can be given, and does something, only while overseer access is on.
+
+No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project. It cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and nobody else has rotated it.
+
+Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
+
+Giving it and taking it away are both in the [audit log](/platform/audit-log).
+
 ## Role assignments
 
 The API calls this a grant (formerly a role binding). In the product, a role
@@ -263,4 +293,4 @@ A group synced from your identity provider through SCIM keeps its name and membe
 
 LangWatch first checks that the caller is an active member of the organization; a disabled member is refused, and API keys skip this check. It then collects every binding on the scope chain of the request, the project, its team and the organization, including bindings held through groups.
 
-Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.
+Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission except `personalProjects:view`. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.

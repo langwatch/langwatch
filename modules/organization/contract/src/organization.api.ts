@@ -37,6 +37,10 @@ import type {
   RemoveOrganizationGroupGrantInput,
 } from "./features/group/group.ts";
 import type {
+  OverseerAccessStatus,
+  RequestOverseerAccessInput,
+} from "./features/overseer-access/overseer-access.ts";
+import type {
   HeldMemberships,
   MyAccessRequest,
   OpenSeatRequests,
@@ -706,6 +710,16 @@ export interface OrganizationApi {
     input: Readonly<{ organizationId: string; projectSlug?: string }>,
     by: OrganizationCaller,
   ): Promise<TeamAccessRequestOutcome>;
+  /** Whether the organization's admins have overseer access, or who asked for it and when. */
+  getOverseerAccess(input: Readonly<{ organizationId: string }>): Promise<OverseerAccessStatus>;
+  /**
+   * Stores the organization's one request for overseer access and tells LangWatch staff. It never
+   * turns access on; a repeat, or an ask while access is on, answers where things stand.
+   */
+  requestOverseerAccess(
+    input: RequestOverseerAccessInput,
+    by: OrganizationCaller,
+  ): Promise<OverseerAccessStatus>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   memberOrganizationIds(
     input: Readonly<{ userId: string; organizationIds: string[] }>,

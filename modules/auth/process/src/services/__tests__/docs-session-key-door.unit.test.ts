@@ -77,8 +77,13 @@ const resolved: ResolvedApiKeyCredential = {
 
 /* authz's answer for the key: its own grants, capped by the member's live ones. */
 const withinCeiling = (permission: string) =>
-  engine.decideWithCeiling({ keyGrants, ownerGrants: memberGrants, permission, scope: SCOPE })
-    .allowed;
+  engine.decideWithCeiling({
+    keyGrants,
+    ownerGrants: memberGrants,
+    permission,
+    scope: SCOPE,
+    personalProject: null,
+  }).allowed;
 
 const door = ApiRestCredentialsService.create({
   apiKeys: {
@@ -89,8 +94,13 @@ const door = ApiRestCredentialsService.create({
   },
   authz: {
     getApiKeyProjectDecision: async ({ permission }) =>
-      engine.decideWithCeiling({ keyGrants, ownerGrants: memberGrants, permission, scope: SCOPE })
-        .allowed
+      engine.decideWithCeiling({
+        keyGrants,
+        ownerGrants: memberGrants,
+        permission,
+        scope: SCOPE,
+        personalProject: null,
+      }).allowed
         ? {
             outcome: "allowed",
             scope: {

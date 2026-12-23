@@ -28,6 +28,7 @@ import type {
   EnrichedAuditLog,
   groupTrpc,
   licenseEnforcementTrpc,
+  overseerAccessTrpc,
   seatRequestTrpc,
   OrganizationDirectoryCounts,
   OrganizationInvite,
@@ -225,9 +226,10 @@ export type DepartmentAssignments = {
   projects: DepartmentAssignment[];
 };
 
-/** `licenseEnforcement.*`, `group.*` and `seatRequest.*` derive from organization contracts. */
+/** These namespaces derive from organization contracts; the rest are written out below. */
 export type OrganizationApiMap = ContractApiMap<typeof licenseEnforcementTrpc> &
   ContractApiMap<typeof groupTrpc> &
+  ContractApiMap<typeof overseerAccessTrpc> &
   ContractApiMap<typeof seatRequestTrpc> & {
     organization: {
       /**

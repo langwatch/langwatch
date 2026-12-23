@@ -81,6 +81,13 @@ Feature: Roles & access settings page
     Then that role is offered but cannot be picked
 
   @integration
+  Scenario: Looking inside personal projects never greys a role out
+    Given a custom role that looks inside other people's personal projects
+    And an admin whose own role does not
+    When the admin grants a role on the organization
+    Then that role can be picked, as in the person's own drawer, and the server decides
+
+  @integration
   Scenario: A refused grant tells the reader what they lack
     Given the server refuses a grant with grant_exceeds_caller_permissions
     When the reader grants the role

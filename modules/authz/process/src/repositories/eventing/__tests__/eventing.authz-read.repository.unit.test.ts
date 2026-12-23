@@ -565,6 +565,7 @@ describe("EventingAuthzReadRepository", () => {
           projectId: true,
           expiresAt: true,
           maxViews: true,
+          createdByUserId: true,
         },
       });
     });
@@ -799,6 +800,23 @@ describe("EventingAuthzReadRepository", () => {
       });
       expect(await repository.findApiKeyOwner("ghost")).toBeNull();
     });
+
+    /** @scenario "PP27c A key uses the right only when its user made it" */
+    it("reads the one row for a key that was not made through another", async () => {
+      const findUnique = vi.fn().mockResolvedValue({
+        userId: "olive",
+        createdByUserId: "olive",
+        lineageApiKeyId: null,
+        isSystemManaged: false,
+      });
+      const repository = EventingAuthzReadRepository.create(
+        prismaDouble({ apiKey: { findUnique } }),
+      );
+
+      await repository.findApiKeyOwner("key-1");
+
+      expect(findUnique).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("when findProjectLineage reads a project's lineage", () => {
@@ -806,7 +824,15 @@ describe("EventingAuthzReadRepository", () => {
       const findUnique = vi
         .fn()
         .mockResolvedValueOnce({
-          team: { id: "team-1", organizationId: "org-1" },
+          kind: "application",
+          isPersonal: false,
+          ownerUserId: null,
+          team: {
+            id: "team-1",
+            organizationId: "org-1",
+            isPersonal: true,
+            ownerUserId: "user-olive",
+          },
         })
         .mockResolvedValueOnce(null);
       const repository = EventingAuthzReadRepository.create(
@@ -816,21 +842,73 @@ describe("EventingAuthzReadRepository", () => {
       expect(await repository.findProjectLineage({ projectId: "proj-1" })).toEqual({
         teamId: "team-1",
         organizationId: "org-1",
+        kind: "application",
+        isPersonal: true,
+        ownerUserId: "user-olive",
       });
       expect(await repository.findProjectLineage({ projectId: "proj-ghost" })).toBeNull();
     });
+
+    /** @scenario "An organization-wide role stops at a personal workspace" */
+    it.each([
+      [true, false, true],
+      [false, true, true],
+      [false, false, false],
+    ])(
+      "reads project %s and team %s as personal: %s, in the same query",
+      async (project, team, isPersonal) => {
+        const findUnique = vi.fn().mockResolvedValue({
+          kind: "application",
+          isPersonal: project,
+          ownerUserId: null,
+          team: { id: "team-1", organizationId: "org-1", isPersonal: team, ownerUserId: "olive" },
+        });
+        const repository = EventingAuthzReadRepository.create(
+          prismaDouble({ project: { findUnique } }),
+        );
+
+        expect(await repository.findProjectLineage({ projectId: "proj-1" })).toMatchObject({
+          isPersonal,
+          ownerUserId: "olive",
+        });
+        expect(findUnique.mock.calls).toEqual([
+          [
+            {
+              where: { id: "proj-1", archivedAt: null },
+              select: {
+                kind: true,
+                isPersonal: true,
+                ownerUserId: true,
+                team: {
+                  select: { id: true, organizationId: true, isPersonal: true, ownerUserId: true },
+                },
+              },
+            },
+          ],
+        ]);
+      },
+    );
   });
 
   describe("when findTeamOrganization reads a team's organization", () => {
     it("returns the team's organization, null for an unknown team", async () => {
       const findUnique = vi
         .fn()
-        .mockResolvedValueOnce({ organizationId: "org-1" })
+        .mockResolvedValueOnce({
+          organizationId: "org-1",
+          isPersonal: true,
+          name: "Olive",
+          ownerUserId: null,
+          projects: [{ ownerUserId: "olive" }],
+        })
         .mockResolvedValueOnce(null);
       const repository = EventingAuthzReadRepository.create(prismaDouble({ team: { findUnique } }));
 
       expect(await repository.findTeamOrganization({ teamId: "team-1" })).toEqual({
         organizationId: "org-1",
+        isPersonal: true,
+        name: "Olive",
+        ownerUserId: "olive",
       });
       expect(await repository.findTeamOrganization({ teamId: "team-ghost" })).toBeNull();
     });

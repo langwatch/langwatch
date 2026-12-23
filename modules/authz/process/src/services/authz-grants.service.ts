@@ -75,6 +75,7 @@ import {
   type AuthzMemberOffboardedNotice,
 } from "./authz-member-offboarded-notice.service.ts";
 import { AuthzOffboardingService } from "./authz-offboarding.service.ts";
+import type { ArePersonalProjectsOpen } from "./authz-viewer-right.service.ts";
 
 /**
  * The app-owned effect seams, composed once in the app's runtime (the application AuthZ
@@ -90,6 +91,7 @@ type AuthzGrantsServiceOptions = {
   bindings: AuthzManagedGrantRepository;
   /** The permission side's reads the writer's guards need (escalation, limit, last admin). */
   permissions: AuthzGrantWriterPermissions;
+  arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
   /** Absent where nothing offboards; an unconnected notice refuses loudly when one does. */
   offboarded?: AuthzMemberOffboardedNotice;
   /** The organisation's settings the offboarding proof's collector reads (ADR-201 §2). */
@@ -113,12 +115,7 @@ type AuthzOffboardRequest = Omit<AuthzOffboardInput, "actor"> & {
 
 export class AuthzGrantsService extends AuthzGrantsServiceContract {
   static create(options: AuthzGrantsServiceOptions): AuthzGrantsService {
-    const bindingWriter = AuthzGrantWriterService.create({
-      bindings: options.bindings,
-      ledger: options.ledger,
-      newBindingId: options.newBindingId,
-      permissions: options.permissions,
-    });
+    const bindingWriter = AuthzGrantWriterService.create(options);
 
     return new AuthzGrantsService({
       options,
@@ -368,7 +365,10 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     await this.bindingWriter.assertBindingsWithinCaller({
       organizationId: args.organizationId,
       caller,
-      bindings: args.bindings,
+      bindings: args.bindings.map((binding) => ({
+        ...binding,
+        isForPerson: "userId" in binding.principal,
+      })),
     });
     await this.bindingWriter.assertNoBillingOnlyPrincipal({
       organizationId: args.organizationId,

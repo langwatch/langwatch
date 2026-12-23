@@ -3,7 +3,6 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { OrganizationUserRole } from "./organization.rows.ts";
-import { auditChannelSchema, auditStaffAccessMetadataSchema } from "./organization.ts";
 
 /** A write with nothing else to report. */
 const organizationWriteAckSchemaDefinition = z.object({ success: z.literal(true) }).strict();
@@ -356,59 +355,6 @@ export interface OrganizationMemberRoleChangedSchema extends Named<
 export const organizationMemberRoleChangedSchema: OrganizationMemberRoleChangedSchema =
   organizationMemberRoleChangedSchemaDefinition;
 export type OrganizationMemberRoleChanged = z.infer<typeof organizationMemberRoleChangedSchema>;
-
-/** One audit log entry, enriched with the actor's and the project's display names. */
-const organizationAuditLogEntrySchema = z
-  .object({
-    id: z.string().min(1),
-    createdAt: z.date(),
-    userId: z.string().nullable(),
-    organizationId: z.string().nullable(),
-    projectId: z.string().nullable(),
-    action: z.string(),
-    payload: z.unknown(),
-    ipAddress: z.string().nullable(),
-    userAgent: z.string().nullable(),
-    error: z.string().nullable(),
-    args: z.unknown(),
-    user: z
-      .object({ id: z.string().min(1), name: z.string().nullable(), email: z.string().nullable() })
-      .strict()
-      .nullable(),
-    project: z
-      .object({ id: z.string().min(1), name: z.string() })
-      .strict()
-      .nullable(),
-    source: z.enum(["platform", "gateway"]),
-    targetKind: z.string().nullable(),
-    targetId: z.string().nullable(),
-    targetName: z.string().nullable(),
-    before: z.unknown(),
-    after: z.unknown(),
-    actorUserId: z.string().nullable(),
-    actorUser: z
-      .object({ id: z.string().min(1), name: z.string().nullable(), email: z.string().nullable() })
-      .strict()
-      .nullable(),
-    channel: auditChannelSchema.nullable(),
-    apiKeyId: z.string().nullable(),
-    staffAccess: auditStaffAccessMetadataSchema.nullable(),
-  })
-  .strict();
-
-/** One page of the organization's audit trail. */
-const organizationAuditLogPageSchemaDefinition = z
-  .object({
-    auditLogs: z.array(organizationAuditLogEntrySchema),
-    totalCount: z.number().int().nonnegative(),
-  })
-  .strict();
-export interface OrganizationAuditLogPageSchema extends Named<
-  typeof organizationAuditLogPageSchemaDefinition
-> {}
-export const organizationAuditLogPageSchema: OrganizationAuditLogPageSchema =
-  organizationAuditLogPageSchemaDefinition;
-export type OrganizationAuditLogPage = z.infer<typeof organizationAuditLogPageSchema>;
 
 /**
  * Whether an arriving person already held a PENDING invitation here, and

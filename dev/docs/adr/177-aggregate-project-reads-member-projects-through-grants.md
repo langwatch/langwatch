@@ -1,8 +1,11 @@
 # ADR-177: An aggregate project reads its member projects through shared grants
 
-**Date:** 2026-09-26, revised 2026-10-21
+**Date:** 2026-09-26, revised 2026-12-22
 
-**Status:** Accepted (v4.16, 2026-10-21)
+**Status:** Accepted (v4.17, 2026-12-22)
+
+**Amended by:** [ADR-272](272-a-personal-project-is-private-to-its-owner.md) (decisions 2, 5 and 9: a
+personal project is private to its owner)
 
 **Builds on:** ADR-166 (grant-scoped data access: a sealed `Authorization`
 proof minted once at the door, carried by hand, applied by the store client),
@@ -115,8 +118,9 @@ on the Postgres side.
    `{ kind: "all-personal" }`, `{ kind: "personal-by-department",
 departmentId }`, or `{ kind: "explicit", projectIds: [...] }`. The default
    on creation is `all-personal`. Any project in the organisation may be
-   named by an explicit rule, including other people's personal projects,
-   because only organisation admins can open the aggregate (choice 5).
+   named by an explicit rule, other people's personal projects included.
+   Naming one does not open it: whether the reader sees it is ADR-272's
+   to say (choice 5).
    Department membership is read from the owner's current
    `OrganizationUser.departmentId`; history is ignored in v1. (Block D.)
 
@@ -168,7 +172,10 @@ departmentId }`, or `{ kind: "explicit", projectIds: [...] }`. The default
    every non-admin member see nothing. We reject "anyone on its team"
    because it turns a team add into a silent read grant over other people's
    personal data, and we reject "only what the viewer could read anyway"
-   because it cannot deliver a company-wide view. (Block D.)
+   because it cannot deliver a company-wide view. Personal projects are the
+   one exception (ADR-272): the proof leaves out every personal project
+   closed to the reader, never their own. The grants stay in the ledger, so
+   the operators' switch attaches and revokes nothing. (Block D.)
 
 6. **Every trace read carries an ADR-166 `Authorization` proof, and the
    store client adds the tenant set.** A trace route calls
@@ -220,7 +227,10 @@ AND StartTime within the grant's window))` onto the query. A trace from a
    per actor and aggregate for five minutes, exactly as personal and team
    workspace views are audited now. A per-trace `trace.viewed` row naming
    the `via` grant (ADR-166's shape) is deferred: the proof already carries
-   the grant id, so the slot is kept. (Block G.)
+   the grant id, so the slot is kept. A read whose proof lists other
+   people's personal projects also writes one `personal_project.view` row
+   naming those projects, and is refused when that row cannot be written
+   (ADR-272). (Block G.)
 
 10. **Build on `main`, port into the feature layout.** The seven blocks ship
     on `main` under ADR-166's names: `Authorization`, `authorize`,
@@ -393,8 +403,9 @@ once PR 7536 lands; online evaluations and annotations on member traces wait
 for a later decision; the `aggregate` kind must be remembered by every future
 "send traces here" surface; a full-history rule shows an organisation admin
 traces a member wrote before the aggregate existed, which is the point of
-the view and stays behind decision 5 (admins only) and decision 9 (every
-visit audited); a department aggregate shows a member only from the day it
+the view and stays behind decision 5 (admins only, and a personal project
+only where ADR-272 lets them look) and decision 9 (every visit
+audited); a department aggregate shows a member only from the day it
 joined, so its early days look emptier than an all-personal one.
 
 Neutral: the governance area keeps configuration and dashboards; the project
@@ -965,3 +976,11 @@ side keeps its existing guards until ADR-166's `prisma.as` lands.
   not chain: an aggregate's member trace shows none of the spans braided into
   that member. v4.5's narrowing to one member stays for an aggregate; a plain
   project's detail read keeps its own grant and its braids.
+- v4.17 (2026-12-22, ADR-272: a personal project is private to its owner).
+  Decisions 2, 5 and 9 changed. The proof leaves out the personal projects
+  closed to the reader, and keeps the reader's own. The rule and the grants do not change: membership says what
+  the aggregate covers, and ADR-272 says whether a personal member may be
+  read. A read of one writes a `personal_project.view` row beside the
+  aggregate's. Shared members are read as before. Spec:
+  `specs/ai-gateway/governance/personal-project-privacy.feature`, PP06 and
+  PP18.

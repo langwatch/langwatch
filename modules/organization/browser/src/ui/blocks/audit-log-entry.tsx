@@ -34,11 +34,17 @@ import {
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import {
+  type AuditProject,
+  auditProjects,
+  auditProjectsText,
+} from "../../model/audit-log-projects.ts";
+import {
   auditEntryPhrase,
   auditActor,
   auditChangeSummary,
   auditClient,
   auditTargetLine,
+  auditTargetName,
   type AuditActor,
   type AuditRun,
 } from "../../model/audit-log-rows.ts";
@@ -112,7 +118,10 @@ export function AuditLogEntry({
   const log = run.entries[0];
   const count = run.entries.length;
   const actor = auditActor(log);
+  const projects = auditProjects({ log, projectLabel });
+  const projectText = auditProjectsText(projects);
   const target = auditTargetLine({
+    action: log.action,
     targetKind: log.targetKind,
     targetId: log.targetId,
     targetName: log.targetName,
@@ -151,9 +160,13 @@ export function AuditLogEntry({
         </ListTable.Cell>
         <ListTable.Cell>
           <Box display="flex" flexDirection="column" gap="0.5" minWidth={0}>
-            <HStack gap={2} minWidth={0} height="20px">
-              <Text textStyle="label" title={log.action} truncate>
-                {auditEntryPhrase({ action: log.action, targetKind: log.targetKind })}
+            <HStack gap={2} minWidth={0} minHeight="20px" align="start">
+              <Text textStyle="label" title={log.action} minWidth={0} overflowWrap="anywhere">
+                {auditEntryPhrase({
+                  action: log.action,
+                  targetKind: log.targetKind,
+                  projectCount: projects.length,
+                })}
               </Text>
               {log.error && (
                 <Badge size="xs" variant="subtle" colorPalette="red" flexShrink={0} height="18px">
@@ -198,9 +211,9 @@ export function AuditLogEntry({
           </Text>
         </ListTable.Cell>
         <ListTable.Cell>
-          {log.projectId ? (
+          {projectText ? (
             <Text textStyle="bodySm" color="fg" truncate>
-              {projectLabel(log.projectId)}
+              {projectText}
             </Text>
           ) : (
             <Text textStyle="bodySm" color="fg.subtle">
@@ -222,7 +235,12 @@ export function AuditLogEntry({
       {open !== "closed" && (
         <ListTable.SpanRow band columns={AUDIT_TABLE_COLUMNS.length} id={detailId}>
           <Box padding={4}>
-            <EntryDetail run={run} actor={actor} focusOccurrences={open === "occurrences"} />
+            <EntryDetail
+              run={run}
+              actor={actor}
+              projects={projects}
+              focusOccurrences={open === "occurrences"}
+            />
           </Box>
         </ListTable.SpanRow>
       )}
@@ -448,6 +466,19 @@ function Value({ children, mono }: { children: string; mono?: boolean }) {
   );
 }
 
+/** One name a line, so two of the same name read as two; a long list scrolls in place. */
+function ProjectNames({ projects }: { projects: readonly AuditProject[] }) {
+  return (
+    <Box as="ul" aria-label="Projects" listStyleType="none" maxHeight="180px" overflowY="auto">
+      {projects.map(({ id, name }) => (
+        <Text as="li" key={id} color="fg" overflowWrap="anywhere">
+          {name}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
 function Client({ userAgent }: { userAgent: string | null }) {
   if (!userAgent) return <Value>—</Value>;
   return (
@@ -462,10 +493,12 @@ function Client({ userAgent }: { userAgent: string | null }) {
 function EntryDetail({
   run,
   actor,
+  projects,
   focusOccurrences,
 }: {
   run: AuditRun<EnrichedAuditLog>;
   actor: AuditActor;
+  projects: readonly AuditProject[];
   focusOccurrences: boolean;
 }) {
   const log = run.entries[0];
@@ -476,6 +509,7 @@ function EntryDetail({
 
   const hasDiff = log.before != null || log.after != null;
   const summary = auditChangeSummary({ before: log.before, after: log.after, limit: 50 });
+  const targetName = auditTargetName(log);
   const facts: { label: string; value: ReactNode }[] = [
     {
       label: "Time",
@@ -494,7 +528,7 @@ function EntryDetail({
       value: log.targetKind && log.targetId && (
         <HStack gap={2} minWidth={0}>
           <Text color="fg" flexShrink={0}>
-            {log.targetKind}
+            {(log.targetKind === "user" && targetName) || log.targetKind}
           </Text>
           <InlineCode variant="neutral" truncate="middle" textStyle="caption" minWidth={0}>
             {log.targetId}
@@ -509,6 +543,7 @@ function EntryDetail({
         </HStack>
       ),
     },
+    { label: "Projects", value: projects.length > 1 ? <ProjectNames projects={projects} /> : null },
     { label: "Operator", value: log.actorUserId && <Value mono>{log.actorUserId}</Value> },
     { label: "Entry id", value: <Value mono>{log.id}</Value> },
   ];

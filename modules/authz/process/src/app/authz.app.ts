@@ -70,10 +70,13 @@ import {
 import { AuthzGrantsService as AuthzGrantWriteService } from "../services/authz-grants.service.ts";
 import { AuthzMemberOffboardedNoticeService } from "../services/authz-member-offboarded-notice.service.ts";
 import { AuthzOrganizationPolicyService } from "../services/authz-organization-policy.service.ts";
+import { AuthzPersonalProjectLookService } from "../services/authz-personal-project-look.service.ts";
+import { AuthzPersonalProjectSwitchService } from "../services/authz-personal-project-switch.service.ts";
 import { AuthzPlatformOperatorsService } from "../services/authz-platform-operators.service.ts";
 import { AuthzProjectMembersService } from "../services/authz-project-members.service.ts";
 import { AuthzSessionVersionService } from "../services/authz-session-version.service.ts";
 import { AuthzUserStandingService } from "../services/authz-user-standing.service.ts";
+import { AuthzViewerRightService } from "../services/authz-viewer-right.service.ts";
 import { AuthzService as AuthzPermissionService } from "../services/authz.service.ts";
 
 type AuthzPipeline = AuthzGrantPipeline;
@@ -209,6 +212,7 @@ export class AuthzModule implements AuthzApi {
   #memberOffboardings: AuthzMemberOffboardedNoticeService | undefined;
   /** Absent on an app built by {@link AuthzModule.fromServices}, which manages no braid. */
   #braidRelease: AuthzBraidReleaseService | undefined;
+  #viewerRight: AuthzViewerRightService;
 
   private constructor(
     permissions: AuthzPermissions,
@@ -232,6 +236,7 @@ export class AuthzModule implements AuthzApi {
       memberOffboardings?: AuthzMemberOffboardedNoticeService;
       grantIdentity?: AuthzGrantIdentityService;
       braidRelease?: AuthzBraidReleaseService;
+      arePersonalProjectsOpen?: AuthzApi["arePersonalProjectsOpen"];
       eventing?: Readonly<{
         pipeline: AuthzPipeline;
         dispatcher: AuthzCommandDispatcherService;
@@ -260,6 +265,10 @@ export class AuthzModule implements AuthzApi {
     this.#memberOffboardings = options.memberOffboardings;
     this.#grantIdentity = options.grantIdentity;
     this.#braidRelease = options.braidRelease;
+    this.#viewerRight = AuthzViewerRightService.create({
+      permissions,
+      arePersonalProjectsOpen: options.arePersonalProjectsOpen ?? (async () => false),
+    });
   }
 
   /** authz_aggregate_read: authz records the fact, governance writes the audit row (§9). */
@@ -332,6 +341,12 @@ export class AuthzModule implements AuthzApi {
     });
     const aggregateReads = AuthzAggregateReadAuditService.create();
     const memberOffboardings = AuthzMemberOffboardedNoticeService.create();
+    const personalProjects = AuthzPersonalProjectSwitchService.create({
+      flags: channels.flags,
+      sealedOrganizationIds: serverConfig.personalProjectsSealedOrganizationIds,
+    });
+    const arePersonalProjectsOpen = async (input: { organizationId: string }) =>
+      (await personalProjects.findSwitches(input)).isOpen;
     // Migration completion still answers compatibility writes and legacy
     // API-key adoption; every decision and listing reads the grants head.
     const permissions = AuthzPermissionService.create({
@@ -347,6 +362,11 @@ export class AuthzModule implements AuthzApi {
       cacheEnabled: config.cacheEnabled,
       demoProjectId: config.demoProjectId,
       aggregateReads,
+      findPersonalProjectSwitches: (input) => personalProjects.findSwitches(input),
+      personalProjectLooks: AuthzPersonalProjectLookService.create({
+        auditTrail: repositories.auditTrail,
+        keys: repositories.read,
+      }),
     });
     const billingRoles = AuthzBillingRoleService.create({
       grants: repositories.billingGrants,
@@ -367,6 +387,7 @@ export class AuthzModule implements AuthzApi {
       ledger,
       bindings: repositories.bindings,
       permissions,
+      arePersonalProjectsOpen,
       offboarded: memberOffboardings,
       policies: repositories.organizationPolicies,
     });
@@ -411,6 +432,7 @@ export class AuthzModule implements AuthzApi {
       authzGrantsWriteStore: repositories.grantProjection,
       authzAuditTrailStore: repositories.auditTrail,
       authzBraidReads: repositories.ledgerReads,
+      authzViewerRightReads: repositories.ledgerReads,
       sessionVersions,
       userStandings,
       scopeLineage: permissions,
@@ -443,6 +465,7 @@ export class AuthzModule implements AuthzApi {
       memberOffboardings,
       grantIdentity: AuthzGrantIdentityService.create({ grants: repositories.ledgerReads }),
       braidRelease,
+      arePersonalProjectsOpen,
       eventing: { pipeline, dispatcher },
     });
   }
@@ -548,6 +571,12 @@ export class AuthzModule implements AuthzApi {
   canBatchByIds: AuthzApi["canBatchByIds"] = (a) => this.#permissions.canBatchByIds(a);
   canBatchPermissionsByIds: AuthzApi["canBatchPermissionsByIds"] = (a) =>
     this.#permissions.canBatchPermissionsByIds(a);
+  findClosedPersonalProjects: AuthzApi["findClosedPersonalProjects"] = (a) =>
+    this.#permissions.findClosedPersonalProjects(a);
+  findPersonalProjectLooks: AuthzApi["findPersonalProjectLooks"] = (a) =>
+    this.#permissions.findPersonalProjectLooks(a);
+  recordPersonalProjectLooks: AuthzApi["recordPersonalProjectLooks"] = (a) =>
+    this.#permissions.recordPersonalProjectLooks(a);
   getScope: AuthzApi["getScope"] = (a) => this.#permissions.getScope(a);
   checkScopeLineage: AuthzApi["checkScopeLineage"] = (a) => this.#permissions.checkScopeLineage(a);
   explainDecision: AuthzApi["explainDecision"] = (a) => this.#permissions.explainDecision(a);
@@ -698,6 +727,10 @@ export class AuthzModule implements AuthzApi {
   revokeGrant: AuthzApi["revokeGrant"] = (a) => this.#grants.revokeGrant(a);
   findPermissionsBeyondCaller: AuthzApi["findPermissionsBeyondCaller"] = (a) =>
     this.#permissions.findPermissionsBeyondCaller(a);
+  findPermissionsBeyondGiver: AuthzApi["findPermissionsBeyondGiver"] = (a) =>
+    this.#viewerRight.findPermissionsBeyondGiver(a);
+  arePersonalProjectsOpen: AuthzApi["arePersonalProjectsOpen"] = (a) =>
+    this.#viewerRight.arePersonalProjectsOpen(a);
   applyMemberBindings: AuthzApi["applyMemberBindings"] = (a) => this.#grants.applyMemberBindings(a);
 
   /** The engine cutover, declared by authz.module.ts as the `authz:engine` tenant step. */

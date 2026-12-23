@@ -92,7 +92,7 @@ export class AuthzPermissionGateService {
     principal: AuthzPrincipalRef;
     permission: Permission;
     scope: Extract<AuthzScopeRef, { type: Tier }>;
-    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose }>;
+    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose; apiKeyId?: string }>;
   }): Promise<Authorized<Tier, Permission> & Readonly<{ authorization: Authorization | null }>> {
     const resolved: AuthzScopeRef = scope;
     if (proof && resolved.type === "project") {
@@ -104,10 +104,18 @@ export class AuthzPermissionGateService {
           permission,
           scope: { projectId: resolved.id },
           purpose: proof.purpose,
+          apiKeyId: proof.apiKeyId,
         })
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           if (!(error instanceof AccessNotGrantedError)) throw error;
-          throw new PermissionDeniedError({ permission, scope, denialReason: "no-grant" });
+          // The mint gives no reason: ask again, on refusal alone, for the reason and the log.
+          const { denialReason } = await this.deps.check({ principal, permission, scope });
+          const isPrivate = denialReason === "personal-project-private";
+          throw new PermissionDeniedError({
+            permission,
+            scope,
+            denialReason: isPrivate ? denialReason : "no-grant",
+          });
         });
       const witness = this.mintAuthorizationWitness({
         tier: "project",
@@ -164,6 +172,7 @@ export class AuthzPermissionGateService {
     userId,
     permission,
     scope,
+    impersonatorId,
   }: AuthzGetDecisionInput): Promise<PermissionDecision> {
     const ids: ScopeIds = {};
     if (scope.tier === "project") {
@@ -181,6 +190,7 @@ export class AuthzPermissionGateService {
     const result = await this.deps.checkByIds({
       principal: { type: "user", id: userId },
       permission,
+      impersonatorId,
       ...ids,
     });
 
@@ -195,11 +205,13 @@ export class AuthzPermissionGateService {
     userId,
     projectId,
     permissions,
+    impersonatorId,
   }: AuthzGetProjectAnyDecisionInput): Promise<PermissionDecision> {
     const result = await this.deps.canAnyByIds({
       principal: { type: "user", id: userId },
       projectId,
       permissions,
+      impersonatorId,
     });
 
     return {

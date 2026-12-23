@@ -26,22 +26,28 @@ export class AuthzReadAuditWindowService {
   ) {}
 
   once({ key, send }: { key: string; send: () => Promise<void> }): Promise<void> {
-    const closesAt = this.#recorded.get(key);
-    if (closesAt !== undefined) {
-      if (this.now() < closesAt) return Promise.resolve();
-      this.#recorded.delete(key);
-    }
+    if (this.holds(key)) return Promise.resolve();
     const pending = this.#inFlight.get(key);
     if (pending) return pending;
 
     const flight = send()
-      .then(() => this.remember(key))
+      .then(() => this.note(key))
       .finally(() => this.#inFlight.delete(key));
     this.#inFlight.set(key, flight);
     return flight;
   }
 
-  private remember(key: string): void {
+  /** Whether the key was sent or noted here and its window is still open. */
+  holds(key: string): boolean {
+    const closesAt = this.#recorded.get(key);
+    if (closesAt === undefined) return false;
+    if (this.now() < closesAt) return true;
+    this.#recorded.delete(key);
+    return false;
+  }
+
+  /** Opens the key's window without sending anything, for a read another key's record covers. */
+  note(key: string): void {
     if (this.#recorded.size >= MAX_REMEMBERED_READS) {
       const oldest = this.#recorded.keys().next().value;
       if (oldest !== undefined) this.#recorded.delete(oldest);

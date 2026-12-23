@@ -483,6 +483,7 @@ describe("LangySessionKeyService", () => {
       ).toBe(true);
       expect(
         engine.decideWithCeiling({
+          personalProject: null,
           keyGrants: earlierKey,
           ownerGrants: member.grants,
           permission: "traces:view",

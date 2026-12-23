@@ -27,7 +27,6 @@ import {
   OrganizationSlugTakenError,
   ORGANIZATION_KIND,
   auditImpersonationMetadataSchema,
-  auditTargetNameMetadataSchema,
   readDirectorySeat,
 } from "@langwatch/organization-contract";
 import type {
@@ -58,6 +57,13 @@ import {
   type DeveloperAdmissionVia,
 } from "../../rules/admission-audit.rules.ts";
 import { auditOriginOf } from "../../rules/audit-origin.rules.ts";
+import {
+  auditLookProjectIds,
+  auditLookProjects,
+  extractAuditRightReceiverId,
+  PERSONAL_PROJECT_LOOK_ACTION,
+  pickAuditTargetName,
+} from "../../rules/audit-personal-project.rules.ts";
 import { extractAuditStaffAccess } from "../../rules/audit-staff-access.rules.ts";
 import {
   isActiveAdmin,
@@ -927,6 +933,23 @@ async function planBuiltInTeamRole({
   };
 }
 
+/** The organization's own rows, and its members' rows in its projects that name no organization. */
+function auditLogFence({
+  organizationId,
+  userIds,
+  projectIds,
+}: {
+  organizationId: string;
+  userIds: string[];
+  projectIds: string[];
+}): Prisma.AuditLogWhereInput[] {
+  if (userIds.length === 0 || projectIds.length === 0) return [{ organizationId }];
+  return [
+    { organizationId },
+    { organizationId: null, userId: { in: userIds }, projectId: { in: projectIds } },
+  ];
+}
+
 function auditLogWhere({
   fence,
   filters,
@@ -943,6 +966,7 @@ function auditLogWhere({
 
 /** The optional narrowing an audit-log read applies on top of the organization fence. */
 function auditLogFilterConditions({
+  organizationId,
   userId,
   action,
   projectId,
@@ -965,9 +989,19 @@ function auditLogFilterConditions({
     });
   }
 
-  // A project-filtered read holds that project's rows only, never the organization-wide ones.
+  // That project's rows and the looks that covered it among others, never organization-wide rows.
+  // A look names its projects in unindexed JSON, so its arm is bound to the organization's rows.
   if (projectId) {
-    conditions.push({ projectId });
+    conditions.push({
+      OR: [
+        { projectId },
+        {
+          organizationId,
+          action: PERSONAL_PROJECT_LOOK_ACTION,
+          metadata: { path: ["projectIds"], array_contains: [projectId] },
+        },
+      ],
+    });
   }
 
   if (startDate !== undefined || endDate !== undefined) {
@@ -2693,17 +2727,12 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
       return { auditLogs: [], totalCount: 0 };
     }
 
-    const orgIdConditions: Prisma.AuditLogWhereInput[] = [{ organizationId }];
-
-    if (orgUserIdsList.length > 0 && orgProjectIds.length > 0) {
-      orgIdConditions.push({
-        organizationId: null,
-        userId: { in: orgUserIdsList },
-        projectId: { in: orgProjectIds },
-      });
-    }
-
-    const where = auditLogWhere({ fence: orgIdConditions, filters });
+    const fence = auditLogFence({
+      organizationId,
+      userIds: orgUserIdsList,
+      projectIds: orgProjectIds,
+    });
+    const where = auditLogWhere({ fence, filters });
 
     const [totalCount, rows] = await Promise.all([
       this.prisma.auditLog.count({ where }),
@@ -2728,11 +2757,15 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     );
     const userIds = [
       ...new Set(
-        [...rows.map((r) => r.userId), ...actorIds.values()].filter((id): id is string => !!id),
+        [
+          ...rows.map((r) => r.userId),
+          ...actorIds.values(),
+          ...rows.map(extractAuditRightReceiverId),
+        ].filter((id): id is string => !!id),
       ),
     ];
     const projectIds = [
-      ...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id)),
+      ...new Set(rows.flatMap((r) => (r.projectId ? [r.projectId] : auditLookProjectIds(r)))),
     ];
 
     const [users, projects] = await Promise.all([
@@ -2769,10 +2802,14 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         args: isGateway ? { before: log.before, after: log.after } : log.args,
         user: log.userId ? (userMap.get(log.userId) ?? null) : null,
         project: log.projectId ? (projectMap.get(log.projectId) ?? null) : null,
+        ...auditLookProjects({ row: log, findName: (id) => projectMap.get(id)?.name }),
         source: isGateway ? "gateway" : "platform",
         targetKind: log.targetKind,
         targetId: log.targetId,
-        targetName: auditTargetNameMetadataSchema.safeParse(log.metadata).data?.targetName ?? null,
+        targetName: pickAuditTargetName({
+          metadata: log.metadata,
+          receiver: userMap.get(extractAuditRightReceiverId(log) ?? ""),
+        }),
         before: log.before,
         after: log.after,
         actorUserId: actorIds.get(log.id) ?? null,

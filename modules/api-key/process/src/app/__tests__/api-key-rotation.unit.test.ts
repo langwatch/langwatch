@@ -34,6 +34,7 @@ type KeyOverrides = {
   name?: string;
   organizationId?: string;
   userId?: string | null;
+  createdByUserId?: string | null;
   expiresAt?: Date | null;
   isSystemManaged?: boolean;
 };
@@ -96,7 +97,7 @@ async function appOver() {
       hashedSecret: generated.hashedSecret,
       permissionMode: "all",
       userId: overrides.userId === undefined ? MAX.id : overrides.userId,
-      createdByUserId: MAX.id,
+      createdByUserId: overrides.createdByUserId === undefined ? MAX.id : overrides.createdByUserId,
       organizationId: overrides.organizationId ?? ORG_ID,
       expiresAt: overrides.expiresAt ? fromDate(overrides.expiresAt) : null,
       ingestSourceType: null,
@@ -175,6 +176,34 @@ describe("given a live personal key owned by max", () => {
       const rotated = await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, ADA);
 
       expect(rotated.apiKey.id).toBe(id);
+    });
+
+    /** @scenario A key somebody else rotated names them as its maker */
+    it.each([
+      ["its owner made", MAX.id],
+      ["names no maker", null],
+    ])("records the admin who rotated a key that %s, and keeps it so", async (_which, maker) => {
+      const { app, mintKey, rowOf } = await appOver();
+      const { id } = await mintKey({ createdByUserId: maker });
+
+      await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, ADA);
+      expect(rowOf(id)).toMatchObject({ userId: MAX.id, createdByUserId: ADA.id });
+
+      await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, MAX);
+      expect(rowOf(id)).toMatchObject({ userId: MAX.id, createdByUserId: ADA.id });
+    });
+
+    /** @scenario A key somebody else rotated names them as its maker */
+    it.each([
+      ["its owner rotates a key", { createdByUserId: null }, MAX, null],
+      ["an admin rotates a key with no owner", { userId: null }, ADA, MAX.id],
+    ])("leaves the maker as it was when %s", async (_what, overrides, by, maker) => {
+      const { app, mintKey, rowOf } = await appOver();
+      const { id } = await mintKey(overrides);
+
+      await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, by);
+
+      expect(rowOf(id)?.createdByUserId).toBe(maker);
     });
 
     /** @scenario An operator acting as a member cannot rotate a key */

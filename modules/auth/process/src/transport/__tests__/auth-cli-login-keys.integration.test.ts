@@ -90,6 +90,7 @@ async function realModules({ memberOf }: { memberOf: ReadonlySet<string> }) {
         demoProjectId: undefined,
         demoProjectUserId: undefined,
         demoProjectSlug: undefined,
+        personalProjectsSealedOrganizationIds: [],
       },
     })
     .withStores(memoryStores())

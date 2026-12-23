@@ -450,6 +450,15 @@ override. The override scenarios in `specs/rbac/scoped-role-bindings.feature`
 are superseded by `specs/rbac/unified-authorization-engine.feature` (written
 with this ADR).
 
+**Amended 2026-12-23.** On a project or team in a personal workspace, only its
+owner's grants count, except for the permissions that run the workspace and those
+the registry lets only the organisation confer, such as `organization:view` or
+`subscription:manage` (`modules/authz/specs/permission-resolution.feature`). Where
+the owner is not clear, a grant on the workspace itself counts. With overseer
+access on for the organisation, every grant counts, as in a shared workspace. This
+is a fact about the scope, not a `deny` binding, so adding a grant never removes
+power. [ADR-272](272-a-personal-project-is-private-to-its-owner.md) holds the rule.
+
 ### 4. Principals, not bolt-ons
 
 Identity resolution happens **once, at the edge**. Every credential type

@@ -20,6 +20,8 @@ export * from "./authz-grants-rest.schemas.ts";
 export * from "./bitset.ts";
 export * from "./engine.ts";
 export { BRAIDS_MANAGE_PERMISSION, seatCapsBinding } from "./matchers.ts";
+export * from "./personal-project.ts";
+export * from "./personal-workspace.ts";
 export * from "./roles.ts";
 export * from "./scope.ts";
 export * from "./staff-roles.ts";

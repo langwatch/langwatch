@@ -805,7 +805,7 @@ type Output =
 interface Input {
   inviteCode: string;
 }
-// Output: inviteLandingSchema, ../../organization/contract/src/organization.responses.ts:148
+// Output: inviteLandingSchema, ../../organization/contract/src/organization.responses.ts:147
 interface Output {
   organizationName: string;
   inviterName: string | null;

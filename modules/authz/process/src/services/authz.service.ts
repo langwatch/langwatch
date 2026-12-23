@@ -24,48 +24,37 @@ import {
   type AuthzAccessBinding,
   type AuthzActiveOrganizationAdministrators,
   type AuthzFindActiveOrganizationAdministratorsInput,
-  type AuthzBindingForSynthesis,
-  type AuthzCustomRole,
-  type AuthzFindRolePermissionsInput,
-  type AuthzRolePermissions,
+  type AuthzFindClosedPersonalProjectsInput,
   type AuthzAccessBreakdownInput,
   type AuthzAccessBreakdownOutput,
   type AuthzCanAnyByIdsInput,
   type AuthzCanAnyByIdsOutput,
   type AuthzCanBatchByIdsInput,
   type AuthzCanBatchByIdsOutput,
-  type AuthzCanBatchPermissionsByIdsInput,
   type AuthzCanBatchPermissionsByIdsOutput,
   type AuthzCanInput,
   type AuthzCheckByIdsInput,
   type AuthzCheckByIdsOutput,
   type AuthzDecision,
   type AuthzGetApiKeyProjectDecisionInput,
-  type AuthzListBindingsForSynthesisInput,
-  type AuthzListApiKeyBindingsInput,
-  type AuthzListGroupBindingsInput,
   type AuthzListManagedBindingsForOrganizationInput,
   type AuthzListManagedBindingsForOrganizationOutput,
   type AuthzListManagedBindingsForUserInput,
   type AuthzListManagedBindingsForUserOutput,
-  type AuthzListOrganizationBindingsInput,
-  type AuthzListScopeBindingsInput,
-  type AuthzListTeamMemberBindingsInput,
-  type AuthzListUserAndGroupBindingsInput,
   type AuthzListUserBindingsInput,
+  type AuthzPersonalProjectLooksInput,
   type AuthzPrincipalRef,
   type AuthzLegacyAccessNoticeInput,
   type AuthzRequireProjectPermissionInput,
   type AuthzScopeRef,
-  type AuthzTeamMemberBinding,
   type Authorized,
   type CollectedGrants,
+  type PersonalProjectSwitches,
   scopeOrganizationId,
   AuthzScopeNotFoundError,
   type AuthzFindPermissionsBeyondCallerInput,
 } from "@langwatch/authz-contract";
 import type { Instant } from "@langwatch/time";
-import { z } from "zod";
 
 import type { AuthzAggregateReadAuditService } from "../features/read-audit/services/authz-aggregate-read-audit.service.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
@@ -80,8 +69,14 @@ import { AuthzCollectorService } from "./authz-collector.service.ts";
 import { AuthzDecisionService } from "./authz-decision.service.ts";
 import { AuthzGrantReaderService } from "./authz-grant-reader.service.ts";
 import { AuthzGrantSnapshotService } from "./authz-grant-snapshot.service.ts";
-import { AuthzIdDecisionsService } from "./authz-id-decisions.service.ts";
+import {
+  AuthzIdDecisionsService,
+  type BatchPermissionsInput,
+} from "./authz-id-decisions.service.ts";
+import { AuthzListingService } from "./authz-listing.service.ts";
 import { AuthzPermissionGateService } from "./authz-permission-gate.service.ts";
+import type { AuthzPersonalProjectLookService } from "./authz-personal-project-look.service.ts";
+import { AuthzPersonalProjectsService } from "./authz-personal-projects.service.ts";
 import type { AuthzPlatformOperatorsService } from "./authz-platform-operators.service.ts";
 import { AuthzScopeLineageService } from "./authz-scope-lineage.service.ts";
 
@@ -128,13 +123,27 @@ export type AuthzServiceOptions = {
   isOnEngine: (organizationId: string) => Promise<boolean>;
   /** Finalized cutover time used by compatibility fact minting. */
   findEngineCutoverAt?: (organizationId: string) => Promise<Instant | null>;
+  /** What the operators' settings say for an organization; omitted = only owners see inside. */
+  findPersonalProjectSwitches?: (input: {
+    organizationId: string;
+  }) => Promise<PersonalProjectSwitches>;
+  /** Records an allowed look inside a personal project (ADR-272); omitted = not recorded. */
+  personalProjectLooks?: Pick<AuthzPersonalProjectLookService, "record" | "recordDecision">;
   /** Answers `can` at the platform; omitted = every platform question is refused. */
   platformOperators?: Pick<AuthzPlatformOperatorsService, "can">;
   /** Records a user's read of an aggregate (ADR-177 decision 9); omitted = not audited. */
   aggregateReads?: Pick<AuthzAggregateReadAuditService, "auditRead">;
 };
 
-const rolePermissionListSchema = z.array(z.string());
+const CLOSED_TO_ALL_BUT_OWNERS: PersonalProjectSwitches = {
+  isSealed: true,
+  isOpen: false,
+};
+
+const RECORDS_NO_LOOK = {
+  record: async () => undefined,
+  recordDecision: async () => undefined,
+};
 
 export class AuthzService {
   static create(options: AuthzServiceOptions): AuthzService {
@@ -169,8 +178,11 @@ export class AuthzService {
 
   private readonly gate: AuthzPermissionGateService;
 
+  private readonly personalProjects: AuthzPersonalProjectsService;
+
   private readonly collector: AuthzCollectorService;
   private readonly bindingReader: AuthzGrantReaderService;
+  private readonly listings: AuthzListingService;
   private readonly scopeLineage: AuthzScopeLineageService;
   private readonly options: AuthzServiceOptions;
   private readonly proofs: AuthorizationService;
@@ -190,23 +202,42 @@ export class AuthzService {
   }) {
     this.collector = collector;
     this.bindingReader = bindingReader;
+    this.listings = AuthzListingService.create({ listing: options.listing });
     this.scopeLineage = scopeLineage;
     this.options = options;
     const { epoch } = options;
+    const looks = options.personalProjectLooks ?? RECORDS_NO_LOOK;
+    this.personalProjects = AuthzPersonalProjectsService.create({
+      engine: this.engine,
+      reader: options.repository,
+      collector,
+      snapshots,
+      switchesOf: options.findPersonalProjectSwitches ?? (async () => CLOSED_TO_ALL_BUT_OWNERS),
+      looks,
+    });
     this.proofs = AuthorizationService.create({
       authz: this,
       collector,
       sharedReads: options.repository,
+      personalProjects: this.personalProjects,
+      looks,
       ...(epoch ? { epochReader: (input) => epoch.findEpoch(input) } : {}),
       ...(options.cacheEnabled ? { cacheEnabled: options.cacheEnabled } : {}),
     });
-    this.decisionCore = AuthzDecisionService.create({ engine: this.engine, snapshots });
+    this.decisionCore = AuthzDecisionService.create({
+      engine: this.engine,
+      snapshots,
+      personalProjects: this.personalProjects,
+      looks,
+    });
     this.idDecisions = AuthzIdDecisionsService.create({
       engine: this.engine,
       collector,
       snapshots,
       getScope: (ids) => this.getScope(ids),
-      recordDenial: (decision) => this.decisionCore.recordDenial(decision),
+      recordDenial: (denial) => this.decisionCore.recordDenial(denial),
+      personalProjects: this.personalProjects,
+      looks,
     });
     this.gate = AuthzPermissionGateService.create({
       check: (args) => this.check(args),
@@ -265,7 +296,7 @@ export class AuthzService {
     principal: AuthzPrincipalRef;
     permission: Permission;
     scope: Extract<AuthzScopeRef, { type: Tier }>;
-    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose }>;
+    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose; apiKeyId?: string }>;
   }): Promise<Authorized<Tier, Permission> & Readonly<{ authorization: Authorization | null }>> {
     return this.gate.authorize(input);
   }
@@ -335,9 +366,26 @@ export class AuthzService {
 
   /** MANY permissions across many scopes in one organization — and still ONE collection. */
   canBatchPermissionsByIds(
-    args: AuthzCanBatchPermissionsByIdsInput,
+    args: BatchPermissionsInput,
   ): Promise<AuthzCanBatchPermissionsByIdsOutput> {
     return this.idDecisions.canBatchPermissionsByIds(args);
+  }
+
+  /** Of these projects, the personal ones whose content is closed to the asker. */
+  findClosedPersonalProjects(
+    args: AuthzFindClosedPersonalProjectsInput,
+  ): Promise<ReadonlySet<string>> {
+    return this.personalProjects.findClosed(args);
+  }
+
+  /** Of these projects, other people's personal ones the asker sees inside; see `AuthzApi`. */
+  findPersonalProjectLooks(args: AuthzPersonalProjectLooksInput): Promise<ReadonlySet<string>> {
+    return this.personalProjects.findLooks(args);
+  }
+
+  /** Records a bulk read's look into the personal projects among these; see `AuthzApi`. */
+  recordPersonalProjectLooks(args: AuthzPersonalProjectLooksInput): Promise<void> {
+    return this.personalProjects.recordLooks(args);
   }
 
   /**
@@ -399,58 +447,28 @@ export class AuthzService {
     return this.gate.getApiKeyProjectDecision(args);
   }
 
-  async listUserBindings(args: AuthzListUserBindingsInput): Promise<AuthzAccessBinding[]> {
-    return this.options.listing.findUserBindings(args);
+  listUserBindings(args: AuthzListUserBindingsInput): Promise<AuthzAccessBinding[]> {
+    return this.listings.listUserBindings(args);
   }
 
-  async listOrganizationBindings(
-    args: AuthzListOrganizationBindingsInput,
-  ): Promise<AuthzAccessBinding[]> {
-    return this.options.listing.findOrganizationBindings(args);
-  }
-
-  async listUserAndGroupBindings(
-    args: AuthzListUserAndGroupBindingsInput,
-  ): Promise<AuthzAccessBinding[]> {
-    return this.options.listing.findUserAndGroupBindings(args);
-  }
-
-  async listScopeBindings(args: AuthzListScopeBindingsInput): Promise<AuthzAccessBinding[]> {
-    return this.options.listing.findScopeBindings(args);
-  }
-
-  async listApiKeyBindings(args: AuthzListApiKeyBindingsInput): Promise<AuthzAccessBinding[]> {
-    return this.options.listing.findApiKeyBindings(args);
-  }
-
-  async listGroupBindings(args: AuthzListGroupBindingsInput): Promise<AuthzAccessBinding[]> {
-    return this.options.listing.findGroupBindings(args);
-  }
-
-  async listTeamMemberBindings(
-    args: AuthzListTeamMemberBindingsInput,
-  ): Promise<Map<string, AuthzTeamMemberBinding[]>> {
-    return this.options.listing.findTeamMemberBindings(args);
-  }
-
-  async listBindingsForSynthesis(
-    args: AuthzListBindingsForSynthesisInput,
-  ): Promise<AuthzBindingForSynthesis[]> {
-    return this.options.listing.findBindingsForSynthesis(args);
-  }
-
-  async listUserCreatedRoles(args: AuthzListOrganizationBindingsInput): Promise<AuthzCustomRole[]> {
-    return this.options.listing.findUserCreatedRoles(args);
-  }
-
-  /** A malformed stored permission set grants nothing: one bad row must not fail a read. */
-  async findRolePermissions(args: AuthzFindRolePermissionsInput): Promise<AuthzRolePermissions[]> {
-    const rows = await this.options.listing.findRolePermissionRows(args);
-    return rows.map(({ id, name, permissions }) => {
-      const parsed = rolePermissionListSchema.safeParse(permissions);
-      return { id, name, permissions: parsed.success ? parsed.data : [] };
-    });
-  }
+  listOrganizationBindings: AuthzListingService["listOrganizationBindings"] = (args) =>
+    this.listings.listOrganizationBindings(args);
+  listUserAndGroupBindings: AuthzListingService["listUserAndGroupBindings"] = (args) =>
+    this.listings.listUserAndGroupBindings(args);
+  listScopeBindings: AuthzListingService["listScopeBindings"] = (args) =>
+    this.listings.listScopeBindings(args);
+  listApiKeyBindings: AuthzListingService["listApiKeyBindings"] = (args) =>
+    this.listings.listApiKeyBindings(args);
+  listGroupBindings: AuthzListingService["listGroupBindings"] = (args) =>
+    this.listings.listGroupBindings(args);
+  listTeamMemberBindings: AuthzListingService["listTeamMemberBindings"] = (args) =>
+    this.listings.listTeamMemberBindings(args);
+  listBindingsForSynthesis: AuthzListingService["listBindingsForSynthesis"] = (args) =>
+    this.listings.listBindingsForSynthesis(args);
+  listUserCreatedRoles: AuthzListingService["listUserCreatedRoles"] = (args) =>
+    this.listings.listUserCreatedRoles(args);
+  findRolePermissions: AuthzListingService["findRolePermissions"] = (args) =>
+    this.listings.findRolePermissions(args);
 
   wouldFirstBindingDisableLegacyAccess(args: AuthzLegacyAccessNoticeInput): Promise<boolean> {
     return this.bindingReader.wouldFirstBindingDisableLegacyAccess(args);

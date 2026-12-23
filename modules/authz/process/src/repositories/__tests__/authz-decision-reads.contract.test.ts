@@ -16,6 +16,7 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import type { AuthzRepositories } from "../authz.repositories.ts";
+import { MAX_API_KEY_ANCESTORS } from "../eventing/eventing.authz-read.mapper.ts";
 import { AuthzMemoryStore } from "../memory/authz-memory.store.ts";
 import { MemoryAuthzGrantProjectionRepository } from "../memory/memory.authz-grant-projection.repository.ts";
 import { MemoryAuthzListingRepository } from "../memory/memory.authz-listing.repository.ts";
@@ -34,6 +35,13 @@ type ReadRepositories = Pick<
   "grantProjection" | "revocation" | "read" | "listing" | "migration"
 >;
 
+type ApiKeySeed = {
+  userId: string | null;
+  apiKeyId?: string;
+  createdByUserId?: string;
+  lineageApiKeyId?: string;
+};
+
 type ReadsFixture = Readonly<{
   repositories: ReadRepositories;
   organizationId: string;
@@ -46,8 +54,13 @@ type ReadsFixture = Readonly<{
   }) => Promise<string>;
   disableMembership: (userId: string) => Promise<void>;
   enableMembership: (userId: string) => Promise<void>;
-  team: (organizationId?: string) => Promise<string>;
-  project: (input: { teamId: string; apiKey?: string; archived?: boolean }) => Promise<string>;
+  team: (organizationId?: string, ownerUserId?: string) => Promise<string>;
+  project: (input: {
+    teamId: string;
+    apiKey?: string;
+    archived?: boolean;
+    ownerUserId?: string;
+  }) => Promise<string>;
   teamMember: (input: {
     teamId: string;
     userId: string;
@@ -55,7 +68,7 @@ type ReadsFixture = Readonly<{
     assignedRoleId?: string;
   }) => Promise<void>;
   group: (input: { memberIds: readonly string[]; organizationId?: string }) => Promise<string>;
-  apiKey: (input: { userId: string | null }) => Promise<string>;
+  apiKey: (input: ApiKeySeed) => Promise<string>;
   close: () => Promise<void>;
 }>;
 
@@ -112,24 +125,25 @@ function memoryReadsFixture(): ReadsFixture {
       const row = memory.memberships.get(memory.membershipKey(organizationId, userId));
       if (row) row.disabled = false;
     },
-    team: async (orgId = organizationId) => {
+    team: async (orgId = organizationId, ownerUserId) => {
       const teamId = id("team");
       memory.teams.push({
         id: teamId,
         organizationId: orgId,
         name: "Readers",
-        isPersonal: false,
-        ownerUserId: null,
+        isPersonal: ownerUserId !== undefined,
+        ownerUserId: ownerUserId ?? null,
       });
       return teamId;
     },
-    project: async ({ teamId, apiKey = id("key"), archived = false }) => {
+    project: async ({ teamId, apiKey = id("key"), archived = false, ownerUserId }) => {
       const projectId = id("project");
       memory.projects.push({
         id: projectId,
         teamId,
         name: "Reads",
-        isPersonal: false,
+        isPersonal: ownerUserId !== undefined,
+        ownerUserId: ownerUserId ?? null,
         apiKey,
         createdAt: at(T0 + 2_000),
         archivedAt: archived ? at(T0 + 3_000) : null,
@@ -151,13 +165,12 @@ function memoryReadsFixture(): ReadsFixture {
       for (const userId of memberIds) memory.groupMemberships.push({ userId, groupId });
       return groupId;
     },
-    apiKey: async ({ userId }) => {
-      const apiKeyId = id("apikey");
+    apiKey: async ({ apiKeyId = id("apikey"), ...made }) => {
       memory.apiKeys.push({
         id: apiKeyId,
         organizationId,
         name: "Reader key",
-        userId,
+        ...made,
         revokedAt: null,
       });
       return apiKeyId;
@@ -226,15 +239,22 @@ async function postgresReadsFixture(): Promise<ReadsFixture> {
         data: { disabledAt: null },
       });
     },
-    team: async (orgId = organizationId) => {
+    team: async (orgId = organizationId, ownerUserId) => {
       const teamId = id("team");
       await database.team.create({
-        data: { id: teamId, name: "Readers", slug: teamId, organizationId: orgId },
+        data: {
+          id: teamId,
+          name: "Readers",
+          slug: teamId,
+          organizationId: orgId,
+          isPersonal: ownerUserId !== undefined,
+          ownerUserId: ownerUserId ?? null,
+        },
       });
       teamIds.push(teamId);
       return teamId;
     },
-    project: async ({ teamId, apiKey = id("key"), archived = false }) => {
+    project: async ({ teamId, apiKey = id("key"), archived = false, ownerUserId }) => {
       const projectId = id("project");
       await database.project.create({
         data: {
@@ -245,6 +265,8 @@ async function postgresReadsFixture(): Promise<ReadsFixture> {
           teamId,
           language: "python",
           framework: "openai",
+          isPersonal: ownerUserId !== undefined,
+          ownerUserId: ownerUserId ?? null,
           createdAt: toDate(at(T0 + 2_000)),
           archivedAt: archived ? toDate(at(T0 + 3_000)) : null,
         },
@@ -266,8 +288,7 @@ async function postgresReadsFixture(): Promise<ReadsFixture> {
       }
       return groupId;
     },
-    apiKey: async ({ userId }) => {
-      const apiKeyId = id("apikey");
+    apiKey: async ({ apiKeyId = id("apikey"), ...made }) => {
       await database.apiKey.create({
         data: {
           id: apiKeyId,
@@ -275,7 +296,7 @@ async function postgresReadsFixture(): Promise<ReadsFixture> {
           lookupId: apiKeyId,
           hashedSecret: "hashed",
           organizationId,
-          userId,
+          ...made,
         },
       });
       return apiKeyId;
@@ -619,11 +640,14 @@ describe.each(backends)("given the decision reads on the $name backend", (backen
       expect(bindings.map((binding) => binding.roleKey).toSorted()).toEqual(
         [`custom:${privateRole.id}`, `custom:${sharedPrivateRole.id}`].toSorted(),
       );
+      const unrecorded = { createdByUserId: null, lineageApiKeyId: null, isSystemManaged: false };
       await expect(fixture.repositories.read.findApiKeyOwner(apiKeyId)).resolves.toEqual({
         userId: ownerId,
+        ...unrecorded,
       });
       await expect(fixture.repositories.read.findApiKeyOwner(serviceKeyId)).resolves.toEqual({
         userId: null,
+        ...unrecorded,
       });
       await expect(fixture.repositories.read.findApiKeyOwner(id("apikey"))).resolves.toBeNull();
 
@@ -653,6 +677,63 @@ describe.each(backends)("given the decision reads on the $name backend", (backen
           customRoleIds: allRoleIds,
         }),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe.skipIf(backend.skip)("when a key was made through another key", () => {
+    const making = { isSystemManaged: false };
+
+    /** @scenario "PP27c A key uses the right only when its user made it" */
+    it("reads who made every key it came from, nearest first", async () => {
+      const fixture = await open();
+      const [olive, adam] = [await fixture.user(), await fixture.user()];
+      const first = await fixture.apiKey({ userId: olive, createdByUserId: adam });
+      const ofOlive = { userId: olive, createdByUserId: olive };
+      const second = await fixture.apiKey({ ...ofOlive, lineageApiKeyId: first });
+      const third = await fixture.apiKey({ ...ofOlive, lineageApiKeyId: second });
+
+      await expect(fixture.repositories.read.findApiKeyOwner(third)).resolves.toEqual({
+        ...making,
+        ...ofOlive,
+        lineageApiKeyId: second,
+        ancestors: [
+          { ...making, ...ofOlive, lineageApiKeyId: first },
+          { ...making, userId: olive, createdByUserId: adam, lineageApiKeyId: null },
+        ],
+      });
+    });
+
+    /** @scenario "PP27c A key uses the right only when its user made it" */
+    it("names none of them when one is gone, or the chain comes back to itself", async () => {
+      const fixture = await open();
+      const olive = await fixture.user();
+      const ofOlive = { userId: olive, createdByUserId: olive };
+      const orphan = await fixture.apiKey({ ...ofOlive, lineageApiKeyId: id("apikey") });
+      const [one, other] = [id("apikey"), id("apikey")];
+      await fixture.apiKey({ ...ofOlive, apiKeyId: one, lineageApiKeyId: other });
+      await fixture.apiKey({ ...ofOlive, apiKeyId: other, lineageApiKeyId: one });
+
+      for (const apiKeyId of [orphan, one]) {
+        const origin = await fixture.repositories.read.findApiKeyOwner(apiKeyId);
+        expect(origin).toMatchObject(ofOlive);
+        expect(origin?.ancestors).toBeUndefined();
+      }
+    });
+
+    /** @scenario "PP27c A key uses the right only when its user made it" */
+    it("follows a chain up to its bound, and names none past it", async () => {
+      const fixture = await open();
+      const olive = await fixture.user();
+      const ofOlive = { userId: olive, createdByUserId: olive };
+      let longest = await fixture.apiKey(ofOlive);
+      for (let made = 0; made < MAX_API_KEY_ANCESTORS; made++) {
+        longest = await fixture.apiKey({ ...ofOlive, lineageApiKeyId: longest });
+      }
+      const tooLong = await fixture.apiKey({ ...ofOlive, lineageApiKeyId: longest });
+      const { read } = fixture.repositories;
+
+      expect((await read.findApiKeyOwner(longest))?.ancestors).toHaveLength(MAX_API_KEY_ANCESTORS);
+      expect((await read.findApiKeyOwner(tooLong))?.ancestors).toBeUndefined();
     });
   });
 
@@ -726,10 +807,13 @@ describe.each(backends)("given the decision reads on the $name backend", (backen
         teamId,
         organizationId,
         kind: "application",
+        isPersonal: false,
+        ownerUserId: null,
       });
       await expect(fixture.repositories.read.findTeamOrganization({ teamId })).resolves.toEqual({
         organizationId,
         isPersonal: false,
+        ownerUserId: null,
         name: "Readers",
       });
       await expect(
@@ -758,6 +842,8 @@ describe.each(backends)("given the decision reads on the $name backend", (backen
         teamId,
         organizationId: fixture.organizationId,
         kind: "application",
+        isPersonal: false,
+        ownerUserId: null,
       });
       await expect(
         fixture.repositories.read.findProjectLineages({
@@ -766,6 +852,155 @@ describe.each(backends)("given the decision reads on the $name backend", (backen
       ).resolves.toEqual(
         new Map([[live, { teamId, organizationId: fixture.organizationId, kind: "application" }]]),
       );
+    });
+  });
+
+  describe.skipIf(backend.skip)("when personal projects are looked for among many", () => {
+    it("finds one by its own mark or its team's, archived or not, and whose it is", async () => {
+      const fixture = await open();
+      const { organizationId, repositories } = fixture;
+      const olive = await fixture.user();
+      const personalTeam = await fixture.team(organizationId, olive);
+      const sharedTeam = await fixture.team();
+      const byTeam = await fixture.project({ teamId: personalTeam });
+      const byItself = await fixture.project({ teamId: sharedTeam, ownerUserId: olive });
+      const archived = await fixture.project({ teamId: personalTeam, archived: true });
+      const shared = await fixture.project({ teamId: sharedTeam });
+      const archivedShared = await fixture.project({ teamId: sharedTeam, archived: true });
+
+      const found = await repositories.read.findPersonalProjects({
+        projectIds: [byTeam, byItself, archived, shared, id("project")],
+      });
+      expect(new Map(found.map((row) => [row.projectId, row]))).toEqual(
+        new Map(
+          [
+            { projectId: byTeam, teamId: personalTeam },
+            { projectId: byItself, teamId: sharedTeam },
+            { projectId: archived, teamId: personalTeam },
+          ].map((row) => [row.projectId, { ...row, organizationId, ownerUserId: olive }]),
+        ),
+      );
+      const everyOwnership = await repositories.read.findProjectOwnerships({
+        projectIds: [byTeam, byItself, archived, shared, archivedShared, id("project")],
+      });
+      const isOlives = { isPersonal: true, ownerUserId: olive };
+      const isShared = { isPersonal: false, ownerUserId: null };
+      expect(new Map(everyOwnership.map(({ projectId, ...row }) => [projectId, row]))).toEqual(
+        new Map([
+          [byTeam, { teamId: personalTeam, ...isOlives }],
+          [byItself, { teamId: sharedTeam, ...isOlives }],
+          [archived, { teamId: personalTeam, ...isOlives }],
+          [shared, { teamId: sharedTeam, ...isShared }],
+          [archivedShared, { teamId: sharedTeam, ...isShared }],
+        ]),
+      );
+      await expect(
+        repositories.read.findPersonalTeams({ teamIds: [personalTeam, sharedTeam] }),
+      ).resolves.toEqual([{ teamId: personalTeam, ownerUserId: olive }]);
+      for (const projectId of [byTeam, byItself]) {
+        await expect(repositories.read.findProjectLineage({ projectId })).resolves.toMatchObject({
+          isPersonal: true,
+          ownerUserId: olive,
+        });
+      }
+    });
+
+    /** @scenario "PP01b A project whose owner is not clear opens only by a grant on it" */
+    it("names no owner where the project and its team name different ones", async () => {
+      const fixture = await open();
+      const { organizationId, repositories } = fixture;
+      const [olive, otto] = [await fixture.user(), await fixture.user()];
+      const teamId = await fixture.team(organizationId, otto);
+      const projectId = await fixture.project({ teamId, ownerUserId: olive });
+
+      await expect(
+        repositories.read.findPersonalProjects({ projectIds: [projectId] }),
+      ).resolves.toEqual([{ projectId, teamId, organizationId, ownerUserId: null }]);
+      await expect(
+        repositories.read.findProjectOwnerships({ projectIds: [projectId] }),
+      ).resolves.toEqual([{ projectId, teamId, isPersonal: true, ownerUserId: null }]);
+      for (const facts of [
+        repositories.read.findProjectLineage({ projectId }),
+        repositories.read.findTeamOrganization({ teamId }),
+      ]) {
+        await expect(facts).resolves.toMatchObject({ isPersonal: true, ownerUserId: null });
+      }
+      await expect(repositories.read.findPersonalTeams({ teamIds: [teamId] })).resolves.toEqual([
+        { teamId, ownerUserId: null },
+      ]);
+    });
+  });
+
+  describe.skipIf(backend.skip)("when what lets somebody into a personal project is judged", () => {
+    /** @scenario "PP06d Once closed, a braid out of a personal project opens only when its owner made it" */
+    /** @scenario "PP06e Once closed, a public link opens only when the owner made it" */
+    it("reads who made a link and a shared read, and says nothing where nobody is recorded", async () => {
+      const fixture = await open();
+      const { organizationId } = fixture;
+      const projectId = await fixture.project({ teamId: await fixture.team() });
+      const readerProjectId = id("project");
+      const olive = await fixture.user();
+      const link = (createdByUserId: string | null) =>
+        grantRow({
+          organizationId,
+          principalType: "ANYONE",
+          principalId: null,
+          roleKey: null,
+          source: "share-link",
+          scopeType: "RESOURCE",
+          scopeId: "trace_1",
+          token: id("token"),
+          permission: SHARE_LINK_PERMISSION,
+          resourceKind: "TRACE",
+          projectId,
+          createdByUserId,
+        });
+      const shared = (createdByUserId: string | null) =>
+        grantRow({
+          organizationId,
+          principalType: "PROJECT",
+          principalId: readerProjectId,
+          roleKey: "project-reader",
+          source: "braid",
+          scopeType: "PROJECT",
+          scopeId: projectId,
+          condition: { type: "span", from: "2026-10-01T00:00:00.000Z" },
+          createdByUserId,
+        });
+      const links = [link(olive), link(null)];
+      const reads = [shared(olive), shared(null)];
+      for (const row of [...links, ...reads]) await attach(fixture, row);
+
+      const makerOfLink = async (token: string | null) =>
+        (
+          await fixture.repositories.read.findShareLinks({
+            projectId,
+            tokens: token ? [token] : [],
+            links: [{ kind: "trace", id: "trace_1" }],
+          })
+        ).map(({ createdByUserId }) => createdByUserId);
+      const found = await fixture.repositories.read.findLiveSharedReads({
+        organizationId,
+        readerProjectId,
+      });
+
+      expect(await Promise.all(links.map(({ token }) => makerOfLink(token)))).toEqual([
+        [olive],
+        [undefined],
+      ]);
+      expect(new Map(found.map((row) => [row.grantId, row.createdByUserId]))).toEqual(
+        new Map(reads.map((row) => [row.id, row.createdByUserId ?? undefined])),
+      );
+    });
+
+    /** @scenario "PP18 One look writes one row" */
+    it("reads the name of a key, and none for a key that is unknown", async () => {
+      const fixture = await open();
+      const apiKeyId = await fixture.apiKey({ userId: null });
+      const { read } = fixture.repositories;
+
+      await expect(read.findApiKeyName(apiKeyId)).resolves.toBe("Reader key");
+      await expect(read.findApiKeyName(id("apikey"))).resolves.toBeNull();
     });
   });
 
