@@ -6,11 +6,11 @@
  * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
-import { checkTenantScope } from "@langwatch/clickhouse-client";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { ClickHouseTraceExistenceRepository } from "../trace-existence.repository.ts";
+import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
@@ -98,22 +98,8 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
 
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
-    // Production's client refuses a statement whose reads are not all bound to the tenant.
-    const guarded = (tenantId: string) =>
-      ({
-        query: (request: Parameters<ClickHouseClient["query"]>[0]) => {
-          const violation = checkTenantScope({
-            sql: request.query,
-            params: request.query_params,
-            tenantId,
-          });
-          if (violation) throw new Error(`The tenant guard refuses it: ${violation.kind}`);
-          return ch.query(request);
-        },
-      }) as unknown as ClickHouseClient;
-    repo = ClickHouseTraceExistenceRepository.create({
-      resolveClient: async (projectId) => guarded(projectId),
-    });
+    // The production client, which refuses a statement whose reads are not bound to the tenant.
+    repo = ClickHouseTraceExistenceRepository.create({ resolveClient: traceResolverFor(ch) });
   }, 120_000);
 
   beforeEach(() => {
