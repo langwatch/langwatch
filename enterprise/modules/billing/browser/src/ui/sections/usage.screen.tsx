@@ -51,6 +51,7 @@ import {
   ResourceLimitsDisplay,
 } from "./resource-limits/resource-limits-display.tsx";
 import { SaasPageOpened } from "./saas-page-opened.tsx";
+import { UsageModelsSection } from "./usage-models-section.tsx";
 import { useSubscriptionCurrency } from "./use-subscription-currency.ts";
 
 /** The plan the limits belong to, as the first tile of the row. */
@@ -209,6 +210,7 @@ function HostedUsage({
         state={eventsCardState({ usage, breakdown: breakdown.data, plan, pricingModel, currency })}
         resetsOn={breakdown.data ? `Resets on ${shortDate(breakdown.data.resetsOn)}` : undefined}
       />
+      <UsageModelsSection organizationId={organizationId} />
       <UsageCreditsSection organizationId={organizationId} />
       {breakdownGap && (
         <Banner status="warning" data-testid="usage-breakdown-unavailable">

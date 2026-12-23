@@ -22,6 +22,8 @@ import type {
   SeatLimitInfo,
   usageLimitsTrpc,
 } from "@langwatch/entitlement-contract";
+import type { gatewayUsageTrpc } from "@langwatch/gateway-contract";
+import type { instantEvalTrpc } from "@langwatch/instant-eval-contract";
 import type { inviteTrpc } from "@langwatch/organization-contract";
 
 import type { OrganizationUserRole, PricingModel, TeamUserRole } from "../model/prisma-types.ts";
@@ -70,6 +72,14 @@ export type PendingInviteRead = {
 
 /** Procedures from features not yet split: plan, license, organization, invite, data retention. */
 type BorrowedProcedures = {
+  /** What the organization spent on LangWatch's own models, for the Usage page's models card. */
+  gatewayUsage: {
+    langwatchModels: ContractApiMap<typeof gatewayUsageTrpc>["gatewayUsage"]["langwatchModels"];
+  };
+  /** What is left of the free Instant Evals allowance; no allowance on a paid plan. */
+  instantEval: {
+    freeAllowance: ContractApiMap<typeof instantEvalTrpc>["instantEval"]["freeAllowance"];
+  };
   dataRetention: {
     /** The organization's stored bytes, for the upgrade dialog's storage estimate. */
     getOrganizationStorageEstimate: {
