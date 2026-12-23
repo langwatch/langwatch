@@ -447,23 +447,12 @@ type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/e
 type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/evaluation.responses.ts:70
 
 // evaluations.testOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:166
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:243
+type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:171
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:258
 
 // evaluations.previewOnlineEvaluationTest
-// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:183
-interface Input {
-  projectId: string;
-  level?: "trace" | "thread" | "conversation" | "batch";
-  query: string;
-  schedule?: {
-    cron: string;
-    timezone: string;
-    windowDays?: number;
-  } | null;
-  limit?: number;
-}
-// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:210
+type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:198
+// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:225
 interface Output {
   window: {
     from: string;
@@ -515,7 +504,7 @@ type Output =
   | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:287
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:302
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
@@ -528,7 +517,7 @@ interface Input {
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:340
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:355
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:169

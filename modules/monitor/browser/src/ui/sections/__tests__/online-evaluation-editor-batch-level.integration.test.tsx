@@ -218,7 +218,7 @@ const CONVERSATION_BATCH_STATEMENT = [
 
 const SAVED_SCHEDULE = { cron: "0 0 * * 1", timezone: "Europe/Amsterdam" };
 
-function savedMonitor() {
+function savedMonitor(overrides: Record<string, unknown> = {}) {
   return {
     id: "monitor_1",
     name: "Weekly resolved",
@@ -246,6 +246,7 @@ function savedMonitor() {
     sample: 1,
     dailyCapUsd: null,
     evaluatorLabel: null,
+    ...overrides,
   };
 }
 
@@ -669,5 +670,20 @@ describe("given a saved query the words cannot say", () => {
     await openTab("Query");
     expect(statement()).toContain("dashboard_context_period_start");
     expect(statement()).not.toContain("langwatch.origin");
+  });
+
+  /** @scenario "Kept conditions on a batch-level evaluation say they do not apply" */
+  it("shows the kept condition and says it does not apply at Batch level", async () => {
+    store.saved = savedMonitor({
+      preconditions: [{ field: "input", rule: "contains", value: "refund" }],
+    });
+    renderEdit();
+    await pause();
+
+    const block = within(screen.getByTestId("only-when"));
+    expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "so they do not apply at Batch level.",
+    );
   });
 });

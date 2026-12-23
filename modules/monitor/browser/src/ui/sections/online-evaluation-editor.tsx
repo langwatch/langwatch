@@ -48,10 +48,16 @@ import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluat
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
+import {
+  conditionsApplyOf,
+  hasKeptConditions,
+} from "../../model/online-evaluation-preconditions.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
+import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
+import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -159,6 +165,7 @@ function useEditorTest({
     statement: what.sentStatement,
     level,
     schedule,
+    ownInputs: form.ownInputs,
     parses,
   });
   const savedCode = savedCodeOf(edit);
@@ -178,6 +185,7 @@ function useEditorTest({
     write: form.write,
     level,
     schedule,
+    mappings: form.ownInputs?.mappings,
     savedCodeEvaluatorId,
     savedCodeVersion,
   };
@@ -415,6 +423,23 @@ function batchLimitNoteFor({
   });
 }
 
+/** Says why Save did nothing, once Save was pressed. */
+function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm> }) {
+  if (!form.hasAttempted || (form.canSave && !hasIssues(form.issues))) return null;
+  return (
+    <Text
+      role="alert"
+      textStyle="sm"
+      color="fg.error"
+      marginX={3}
+      marginBottom={2}
+      data-testid="save-issues"
+    >
+      {form.issues.query ?? "Fix the marked fields to save."}
+    </Text>
+  );
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -518,18 +543,7 @@ export function OnlineEvaluationEditor({
             paddingTop={3}
             paddingBottom={24}
           >
-            {form.hasAttempted && (hasIssues(form.issues) || !form.canSave) && (
-              <Text
-                role="alert"
-                textStyle="sm"
-                color="fg.error"
-                marginX={3}
-                marginBottom={2}
-                data-testid="save-issues"
-              >
-                {issues.query ?? "Fix the marked fields to save."}
-              </Text>
-            )}
+            <SaveIssues form={form} />
             <VStack align="stretch" gap={1.5} maxWidth="760px">
               {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
               <WhatToEvaluateSection
@@ -537,12 +551,21 @@ export function OnlineEvaluationEditor({
                 reading={sentenceReadingOf(form.judge)}
                 endRuleIssues={form.issues.endRule}
               />
+              {hasKeptConditions(form.conditions) && (
+                <OnlyWhenConditions
+                  conditions={form.conditions.conditions}
+                  onChange={form.setConditions}
+                  issue={issues.conditions}
+                  apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}
+                />
+              )}
               <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}
                 judge={form.judge}
                 onChange={form.setJudge}
                 variables={form.variables}
+                ownInputs={form.ownInputs}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 isBatch={what.isBatch}
@@ -601,6 +624,7 @@ export function OnlineEvaluationEditor({
               onRun={test.onRun}
               onRunOne={test.onRunOne}
             />
+            <KeptConditionsTestNote conditions={form.conditions} />
           </Box>
         </Grid>
         <CostStrip

@@ -16,6 +16,7 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   MonitorNotFoundError,
+  type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorUsageCount,
   monitorEndRuleSchema,
@@ -32,7 +33,7 @@ import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
 async function whenPresent<T>(monitorId: string, write: () => Promise<T>): Promise<T> {
@@ -129,6 +130,14 @@ function queryColumns(input: {
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
     ...(input.matchPlan === undefined ? {} : { matchPlan: jsonOrNull(input.matchPlan) }),
     ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
+  };
+}
+
+/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
+function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
+  return {
+    ...(input.systemCreated === false ? { systemCreated: false } : {}),
+    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
   };
 }
 
@@ -349,6 +358,7 @@ export class PrismaMonitorRepository
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -372,6 +382,7 @@ export class PrismaMonitorRepository
         updatedById: input.actorId ?? null,
         systemCreated: input.systemCreated ?? false,
         batchStartsAt: input.batchStartsAt ?? null,
+        preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
         ...queryColumns(input),
       },
     });
@@ -388,8 +399,7 @@ export class PrismaMonitorRepository
         checkType: input.checkType,
         preconditions: input.preconditions as Prisma.InputJsonValue,
         parameters: input.parameters as Prisma.InputJsonValue,
-        mappings:
-          input.mappings === null ? Prisma.JsonNull : (input.mappings as Prisma.InputJsonValue),
+        mappings: jsonOrNull(input.mappings),
         sample: input.sample,
         enabled: input.enabled,
         executionMode: input.executionMode,
@@ -400,6 +410,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.createdById ?? null,
         updatedById: input.createdById ?? null,
+        preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
         ...queryColumns(input),
       },
     });
@@ -428,23 +439,73 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean> {
+    const revision = toDate(input.revision);
+    const { query, queryOnlyPreconditions } = input;
+    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
+    const { count } = await this.prisma.monitor.updateMany({
+      where: {
+        id: input.id,
+        projectId: input.projectId,
+        updatedAt: revision,
+        checkType: input.readCheckType,
+        ...(query ? { query: null } : {}),
+        ...(queryOnlyPreconditions ? { query: { not: null } } : {}),
+      },
+      data: {
+        checkType: input.checkType,
+        updatedAt: revision,
+        ...(queryOnlyPreconditions
+          ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
+          : {}),
+        ...(query
+          ? {
+              query: query.statement,
+              matchPlan: jsonOrNull(query.matchPlan),
+              endRule: jsonOrNull(query.endRule),
+              preconditionsAfterQuery: true,
+            }
+          : {}),
+      },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      preconditionsAfterQuery?: true;
+      keepsCheckType?: true;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
+    const { read } = input;
+    const asRead = read ? { query: read.query, updatedAt: toDate(read.revision) } : {};
     const row = await whenPresent(input.id, () =>
       this.prisma.monitor.update({
-        where: { id: input.id, projectId: input.projectId },
+        where: { id: input.id, projectId: input.projectId, ...asRead },
         data: {
           name: input.name,
-          checkType: input.checkType,
+          ...(input.keepsCheckType ? {} : { checkType: input.checkType }),
           preconditions: input.preconditions as Prisma.InputJsonValue,
           parameters: input.parameters as Prisma.InputJsonValue,
-          mappings: input.mappings as Prisma.InputJsonValue,
+          mappings: jsonOrNull(input.mappings),
           sample: input.sample,
           ...(input.enabled !== undefined
             ? { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) }
@@ -457,7 +518,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...(input.systemCreated === false ? { systemCreated: false } : {}),
+          ...writtenMarks(input),
           ...queryColumns(input),
         },
       }),
