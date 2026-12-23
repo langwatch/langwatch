@@ -12296,7 +12296,7 @@ On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these ca
 
 On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
 
-Anyone whose role can call models runs it; a viewer sees the page but cannot run. Each run is a real model call, paid like an API call: from your prepaid credits first, then your monthly bill on a usage plan. It shows on Usage. It never draws the free allowance. A run refused before the model runs is not charged. A run that stops partway may be charged for the work done, so check Usage before you run it again.
+Anyone whose role can call models runs it; a viewer sees the page but cannot run. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It shows on Usage. It never draws the free allowance. A run refused before the model runs is not charged. A run that stops partway may be charged for the work done, so check Usage before you run it again.
 
 ## When a call fails
 
