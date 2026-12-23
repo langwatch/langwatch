@@ -4,11 +4,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryPiiDailySpendRepository } from "../../repositories/memory/memory.pii-daily-spend.repository.ts";
+import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import type { PresidioFinding } from "../../rules/pii-analysis.rules.ts";
 import { PII_DAILY_LIMIT_NANO_USD, utcDayOf } from "../../rules/pii-daily-spend.rules.ts";
+import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { matcherOf, PATTERN_SEARCH_BUDGET_MS } from "../../rules/pii-read-around.rules.ts";
 import { PiiDailySpendService } from "../pii-daily-spend.service.ts";
 import { PiiReadAroundService, type StretchReader } from "../pii-read-around.service.ts";
+import { PiiWindowAnswersService } from "../pii-window-answers.service.ts";
 
 const NOW = Date.parse("2026-12-22T23:30:00Z");
 const ORGANIZATION = { organizationId: "org-1", projectId: "project-1" };
@@ -29,16 +32,22 @@ function setup({
     costNanoUsd: COST,
     findings: texts.map(findingsIn),
   }),
-  unheldOf = async ({ texts }) => texts,
   clock,
 }: Partial<StretchReader> & { clock?: () => number } = {}) {
   const repository = MemoryPiiDailySpendRepository.create();
   const time = { now: NOW };
   const log = { warn: vi.fn() };
   const spend = PiiDailySpendService.create({ spend: repository, log, now: () => time.now });
-  const reader = { read: vi.fn(read), unheldOf: vi.fn(unheldOf) };
+  const reader = { read: vi.fn(read) };
+  const answers = PiiWindowAnswersService.create({
+    repository: MemoryPiiPieceAnswerRepository.create({ now: () => time.now }),
+    key: piiPieceAnswerKey("pepper"),
+    model: "model-1",
+    metrics: { pieceAnswers: () => undefined },
+  });
   const service = PiiReadAroundService.create({
     reader,
+    answers,
     spend,
     compile: ({ source }) => matcherOf(new RegExp(source, "gu")),
     ...(clock && { clock }),
@@ -98,21 +107,69 @@ describe("PiiReadAroundService", () => {
     expect(reader.read).not.toHaveBeenCalled();
   });
 
-  /** @scenario "Stretches with a kept answer reserve nothing" */
-  it("reserves nothing for kept answers", async () => {
-    const { find, isFree } = setup({
-      unheldOf: async () => [],
-      read: async ({ texts }) => ({
-        kind: "read",
-        costNanoUsd: 0,
-        findings: texts.map(findingsIn),
-      }),
-    });
-    const { source, findings } = await find();
+  /** @scenario "A name found in one text of a batch is masked in the others" */
+  it("masks a name in a text of the batch without a pattern", async () => {
+    const { find } = setup();
+    const other = `${FILLER} Oldenkamp called, then Mira did.`;
+    const { findings } = await find([LETTER, other]);
 
-    expect(source).toBe("model");
+    expect(maskedWords(other, findings[1])).toEqual(["Oldenkamp", "Mira"]);
+  });
+
+  /** @scenario "Names do not pass from one batch to the next" */
+  it("leaves the name in a later batch", async () => {
+    const { find } = setup();
+    await find();
+
+    expect((await find(["Oldenkamp called."])).findings).toEqual([[]]);
+  });
+
+  /** @scenario "Names masked without the model stay in their own text" */
+  it("does not search other texts for likely names", async () => {
+    const { find, isFree } = setup();
+    await isFree(PII_DAILY_LIMIT_NANO_USD);
+    const { findings } = await find([LETTER, "Oldenkamp called."]);
+
+    expect(maskedWords(LETTER, findings[0])).toContain("Oldenkamp");
+    expect(findings[1]).toEqual([]);
+  });
+
+  /** @scenario "A stretch answered in the last day is not sent again" */
+  it("answers a stretch again without a call or a reservation", async () => {
+    const { find, reader, isFree } = setup();
+    const first = await find();
+    await isFree(PII_DAILY_LIMIT_NANO_USD - COST);
+    const second = await find();
+
+    expect(reader.read).toHaveBeenCalledOnce();
+    expect(second).toEqual({ ...first, sentCharacters: 0 });
+    expect(second.billedCharacters).toBe(28);
+  });
+
+  /** @scenario "Only the stretches without a kept answer are sent" */
+  it("sends only the new stretch", async () => {
+    const { find, reader } = setup();
+    await find();
+    const { findings, sentCharacters } = await find([LETTER, "Kind regards,\nTeam Roof"]);
+
+    expect(reader.read.mock.calls[1]?.[0].texts).toEqual(["Kind regards,\nTeam Roof"]);
+    expect(sentCharacters).toBe(23);
     expect(maskedWords(LETTER, findings[0])).toContain("Mira Oldenkamp");
-    expect(await isFree(PII_DAILY_LIMIT_NANO_USD)).toBe(true);
+  });
+
+  /** @scenario "Kept answers still mask when the model may not be asked" */
+  it("masks from kept answers over the limit, and bills only those", async () => {
+    const { find, reader, isFree } = setup();
+    await find();
+    await isFree(PII_DAILY_LIMIT_NANO_USD - COST);
+    const other = "Kind regards,\nLotte Zorgvliet";
+    const { source, findings, billedCharacters } = await find([LETTER, other]);
+
+    expect(source).toBe("over_limit");
+    expect(reader.read).toHaveBeenCalledOnce();
+    expect(billedCharacters).toBe(28);
+    expect(maskedWords(LETTER, findings[0])).toContain("Mira Oldenkamp");
+    expect(maskedWords(other, findings[1])).toEqual(["Lotte", "Zorgvliet"]);
   });
 
   /** @scenario "Over the day's limit likely names are masked and the model is not asked" */

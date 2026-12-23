@@ -60,6 +60,6 @@ function isOrdinary({ word, ordinary }: { word: string; ordinary: ReadonlySet<st
 }
 
 /** The words the text itself writes without a capital: "Schade" is no name beside "schade". */
-function lowerCaseWordsOf(view: string): ReadonlySet<string> {
+export function lowerCaseWordsOf(view: string): ReadonlySet<string> {
   return new Set(view.match(/(?<![\p{L}\d_@./-])\p{Ll}[\p{Ll}'’-]{2,30}(?![\p{L}\d_@])/gu));
 }

@@ -114,11 +114,84 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     When personal data is looked for
     Then the model is asked for one stretch and both texts are masked
 
+  # Names across a batch
+
   @unit
-  Scenario: Stretches with a kept answer reserve nothing
-    Given every stretch of a text was answered in the last day
+  Scenario: A name found in one text of a batch is masked in the others
+    Given two texts of one trace, one with a sign-off and one that names the same person far from any pattern
+    When the model finds the name in the sign-off
+    Then it is masked in both texts, first name and surname alone too
+
+  @unit
+  Scenario: A lone name that is also an ordinary word stays in its own text
+    Given a person whose surname is also an ordinary Dutch or English word, or a word the batch writes in small letters
+    When the model finds the name in one text
+    Then the other texts keep that word where it stands alone
+    And the whole name, or the word beside its initials, is masked in them
+
+  @unit
+  Scenario: A name is found in the other texts however JSON escaped it
+    Given a name with an accented letter
+    When another text of the batch writes that letter as an escape
+    Then the name is masked there too
+
+  @unit
+  Scenario: Markers of earlier redaction are never masked again
+    Given a text that holds a marker
+    When a name of the batch is a word of that marker
+    Then the marker stays as it is
+
+  @unit
+  Scenario: Names masked without the model stay in their own text
+    Given a batch the model may not be asked for
+    When likely names of one text are masked
+    Then the other texts are not searched for them
+
+  @unit
+  Scenario: Names do not pass from one batch to the next
+    Given a name the model found in a batch
+    When a later batch of the same trace names the person far from any pattern
+    Then the name stays there, since no name is ever stored
+
+  # Kept answers
+
+  @unit
+  Scenario: A stretch answered in the last day is not sent again
+    Given a stretch the model answered in an earlier trace of the project
+    When it comes again within 24 hours of that answer
+    Then the model is not called, nothing is reserved and the text is masked as before
+    And its characters are still billed
+
+  @unit
+  Scenario: Only the stretches without a kept answer are sent
+    Given a batch with one stretch answered before and one new
     When personal data is looked for
-    Then nothing is reserved of the day's limit and the kept answers mask the text
+    Then the model is sent the new one
+
+  @unit
+  Scenario: Kept stretch answers belong to one project, one set of entities and one day
+    Given a stretch the model answered for a project
+    When another project or another set of entities sends it, or a day has passed
+    Then the model is asked
+
+  @unit
+  Scenario: A line's answer never stands for a stretch
+    Given a line answered inside a longer text
+    When a stretch with the same words is looked up, or the other way round
+    Then no answer is found
+
+  @unit
+  Scenario: Kept stretch answers hold no text
+    Given a stretch with a name
+    When its answer is kept
+    Then what is stored is a keyed hash, the entities, their places and their scores
+
+  @unit
+  Scenario: Kept answers still mask when the model may not be asked
+    Given an organization over its daily limit and a batch with one stretch answered before
+    When personal data is looked for
+    Then that stretch is masked from the kept answer and billed
+    And likely names are masked in the others
 
   # The daily limit
 
