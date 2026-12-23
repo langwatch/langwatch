@@ -7,6 +7,7 @@ import {
   evaluatorFailureLogFieldsOf,
   type EvaluatorFailureLogFields,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 
 /** What an online evaluation's failure line carries: the evaluator, its upstream, the run. */
 export type EvaluationFailureLog = EvaluatorFailureLogFields & {
@@ -55,6 +56,11 @@ const SETUP_FAILURE_CODES: ReadonlySet<string> = new Set([
 
 export function isSetupFailure(error: { code: string }): boolean {
   return SETUP_FAILURE_CODES.has(error.code);
+}
+
+/** A refusal the customer clears by a change of their own; no later attempt would. */
+export function isCustomerFixable(error: unknown): error is HandledError {
+  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
 }
 
 /** The caught error's stack with secrets and internal addresses taken out, for the log line. */

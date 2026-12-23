@@ -396,7 +396,7 @@ describe("a batch window's run", () => {
   });
 
   /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
-  it("fails a window left running for over an hour with that reason", async () => {
+  it("records a window left running for over an hour as crashed, with that reason", async () => {
     const stale = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
     await windows.claim({
       ...stale,
@@ -410,7 +410,7 @@ describe("a batch window's run", () => {
       expect.objectContaining({ periodEndMs: WINDOW_END, status: "judged" }),
       expect.objectContaining({
         periodEndMs: stale.periodEndMs,
-        status: "failed",
+        status: "crashed",
         error: BATCH_STALE_REASON,
       }),
     ]);

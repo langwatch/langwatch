@@ -253,13 +253,13 @@ describe("Feature: A decision model judge asks several questions in one request"
         expect(calls).toHaveLength(0);
         expect(result.status).toBe("skipped");
         expect(JSON.stringify(result)).toContain("classifier_input_too_large");
-        expect(result.reason).toBeUndefined();
+        expect(result.reason).toBe("classifier_input_too_large");
       });
     });
 
     describe("when Instant Evals refuses the request", () => {
-      /** @scenario A run the judge did not answer records no reason and no extra lines */
-      it("returns the refusal as an error with no reason", async () => {
+      /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
+      it("returns the refusal as an error naming its cause", async () => {
         const { service } = buildService({
           judge: async () => ({
             outcome: "refused",
@@ -271,11 +271,11 @@ describe("Feature: A decision model judge asks several questions in one request"
         const result = await service.execute(run(ASKING));
 
         expect(result.status).toBe("error");
-        expect(result.reason).toBeUndefined();
+        expect(result.reason).toBe("evaluator_free_evals_used_up");
       });
 
-      /** @scenario A run the judge did not answer records no reason and no extra lines */
-      it("returns a classifier skip with no reason and no extra lines", async () => {
+      /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
+      it("returns a classifier skip naming its code, with no extra lines", async () => {
         const { service } = buildService({
           judge: async () => ({
             outcome: "judged",
@@ -292,7 +292,7 @@ describe("Feature: A decision model judge asks several questions in one request"
         const result = await service.execute(run(ASKING));
 
         expect(result.status).toBe("skipped");
-        expect(result.reason).toBeUndefined();
+        expect(result.reason).toBe("classifier_input_too_large");
         expect(result.details).not.toContain("tone");
       });
     });

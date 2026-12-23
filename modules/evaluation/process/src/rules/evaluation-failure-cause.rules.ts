@@ -4,8 +4,11 @@
  * Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
  */
 import {
+  evaluatorFailureCauseIn,
   evaluatorResultCauseOf,
   storedFailureCauseOf,
+  type EvaluationExecutionResult,
+  type EvaluationResultColumns,
   type EvaluatorFailureCause,
 } from "@langwatch/evaluation-contract";
 import { evaluatorEngineNameOf, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
@@ -35,7 +38,10 @@ function configCauseOf(meta: Record<string, unknown>): EvaluatorFailureCause | u
   return typeof meta.field === "string" ? "evaluator_missing_field" : undefined;
 }
 
-/** The cause a thrown failure names by its code or engine; undefined when only its text can. */
+/**
+ * The cause a thrown failure names by its code or engine; undefined when only its text can. A
+ * handled refusal is our own words even from a customer's engine, such as one that is not up.
+ */
 export function thrownFailureCauseOf({
   error,
   engine,
@@ -50,11 +56,52 @@ export function thrownFailureCauseOf({
       error.code === "evaluator_config_error"
         ? configCauseOf(error.meta)
         : CAUSE_OF_CODE.get(error.code);
-    if (named) return named;
+    return named;
   }
   return CUSTOMER_ENGINES.has(evaluatorEngineNameOf({ engine, evaluatorType }))
     ? "evaluator_error"
     : undefined;
+}
+
+/** The cause a thrown failure is stored with: named where it was thrown, or read from its text. */
+export function storedThrownCauseOf(
+  thrown: Parameters<typeof thrownFailureCauseOf>[0],
+): EvaluatorFailureCause | undefined {
+  const { error } = thrown;
+  return storedFailureCauseOf({
+    details: error instanceof Error ? error.message : String(error),
+    cause: thrownFailureCauseOf(thrown),
+  });
+}
+
+/** The columns with why the run failed or skipped, stored even where no column is recorded. */
+export function columnsFieldOf({
+  columns,
+  reason,
+}: {
+  columns: EvaluationResultColumns | undefined;
+  reason: string | undefined;
+}): { columns?: EvaluationResultColumns } {
+  if (reason === undefined) return columns ? { columns } : {};
+  return { columns: { ...columns, reason } };
+}
+
+/** The columns of a run that answered: a skip keeps its code, an error its cause. */
+export function resultColumnsFieldOf({
+  columns,
+  result,
+  error,
+}: {
+  columns: EvaluationResultColumns | undefined;
+  result: EvaluationExecutionResult;
+  error: string | undefined;
+}): { columns?: EvaluationResultColumns } {
+  if (result.status === "processed") return columnsFieldOf({ columns, reason: undefined });
+  const reason =
+    result.status === "error"
+      ? storedFailureCauseOf({ details: error, cause: evaluatorFailureCauseIn(result.reason) })
+      : result.reason;
+  return columnsFieldOf({ columns, reason });
 }
 
 /** What a result stores as its `Reason`: a judge's reason code, an error's cause, a skip's code. */

@@ -5,11 +5,9 @@ import {
   evaluatorErrorTextOf,
   evaluatorFailureCauseIn,
   scrubbedErrorText,
-  storedFailureCauseOf,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
-  type EvaluationResultColumns,
   type EvaluatorFailureCause,
   type ExecuteEvaluationCommandData,
   deriveVerdictPassed,
@@ -24,9 +22,14 @@ import { nowInstant } from "@langwatch/time";
 import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
-import { thrownFailureCauseOf } from "../../../rules/evaluation-failure-cause.rules.ts";
+import {
+  columnsFieldOf,
+  resultColumnsFieldOf,
+  storedThrownCauseOf,
+} from "../../../rules/evaluation-failure-cause.rules.ts";
 import {
   evaluationFailureLogOf,
+  isCustomerFixable,
   isSetupFailure,
   scrubbedStackOf,
   type EvaluationFailureLog,
@@ -68,22 +71,6 @@ type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
 function isRetriedLater(error: HandledError): boolean {
   if (!error.retryable) return false;
   return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
-}
-
-function isCustomerFixable(error: unknown): error is HandledError {
-  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
-}
-
-/** The columns with why the run failed or skipped, stored even where no column is recorded. */
-function columnsFieldOf({
-  columns,
-  reason,
-}: {
-  columns: EvaluationResultColumns | undefined;
-  reason: string | undefined;
-}): { columns?: EvaluationResultColumns } {
-  if (reason === undefined) return columns ? { columns } : {};
-  return { columns: { ...columns, reason } };
 }
 
 export class EvaluationExecutionOutcomeService {
@@ -192,14 +179,13 @@ export class EvaluationExecutionOutcomeService {
         this.receiptRequest({ data, prepared, operationKey, hold, promptCache }),
       ),
     );
-    const { costId } = execution;
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
     const result = failOnApplied({ engine: prepared.engine, result: execution.result });
     // A trace that cannot be evaluated records no run: bulk re-evaluations would
     // otherwise write one verdictless row per monitor and trace (#6835). An
     // evaluator's own skip is an answer, so it records a skipped run.
     if (result.notEvaluatable) return [];
-    return this.report({ data, prepared, result, costId });
+    return this.report({ data, prepared, result, costId: execution.costId });
   }
 
   /** The run's answer as its reported event, with the result columns an online run records. */
@@ -244,10 +230,7 @@ export class EvaluationExecutionOutcomeService {
       inputs: result.inputs ?? null,
       costId,
       evaluatorVersion: prepared.evaluatorVersion,
-      ...columnsFieldOf({
-        columns,
-        reason: result.status === "processed" ? undefined : result.reason,
-      }),
+      ...resultColumnsFieldOf({ columns, result, error: resultError }),
     };
 
     return this.deps.reportedEvents.emit(
@@ -397,10 +380,7 @@ export class EvaluationExecutionOutcomeService {
   }): Promise<EvaluationProcessingEvent[]> {
     const failure = evaluationFailureLogOf({ data, error, engine });
     const message = error instanceof Error ? error.message : String(error);
-    const cause = storedFailureCauseOf({
-      details: message,
-      cause: thrownFailureCauseOf({ error, engine, evaluatorType: data.evaluatorType }),
-    });
+    const cause = storedThrownCauseOf({ error, engine, evaluatorType: data.evaluatorType });
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isRetriedLater(error)) throw error;
       const retry = this.planRetry({ data, error });

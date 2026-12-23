@@ -91,6 +91,7 @@ describe("PrismaMonitorRepository", () => {
           executionMode: "ON_MESSAGE",
           autoPausedAt: null,
           autoPausedReason: null,
+          autoPausedCause: null,
         };
         expect(calls[0]?.update).toEqual(configuration);
         expect(calls[0]?.create).toEqual({
