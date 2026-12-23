@@ -106,7 +106,7 @@ function playgroundOver({
   clock?: number[];
   budget?: GatewayApi["checkBudget"];
   requestsPerMinute?: number;
-  modelsOrgLimit?: MemoryGatewayModelsOrgLimitRepository;
+  modelsOrgLimit?: Pick<MemoryGatewayModelsOrgLimitRepository, "count">;
   organizationId?: string;
 } = {}) {
   const answer = vi.fn<Door["answer"]>(async () => PII_ANSWER);
@@ -396,6 +396,22 @@ describe("LangwatchModelsPlaygroundService.run", () => {
       });
       await other.playground.run(PII_RUN);
       expect(other.answer).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the run reach the door when the counter cannot answer, and logs it", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        requestsPerMinute: 2,
+        modelsOrgLimit: {
+          count: async () => {
+            throw new Error("redis connection is not ready");
+          },
+        },
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground request limit could not be counted")).toBeDefined();
     });
 
     /** @scenario "A request limit of 0 turns the limit off for runs too" */

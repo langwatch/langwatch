@@ -116,7 +116,7 @@ export class LangwatchModelsPlaygroundService {
     throw unreadableAnswer({ costUsd: read.costUsd });
   }
 
-  /** As the gateway orders them: the request limit before the budgets (hosted_services.go). */
+  /** The request limit before the budgets, as the gateway; a store outage never refuses a run. */
   private async refuseOverModelsOrgLimit({
     organizationId,
   }: {
@@ -124,11 +124,15 @@ export class LangwatchModelsPlaygroundService {
   }): Promise<void> {
     const { requestsPerMinute, counter } = this.collaborators.modelsOrgLimit;
     if (requestsPerMinute <= 0) return;
-    const decision = await counter.count({
-      organizationId,
-      requests: requestsPerMinute,
-      seconds: 60,
-    });
+    const decision = await counter
+      .count({ organizationId, requests: requestsPerMinute, seconds: 60 })
+      .catch((error: unknown) => {
+        this.#logger.warn(
+          { error, organizationId },
+          "playground request limit could not be counted",
+        );
+        return { allowed: true };
+      });
     if (!decision.allowed) throw modelsOrgLimitRefusalOf({ requestsPerMinute });
   }
 
