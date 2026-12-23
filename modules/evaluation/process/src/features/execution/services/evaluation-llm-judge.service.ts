@@ -1,9 +1,3 @@
-/**
- * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
- * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
- * cannot be read, the run goes to langevals as before.
- * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
- */
 import { createHash } from "node:crypto";
 
 import {
@@ -20,6 +14,13 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+/**
+ * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
+ * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
+ * cannot be read, the run goes to langevals as before.
+ * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
+ */
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   AiCallFailedError,
@@ -197,6 +198,7 @@ export class EvaluationLlmJudgeService {
     signal,
     variables,
     trace,
+    onlineEvaluation,
     systemInstructions,
   }: {
     projectId: string;
@@ -219,6 +221,7 @@ export class EvaluationLlmJudgeService {
       | undefined;
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<LlmJudgeHere> {
     const engine = monitor?.engine;
     if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
@@ -247,6 +250,7 @@ export class EvaluationLlmJudgeService {
         ...promptCache,
         ...queued,
         droppedCategories,
+        onlineEvaluation,
       }),
     };
   }
@@ -300,6 +304,7 @@ export class EvaluationLlmJudgeService {
     monitorId,
     promptCache,
     queued = false,
+    onlineEvaluation,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -313,6 +318,8 @@ export class EvaluationLlmJudgeService {
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
     queued?: boolean;
+    /** The online evaluation the call's spend row names (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     const request = llmJudgeRequestOf({
@@ -344,6 +351,7 @@ export class EvaluationLlmJudgeService {
         },
         ...(signal ? { signal } : {}),
         ...(queued ? { maxRetries: 0 } : {}),
+        ...(onlineEvaluation ? { onlineEvaluation } : {}),
       });
     } catch (error) {
       return judgeCallFailure({ error, queued, projectId, model: judgeSettings.model });
