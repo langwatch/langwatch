@@ -8,6 +8,7 @@ import { asSchema, generateText, type LanguageModel, tool } from "ai";
 import { z } from "zod";
 
 import { reasoningOffOptionsOf } from "../rules/judge-structured.rules.ts";
+import { askedToolInstruction, judgeVerdictWireOf } from "../rules/judge-verdict-wire.rules.ts";
 import {
   jsonInText,
   refusalFactsOf,
@@ -26,7 +27,7 @@ type StructuredCall = {
   abortSignal: AbortSignal;
 };
 
-/** The first attempt: the answer, or why JSON is asked for next. */
+/** The tool attempt: the answer, or why JSON is asked for next. */
 type ToolAttempt =
   | { kind: "answered"; answer: unknown }
   | { kind: "ignored" }
@@ -42,16 +43,17 @@ async function answerByTool({
   model,
   input,
   abortSignal,
-}: StructuredCall): Promise<ToolAttempt> {
+  isForced,
+}: StructuredCall & { isForced: boolean }): Promise<ToolAttempt> {
   const answerSchema = answerSchemaOf(input.schema);
   const result = await generateText({
     model: handle,
-    system: input.system,
+    system: isForced ? input.system : `${input.system}\n\n${askedToolInstruction(ANSWER_TOOL)}`,
     prompt: input.prompt,
     tools: {
       [ANSWER_TOOL]: tool({ description: "Give the answer.", inputSchema: answerSchema }),
     },
-    toolChoice: { type: "tool", toolName: ANSWER_TOOL },
+    toolChoice: isForced ? { type: "tool", toolName: ANSWER_TOOL } : "auto",
     providerOptions: reasoningOffOptionsOf(model),
     maxRetries: input.maxRetries,
     abortSignal,
@@ -63,15 +65,23 @@ async function answerByTool({
   return { kind: "answered", answer: answerSchema.parse(call?.input).answer };
 }
 
-/** Asked in words only: Claude is refused a JSON response format as well as a forced tool. */
-async function answerByJson({ handle, input, abortSignal }: StructuredCall): Promise<unknown> {
+/**
+ * Asked in words only: Claude is refused a JSON response format as well as a forced tool, and
+ * OpenAI's strict one refuses the unions and optional fields a feature's schema may hold.
+ */
+async function answerByJson({
+  handle,
+  input,
+  abortSignal,
+  maxRetries,
+}: StructuredCall & { maxRetries: number }): Promise<unknown> {
   const answerSchema = answerSchemaOf(input.schema);
   const jsonSchema = await asSchema(answerSchema).jsonSchema;
   const result = await generateText({
     model: handle,
     system: systemWithSchemaOf({ system: input.system, jsonSchema }),
     prompt: input.prompt,
-    maxRetries: 0,
+    maxRetries,
     abortSignal,
   });
 
@@ -102,8 +112,8 @@ export class ModelProviderStructuredGenerationService {
   }
 
   /**
-   * A forced tool call first: Anthropic on Bedrock refuses a JSON response format. A model that
-   * refuses tools, or answers in prose instead of calling one, is asked once more for JSON.
+   * A tool call first, forced where the model accepts that; JSON at once from a model known to
+   * refuse tools. One that refuses the tool, or answers in prose, is asked once more for JSON.
    */
   async generate(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     const { handle, model } = await this.#execution.resolveWithModel({
@@ -111,7 +121,10 @@ export class ModelProviderStructuredGenerationService {
       featureKey: input.featureKey,
     });
     const call = { handle, model, input, abortSignal: AbortSignal.timeout(input.timeoutMs) };
-    const first = await answerByTool(call).catch((error: unknown): ToolAttempt => {
+    const wire = judgeVerdictWireOf(model);
+    if (wire === "json_schema") return answerByJson({ ...call, maxRetries: input.maxRetries });
+    const isForced = wire === "forced_tool";
+    const first = await answerByTool({ ...call, isForced }).catch((error: unknown): ToolAttempt => {
       if (!refusesForcedTool(error)) throw error;
       return { kind: "refused", error };
     });
@@ -123,8 +136,8 @@ export class ModelProviderStructuredGenerationService {
         model,
         ...(first.kind === "refused" ? refusalFactsOf(first.error) : {}),
       },
-      `the model ${first.kind} a forced tool call; asking for JSON`,
+      `the model ${first.kind} the answer tool; asking for JSON`,
     );
-    return answerByJson(call);
+    return answerByJson({ ...call, maxRetries: 0 });
   }
 }

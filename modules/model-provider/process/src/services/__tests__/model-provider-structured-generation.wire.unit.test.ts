@@ -138,6 +138,56 @@ describe("structured generation on the wire", () => {
     });
   });
 
+  describe("when the model refuses a forced tool", () => {
+    /** @scenario "A Claude model that refuses a forced tool is asked to call it instead" */
+    it.each(["anthropic/claude-opus-5-5", "bedrock/eu.anthropic.claude-sonnet-5-5"])(
+      "asks %s for the tool in the system turn",
+      async (model) => {
+        const { generate, sent, lines } = await harness({ model, reply: () => byTool });
+
+        await expect(generate()).resolves.toEqual(ANSWER);
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.tool_choice).toBe("auto");
+        const system = sent[0]?.messages.find((message) => message.role === "system")?.content;
+        expect(system).toContain("You generate scenarios.");
+        expect(system).toContain("Answer only by calling the answer tool");
+        expect(lines).toHaveLength(0);
+      },
+    );
+
+    it("asks for JSON when it answers in prose anyway", async () => {
+      const { generate, sent } = await harness({
+        model: "anthropic/claude-opus-5-5",
+        reply: (body) =>
+          "tools" in body ? completion({ content: "Sure! A refund." }, "stop") : byJson,
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(2);
+    });
+  });
+
+  describe("when the model is known to refuse tools", () => {
+    /** @scenario "An OpenAI model that refuses tools while it reasons is asked for JSON at once" */
+    it("sends one call, with the schema in words and no response format", async () => {
+      const { generate, sent, lines } = await harness({
+        model: "openai/gpt-6.2-sol",
+        reply: () => byJson,
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).not.toHaveProperty("tools");
+      expect(sent[0]).not.toHaveProperty("response_format");
+      const system = sent[0]?.messages.find((message) => message.role === "system")?.content;
+      expect(system).toContain('"required":["name"]');
+      expect(lines).toHaveLength(0);
+    });
+  });
+
   describe("when the provider refuses tools", () => {
     /** @scenario "A model that refuses tools is asked once more for JSON" */
     it.each([

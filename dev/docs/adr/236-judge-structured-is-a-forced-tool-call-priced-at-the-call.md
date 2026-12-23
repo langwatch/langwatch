@@ -52,11 +52,13 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
   reaches the spend ledger with no extra code.
 
 **Amended 2026-12-23.** `generateStructured` (scenario generation, the trace AI query, Describe
-it) also asks through a forced tool call: Claude on Bedrock refuses a JSON response format. Projects
-choose any model for these features, self-hosted ones included, so when the provider's error says it
-takes no tools or no forced choice, or a finished reply holds no tool call, the service asks once
-more for JSON, in the system turn only: Claude Opus and Sonnet 5.5 refuse a forced tool and our
-proxy refuses them a JSON response format. `judgeStructured` has no such second attempt.
+it) picks its first call by the same rule: the answer tool forced, or only asked for on the Claude
+models that refuse a forced one. A model that refuses tools while it reasons is asked for JSON at
+once, in the system turn and with no response format: OpenAI's strict one refuses the unions and
+optional fields a feature's schema may hold. Projects choose any model for these features,
+self-hosted ones included, so when the provider's error says it takes no tools or no forced choice,
+or a finished reply holds no tool call, the service asks once more for JSON in the same words.
+`judgeStructured` has no such second attempt.
 
 ## Rationale / Trade-offs
 

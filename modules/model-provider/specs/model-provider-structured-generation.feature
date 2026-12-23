@@ -1,8 +1,8 @@
 Feature: A feature's own prompt gets a schema-shaped answer on any provider
   Scenario generation, the trace AI query and Describe it ask for an object through
-  `ModelProviderApi.generateStructured`. The schema travels as a forced tool call (ADR-236),
-  because some providers refuse a JSON response format. Self-hosted servers may be the other way
-  round: they return JSON but refuse tools. Those are asked once more, in words, for JSON.
+  `ModelProviderApi.generateStructured`. The schema travels as a tool call (ADR-236), forced where
+  the model accepts that, because some providers refuse a JSON response format. A model known to
+  refuse tools is asked for JSON in words at once; one whose server turns out to is asked once more.
 
   @unit
   Scenario: The answer comes back through a forced tool call
@@ -17,6 +17,20 @@ Feature: A feature's own prompt gets a schema-shaped answer on any provider
     Given a Claude model on Bedrock, which refuses a JSON response format
     When a feature asks for a structured answer
     Then the feature gets the parsed answer from one provider call
+
+  @unit
+  Scenario: A Claude model that refuses a forced tool is asked to call it instead
+    Given Claude Opus 5.5, Sonnet 5.5 or a later release of either, on Anthropic or Bedrock
+    When a feature asks for a structured answer
+    Then the model is offered the answer tool and told in the system turn to call it
+    And the feature gets the parsed answer from one provider call
+
+  @unit
+  Scenario: An OpenAI model that refuses tools while it reasons is asked for JSON at once
+    Given an OpenAI model that reasons and cannot stop, such as GPT-6.2 Sol
+    When a feature asks for a structured answer
+    Then the only call asks for JSON in the system turn, with the schema written out
+    And it carries no tools and no JSON response format
 
   @unit
   Scenario: A model that refuses tools is asked once more for JSON
