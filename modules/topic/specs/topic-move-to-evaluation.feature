@@ -206,6 +206,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the backfill window ends exactly where the first live window starts
     And a trace exactly on that boundary is read by the live window only
     And a member who changes the schedule before the first run still starts there
+    And no window runs before a slot has passed after that start
 
   @unit
   Scenario: A first live run that is late still gives every trace exactly one result
@@ -230,7 +231,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a member then moved the evaluation's daily hour from midnight to noon
     When the batch clock runs the evaluation again
     Then it claims that window again by its recorded start and end and reads it once
-    And the noon windows after it run as usual
+    And the first noon window after it starts where the last window ended
 
   @unit
   Scenario: Time before a later earliest window is caught up after the evaluation's hour changes

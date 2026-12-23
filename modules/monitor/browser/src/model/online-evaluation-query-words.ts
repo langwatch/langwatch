@@ -870,6 +870,21 @@ export function defaultPartsFor(level: EditorLevel): QueryParts {
 }
 
 /**
+ * The parts a level change starts from when the statement does not print back in words. Only a new
+ * evaluation gets the default conditions: a saved one never had them, so it would judge less.
+ */
+export function unreadPartsFor({
+  level,
+  isSaved,
+}: {
+  level: EditorLevel;
+  isSaved: boolean;
+}): QueryParts {
+  const parts = defaultPartsFor(level);
+  return isSaved ? { ...parts, conditions: [] } : parts;
+}
+
+/**
  * The parts a statement keeps when its level changes: the conditions the new level offers and
  * the variables its menu reads; with no variable left, the level's default ones.
  */

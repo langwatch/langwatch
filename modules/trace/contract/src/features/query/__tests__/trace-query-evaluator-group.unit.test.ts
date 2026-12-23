@@ -238,6 +238,37 @@ describe("given a group bounded by when its results ran", () => {
   });
 
   /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("keeps run-time bounds joined by OR as one condition", () => {
+    const either = "(evaluatorRunAt:<10 OR evaluatorRunAt:>=20)";
+    const once = toggleVerdict(`(evaluator:X AND ${either})`, "fail");
+
+    expect(once).toBe(`(evaluator:X AND evaluatorVerdict:fail AND ${either})`);
+    expect(toggleVerdict(`(evaluator:X AND NOT ${either})`, "fail")).toBe(
+      `(evaluator:X AND evaluatorVerdict:fail AND NOT ${either})`,
+    );
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("keeps a run-time bound joined by OR with another field as written", () => {
+    const mixed = "(evaluatorRunAt:<10 OR evaluatorLabel:Billing)";
+    const once = toggleVerdict(`(evaluator:X AND ${mixed})`, "fail");
+
+    expect(once).toBe(`(evaluator:X AND evaluatorVerdict:fail AND ${mixed})`);
+    expect(toggleVerdict(once, "fail")).toBe(
+      `(evaluator:X AND NOT evaluatorVerdict:fail AND ${mixed})`,
+    );
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("still toggles a verdict that shares inner parentheses with a run-time bound", () => {
+    const nested = "(evaluator:X AND (evaluatorVerdict:fail AND evaluatorRunAt:<10))";
+
+    expect(toggleVerdict(nested, "fail")).toBe(
+      "(evaluator:X AND NOT evaluatorVerdict:fail AND evaluatorRunAt:<10)",
+    );
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
   it("keeps an excluded run-time bound when a verdict is toggled", () => {
     expect(toggleVerdict("(evaluator:X AND NOT evaluatorRunAt:<10)", "fail")).toBe(
       "(evaluator:X AND evaluatorVerdict:fail AND NOT evaluatorRunAt:<10)",

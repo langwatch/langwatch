@@ -180,7 +180,7 @@ describe("a batch evaluation's first windows", () => {
 
       expect(windows).toEqual([
         { startMs: FIRST_START, endMs: SLOT, owed: true },
-        { startMs: SLOT - 12 * HOUR_MS, endMs: SLOT + 12 * HOUR_MS },
+        { startMs: SLOT, endMs: SLOT + 12 * HOUR_MS },
       ]);
     });
   });
@@ -246,6 +246,63 @@ describe("a batch evaluation's first windows", () => {
       expect(windows).toHaveLength(BATCH_CATCH_UP_WINDOWS);
       expect(windows[0]?.startMs).toBe(FIRST_START);
       expect(windows.at(-1)?.endMs).toBe(earliest);
+    });
+  });
+
+  describe("when a member moved the daily hour between two runs", () => {
+    const moved = { cron: "0 18 * * *", timezone: "UTC" };
+    const nowMs = SLOT + 12 * HOUR_MS + HOUR_MS;
+
+    /** @scenario "Moving the hour of a batch evaluation reads no trace twice" */
+    it("starts the next window where the last one ended", () => {
+      const ran = [{ startMs: SLOT - DAY_MS, endMs: SLOT }];
+
+      const windows = dueBatchWindows({ schedule: moved, nowMs, lastEndMs: SLOT });
+
+      expect(windows).toEqual([{ startMs: SLOT, endMs: SLOT + 12 * HOUR_MS }]);
+      const read = traceTimes({ windows, untilMs: SLOT + 12 * HOUR_MS }).filter(
+        (at) => at >= SLOT - DAY_MS,
+      );
+      for (const at of read) {
+        const readers = [...ran, ...windows].filter((w) => at >= w.startMs && at < w.endMs);
+        expect(readers).toHaveLength(1);
+      }
+    });
+
+    /** @scenario "Moving the hour of a batch evaluation reads no trace twice" */
+    it("keeps the whole length of a window that names its days", () => {
+      const windows = dueBatchWindows({
+        schedule: { ...moved, windowDays: 7 },
+        nowMs,
+        lastEndMs: SLOT,
+      });
+
+      expect(windows).toEqual([
+        { startMs: SLOT + 12 * HOUR_MS - 7 * DAY_MS, endMs: SLOT + 12 * HOUR_MS },
+      ]);
+    });
+  });
+
+  describe("when no slot has passed since the first window start", () => {
+    /** @scenario "The backfill and the live windows meet whenever the evaluation was created" */
+    it("owes no window until one ends after that start", () => {
+      const firstStartMs = SLOT + HOUR_MS;
+
+      const early = dueBatchWindows({
+        schedule: SCHEDULE,
+        nowMs: SLOT + 2 * HOUR_MS,
+        lastEndMs: null,
+        firstStartMs,
+      });
+      const next = dueBatchWindows({
+        schedule: SCHEDULE,
+        nowMs: SLOT + DAY_MS,
+        lastEndMs: null,
+        firstStartMs,
+      });
+
+      expect(early).toEqual([]);
+      expect(next).toEqual([{ startMs: firstStartMs, endMs: SLOT + DAY_MS, owed: true }]);
     });
   });
 

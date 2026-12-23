@@ -1,3 +1,4 @@
+import { nowInstant, toDate } from "@langwatch/time";
 import type { ServingRosterEntry } from "@langwatch/upgrade";
 import type { Deprecation } from "@langwatch/upgrade/manifest";
 import {
@@ -17,6 +18,7 @@ import {
   type UpgradeStepPage,
   type UpgradeTargetSummary,
 } from "@langwatch/upgrade/reader";
+import type { PreRosterHistory } from "@langwatch/upgrade/serving-roster";
 
 import type { UpgradeLedgerRepository } from "../upgrade-ledger.repository.ts";
 
@@ -108,5 +110,15 @@ export class MemoryUpgradeLedgerRepository implements UpgradeLedgerRepository {
   /** No process heartbeats into a database that holds no ledger. */
   async findLiveRoster(): Promise<ServingRosterEntry[]> {
     return [];
+  }
+
+  async findPreRosterHistory(): Promise<PreRosterHistory> {
+    return {
+      now: toDate(nowInstant()),
+      seededFromExistingAt: null,
+      rollbacksAt: [],
+      assertionsAt: [],
+      upgradesFinishedAt: [],
+    };
   }
 }

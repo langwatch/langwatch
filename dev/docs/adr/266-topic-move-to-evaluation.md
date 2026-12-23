@@ -121,7 +121,9 @@ daily clustering and langevals can be removed later (row 9.3).
    a member moved before the retry still reclaims it under its own key; owed time before a later
    earliest window likewise ends at that window's start, whatever the slots.
    After the owed time, the clock goes on from the last window, and no window starts before the
-   first window start, rolling windows included. Waiting to save the backfill window
+   first window start, rolling windows included. When a member moves the hour, the next window
+   starts where the last one ended, so no trace is read twice; a window that names its days
+   (`windowDays`) keeps its whole length. Waiting to save the backfill window
    until the first live window ran was weighed and not taken: it needs a new read of evaluation's
    windows from topic and holds the history on that run; one stored value closes the gap with
    neither. Windows and the backfill are half-open on trace time, so a trace on the boundary is

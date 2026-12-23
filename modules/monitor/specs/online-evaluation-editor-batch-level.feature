@@ -84,7 +84,29 @@ Feature: Batch level in the online evaluation editor
     Then the window's start and end bounds are ANDed in before the member's conditions, which stay wrapped
     And GROUP BY, ORDER BY and LIMIT stay after the WHERE
     And a WHERE inside a subquery, a literal or a comment is not read as the statement's own
+    And a selected column named like a clause is not read as that clause
     And a statement that already reads both bounds is sent as written
+
+  @unit
+  Scenario: A condition on a column named like a clause stays whole in a batch
+    Given a batch statement whose WHERE compares a column named format, limit or settings
+    When it is sent to be checked, tested or saved
+    Then the whole condition stays inside the wrapped WHERE
+    And a real LIMIT, FORMAT or SETTINGS after it stays after the WHERE
+
+  @unit
+  Scenario: A comment in a batch statement never swallows its closing parenthesis
+    Given a batch statement with a quote inside a comment, or a comment after its closing ;
+    When it is sent to be checked, tested or saved
+    Then the closing parenthesis sits on its own line after the comment
+    And the closing ; is left out
+
+  @unit @integration
+  Scenario: A saved statement the words cannot say gains no condition when its level changes
+    Given a saved evaluation over all traffic whose query holds a comment
+    When the member picks Batch or Conversation
+    Then the new statement reads the level's default variables with no application condition
+    And a new evaluation still starts from its live application
 
   @integration
   Scenario: A batch query typed without its window is never refused for it
@@ -189,6 +211,13 @@ Feature: Batch level in the online evaluation editor
     When the member opens its edit address
     Then the level settings show Batch, Weekly and Conversation
     And saving it again sends the same schedule
+
+  @integration
+  Scenario: Kept conditions on a batch-level evaluation say they do not apply
+    Given a saved batch-level evaluation that kept the condition "Input contains refund" from its earlier setup
+    When the member opens its edit address
+    Then the "Only when" block still shows the condition
+    And its note says a batch judges everything the query matches, so the conditions do not apply at Batch level
 
   @integration
   Scenario: The Batches section lists windows newest first

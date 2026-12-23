@@ -9,6 +9,7 @@ import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contrac
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   AiCallFailedError,
+  AiContentFilteredError,
   ModelNotConfiguredError,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -25,6 +26,7 @@ import type { LangevalsEvaluatorService } from "../../../evaluators/services/lan
 import { MonitorErrorRateService } from "../../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
+import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const MODEL = "openai/gpt-6-luna";
 const PASS_FAIL: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
@@ -316,7 +318,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         expect(result).toMatchObject({ status: "error" });
         expect(result.error).toMatch(
-          /^The evaluator's model provider rejected its credentials\. .+ \(reference evaluation_\w+\)$/,
+          /^OpenAI: The evaluator's model provider rejected its credentials\. .+ \(reference evaluation_\w+\)$/,
         );
         expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_credential_invalid");
         expect(JSON.stringify(result)).not.toContain("sk-live-1234");
@@ -336,7 +338,56 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         const result = await service.execute(judgeRun);
 
         expect(result.error).toMatch(
-          /^The judge model call failed\. \(reference evaluation_\w+\)$/,
+          /^OpenAI: The judge model call failed\. Run it again, or pick another model\. \(reference evaluation_\w+\)$/,
+        );
+      });
+    });
+
+    describe("when a judge with no model of its own fails", () => {
+      /** @scenario "The native judge's failure names the provider and what to do" */
+      it("names the provider of the model that ran", async () => {
+        const failed = {
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          model: "anthropic/claude-haiku-5-5",
+        } as const;
+        const settings = { prompt: "Return false when the output is rude" };
+        for (const refusal of [
+          new AiCallFailedError({ ...failed, originalErrorMessage: "401 invalid key" }),
+          new AiContentFilteredError(failed),
+        ]) {
+          const answer = async () => {
+            throw refusal;
+          };
+          const { service } = buildService({ answer });
+
+          const result = await service.execute({ ...judgeRun, settings });
+
+          expect(result.error).toMatch(/^Anthropic: The evaluator's model provider /);
+        }
+      });
+    });
+
+    describe("when the provider's content filter refuses the judged content", () => {
+      /** @scenario "The native judge's failure names the provider and what to do" */
+      it("records an error naming the provider and the filter, on a queued run too", async () => {
+        const answer = async () => {
+          throw new AiContentFilteredError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          monitor: { ...monitorWith(PASS_FAIL), queued: true },
+        });
+
+        expect(result.error).toBe(
+          "OpenAI: The evaluator's model provider refused the content with its content filter. Pick another model, or map a different field.",
         );
       });
     });
@@ -665,6 +716,31 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       );
       expect(parts[1]?.type === "text" && parts[1].text).not.toContain(INSTRUCTIONS);
       expect(calls[1]?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+    });
+
+    /** @scenario "A draft without variables gives the LLM judge the trace's system instructions" */
+    it("sends Test it's judge the request an online run sends", async () => {
+      const { service, calls } = buildService({
+        trace: buildTrace({ spans: [agentSpan] as Trace["spans"] }),
+      });
+      const { monitor: _monitor, ...run } = judgeRun;
+
+      await service.execute(judgeRun);
+      const inputs = await service.readInputs(run);
+      if (inputs.kind !== "built") throw new Error(inputs.details);
+      const { kind: _kind, ...read } = inputs;
+      await EvaluationVerdictRunService.create({ execution: service }).runDraft({
+        projectId: run.projectId,
+        evaluatorType: run.evaluatorType,
+        settings: run.settings,
+        engine: PASS_FAIL,
+        ...read,
+      });
+
+      const [online, tested] = calls;
+      expect(JSON.stringify(online?.messages)).toContain("Never promise refunds.");
+      expect(tested?.messages).toEqual(online?.messages);
+      expect(tested?.system).toEqual(online?.system);
     });
 
     /** @scenario A trace with only system instructions has nothing to evaluate */

@@ -92,6 +92,29 @@ describe("given a draft judge", () => {
     expect(custom.prompt).toBe("My own words");
   });
 
+  /** @scenario "Changing the result type and back keeps the marks and the reasons" */
+  it("gives back the marks and reasons of a result type picked again", () => {
+    const category = {
+      ...withCategories(withResultType(LLM, "category"), ["resolved", "escalated"]),
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    };
+    const scored = withResultType(category, "score");
+    expect(scored).toMatchObject({ failOn: [], reasons: [] });
+    expect(withResultType(scored, "category")).toMatchObject({
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    });
+    expect(withResultType(scored, "pass_fail")).toMatchObject({
+      failOn: ["false"],
+      reasons: ["wrong_order_status"],
+    });
+
+    const cleared = { ...withResultType(scored, "pass_fail"), failOn: ["true"], reasons: [] };
+    const back = withResultType(withResultType(cleared, "score"), "pass_fail");
+    expect(back).toMatchObject({ failOn: ["true"], reasons: [] });
+  });
+
   it("reads each prompt variable once, in order", () => {
     expect(promptVariablesOf("{{output}} {{ input }} {{output}}")).toEqual(["output", "input"]);
   });
@@ -355,6 +378,36 @@ describe("given the level changes under a judge question", () => {
     const same = asked("Was {{conversation}} resolved?");
     expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
       same,
+    );
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it.each([
+    "Question: {{input}} / Answer: {{output}}",
+    "Read {{ input }} and {{ output }}.",
+    "Was {{conversation}} kind?",
+    "Rate the tone.",
+    DEFAULT_PROMPTS.score,
+  ])("gives back %j after a visit to the other level", (prompt) => {
+    const there = withPromptOverLevel({ judge: asked(prompt), from: "trace", to: "conversation" });
+    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe(prompt);
+    const again = withPromptOverLevel({ judge: back, from: "trace", to: "conversation" });
+    expect(again.prompt).toBe(there.prompt);
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("keeps what was edited at the other level, over the words the level had", () => {
+    const there = withPromptOverLevel({
+      judge: asked("Question: {{input}} / Answer: {{output}}"),
+      from: "trace",
+      to: "conversation",
+    });
+    const edited = { ...there, prompt: "Was {{conversation}} polite?" };
+    const back = withPromptOverLevel({ judge: edited, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe("Was {{input}} and {{output}} polite?");
+    expect(withPromptOverLevel({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
+      "Was {{conversation}} polite?",
     );
   });
 

@@ -500,7 +500,7 @@ describe("a batch window's run", () => {
     const ran = (await recorded()).toSorted((a, b) => a.periodEndMs - b.periodEndMs);
     expect(ran.map((window) => [window.periodStartMs, window.periodEndMs, window.status])).toEqual([
       [firstStart, crashed.periodEndMs, "judged"],
-      [firstStart + 12 * HOUR_MS, crashed.periodEndMs + 12 * HOUR_MS, "judged"],
+      [crashed.periodEndMs, crashed.periodEndMs + 12 * HOUR_MS, "judged"],
       [crashed.periodEndMs + 12 * HOUR_MS, WINDOW_END + 12 * HOUR_MS, "judged"],
     ]);
     expect(sent.filter((item) => item.batch?.periodEndMs === crashed.periodEndMs)).toHaveLength(3);

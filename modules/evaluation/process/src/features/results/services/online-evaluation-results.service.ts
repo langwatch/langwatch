@@ -5,6 +5,8 @@
  */
 import {
   OnlineEvaluationsEditorNotEnabledError,
+  type OnlineEvaluationLatestResults,
+  type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResults,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
@@ -12,10 +14,14 @@ import {
   type OnlineEvaluationTopics,
   type OnlineEvaluationTopicsInput,
 } from "@langwatch/evaluation-contract";
-import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  MonitorNotFoundError,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 
 import type {
   OnlineEvaluationResultBucket,
@@ -26,7 +32,9 @@ import {
   activeDays,
   bucketStartsIn,
   FAILURE_REASONS_SHOWN,
+  failureReasonTextOf,
   granularityFor,
+  judgesArrivingTraces,
   metricOf,
   pointsOver,
   RESULTS_LABELS_SHOWN,
@@ -51,11 +59,12 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
+  /** What the caller may see of cost and content, and the traces that arrived too late. */
+  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
+  lateTracesTimeoutMs?: number;
 }>;
 
 type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
@@ -63,6 +72,8 @@ type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
 /** The list waits this long in all for skip reasons, then answers with those it has. */
 const SKIP_REASONS_TIMEOUT_MS = 1_500;
 const SKIP_REASON_READS_AT_ONCE = 4;
+/** A results page waits this long for the late traces, then answers without them. */
+const LATE_TRACES_TIMEOUT_MS = 1_500;
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-results");
 
@@ -80,10 +91,12 @@ export class OnlineEvaluationResultsService {
   ): Promise<OnlineEvaluationSummaries> {
     const { projectId, timeZone: askedZone } = input;
     await this.assertEditorOn(projectId);
-    const summaries = await this.readSummaries({ projectId, askedZone });
-    return (await this.canSeeCosts({ projectId, by }))
-      ? summaries
-      : withoutCostSummaries(summaries);
+    const [summaries, protections] = await Promise.all([
+      this.readSummaries({ projectId, askedZone }),
+      this.protectionsOf({ projectId, by }),
+    ]);
+    const shown = canReadCapturedContent(protections) ? summaries : withoutSkipReasons(summaries);
+    return protections.canSeeCosts === true ? shown : withoutCostSummaries(shown);
   }
 
   private async readSummaries({
@@ -119,7 +132,6 @@ export class OnlineEvaluationResultsService {
       timeZone,
     });
     const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
-
     const evaluations = monitors.map((monitor) => {
       const monitorBuckets = byMonitor.get(monitor.id) ?? [];
       const counts = sumCounts(monitorBuckets);
@@ -150,12 +162,25 @@ export class OnlineEvaluationResultsService {
       const totals = evaluations[index]?.totals;
       return totals && totals.runs === 0 && totals.errors === 0 && totals.skipped > 0;
     });
-    const reasons = await this.topSkipReasonsOf({ projectId, window, monitors: skippedAll });
+    const judgedNothing = monitors.filter((_monitor, index) => {
+      const totals = evaluations[index]?.totals;
+      return totals && totals.runs + totals.errors === 0;
+    });
+    const [reasons, lateTraces] = await Promise.all([
+      this.topSkipReasonsOf({ projectId, window, monitors: skippedAll }),
+      this.countLateTraces({
+        projectId,
+        monitors: judgedNothing,
+        startMs: window.start,
+        endMs: nowMs,
+      }),
+    ]);
     return {
       window: { ...window, timeZone },
       evaluations: evaluations.map((summary) => ({
         ...summary,
         topSkipReason: reasons.get(summary.monitorId) ?? null,
+        ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
   }
@@ -223,16 +248,23 @@ export class OnlineEvaluationResultsService {
     return reasons.find((reason) => reason.status === "skipped")?.message ?? null;
   }
 
-  /** One monitor over the window, its chart split by version and its score spread. */
+  /**
+   * One monitor over the window, its chart split by version and its score spread. The failure
+   * reasons quote stored text, so only a caller who may read captured content gets them.
+   */
   async getResults(
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults> {
     await this.assertEditorOn(input.projectId);
-    const results = await this.readResults(input);
-    return (await this.canSeeCosts({ projectId: input.projectId, by }))
-      ? results
-      : withoutCostResults(results);
+    const [{ failureReasons, ...results }, protections] = await Promise.all([
+      this.readResults(input),
+      this.protectionsOf({ projectId: input.projectId, by }),
+    ]);
+    return {
+      ...(protections.canSeeCosts === true ? results : withoutCostResults(results)),
+      ...(failureReasons && canReadCapturedContent(protections) ? { failureReasons } : {}),
+    };
   }
 
   private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
@@ -244,7 +276,7 @@ export class OnlineEvaluationResultsService {
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
     const query = { tenantId: input.projectId, ...window };
-    const [buckets, spread, failureReasons] = await Promise.all([
+    const [buckets, spread, failureReasons, lateTraces] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
         monitorIds: [monitor.id],
@@ -271,6 +303,7 @@ export class OnlineEvaluationResultsService {
           logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
           return undefined;
         }),
+      this.countLateTraces({ projectId: input.projectId, monitors: [monitor], ...window }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
@@ -302,6 +335,96 @@ export class OnlineEvaluationResultsService {
       versions,
       scoreHistogram: scoreHistogramOf(spread),
       ...(failureReasons ? { failureReasons } : {}),
+      ...lateTracesFieldOf(lateTraces.get(monitor.id)),
+    };
+  }
+
+  /**
+   * Per evaluation that judges arriving traces, how many arrived too late since it was created.
+   * The count is optional on the wire: a failed or slow read leaves it out, not the whole page.
+   */
+  private async countLateTraces({
+    projectId,
+    monitors,
+    startMs,
+    endMs,
+  }: {
+    projectId: string;
+    monitors: readonly MonitorWithEvaluator[];
+    startMs: number;
+    endMs: number;
+  }): Promise<Map<string, number>> {
+    const asked = monitors
+      .filter((monitor) => judgesArrivingTraces(monitor))
+      .map((monitor) => ({
+        monitorId: monitor.id,
+        since: Math.max(startMs, monitor.createdAt.getTime()),
+      }))
+      .filter(({ since }) => since < endMs);
+    if (asked.length === 0) return new Map();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the late traces were not counted in time")),
+        this.deps.lateTracesTimeoutMs ?? LATE_TRACES_TIMEOUT_MS,
+      );
+    });
+    try {
+      const counts = await Promise.race([
+        this.deps.traces.countLateTraces({
+          projectId,
+          since: asked.map(({ since }) => since),
+          until: endMs,
+        }),
+        deadline,
+      ]);
+      return new Map(asked.map(({ monitorId }, index) => [monitorId, counts[index] ?? 0]));
+    } catch (error) {
+      logger.warn({ error, projectId }, "could not count the traces that arrived too late");
+      return new Map();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * One monitor's newest counted results. Details and error text quote what was judged, so only a
+   * caller who may read captured content gets them, redacted and cut as a failure reason.
+   */
+  async listLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationLatestResults> {
+    await this.assertEditorOn(input.projectId);
+    const monitor = await this.deps.monitors.getById({
+      projectId: input.projectId,
+      id: input.monitorId,
+    });
+    const stored = await this.deps.repository.findLatestResults({
+      tenantId: input.projectId,
+      monitorId: monitor.id,
+      startMs: input.start,
+      endMs: input.end,
+      limit: input.limit,
+      byConversation: countsLatestPerConversation(monitor),
+    });
+    const traceIds = [...new Set(stored.map((result) => result.traceId).filter(Boolean))];
+    const [protections, found] = await Promise.all([
+      this.protectionsOf({ projectId: input.projectId, by }),
+      traceIds.length === 0
+        ? []
+        : this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds }),
+    ]);
+    const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
+    const showsText = canReadCapturedContent(protections);
+    return {
+      results: stored.map(({ scheduledAt, text, ...result }) => ({
+        ...result,
+        traceName: headlines.get(result.traceId)?.name ?? null,
+        durationMs: headlines.get(result.traceId)?.durationMs ?? null,
+        occurredAt: scheduledAt,
+        details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
+      })),
     };
   }
 
@@ -338,18 +461,15 @@ export class OnlineEvaluationResultsService {
     return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
   }
 
-  private async canSeeCosts({
-    projectId,
-    by,
-  }: {
+  private protectionsOf({ projectId, by }: { projectId: string; by: Readonly<{ id: string }> }) {
+    return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
+  }
+
+  private async canSeeCosts(caller: {
     projectId: string;
     by: Readonly<{ id: string }>;
   }): Promise<boolean> {
-    const protections = await this.deps.traces.resolveViewerProtections({
-      projectId,
-      userId: by.id,
-    });
-    return protections.canSeeCosts === true;
+    return (await this.protectionsOf(caller)).canSeeCosts === true;
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {
@@ -361,6 +481,18 @@ export class OnlineEvaluationResultsService {
   private nowMs(): number {
     return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
   }
+}
+
+function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {
+  return lateTraces === undefined ? {} : { lateTraces };
+}
+
+/** A skip reason is stored text that can quote a trace, as a failure reason can. */
+function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluationSummaries {
+  return {
+    ...summaries,
+    evaluations: summaries.evaluations.map((summary) => ({ ...summary, topSkipReason: null })),
+  };
 }
 
 function groupBy<Key>({
