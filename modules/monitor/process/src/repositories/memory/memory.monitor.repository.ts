@@ -454,6 +454,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     const configuration = {
@@ -471,6 +472,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
     const existing = this.#rows.find(
       (row) => row.projectId === input.projectId && row.experimentId === input.experimentId,
     );
+
+    if (input.read) {
+      this.#requireAsRead({
+        id: existing?.id ?? input.experimentId,
+        projectId: input.projectId,
+        read: input.read,
+      });
+    }
 
     if (existing) {
       Object.assign(existing, configuration, { updatedAt: toDate(nowInstant()) });

@@ -17,7 +17,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import {
@@ -276,6 +276,47 @@ describe("an evaluation written with a query the old path cannot judge", () => {
     await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { query: null } });
 
     expect((await stored())?.preconditions).toEqual([]);
+  });
+
+  /** @scenario "An evaluation written with a query judges nothing on the old path" */
+  it("keeps it when its experiment is published again, over a write in between", async () => {
+    const experimentId = "experiment-1";
+    const editorRow = movedMonitor({
+      experimentId,
+      query: "SELECT TraceId FROM traces WHERE TraceName = 'checkout'",
+      preconditions: [QUERY_ONLY_PRECONDITION],
+    });
+    const repository = MemoryMonitorRepository.create({
+      seed: [{ ...editorRow, evaluator: null }],
+    });
+    const findAll = vi.spyOn(repository, "findAll");
+    findAll.mockResolvedValueOnce([{ ...editorRow, query: null, evaluator: null }]);
+    const app = createMonitorTestApp({
+      repositories: createMonitorTestRepositories(repository),
+      analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
+    });
+
+    const shown = await app.upsertForExperiment({
+      projectId: PROJECT,
+      experimentId,
+      name: "Published again",
+      checkType: "langevals/llm_boolean",
+      slug: "politeness",
+      preconditions: ORIGIN_IS_APPLICATION,
+      parameters: {},
+      mappings: {},
+      sample: 1,
+      enabled: true,
+      executionMode: "ON_MESSAGE",
+    });
+
+    expect(shown.preconditions).toEqual(ORIGIN_IS_APPLICATION);
+    const after = await repository.findById({ id: "monitor-moved", projectId: PROJECT });
+    expect(after).toMatchObject({
+      name: "Published again",
+      query: editorRow.query,
+      preconditions: [...ORIGIN_IS_APPLICATION, QUERY_ONLY_PRECONDITION],
+    });
   });
 
   /** @scenario "An evaluation written with a query judges nothing on the old path" */
