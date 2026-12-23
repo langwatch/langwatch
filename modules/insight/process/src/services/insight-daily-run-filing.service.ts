@@ -36,8 +36,6 @@ type InsightRunWrite = Readonly<{
   actionsEnabled: boolean;
 }>;
 
-type InsightRunWritten = Readonly<{ filedCount: number; renewedCount: number }>;
-
 export class InsightDailyRunFilingService {
   private constructor(private readonly members: InsightDailyRunFilingMembers) {}
 
@@ -45,29 +43,32 @@ export class InsightDailyRunFilingService {
     return new InsightDailyRunFilingService(members);
   }
 
-  /** Files or renews each finding in the answer's order, and counts what it filed and renewed. */
+  /** Files or renews each finding in the answer's order, and answers how many it renewed. */
   async write({
     run,
     findings,
     insights,
+    onFiled,
   }: {
     run: InsightRunWrite;
     findings: readonly CheckedFinding[];
     /** The board's insights a finding may repeat. */
     insights: readonly InsightEntry[];
-  }): Promise<InsightRunWritten> {
+    /** Told of each insight as it is filed, so those filed before a failure still count. */
+    onFiled: (insightId: string) => void;
+  }): Promise<number> {
     const acts = decideRunFindings({ findings, insights });
     for (const act of acts) {
       if (act.kind === "renew") await this.renew({ run, ...act });
-      else await this.file({ run, ...act });
+      else onFiled(await this.file({ run, ...act }));
     }
-    const filedCount = acts.filter((act) => act.kind === "file").length;
-    return { filedCount, renewedCount: acts.length - filedCount };
+    return acts.filter((act) => act.kind === "renew").length;
   }
 
   /**
    * Files a finding as a new insight. The owner, the project and the board come from the run
    * and never from the answer; the id and the instant are the run's, so a repeat files nothing new.
+   * Answers the id.
    */
   private async file({
     run,
@@ -77,13 +78,14 @@ export class InsightDailyRunFilingService {
     run: InsightRunWrite;
     finding: CheckedFinding;
     position: number;
-  }): Promise<void> {
+  }): Promise<string> {
     const { projectId, userId, scheduleId, runId, slot, actionsEnabled } = run;
     const { widget, renews: _renews, actions, draft, yLabel, xLabel, ...words } = finding;
+    const insightId = runInsightId({ scheduleId, runId, position });
     await this.members.commands.fileInsight({
       tenantId: projectId,
       occurredAt: slot,
-      insightId: runInsightId({ scheduleId, runId, position }),
+      insightId,
       ...words,
       // With the flag off the run stores no card, whatever the answer held.
       actions: actionsEnabled ? actions : [],
@@ -95,6 +97,7 @@ export class InsightDailyRunFilingService {
       ownerUserId: userId,
       filedByUserId: null,
     });
+    return insightId;
   }
 
   /**

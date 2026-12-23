@@ -32,7 +32,7 @@ import {
   insightDailyRunStateSchema,
 } from "../eventing/insight-daily-run.process.ts";
 import type { InsightRepository } from "../repositories/insight.repository.ts";
-import { isBoardCheckCard, withBoardCheckFiled } from "../rules/insight-board-check.rules.ts";
+import { isBoardCheckCard } from "../rules/insight-board-check.rules.ts";
 import { checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
 import { buildDailyRunBrief } from "../rules/insight-daily-run-brief.rules.ts";
 import {
@@ -40,8 +40,11 @@ import {
   dailyRunConversationTitle,
   dailyRunWindows,
   insightBoardPointerId,
+  insightIdsFiledByRun,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
+  type RunFiledCount,
+  withFiledCount,
 } from "../rules/insight-daily-run.rules.ts";
 import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightBoardCheckService } from "./insight-board-check.service.ts";
@@ -69,10 +72,10 @@ const OPEN_INSIGHTS_READ_LIMIT = 500;
 
 type RunInput = RunBoardIntent & { projectId: string; isFinalAttempt: boolean };
 
+/** How an attempt ended; what the run filed is counted as its outcome is recorded. */
 type RunEnd = Readonly<{
   outcome: InsightRunOutcome;
   reason: InsightRunReason | null;
-  filedCount: number;
   /** The insights the run found still true and renewed; they are not counted as filed. */
   renewedCount: number;
   conversationId: string | null;
@@ -86,24 +89,29 @@ type ReadyRun = Readonly<{
   windows: DailyRunWindows;
   /** Whether the project took a trace that is no insight run's; without one Langy is not asked. */
   hasNewTraces: boolean;
-  /** The cards the board check filed: counted in the run's end, however it ends. */
-  checkFiled: number;
+  /** The insights this attempt filed so far: the board check's cards, then Langy's findings. */
+  filed: Set<string>;
 }>;
 
 type StartedTurn = Readonly<{ conversationId: string; turnId: string }>;
 
 type RunOwner = "held" | "handed_on" | "unread";
 
-type SettleInput = Readonly<{ input: RunInput; end: RunEnd; startedAt: number }>;
+type SettleInput = Readonly<{
+  input: RunInput;
+  end: RunEnd;
+  /** The insights this attempt filed. */
+  filed: ReadonlySet<string>;
+  startedAt: number;
+}>;
 
-/** What a run that wrote nothing counts, whatever ended it. */
-const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
+const NOTHING_RENEWED = { renewedCount: 0 } as const;
 
 /** Nothing new to read is no skipped day: the person could have had the run. */
 const NO_NEW_TRACES = {
   outcome: "nothing",
   reason: "no_new_traces",
-  ...NOTHING_WRITTEN,
+  ...NOTHING_RENEWED,
   conversationId: null,
 } as const satisfies RunEnd;
 
@@ -125,7 +133,7 @@ function codeOf(error: unknown): string {
 }
 
 function failed(reason: InsightRunFailureReason, conversationId: string | null): RunEnd {
-  return { outcome: "failed", reason, ...NOTHING_WRITTEN, conversationId };
+  return { outcome: "failed", reason, ...NOTHING_RENEWED, conversationId };
 }
 
 type InsightDailyRunMembers = Readonly<{
@@ -179,15 +187,14 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    */
   async run(input: RunInput): Promise<void> {
     const startedAt = nowInstant().epochMilliseconds;
-    let checkFiled = 0;
-    const settle = (end: RunEnd) =>
-      this.settle({ input, end: withBoardCheckFiled({ end, checkFiled }), startedAt });
+    let filed: ReadonlySet<string> = new Set();
+    const settle = (end: RunEnd) => this.settle({ input, end, filed, startedAt });
     let conversationId: string | null = null;
     try {
       await this.settleSuperseded(input);
       const ready = await this.prepare(input);
       if ("outcome" in ready) return await settle(ready);
-      checkFiled = ready.checkFiled;
+      filed = ready.filed;
       if (!ready.hasNewTraces) return await settle({ ...NO_NEW_TRACES, board: ready.board });
       const turn = await this.start(input, ready);
       if ("outcome" in turn) return await settle({ ...turn, board: ready.board });
@@ -207,13 +214,13 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const { projectId, userId, slot } = input;
     const gate = await this.members.gate.check({ projectId, userId, board: input.board });
     if (!gate.ok) {
-      return { outcome: "skipped", reason: gate.reason, ...NOTHING_WRITTEN, conversationId: null };
+      return { outcome: "skipped", reason: gate.reason, ...NOTHING_RENEWED, conversationId: null };
     }
     // The pointer keeps the board's name as the run found it.
     const board = { ...input.board, name: gate.board.name };
     const windows = dailyRunWindows({ slot, timezone: RUN_TIMEZONE });
     const hasNewTraces = await this.hasNewTraces({ projectId, windows });
-    const checkFiled = await this.members.boardCheck.check({
+    const checkCardIds = await this.members.boardCheck.check({
       run: input,
       gate,
       window: windows.window,
@@ -221,7 +228,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       // As a run files its findings: handed on or unread, it files nothing.
       mayFile: async () => (await this.ownerOf(input)) === "held",
     });
-    return { gate, board, windows, hasNewTraces, checkFiled };
+    return { gate, board, windows, hasNewTraces, filed: new Set(checkCardIds) };
   }
 
   /**
@@ -321,7 +328,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     } catch (error) {
       const refusal = START_REFUSALS[codeOf(error)];
       if (!refusal) throw error;
-      return { ...refusal, ...NOTHING_WRITTEN, conversationId: null } satisfies RunEnd;
+      return { ...refusal, ...NOTHING_RENEWED, conversationId: null } satisfies RunEnd;
     }
   }
 
@@ -368,7 +375,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     // Asked again: the turn took minutes, and a person who lost access since files nothing.
     const still = await this.members.gate.check({ projectId, userId, board: input.board });
     if (!still.ok) {
-      return { outcome: "skipped", reason: still.reason, ...NOTHING_WRITTEN, conversationId };
+      return { outcome: "skipped", reason: still.reason, ...NOTHING_RENEWED, conversationId };
     }
     const findings = await this.members.queries.keepValid({
       projectId,
@@ -394,10 +401,37 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const source = { conversationId, messageId: settlement.messageId };
     const { window } = ready.windows;
     const run = { ...input, boardName: ready.gate.board.name, window, source, actionsEnabled };
-    const written = await this.#filing.write({ run, findings, insights });
-    // Seen again is not news: a run that only renewed found nothing new.
-    const outcome = written.filedCount > 0 ? "filed" : "nothing";
-    return { outcome, reason: null, ...written, conversationId };
+    const onFiled = (insightId: string): void => {
+      ready.filed.add(insightId);
+    };
+    const renewedCount = await this.#filing.write({ run, findings, insights, onFiled });
+    // Seen again is not news: a run that filed nothing, as its count tells, found nothing new.
+    return { outcome: "nothing", reason: null, renewedCount, conversationId };
+  }
+
+  /**
+   * Counts what the run filed on every attempt: the stored insights its ids name, and the ones
+   * this attempt filed, which may not be stored yet. A delivery the outbox refunds keeps its
+   * attempt number, so no attempt is known to be the first: unread, the count is not known.
+   */
+  private async countFiled({
+    projectId,
+    userId,
+    scheduleId,
+    runId,
+    filed,
+  }: Pick<RunInput, "projectId" | "userId" | "scheduleId" | "runId"> &
+    Pick<SettleInput, "filed">): Promise<RunFiledCount> {
+    const { insights } = this.members;
+    const limit = OPEN_INSIGHTS_READ_LIMIT;
+    try {
+      const entries = await insights.findForReader({ projectId, userId, limit });
+      const stored = insightIdsFiledByRun({ entries, run: { scheduleId, runId } });
+      return { filedCount: new Set([...stored, ...filed]).size };
+    } catch (error) {
+      logger.warn({ error, projectId, runId }, "could not count what a daily run filed");
+      return { filedCount: filed.size, isFiledCountUnknown: true };
+    }
   }
 
   /**
@@ -441,6 +475,8 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   private async settleSuperseded(input: RunInput): Promise<void> {
     const { projectId, scheduleId, userId, board, supersedes } = input;
     if (!supersedes || (await this.ownerOf(input)) === "handed_on") return;
+    const { runId } = supersedes;
+    const filed = await this.countFiled({ ...input, runId, filed: new Set() });
     await this.members.runCommands.settleRun({
       tenantId: projectId,
       occurredAt: nowInstant().epochMilliseconds,
@@ -448,7 +484,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       userId,
       board,
       ...supersedes,
-      ...failed("timeout", null),
+      ...withFiledCount({ end: failed("timeout", null), filed }),
       idLayout: "v2",
     });
     this.members.metrics.settled({ outcome: "failed", reason: "timeout" });
@@ -458,10 +494,14 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    * Records how the run ended, and turns its schedule off when that end leaves it nothing to
    * run for. A run the outbox carries out twice is counted twice; its outcome is recorded once.
    */
-  private async settle({ input, end, startedAt }: SettleInput): Promise<void> {
+  private async settle({ input, end, filed, startedAt }: SettleInput): Promise<void> {
     if ((await this.ownerOf(input)) === "handed_on") return;
     const { projectId, scheduleId, userId, runId, slot, since, skippedDaysBefore } = input;
-    const { board = input.board, ...result } = end;
+    const { board = input.board, ...ended } = end;
+    const result = withFiledCount({
+      end: ended,
+      filed: await this.countFiled({ ...input, filed }),
+    });
     const envelope = { tenantId: projectId, scheduleId, userId, board };
     const settledAt = nowInstant().epochMilliseconds;
     await this.members.runCommands.settleRun({

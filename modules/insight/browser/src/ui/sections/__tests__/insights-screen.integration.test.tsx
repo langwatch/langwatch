@@ -304,7 +304,7 @@ describe("given an insight the reader marked done", () => {
   });
 });
 
-const NOTICES = { name: "Daily runs that filed nothing" };
+const NOTICES = { name: "Daily runs that failed or never finished" };
 
 describe("given a board whose daily run timed out yesterday and filed nothing", () => {
   const DAY_MS = 24 * HOUR_MS;

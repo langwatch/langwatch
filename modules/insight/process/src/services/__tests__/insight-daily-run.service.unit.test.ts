@@ -1,19 +1,20 @@
 /**
  * @vitest-environment node
- * The run's own deadline, which the installed module reads from its config (25 minutes by
- * default): here it is a few milliseconds, over a turn that never settles. And the outcome of
- * a turn that settled with no finding, by whether its queries ran.
+ * The run's own deadline (config, 25 minutes by default), here a few milliseconds over a turn
+ * that never settles; the outcome of a turn with no finding, by whether its queries ran; and
+ * each end's filed count while the store lags, holds an earlier attempt's cards or is unreadable.
  * @see modules/insight/specs/insight-daily-run.feature
  * @see modules/insight/specs/insight-daily-run-hardening.feature
  */
 
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
-import type { InsightRunSettledEventData } from "@langwatch/insight-contract";
+import type { InsightEntry, InsightRunSettledEventData } from "@langwatch/insight-contract";
 import type { LangyApi, LangyMessagePart } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type { InsightRepository } from "../../repositories/insight.repository.ts";
+import { boardCheckInsightId, runInsightId } from "../../rules/insight-daily-run.rules.ts";
 import type { InsightBoardCheckService } from "../insight-board-check.service.ts";
 import type { InsightCommandsService } from "../insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "../insight-daily-run-commands.service.ts";
@@ -46,22 +47,15 @@ const neverSettles: Langy["awaitTurnSettlement"] = ({ signal }) =>
     signal.addEventListener("abort", () => resolve({ kind: "stopped" }), { once: true });
   });
 
-const EMPTY_CARD: LangyMessagePart = {
+const cardWith = (findings: readonly Record<string, unknown>[]): LangyMessagePart => ({
   type: "langy-card",
   blockId: "daily-insights",
   kind: "insights",
   provenance: "derived",
-  card: { kind: "insights", blockId: "daily-insights", findings: [] },
-};
+  card: { kind: "insights", blockId: "daily-insights", findings },
+});
 
-/** A turn that ran one query and answered an insights card with no findings. */
-const settlesEmptyAfter = (query: LangyMessagePart): Langy["awaitTurnSettlement"] => {
-  const queried: LangyMessagePart = {
-    type: "tool-bash",
-    toolCallId: "call-1",
-    input: { command: 'langwatch query "SELECT 1" --format json' },
-    ...query,
-  };
+const settledWith = (parts: LangyMessagePart[]): Langy["awaitTurnSettlement"] => {
   return async () => ({
     kind: "settled",
     settlement: {
@@ -69,31 +63,61 @@ const settlesEmptyAfter = (query: LangyMessagePart): Langy["awaitTurnSettlement"
       outcome: "completed",
       text: "",
       messageId: "message-1",
-      parts: [queried, EMPTY_CARD],
+      parts,
       error: null,
     },
   });
 };
 
+/** A turn that answered an insights card with these findings. */
+const answers = (...findings: Record<string, unknown>[]) => settledWith([cardWith(findings)]);
+
+/** A turn that made one shell call and answered an insights card with no findings. */
+const settlesEmptyAfter = (query: LangyMessagePart): Langy["awaitTurnSettlement"] => {
+  const queried: LangyMessagePart = {
+    type: "tool-bash",
+    toolCallId: "call-1",
+    input: { command: 'langwatch query "SELECT 1" --format json' },
+    ...query,
+  };
+  return settledWith([queried, cardWith([])]);
+};
+
+type Filed = Parameters<InsightCommandsService["fileInsight"]>[0];
+
 function harness({
   stopTurn,
   awaitTurnSettlement = neverSettles,
-}: Partial<Pick<Langy, "stopTurn" | "awaitTurnSettlement">> = {}) {
+  findForReader = async () => [],
+  checkCardIds = [],
+  hasAccess = true,
+  filingFails = () => false,
+}: Partial<Pick<Langy, "stopTurn" | "awaitTurnSettlement">> &
+  Partial<Pick<InsightRepository, "findForReader">> & {
+    /** What the board check answers this attempt filed. */
+    checkCardIds?: string[];
+    hasAccess?: boolean;
+    filingFails?: (input: Filed) => boolean;
+  } = {}) {
   const settled: InsightRunSettledEventData[] = [];
   const stopped: unknown[] = [];
-  const filed: unknown[] = [];
+  const filed: Filed[] = [];
+  const renewed: string[] = [];
   const service = InsightDailyRunService.create({
     gate: createApiFixture<Pick<InsightRunGateService, "check">>({
-      check: async () => ({
-        ok: true,
-        board: { id: BOARD.id, name: BOARD.name },
-        widgets: [{ id: "widget-cost", name: "Cost per day", queries: [] }],
-        hasReceivedTraces: true,
-        readsOwnProjectOnly: true,
-      }),
+      check: async () => {
+        if (!hasAccess) return { ok: false, reason: "no_access" };
+        return {
+          ok: true,
+          board: { id: BOARD.id, name: BOARD.name },
+          widgets: [{ id: "widget-cost", name: "Cost per day", queries: [] }],
+          hasReceivedTraces: true,
+          readsOwnProjectOnly: true,
+        };
+      },
     }),
     boardCheck: createApiFixture<Pick<InsightBoardCheckService, "check">>({
-      check: async () => 0,
+      check: async () => checkCardIds,
     }),
     langy: createApiFixture<Langy>({
       findRunConversationIds: async () => [],
@@ -106,7 +130,7 @@ function harness({
         }),
     }),
     insights: createApiFixture<Pick<InsightRepository, "findForReader">>({
-      findForReader: async () => [],
+      findForReader,
     }),
     traces: createApiFixture<Pick<AnalyticsApi, "findLastOccurredAt">>({
       findLastOccurredAt: async ({ since }) => [since],
@@ -120,7 +144,11 @@ function harness({
     }),
     insightCommands: createApiFixture<Pick<InsightCommandsService, "fileInsight" | "renewInsight">>(
       {
-        fileInsight: async (input) => void filed.push(input),
+        fileInsight: async (input) => {
+          if (filingFails(input)) throw new Error("the queue is down");
+          filed.push(input);
+        },
+        renewInsight: async ({ insightId }) => void renewed.push(insightId),
       },
     ),
     runCommands: createApiFixture<
@@ -133,7 +161,7 @@ function harness({
     }),
     turnDeadlineMs: 20,
   });
-  return { service, settled, stopped, filed };
+  return { service, settled, stopped, filed, renewed };
 }
 
 describe("given Langy's turn outlasts the run's deadline", () => {
@@ -191,15 +219,33 @@ describe("given Langy's turn outlasts the run's deadline", () => {
   });
 });
 
+const QUERY_ERROR = '{"ok": false, "error": {"code": "lwql_unparseable", "message": "no"}}';
+
 describe("given Langy's turn settled with no finding", () => {
   /** @scenario "A run whose every query failed is recorded as failed, not as nothing" */
   it.each([
     ["ended in an error", { state: "output-error", errorText: "Command exited with code 1" }],
+    ["printed an error document", { state: "output-available", output: QUERY_ERROR }],
     [
-      "printed an error document",
+      "failed in a chain of two",
       {
+        input: {
+          command:
+            'langwatch query "SELECT 1" --format json && langwatch query "SELECT 2" --format json',
+        },
+        state: "output-error",
+        errorText: `${QUERY_ERROR}\nCommand exited with code 1`,
+      },
+    ],
+    [
+      "failed each time in a loop over lines",
+      {
+        input: {
+          command:
+            'for day in 1 2; do\nlangwatch query "SELECT 1" --format json --param day=$day | head -c 4000\ndone',
+        },
         state: "output-available",
-        output: '{"ok": false, "error": {"code": "lwql_unparseable", "message": "no"}}',
+        output: `${QUERY_ERROR}\n${QUERY_ERROR}`,
       },
     ],
   ])("records the run as failed with bad_output when its query %s", async (_what, query) => {
@@ -227,5 +273,198 @@ describe("given Langy's turn settled with no finding", () => {
     await service.run(RUN);
 
     expect(settled).toEqual([expect.objectContaining({ outcome: "nothing", reason: null })]);
+  });
+});
+
+const REF = { scheduleId: RUN.scheduleId, runId: RUN.runId };
+const CHECK_KEY = "board-check:no-traffic";
+const finding = (title: string, rest: Record<string, unknown> = {}) => ({
+  title,
+  body: "Cost rose from 41 to 96 dollars.",
+  tone: "bad",
+  ...rest,
+});
+
+/** An insight on the run's board as the store reads it. */
+const stored = (overrides: Partial<InsightEntry>): InsightEntry => ({
+  id: "insight-1",
+  title: "Checkout cost doubled",
+  body: "Cost on checkout doubled.",
+  tone: "bad",
+  topic: null,
+  validDays: 7,
+  lwql: null,
+  replay: null,
+  source: null,
+  board: { id: BOARD.id, name: BOARD.name, widget: null },
+  filedVia: "run",
+  ownerUserId: RUN.userId,
+  filedByUserId: null,
+  findingKey: null,
+  actions: [],
+  draft: null,
+  filedAt: RUN.slot,
+  renewedAt: null,
+  seenAt: null,
+  archivedAt: null,
+  keptAt: null,
+  postponedUntil: null,
+  ...overrides,
+});
+/** What an earlier attempt of the run filed: a finding, and a card of its board check. */
+const FILED_BEFORE = [
+  stored({ id: runInsightId({ ...REF, position: 0 }) }),
+  stored({ id: boardCheckInsightId({ ...REF, key: CHECK_KEY }), findingKey: CHECK_KEY }),
+];
+
+describe("given filing Langy's third finding fails on the run's last attempt", () => {
+  const LAST = { ...RUN, isFinalAttempt: true };
+  const filingFails = ({ title }: Filed) => title === "Third";
+
+  /** @scenario "A run that fails part of the way counts the cards it filed" */
+  it("counts the two it filed, though the store holds neither yet", async () => {
+    const { service, settled } = harness({
+      awaitTurnSettlement: answers(finding("First"), finding("Second"), finding("Third")),
+      filingFails,
+    });
+
+    await expect(service.run(LAST)).rejects.toThrow("the queue is down");
+
+    expect(settled).toEqual([
+      expect.objectContaining({ outcome: "failed", reason: "error", filedCount: 2 }),
+    ]);
+    expect(settled[0]).not.toHaveProperty("isFiledCountUnknown");
+  });
+
+  /** @scenario "A run that fails part of the way counts the cards it filed" */
+  it("does not count one it only renewed", async () => {
+    const earlier = stored({ id: "insight-earlier", filedAt: RUN.slot - 86_400_000 });
+    const { service, settled, renewed } = harness({
+      findForReader: async () => [earlier],
+      awaitTurnSettlement: answers(
+        finding("First", { renews: earlier.id }),
+        finding("Second"),
+        finding("Third"),
+      ),
+      filingFails,
+    });
+
+    await expect(service.run(LAST)).rejects.toThrow("the queue is down");
+
+    expect(renewed).toEqual([earlier.id]);
+    expect(settled).toEqual([expect.objectContaining({ outcome: "failed", filedCount: 1 })]);
+  });
+
+  /** @scenario "A run that fails before it files anything says nothing was filed" */
+  it("counts none when filing failed at the first", async () => {
+    const { service, settled } = harness({
+      awaitTurnSettlement: answers(finding("First")),
+      filingFails: () => true,
+    });
+
+    await expect(service.run(LAST)).rejects.toThrow("the queue is down");
+
+    expect(settled).toEqual([expect.objectContaining({ outcome: "failed", filedCount: 0 })]);
+    expect(settled[0]).not.toHaveProperty("isFiledCountUnknown");
+  });
+});
+
+describe("given an earlier attempt of the run filed a finding and a card of its board check", () => {
+  const findForReader = async () => FILED_BEFORE;
+
+  /** @scenario "A retry counts the cards an earlier attempt filed" */
+  it("counts both when the retry is refused by its first checks", async () => {
+    const { service, settled } = harness({ findForReader, hasAccess: false });
+
+    await service.run(RUN);
+
+    expect(settled).toEqual([
+      expect.objectContaining({ outcome: "skipped", reason: "no_access", filedCount: 2 }),
+    ]);
+  });
+
+  /** @scenario "A retry counts the cards an earlier attempt filed" */
+  it("counts both when the retry's board check answers none and Langy finds nothing", async () => {
+    const { service, settled } = harness({
+      findForReader,
+      checkCardIds: [],
+      awaitTurnSettlement: answers(),
+    });
+
+    await service.run(RUN);
+
+    expect(settled).toEqual([
+      expect.objectContaining({ outcome: "filed", reason: null, filedCount: 2 }),
+    ]);
+  });
+
+  /** @scenario "A retry counts the cards an earlier attempt filed" */
+  it("counts each once when the retry files them again", async () => {
+    const { service, settled } = harness({
+      findForReader,
+      checkCardIds: [boardCheckInsightId({ ...REF, key: CHECK_KEY })],
+      awaitTurnSettlement: answers(finding("First"), finding("Second")),
+    });
+
+    await service.run(RUN);
+
+    expect(settled).toEqual([expect.objectContaining({ outcome: "filed", filedCount: 3 })]);
+  });
+});
+
+describe("given the store cannot be read", () => {
+  const findForReader = async () => {
+    throw new Error("the store is down");
+  };
+
+  /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+  it("marks the count of a refused run as unknown", async () => {
+    const { service, settled } = harness({ findForReader, hasAccess: false });
+
+    await service.run(RUN);
+
+    expect(settled).toEqual([
+      expect.objectContaining({ outcome: "skipped", filedCount: 0, isFiledCountUnknown: true }),
+    ]);
+  });
+
+  /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+  it("marks the count of the run it replaces as unknown", async () => {
+    const { service, settled } = harness({ findForReader, hasAccess: false });
+
+    await service.run({ ...RUN, supersedes: { runId: "run-0", slot: RUN.slot - 1 } });
+
+    expect(settled[0]).toMatchObject({
+      runId: "run-0",
+      outcome: "failed",
+      reason: "timeout",
+      isFiledCountUnknown: true,
+    });
+  });
+
+  /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+  it("counts only the cards it is sure of when filing fails on its last attempt", async () => {
+    let isStoreDown = false;
+    const { service, settled } = harness({
+      findForReader: async () => (isStoreDown ? findForReader() : []),
+      awaitTurnSettlement: answers(finding("First"), finding("Second"), finding("Third")),
+      filingFails: ({ title }) => {
+        isStoreDown = title === "Third";
+        return isStoreDown;
+      },
+    });
+
+    await expect(service.run({ ...RUN, isFinalAttempt: true })).rejects.toThrow(
+      "the queue is down",
+    );
+
+    expect(settled).toEqual([
+      expect.objectContaining({
+        outcome: "failed",
+        reason: "error",
+        filedCount: 2,
+        isFiledCountUnknown: true,
+      }),
+    ]);
   });
 });

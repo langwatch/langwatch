@@ -122,7 +122,7 @@ findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>
 
 #### `findDailyRunSettings`
 
-The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that filed nothing.
+The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that did not end well.
 
 ```typescript
 findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;

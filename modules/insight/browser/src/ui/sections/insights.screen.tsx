@@ -129,7 +129,7 @@ export default function InsightsScreen() {
             {ONLY_YOU}
           </Text>
         </VStack>
-        {/* Over the list and the empty state alike: a run that failed filed nothing to list. */}
+        {/* Over the list and the empty state alike: a run that failed may have filed some. */}
         {folder === "inbox" && <DailyRunNotices notices={notices} />}
         <InboxBody
           reading={reading}
