@@ -223,7 +223,7 @@ export class MonitorQueryService {
   /**
    * Whether the monitor runs the query engine after the write, decided as the run decides it: from
    * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too. A write
-   * naming another judge for the same evaluator is checked for that one, saved right after it.
+   * naming another judge for the same evaluator and label is checked for that one, saved after it.
    */
   private async runsQueryEngine(input: {
     projectId: string;
@@ -234,16 +234,13 @@ export class MonitorQueryService {
     if ((write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE) return true;
     const id = write.evaluatorId !== undefined ? write.evaluatorId : existing?.evaluatorId;
     if (!id) return false;
-    const namesJudge = write.checkType !== undefined && write.evaluatorId === existing?.evaluatorId;
-    if (namesJudge) return false;
+    const savedLabel = existing?.evaluatorLabel ?? null;
+    const label = write.evaluatorLabel === undefined ? savedLabel : write.evaluatorLabel;
+    const keepsEvaluator = write.evaluatorId === existing?.evaluatorId && label === savedLabel;
+    if (write.checkType !== undefined && keepsEvaluator) return false;
     const evaluator = await this.options.evaluators.findById({ id, projectId });
     if (!evaluator) return false;
-    const label =
-      write.evaluatorLabel !== undefined ? write.evaluatorLabel : existing?.evaluatorLabel;
-    const version = await this.options.evaluators.atLabelOrLatest({
-      evaluator,
-      label: label ?? null,
-    });
+    const version = await this.options.evaluators.atLabelOrLatest({ evaluator, label });
     return evaluatorRunsQueryEngine(version);
   }
 

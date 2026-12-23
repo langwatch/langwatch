@@ -6,6 +6,7 @@
 import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { matchedVariablesOf } from "../rules/evaluation-microbatch.rules.ts";
 import { judgeVariablesCheckOf } from "../rules/evaluation-missing-variables.rules.ts";
 import { buildMonitor } from "./support/evaluation-execution.fixtures.ts";
 import {
@@ -19,6 +20,7 @@ import {
 
 const QUESTION = { text: "CapturedInput AS question", alias: "question", appFunction: null };
 const INPUT = { text: "CapturedInput AS input", alias: "input", appFunction: null };
+const OUTPUT = { text: "CapturedOutput AS output", alias: "output", appFunction: null };
 
 const llmJudge = (prompt: string) => ({
   type: "evaluator",
@@ -143,7 +145,7 @@ describe("a judge that reads a variable its query does not select", () => {
   });
 
   /** @scenario "A selected variable that is empty on this trace is not an error" */
-  it.each([[{ question: "" }], [{ question: null }], [{}]])(
+  it.each([[{ question: "" }], [{ question: null }]])(
     "judges a trace whose selected variables came back as %j",
     async (variables) => {
       const { deps } = await prepare(
@@ -153,6 +155,29 @@ describe("a judge that reads a variable its query does not select", () => {
       expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
     },
   );
+
+  /** @scenario "A queued match is checked against the variables it carries" */
+  it("records an error when the query selected the variable only after the match", async () => {
+    const { deps, events } = await prepare(
+      matchedRun({
+        evaluator: llmJudge("Is {{output}} polite?"),
+        selections: [QUESTION, OUTPUT],
+        variables: { question: "refund?" },
+      }),
+    );
+
+    expect(events).toEqual(OUTPUT_MISSING);
+    expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A queued match is checked against the variables it carries" */
+  it("carries a selected variable that is absent on the trace as null", () => {
+    const plan = planOf([LABELLED_REFUND], [QUESTION, OUTPUT]);
+
+    expect(matchedVariablesOf({ row: { question: "refund?" }, plan })).toEqual({
+      variables: { question: "refund?", output: null },
+    });
+  });
 
   /** @scenario "Variables the query does not provide count when the run provides them" */
   it("judges a prompt that reads the upstream result the run carries", async () => {

@@ -739,8 +739,9 @@ async function appendVersion({
   failedTitle: string | undefined;
 }): Promise<{ ok: boolean; version: number | null }> {
   const { write, savedWrite } = writer;
-  if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
+  // Read before isJudgeChanged: once the evaluator refetches, the appended judge is the saved one.
   if (appended && isSameJudge(write, appended.write)) return { ok: true, ...appended };
+  if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
   const message = version?.message.trim();
   const newVersion = await writeVersion({ writer, saved, message, failedTitle });
   if (newVersion === "failed") return { ok: false, version: null };
@@ -753,11 +754,14 @@ async function moveLabel({
   label,
   evaluatorId,
   version,
+  isJudgeLive,
 }: {
   writer: SaveWriter;
   label: string;
   evaluatorId: string;
   version: number;
+  /** The evaluation runs the latest version until the label is moved, so the new judge runs. */
+  isJudgeLive: boolean;
 }): Promise<boolean> {
   try {
     await writer.api.assignLabel.mutateAsync({
@@ -769,11 +773,8 @@ async function moveLabel({
     return true;
   } catch (error) {
     const title = `Couldn't move ${label} to v${version}`;
-    writer.onFailed(
-      error,
-      title,
-      `${title}, so the new judge is not in use. Save again to finish.`,
-    );
+    const effect = isJudgeLive ? "" : ", so the new judge is not in use";
+    writer.onFailed(error, title, `${title}${effect}. Save again to finish.`);
     return false;
   }
 }
@@ -824,7 +825,13 @@ async function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: 
   const { label } = writer;
   if (!version?.moveLabel || !label || written.version === null) return written;
   const { evaluatorId } = saved;
-  const moved = await moveLabel({ writer, label, evaluatorId, version: written.version });
+  const moved = await moveLabel({
+    writer,
+    label,
+    evaluatorId,
+    version: written.version,
+    isJudgeLive: !appendsFirst,
+  });
   return { ok: moved, version: written.version };
 }
 

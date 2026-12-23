@@ -106,7 +106,8 @@ export function getLatestClosedBatchWindow({
 /**
  * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
  * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, the time from it that no
- * recorded window covers comes first, owed; no window reads before that start (ADR-266).
+ * recorded window covers comes first, owed; no window reads before that start (ADR-266). After a
+ * moved hour, a window goes on from the last one's end; only a `windowDays` window reads twice.
  */
 export function dueBatchWindows({
   schedule,
@@ -131,9 +132,11 @@ export function dueBatchWindows({
     nowMs,
   });
   if (lastEndMs === null && owedWindows.length > 0) return owedWindows;
-  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs }).map((window) =>
-    firstStartMs == null ? window : { ...window, startMs: Math.max(window.startMs, firstStartMs) },
-  );
+  const readUntilMs = schedule.windowDays === undefined ? lastEndMs : null;
+  const earliestMs = Math.max(firstStartMs ?? -Infinity, readUntilMs ?? -Infinity);
+  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs })
+    .filter((window) => window.endMs > earliestMs)
+    .map((window) => ({ ...window, startMs: Math.max(window.startMs, earliestMs) }));
   return [...owedWindows, ...later];
 }
 

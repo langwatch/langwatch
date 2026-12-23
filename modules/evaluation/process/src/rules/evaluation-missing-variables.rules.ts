@@ -16,8 +16,9 @@ import { TRACE_SYSTEM_INSTRUCTIONS_VARIABLE } from "./evaluation-prompt-cache.ru
 const PII_FIELDS = ["input", "output"] as const;
 
 /**
- * The names a matched run can read: the plan's, and those its variables carry, such as an
- * upstream result. None when the evaluator's own mappings build the data.
+ * The names a matched run can read. A run that carries its variables reads those alone, since the
+ * query may have changed after it was queued; a run matched as it arrives reads the plan's. None
+ * when the evaluator's own mappings build the data.
  */
 export function selectedVariablesOf({
   match,
@@ -26,9 +27,9 @@ export function selectedVariablesOf({
   match: Readonly<{ mappings: unknown; variables?: Readonly<Record<string, unknown>> | null }>;
   plan: Pick<MonitorMatchPlan, "variables"> | null | undefined;
 }): { selectedVariables?: readonly string[] } {
-  if (!match.variables && !match.mappings) return {};
-  const planned = (plan?.variables ?? []).map((variable) => variable.name);
-  return { selectedVariables: [...new Set([...planned, ...Object.keys(match.variables ?? {})])] };
+  if (match.variables) return { selectedVariables: Object.keys(match.variables) };
+  if (!match.mappings) return {};
+  return { selectedVariables: (plan?.variables ?? []).map((variable) => variable.name) };
 }
 
 /** Whether the query gives the judge every variable it reads, or the error its run records. */

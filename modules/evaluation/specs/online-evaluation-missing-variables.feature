@@ -42,6 +42,14 @@ Feature: A judge that reads a variable its query does not select is an error
     Then it is judged as before
 
   @unit
+  Scenario: A queued match is checked against the variables it carries
+    Given a trace matched and queued while the query selected question only
+    And the query was then saved selecting output too, with a prompt that reads {{output}}
+    When the queued run is judged
+    Then the run is an error naming {{output}}, since the run carries no value for it
+    And a variable the query selected that was absent on the trace is carried as empty
+
+  @unit
   Scenario: Variables the query does not provide count when the run provides them
     Given an evaluation that runs after another one, with a prompt reading {{upstream_result}} and {{upstream_details}}
     When a matched trace is judged with that result

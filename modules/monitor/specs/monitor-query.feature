@@ -87,6 +87,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
     When it is updated for the same evaluator with a judge check type and a query with no TraceId
     Then the save is accepted, since the evaluator version for that judge is written right after it
     And saving it again before that version is written is accepted too
+    And the same update moving it to another label is checked for the version that label names
 
   @unit
   Scenario: A deterministic query may output TraceId through an alias or a star

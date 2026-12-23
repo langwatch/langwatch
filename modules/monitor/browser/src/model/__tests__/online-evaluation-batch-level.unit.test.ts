@@ -277,6 +277,21 @@ describe("boundedForBatch", () => {
   });
 
   /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("does not take a selected column named like a clause for the clause", () => {
+    expect(
+      boundedForBatch({ statement: "SELECT TraceId, format, limit FROM traces", item: "trace" }),
+    ).toMatch(/^SELECT TraceId, format, limit FROM traces\nWHERE OccurredAt >= /);
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("does not read the view from a comment that starts with #", () => {
+    const statement = "# FROM conversations\nSELECT TraceId FROM traces";
+
+    expect(batchItemOf(statement)).toBe("trace");
+    expect(boundedForBatch({ statement, item: "trace" })).toContain("WHERE OccurredAt >= ");
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
   it("bounds by the view the statement reads, whatever item the level says", () => {
     expect(
       boundedForBatch({

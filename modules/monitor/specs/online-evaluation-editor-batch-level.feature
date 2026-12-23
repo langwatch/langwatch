@@ -84,6 +84,7 @@ Feature: Batch level in the online evaluation editor
     Then the window's start and end bounds are ANDed in before the member's conditions, which stay wrapped
     And GROUP BY, ORDER BY and LIMIT stay after the WHERE
     And a WHERE inside a subquery, a literal or a comment is not read as the statement's own
+    And a selected column named like a clause is not read as that clause
     And a statement that already reads both bounds is sent as written
 
   @integration

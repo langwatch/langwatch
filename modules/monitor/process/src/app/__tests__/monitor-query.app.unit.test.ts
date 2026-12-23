@@ -601,6 +601,26 @@ describe("the online evaluation query on a monitor", () => {
       await expect(app.update(judged)).resolves.toMatchObject({ query: COSTLY_NO_ID });
     });
 
+    /** @scenario "An evaluation leaving the query engine is checked for the judge it names" */
+    it("checks the version a new label names, whatever judge the write names", async () => {
+      const { app } = harness();
+      const onQuery = { ...deterministic, evaluatorId: QUERY_EVALUATOR };
+      const saved = await app.create({ ...onQuery, query: COSTLY_STAR });
+
+      await expect(
+        refusalOf(
+          app.update({
+            ...onQuery,
+            id: saved.id,
+            mappings: {},
+            checkType: "langevals/llm_boolean",
+            evaluatorLabel: "production",
+            query: COSTLY_NO_ID,
+          }),
+        ),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+    });
+
     /** @scenario "A deterministic query may output TraceId through an alias or a star" */
     it("saves a query outputting TraceId through an alias or a star", async () => {
       const { app } = harness();

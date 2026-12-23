@@ -376,7 +376,8 @@ export function batchBoundingOf({
   const body = statement.replace(/;\s*$/, "");
   const bounds = periodConditionsOf(viewItemOf(body) ?? item);
   const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
-  const searchFrom = where ?? 0;
+  // A selected column may be named like a clause, so without a WHERE the search starts at FROM.
+  const searchFrom = where ?? outerMatchesOf({ blanked, pattern: /\bFROM\b/gi })[0] ?? 0;
   const tail = outerMatchesOf({ blanked, pattern: CLAUSE_AFTER_WHERE }).find(
     (at) => at > searchFrom,
   );
@@ -417,7 +418,7 @@ export function boundedForBatch({ statement, item }: { statement: string; item: 
 
 /** Comments and literals drop; a quoted identifier keeps its name, with no brackets in it. */
 const COMMENTS_STRINGS_AND_IDENTIFIERS =
-  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`((?:[^`]|``)*)`|"((?:[^"]|"")*)"/g;
+  /--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`((?:[^`]|``)*)`|"((?:[^"]|"")*)"/g;
 
 function unquotedOf(statement: string): string {
   return statement.replace(

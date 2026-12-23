@@ -238,6 +238,17 @@ describe("given a group bounded by when its results ran", () => {
   });
 
   /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("keeps run-time bounds joined by OR as one condition", () => {
+    const either = "(evaluatorRunAt:<10 OR evaluatorRunAt:>=20)";
+    const once = toggleVerdict(`(evaluator:X AND ${either})`, "fail");
+
+    expect(once).toBe(`(evaluator:X AND evaluatorVerdict:fail AND ${either})`);
+    expect(toggleVerdict(`(evaluator:X AND NOT ${either})`, "fail")).toBe(
+      `(evaluator:X AND evaluatorVerdict:fail AND NOT ${either})`,
+    );
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
   it("keeps an excluded run-time bound when a verdict is toggled", () => {
     expect(toggleVerdict("(evaluator:X AND NOT evaluatorRunAt:<10)", "fail")).toBe(
       "(evaluator:X AND evaluatorVerdict:fail AND NOT evaluatorRunAt:<10)",

@@ -44,7 +44,7 @@ interface EvaluatorGroup {
   present: boolean;
   categorical: CategoricalSub[];
   score: ScoreSub | null;
-  /** The group's run-time bounds, kept as written so a rebuilt group keeps them. */
+  /** The group's conditions on the run time alone, kept as written, an OR or a NOT included. */
   runAt: string[];
 }
 
@@ -146,23 +146,39 @@ function readSubCondition(
     return;
   }
 
-  if (field === EVALUATOR_RUN_AT_FIELD) {
-    group.runAt.push(negated ? `NOT ${serialize(tag)}` : serialize(tag));
-    return;
-  }
-
   if (field !== EVALUATOR_SCORE_FIELD || negated) return;
 
   const score = parseScoreBound(tag);
   if (score) group.score = score;
 }
 
-/** Collect verdict/label/score sub-conditions out of a located group's AND-chain. */
-function readSubConditions(node: LiqeQuery, group: EvaluatorGroup): void {
-  walkAST(node, (tag, negated) => {
-    if (tag.type !== "Tag") return;
-    readSubCondition(tag, negated, group);
+/** The members of an AND-chain. */
+function conjunctsOf(node: LiqeQuery): LiqeQuery[] {
+  if (node.type !== "LogicalExpression" || node.operator.operator !== "AND") return [node];
+  return [...conjunctsOf(node.left), ...conjunctsOf(node.right)];
+}
+
+/** Whether every tag of a condition bounds the run time. */
+function readsRunAtOnly(node: LiqeQuery): boolean {
+  const fields: (string | null)[] = [];
+  walkAST(node, (tag) => {
+    if (tag.type === "Tag") fields.push(extractTagFieldName(tag));
   });
+  return fields.length > 0 && fields.every((field) => field === EVALUATOR_RUN_AT_FIELD);
+}
+
+/** Collect verdict/label/score/run-time sub-conditions out of a located group's AND-chain. */
+function readSubConditions(node: LiqeQuery, group: EvaluatorGroup): void {
+  const chain = node.type === "ParenthesizedExpression" ? node.expression : node;
+  for (const conjunct of conjunctsOf(chain)) {
+    if (readsRunAtOnly(conjunct)) {
+      group.runAt.push(serialize(conjunct).trim());
+      continue;
+    }
+    walkAST(conjunct, (tag, negated) => {
+      if (tag.type === "Tag") readSubCondition(tag, negated, group);
+    });
+  }
 }
 
 /**

@@ -1919,6 +1919,33 @@ describe("given a saved online evaluation", () => {
       expect(written()).toEqual(["monitors.update", "evaluators.update", "evaluators.assignLabel"]);
     });
 
+    /** @scenario "A label move that fails on a judge already running says only that" */
+    it("does not say the judge is unused, and Save again still moves the label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = { ...PRODUCTION, labels: [] };
+      store.assignLabelFailures = 1;
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.title).toBe("Couldn't move production to v3. Save again to finish.");
+
+      // The evaluator refetches with the version just written, so its judge is the saved one now.
+      const settings = {
+        ...SAVED_JUDGE.config.settings,
+        prompt: "Is {{output}} polite and short?",
+      };
+      store.saved = {
+        kind: "found",
+        monitor: savedMonitor({
+          evaluatorLabel: "production",
+          evaluator: { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } },
+        }),
+      };
+      await saveAgain();
+      await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
+      expect(wrote("evaluators.update")).toHaveLength(1);
+      expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+    });
+
     /** @scenario "An evaluation on a label moves the label last" */
     it("writes the version, updates the evaluation, then moves the label", async () => {
       store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };

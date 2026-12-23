@@ -147,7 +147,10 @@ export function matchedVariablesOf({
   plan: MonitorMatchPlan;
 }): NonNullable<ExecuteEvaluationCommandData["microbatch"]> {
   if (plan.variables.length === 0) return { variables: null };
-  const variables = draftVariablesOf({ row, plan });
+  // A value the row lacks is carried as null: a run reads its variables' names from what it carries.
+  const variables = Object.fromEntries(
+    Object.entries(draftVariablesOf({ row, plan })).map(([name, value]) => [name, value ?? null]),
+  );
   const bytes = new TextEncoder().encode(JSON.stringify(variables)).byteLength;
   return bytes > MICROBATCH_VARIABLES_MAX_BYTES
     ? { variables: null, isOversized: true }

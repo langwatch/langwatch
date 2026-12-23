@@ -137,6 +137,7 @@ Rule: An evaluator's results can be bounded by when they ran
     When the filter is "evaluator:X AND evaluatorLabel:Billing" with evaluatorRunAt bounded to the bucket
     Then only trace B matches, in memory and in the compiled SQL alike
     And toggling a verdict or clearing the score keeps the run-time bounds in the group
+    And bounds joined by OR stay one condition
 
   @integration
   Scenario: A run-time bound leaves out traces an earlier run labelled
