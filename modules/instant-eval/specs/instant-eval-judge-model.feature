@@ -174,6 +174,29 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And Instant Evals is not called
 
     @unit
+    Scenario: A decision judge reads the conversation its prompt names
+      Given a conversation-level decision judge whose prompt reads "Read {{conversation}}."
+      And the statement selects the conversation's transcript as conversation
+      When the conversation is evaluated
+      Then Instant Evals is asked about the transcript as a section named Conversation
+      And the question points at "the conversation below" instead of the raw braces
+
+    @unit
+    Scenario: A decision judge never skips a conversation that has text
+      Given a conversation-level decision judge of any result type
+      And its prompt may or may not name the conversation
+      When a conversation whose transcript has text is evaluated
+      Then Instant Evals is asked about the transcript
+      And the result is never skipped as nothing to judge
+
+    @unit
+    Scenario: A decision judge whose named variable is empty is skipped
+      Given a decision judge whose prompt reads "Read {{conversation}}."
+      And the conversation's transcript came back blank
+      When the conversation is evaluated
+      Then the result is skipped as nothing to judge
+
+    @unit
     Scenario Outline: A refused judge is an error with the reason
       Given <refusal>
       When a trace is evaluated by a judge on Instant Evals
@@ -193,17 +216,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the reported error text names the <code> code
 
       Examples:
-        | code                  |
-        | free budget exhausted |
-        | project unknown       |
+        | code            |
+        | project unknown |
+
+    @unit
+    Scenario: A free budget refusal is reported as its own cause with the way to upgrade
+      Given a judge result that is an error with the free budget exhausted code
+      When the evaluation's outcome is reported
+      Then the reported error says the free Instant Evals budget is used up and how to upgrade
+      And it is filed under evaluator_free_evals_used_up
 
     @integration
-    Scenario: A refused monitor evaluation is stored as an error naming its code
+    Scenario: A refused monitor evaluation is stored as an error naming its cause
       Given a monitor whose judge is on Instant Evals
       And an organization whose free budget is spent
       When the monitor evaluates a trace
       Then the stored evaluation is an error
-      And its error text names the free budget exhausted code
+      And its error is filed under evaluator_free_evals_used_up
 
     @unit
     Scenario: Off LangWatch cloud a judge call is not configured

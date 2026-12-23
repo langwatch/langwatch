@@ -282,6 +282,117 @@ Rule: Sessions attach to pull requests by the pull request's lifetime
     When sessions are assigned to pull requests
     Then it attaches to the same pull request as its lower case twin
 
+Rule: The Sessions list looks each branch up in the repository it was declared in
+
+  # A session's branch set spans repositories: a subagent declares a branch in
+  # another checkout, and the main thread can move between repositories. A
+  # branch name looked up in the wrong repository links an unrelated pull
+  # request that shares the name, and misses the real one.
+
+  @unit
+  Scenario: A subagent's branch in another repository is looked up in that repository
+    Given a session in one repository whose subagent declared a branch in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the subagent's branch in the subagent's repository
+    And never about that branch in the session's repository
+    And the subagent's pull request is linked to the session
+
+  @unit
+  Scenario: A branch the main thread drove before moving repositories keeps its repository
+    Given a session that drove a branch in one repository and then moved to another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about each branch in the repository it was driven in
+
+  @unit
+  Scenario: A session row that kept branch names only is looked up in the session's repository
+    Given a session row written before branches kept their repository
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about each of its branches in the session's repository
+
+  @unit
+  Scenario: An older branch keeps the session's repository when another repository declares the same name
+    Given a session whose state was cached before branches kept their repository, with branch "main"
+    When a subagent declares "main" in another repository
+    Then GitHub is asked about "main" in both repositories
+
+  @unit
+  Scenario: Pull requests with one number in two repositories are both linked
+    Given a session that drove a branch in each of two repositories
+    And each repository has a pull request numbered 7 on that branch
+    When the Sessions list reads its pull requests
+    Then both pull requests are linked to the session
+
+  # A branch name with no recorded repository (a row from before the pairs, a row
+  # an older image re-folded, a subagent's declaration naming no repository) is
+  # never given a guessed one: it keeps an unknown repository, and the Sessions
+  # list reads it as the session's repository at the time of the read.
+  @unit
+  Scenario: A branch with no recorded repository is looked up in the session's current repository
+    Given a session whose state was cached before branches kept their repository
+    When the session declares another repository without naming a branch
+    Then GitHub is asked about its earlier branches in the session's current repository
+
+  @unit
+  Scenario: Fold state cached before branches kept their repository still folds
+    Given fold state cached before branches kept their repository
+    When the session declares a new branch
+    Then the declaration folds without error
+    And the row keeps the cached branch with no repository and the new one with its repository
+
+  @unit
+  Scenario: A row an older image re-folded never stores its branches with the wrong repository
+    Given a session whose subagent declared a branch in another repository
+    And an older image re-folded the row, dropping each branch's repository
+    When the session declares a new branch
+    Then the subagent's branch is kept with no repository, never with the session's
+
+  @unit
+  Scenario: A session with no repository of its own still looks up its subagent's branch
+    Given a session that declared no repository whose subagent declared a branch in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the subagent's branch in the subagent's repository
+    And the subagent's pull request is linked to the session
+
+  @unit
+  Scenario: A branch declared with no repository is looked up in the session's, beside paired ones
+    Given a session that declared a branch before any repository
+    And later declared branches in its own repository and, through a subagent, in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the bare branch in the session's repository
+    And about each other branch in the repository it was declared in
+
+  @unit
+  Scenario: A subagent's branch in another repository has its pull requests mapped
+    Given a session in one repository
+    When a subagent declares a branch in another repository
+    Then the mapping is requested for the subagent's repository and branch
+    And the job is keyed and grouped on that repository and branch
+
+  # One fold batch hands every event the batch's final state, so a declaration's
+  # target never borrows a later record's repository.
+  @unit
+  Scenario: A branch declared in a batch is mapped where it was kept, never a later record's
+    Given a session in one repository
+    When one batch folds a declaration naming a branch but no repository
+    And then the main thread declaring another repository
+    Then the bare branch is mapped in the repository the fold kept it in
+    And a branch kept with an unknown repository is mapped in the session's repository
+    And a host left out and github.com are the same host
+
+  @unit
+  Scenario: The newest declared branch is kept when the session holds the most pairs
+    Given a session that already keeps the most branches with their repositories it holds
+    When a subagent declares another branch in another repository
+    Then the new branch is mapped in its repository
+    And the pair that makes room never sends its branch to the session's repository
+
+  @unit
+  Scenario: Connecting GitHub backfills the branches a session's subagents declared
+    Given a recent session whose subagent declared a branch in another repository
+    When the organization connects GitHub
+    Then that branch is mapped in the subagent's repository
+    And no branch with an unknown repository or an unmappable host is mapped
+
 Rule: Pull request status is read live, never maintained by the queue
 
   @unit

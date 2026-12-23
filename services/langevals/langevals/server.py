@@ -38,6 +38,7 @@ from langevals_core.engine_proxy import (
 from langevals_core.base_evaluator import (
     DEFAULT_RETRIES,
     RETRY_MAX_WAIT_SECONDS,
+    EnvMissingException,
     EvaluationResultSkipped,
     EvaluationResultError,
 )
@@ -354,6 +355,12 @@ def nest_asyncio_if_running_loop():
     nest_asyncio_apply()
 
 
+def missing_env_result(missing: EnvMissingException) -> EvaluationResultError:
+    return EvaluationResultError(
+        error_type="EnvMissingException", details=missing.message, traceback=[]
+    )
+
+
 def create_evaluator_routes(evaluator_cls):
     definitions = get_evaluator_definitions(evaluator_cls)
     module_name = definitions.module_name
@@ -416,6 +423,9 @@ def create_evaluator_routes(evaluator_cls):
                     retries=MODEL_CALL_ATTEMPTS,
                     max_seconds=EVALUATION_TIMEOUT_SECONDS,
                 )
+        except EnvMissingException as missing:
+            # A setup the user fixes, never a server fault: every entry says what to set.
+            return [missing_env_result(missing)] * len(req.data)
         except EvaluationQueueTimeout:
             raise HTTPException(
                 status_code=503,

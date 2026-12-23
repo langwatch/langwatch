@@ -158,6 +158,12 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When a different viewer opens the link
       Then access is denied because the link has been consumed
 
+    @unit
+    Scenario: Only a counted viewing is remembered
+      Given a share link with a maximum of one view that a viewer has opened
+      When the link is opened by that viewer and by a different one
+      Then only the viewer whose viewing was counted sees the trace
+
     @integration
     Scenario: One viewing session counts as a single view
       Given a share link with a maximum of one view
