@@ -6,6 +6,7 @@ export * from "./monitor.trpc.ts";
 export * from "./monitor.api.ts";
 export * from "./monitor.config.ts";
 export * from "./monitor-query.ts";
+export * from "./monitor-default-query.ts";
 export * from "./monitor-query-vocabulary.ts";
 export * from "./monitor-conversation-query.ts";
 export * from "./monitor-daily-slot.ts";

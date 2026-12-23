@@ -3,6 +3,7 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
@@ -12,7 +13,6 @@ import {
   judgeIssuesOf,
   judgeOfEvaluator,
   judgeWriteOf,
-  promptVariablesOf,
   withCategories,
   withCodeInputs,
   withFailOnToggled,

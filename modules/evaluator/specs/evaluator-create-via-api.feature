@@ -111,3 +111,25 @@ Feature: The public API creates every kind of evaluator the editor can
   Scenario: The MCP tool creates a code evaluator
     When the platform_create_evaluator tool is called with type "code" and a code config
     Then the create request carries the type and the config unchanged
+
+  @integration
+  Scenario: The REST create saves the answers that fail a judge
+    When I POST a category judge with failOn and a decision model's extra questions
+    Then the application is asked to create it with those answers and questions
+
+  @integration
+  Scenario: The REST update changes the answers that fail a judge
+    When I PUT an evaluator with failOn, or with failOn null
+    Then the application is asked to save or clear them
+    And an update that leaves them out keeps the saved ones
+
+  @integration
+  Scenario: The REST create makes a deterministic evaluator
+    When I POST an evaluator with evaluatorType "langwatch/query" and the column it reads
+    Then the application is asked to create it with those settings
+
+  @integration
+  Scenario: The REST create refuses a deterministic setting it does not know
+    When I POST an evaluator with evaluatorType "langwatch/query" and a misspelt setting
+    Then the request fails as a validation error on config.settings
+    And nothing is created

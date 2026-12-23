@@ -3,6 +3,12 @@ import { z } from "zod";
 
 import { codeEvaluatorCreateConfigSchema } from "./code-evaluator.ts";
 import {
+  decisionAsksSchema,
+  judgeFailOnSchema,
+  QUERY_EVALUATOR_TYPE,
+  queryEvaluatorSettingsSchema,
+} from "./evaluator-engine.ts";
+import {
   evaluatorLabelSchema,
   evaluatorVersionSchema,
   evaluatorVersionSelectorSchema,
@@ -110,7 +116,23 @@ export const apiResponseEvaluatorSchema: ApiResponseEvaluatorSchema =
 
 export type ApiResponseEvaluator = z.infer<typeof apiResponseEvaluatorSchema>;
 
-const validEvaluatorTypes: readonly string[] = Object.keys(AVAILABLE_EVALUATORS);
+const validEvaluatorTypes: readonly string[] = [
+  ...Object.keys(AVAILABLE_EVALUATORS),
+  QUERY_EVALUATOR_TYPE,
+];
+
+/** A deterministic evaluator (ADR-247) names the column of the query it reads, not a model. */
+function refineQuerySettings(settings: unknown, ctx: z.RefinementCtx): void {
+  const parsed = queryEvaluatorSettingsSchema.safeParse(settings ?? {});
+  if (parsed.success) return;
+  for (const issue of parsed.error.issues) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["config", "settings", ...issue.path],
+      message: `${issue.message}. ${QUERY_EVALUATOR_TYPE} takes resultType ("matched" or "score"), column and failOnMatch.`,
+    });
+  }
+}
 
 /** A built-in evaluator names its catalogue type on `config.evaluatorType`. */
 function refineBuiltInConfig(config: Record<string, unknown>, ctx: z.RefinementCtx): void {
@@ -137,7 +159,9 @@ function refineBuiltInConfig(config: Record<string, unknown>, ctx: z.RefinementC
         received: evaluatorType,
       },
     });
+    return;
   }
+  if (evaluatorType === QUERY_EVALUATOR_TYPE) refineQuerySettings(config.settings, ctx);
 }
 
 /** A code evaluator carries its program on `config`, as the editor saves it. */
@@ -148,6 +172,11 @@ function refineCodeConfig(config: Record<string, unknown>, ctx: z.RefinementCtx)
     ctx.addIssue({ code: "custom", path: ["config", ...issue.path], message: issue.message });
   }
 }
+
+const FAIL_ON_DESCRIPTION =
+  'The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set.';
+const DECISION_ASKS_DESCRIPTION =
+  "Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator.";
 
 /** Creating an evaluator: each kind the editor creates, in the shape the editor stores. */
 const createEvaluatorInputSchemaDefinition = z
@@ -161,13 +190,15 @@ const createEvaluatorInputSchemaDefinition = z
     config: z
       .record(z.string(), z.unknown())
       .describe(
-        "For a built-in evaluator: { evaluatorType, settings }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.",
+        "For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.",
       ),
     workflowId: z
       .string()
       .min(1)
       .optional()
       .describe('The workflow a "workflow" evaluator wraps. Only for type "workflow".'),
+    failOn: judgeFailOnSchema.optional().describe(FAIL_ON_DESCRIPTION),
+    decisionAsks: decisionAsksSchema.optional().describe(DECISION_ASKS_DESCRIPTION),
   })
   .superRefine((input, ctx) => {
     if (input.type === "workflow") {
@@ -200,6 +231,14 @@ export const createEvaluatorInputSchema: CreateEvaluatorInputSchema =
 const updateEvaluatorInputSchemaDefinition = z.object({
   name: z.string().min(1).max(255).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
+  failOn: judgeFailOnSchema
+    .nullable()
+    .optional()
+    .describe(`${FAIL_ON_DESCRIPTION} Left out keeps the saved ones; null clears them.`),
+  decisionAsks: decisionAsksSchema
+    .nullable()
+    .optional()
+    .describe(`${DECISION_ASKS_DESCRIPTION} Left out keeps the saved ones; null clears them.`),
   commitMessage: z
     .string()
     .max(500)

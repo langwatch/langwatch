@@ -2888,6 +2888,18 @@ from .get_api_monitors_by_id_response_200_match_plan_type_0_version import (
 )
 from .get_api_monitors_by_id_response_200_schedule_type_0 import GetApiMonitorsByIdResponse200ScheduleType0
 from .get_api_monitors_by_id_response_404 import GetApiMonitorsByIdResponse404
+from .get_api_monitors_defaults_level import GetApiMonitorsDefaultsLevel
+from .get_api_monitors_defaults_response_200 import GetApiMonitorsDefaultsResponse200
+from .get_api_monitors_defaults_response_200_end_rule_type_0 import GetApiMonitorsDefaultsResponse200EndRuleType0
+from .get_api_monitors_defaults_response_200_evaluator_type_0 import GetApiMonitorsDefaultsResponse200EvaluatorType0
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0Engine,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_kind import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind,
+)
+from .get_api_monitors_defaults_response_200_level import GetApiMonitorsDefaultsResponse200Level
+from .get_api_monitors_defaults_response_404 import GetApiMonitorsDefaultsResponse404
 from .get_api_monitors_response_200_item import GetApiMonitorsResponse200Item
 from .get_api_monitors_response_200_item_end_rule_type_0 import GetApiMonitorsResponse200ItemEndRuleType0
 from .get_api_monitors_response_200_item_execution_mode import GetApiMonitorsResponse200ItemExecutionMode
@@ -7370,6 +7382,26 @@ from .post_api_evaluations_by_evaluator_evaluate_response_504_trace import (
 )
 from .post_api_evaluators_body import PostApiEvaluatorsBody
 from .post_api_evaluators_body_config import PostApiEvaluatorsBodyConfig
+from .post_api_evaluators_body_decision_asks import PostApiEvaluatorsBodyDecisionAsks
+from .post_api_evaluators_body_decision_asks_questions_item_type_0 import (
+    PostApiEvaluatorsBodyDecisionAsksQuestionsItemType0,
+)
+from .post_api_evaluators_body_decision_asks_questions_item_type_1 import (
+    PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1,
+)
+from .post_api_evaluators_body_decision_asks_questions_item_type_1_range import (
+    PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1Range,
+)
+from .post_api_evaluators_body_decision_asks_questions_item_type_2 import (
+    PostApiEvaluatorsBodyDecisionAsksQuestionsItemType2,
+)
+from .post_api_evaluators_body_decision_asks_questions_item_type_2_options_item import (
+    PostApiEvaluatorsBodyDecisionAsksQuestionsItemType2OptionsItem,
+)
+from .post_api_evaluators_body_decision_asks_reasons import PostApiEvaluatorsBodyDecisionAsksReasons
+from .post_api_evaluators_body_decision_asks_reasons_options_item import (
+    PostApiEvaluatorsBodyDecisionAsksReasonsOptionsItem,
+)
 from .post_api_evaluators_body_type import PostApiEvaluatorsBodyType
 from .post_api_evaluators_response_200 import PostApiEvaluatorsResponse200
 from .post_api_evaluators_response_200_config_type_0 import PostApiEvaluatorsResponse200ConfigType0
@@ -8835,6 +8867,98 @@ from .post_api_monitors_body_schedule_type_0 import PostApiMonitorsBodyScheduleT
 from .post_api_monitors_by_id_toggle_body import PostApiMonitorsByIdToggleBody
 from .post_api_monitors_by_id_toggle_response_200 import PostApiMonitorsByIdToggleResponse200
 from .post_api_monitors_by_id_toggle_response_404 import PostApiMonitorsByIdToggleResponse404
+from .post_api_monitors_describe_query_body import PostApiMonitorsDescribeQueryBody
+from .post_api_monitors_describe_query_body_end_rule_type_0 import PostApiMonitorsDescribeQueryBodyEndRuleType0
+from .post_api_monitors_describe_query_body_level import PostApiMonitorsDescribeQueryBodyLevel
+from .post_api_monitors_describe_query_body_schedule_type_0 import PostApiMonitorsDescribeQueryBodyScheduleType0
+from .post_api_monitors_describe_query_response_200_type_0 import PostApiMonitorsDescribeQueryResponse200Type0
+from .post_api_monitors_describe_query_response_200_type_0_deterministic_issues_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0DeterministicIssuesItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_deterministic_issues_item_at import (
+    PostApiMonitorsDescribeQueryResponse200Type0DeterministicIssuesItemAt,
+)
+from .post_api_monitors_describe_query_response_200_type_0_deterministic_issues_item_field import (
+    PostApiMonitorsDescribeQueryResponse200Type0DeterministicIssuesItemField,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlan,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_conditions_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_conditions_item_kind import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItemKind,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_conditions_item_reads_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItemReadsItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_conditions_item_runs_on import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItemRunsOn,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_end_type_0 import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_end_type_0_conditions_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_end_type_0_conditions_item_kind import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItemKind,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_end_type_0_conditions_item_reads_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItemReadsItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_end_type_0_conditions_item_runs_on import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItemRunsOn,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_mode import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanMode,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_reads_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanReadsItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_variables_item import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanVariablesItem,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_variables_item_source_type_0 import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanVariablesItemSourceType0,
+)
+from .post_api_monitors_describe_query_response_200_type_0_match_plan_version import (
+    PostApiMonitorsDescribeQueryResponse200Type0MatchPlanVersion,
+)
+from .post_api_monitors_describe_query_response_200_type_1 import PostApiMonitorsDescribeQueryResponse200Type1
+from .post_api_monitors_describe_query_response_200_type_1_issues_item import (
+    PostApiMonitorsDescribeQueryResponse200Type1IssuesItem,
+)
+from .post_api_monitors_describe_query_response_200_type_1_issues_item_at import (
+    PostApiMonitorsDescribeQueryResponse200Type1IssuesItemAt,
+)
+from .post_api_monitors_describe_query_response_200_type_1_issues_item_field import (
+    PostApiMonitorsDescribeQueryResponse200Type1IssuesItemField,
+)
+from .post_api_monitors_estimate_body import PostApiMonitorsEstimateBody
+from .post_api_monitors_estimate_body_engine import PostApiMonitorsEstimateBodyEngine
+from .post_api_monitors_estimate_body_engine_kind import PostApiMonitorsEstimateBodyEngineKind
+from .post_api_monitors_estimate_body_level import PostApiMonitorsEstimateBodyLevel
+from .post_api_monitors_estimate_response_200_type_0 import PostApiMonitorsEstimateResponse200Type0
+from .post_api_monitors_estimate_response_200_type_0_calls import PostApiMonitorsEstimateResponse200Type0Calls
+from .post_api_monitors_estimate_response_200_type_0_matched import PostApiMonitorsEstimateResponse200Type0Matched
+from .post_api_monitors_estimate_response_200_type_0_pricing import PostApiMonitorsEstimateResponse200Type0Pricing
+from .post_api_monitors_estimate_response_200_type_0_pricing_basis import (
+    PostApiMonitorsEstimateResponse200Type0PricingBasis,
+)
+from .post_api_monitors_estimate_response_200_type_0_pricing_sized_from_type_0 import (
+    PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0,
+)
+from .post_api_monitors_estimate_response_200_type_0_traces import PostApiMonitorsEstimateResponse200Type0Traces
+from .post_api_monitors_estimate_response_200_type_0_window import PostApiMonitorsEstimateResponse200Type0Window
+from .post_api_monitors_estimate_response_200_type_1 import PostApiMonitorsEstimateResponse200Type1
+from .post_api_monitors_estimate_response_200_type_1_issues_item import (
+    PostApiMonitorsEstimateResponse200Type1IssuesItem,
+)
+from .post_api_monitors_estimate_response_200_type_1_issues_item_at import (
+    PostApiMonitorsEstimateResponse200Type1IssuesItemAt,
+)
 from .post_api_monitors_response_201 import PostApiMonitorsResponse201
 from .post_api_monitors_response_201_end_rule_type_0 import PostApiMonitorsResponse201EndRuleType0
 from .post_api_monitors_response_201_execution_mode import PostApiMonitorsResponse201ExecutionMode
@@ -10896,6 +11020,26 @@ from .put_api_agent_cache_by_name_response_500_meta import PutApiAgentCacheByNam
 from .put_api_agent_cache_by_name_response_500_trace import PutApiAgentCacheByNameResponse500Trace
 from .put_api_evaluators_by_id_body import PutApiEvaluatorsByIdBody
 from .put_api_evaluators_by_id_body_config import PutApiEvaluatorsByIdBodyConfig
+from .put_api_evaluators_by_id_body_decision_asks_type_0 import PutApiEvaluatorsByIdBodyDecisionAsksType0
+from .put_api_evaluators_by_id_body_decision_asks_type_0_questions_item_type_0 import (
+    PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType0,
+)
+from .put_api_evaluators_by_id_body_decision_asks_type_0_questions_item_type_1 import (
+    PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType1,
+)
+from .put_api_evaluators_by_id_body_decision_asks_type_0_questions_item_type_1_range import (
+    PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType1Range,
+)
+from .put_api_evaluators_by_id_body_decision_asks_type_0_questions_item_type_2 import (
+    PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType2,
+)
+from .put_api_evaluators_by_id_body_decision_asks_type_0_questions_item_type_2_options_item import (
+    PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType2OptionsItem,
+)
+from .put_api_evaluators_by_id_body_decision_asks_type_0_reasons import PutApiEvaluatorsByIdBodyDecisionAsksType0Reasons
+from .put_api_evaluators_by_id_body_decision_asks_type_0_reasons_options_item import (
+    PutApiEvaluatorsByIdBodyDecisionAsksType0ReasonsOptionsItem,
+)
 from .put_api_evaluators_by_id_response_200 import PutApiEvaluatorsByIdResponse200
 from .put_api_evaluators_by_id_response_200_config_type_0 import PutApiEvaluatorsByIdResponse200ConfigType0
 from .put_api_evaluators_by_id_response_200_created_by_type_0 import PutApiEvaluatorsByIdResponse200CreatedByType0
@@ -14055,6 +14199,14 @@ __all__ = (
     "GetApiMonitorsByIdResponse200MatchPlanType0Version",
     "GetApiMonitorsByIdResponse200ScheduleType0",
     "GetApiMonitorsByIdResponse404",
+    "GetApiMonitorsDefaultsLevel",
+    "GetApiMonitorsDefaultsResponse200",
+    "GetApiMonitorsDefaultsResponse200EndRuleType0",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0Engine",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind",
+    "GetApiMonitorsDefaultsResponse200Level",
+    "GetApiMonitorsDefaultsResponse404",
     "GetApiMonitorsResponse200Item",
     "GetApiMonitorsResponse200ItemEndRuleType0",
     "GetApiMonitorsResponse200ItemExecutionMode",
@@ -16155,6 +16307,14 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse504Trace",
     "PostApiEvaluatorsBody",
     "PostApiEvaluatorsBodyConfig",
+    "PostApiEvaluatorsBodyDecisionAsks",
+    "PostApiEvaluatorsBodyDecisionAsksQuestionsItemType0",
+    "PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1",
+    "PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1Range",
+    "PostApiEvaluatorsBodyDecisionAsksQuestionsItemType2",
+    "PostApiEvaluatorsBodyDecisionAsksQuestionsItemType2OptionsItem",
+    "PostApiEvaluatorsBodyDecisionAsksReasons",
+    "PostApiEvaluatorsBodyDecisionAsksReasonsOptionsItem",
     "PostApiEvaluatorsBodyType",
     "PostApiEvaluatorsResponse200",
     "PostApiEvaluatorsResponse200ConfigType0",
@@ -16870,6 +17030,48 @@ __all__ = (
     "PostApiMonitorsByIdToggleBody",
     "PostApiMonitorsByIdToggleResponse200",
     "PostApiMonitorsByIdToggleResponse404",
+    "PostApiMonitorsDescribeQueryBody",
+    "PostApiMonitorsDescribeQueryBodyEndRuleType0",
+    "PostApiMonitorsDescribeQueryBodyLevel",
+    "PostApiMonitorsDescribeQueryBodyScheduleType0",
+    "PostApiMonitorsDescribeQueryResponse200Type0",
+    "PostApiMonitorsDescribeQueryResponse200Type0DeterministicIssuesItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0DeterministicIssuesItemAt",
+    "PostApiMonitorsDescribeQueryResponse200Type0DeterministicIssuesItemField",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlan",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItemKind",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItemReadsItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanConditionsItemRunsOn",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItemKind",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItemReadsItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanEndType0ConditionsItemRunsOn",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanMode",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanReadsItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanVariablesItem",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanVariablesItemSourceType0",
+    "PostApiMonitorsDescribeQueryResponse200Type0MatchPlanVersion",
+    "PostApiMonitorsDescribeQueryResponse200Type1",
+    "PostApiMonitorsDescribeQueryResponse200Type1IssuesItem",
+    "PostApiMonitorsDescribeQueryResponse200Type1IssuesItemAt",
+    "PostApiMonitorsDescribeQueryResponse200Type1IssuesItemField",
+    "PostApiMonitorsEstimateBody",
+    "PostApiMonitorsEstimateBodyEngine",
+    "PostApiMonitorsEstimateBodyEngineKind",
+    "PostApiMonitorsEstimateBodyLevel",
+    "PostApiMonitorsEstimateResponse200Type0",
+    "PostApiMonitorsEstimateResponse200Type0Calls",
+    "PostApiMonitorsEstimateResponse200Type0Matched",
+    "PostApiMonitorsEstimateResponse200Type0Pricing",
+    "PostApiMonitorsEstimateResponse200Type0PricingBasis",
+    "PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0",
+    "PostApiMonitorsEstimateResponse200Type0Traces",
+    "PostApiMonitorsEstimateResponse200Type0Window",
+    "PostApiMonitorsEstimateResponse200Type1",
+    "PostApiMonitorsEstimateResponse200Type1IssuesItem",
+    "PostApiMonitorsEstimateResponse200Type1IssuesItemAt",
     "PostApiMonitorsResponse201",
     "PostApiMonitorsResponse201EndRuleType0",
     "PostApiMonitorsResponse201ExecutionMode",
@@ -17863,6 +18065,14 @@ __all__ = (
     "PutApiAgentCacheByNameResponse500Trace",
     "PutApiEvaluatorsByIdBody",
     "PutApiEvaluatorsByIdBodyConfig",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType0",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType1",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType1Range",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType2",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0QuestionsItemType2OptionsItem",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0Reasons",
+    "PutApiEvaluatorsByIdBodyDecisionAsksType0ReasonsOptionsItem",
     "PutApiEvaluatorsByIdResponse200",
     "PutApiEvaluatorsByIdResponse200ConfigType0",
     "PutApiEvaluatorsByIdResponse200CreatedByType0",

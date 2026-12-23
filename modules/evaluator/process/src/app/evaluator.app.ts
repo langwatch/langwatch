@@ -23,6 +23,7 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorCreateInput,
+  type DecisionAsks,
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
   type EvaluatorPushToCopiesResult,
@@ -562,6 +563,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const type = input.type ?? "evaluator";
@@ -575,6 +578,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         type,
         config: type === "code" ? withCodeEvaluatorOutputFields(input.config) : input.config,
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
+        ...(input.failOn !== void 0 && { failOn: input.failOn }),
+        ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
         caller: input.caller,
       });
       // Flagged only once the row exists: a refused create (workflow_not_found included, from
@@ -599,6 +604,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       name: input.name,
       type: "evaluator",
       config: input.config,
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
       caller: input.caller,
       resolved: {
         defaultModel: resolvedDefault?.model ?? null,

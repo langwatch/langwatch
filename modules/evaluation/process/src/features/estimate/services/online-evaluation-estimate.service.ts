@@ -12,6 +12,7 @@ import type {
 import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
+  OnlineEvaluationEstimateReader,
 } from "@langwatch/evaluation-contract";
 import {
   customRateAttributesOf,
@@ -72,7 +73,11 @@ type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][numbe
 type OnlineEvaluationEstimateDeps = Readonly<{
   analytics: Pick<
     AnalyticsApi,
-    "resolveRunCaller" | "executeLangWatchQLPass" | "assertLangWatchQLWithinBounds"
+    | "resolveRunCaller"
+    | "resolveApiKeyRunCaller"
+    | "resolveApiKeyProtections"
+    | "executeLangWatchQLPass"
+    | "assertLangWatchQLWithinBounds"
   >;
   monitors: Pick<MonitorApi, "describeQuery">;
   modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts">;
@@ -122,7 +127,7 @@ export class OnlineEvaluationEstimateService {
   /** The draft's daily figures, or the issues that keep it from being counted. */
   async estimate(
     input: OnlineEvaluationEstimateInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate> {
     const { projectId, level, query } = input;
     if (!(await this.deps.editorFlag.isOn(projectId))) {
@@ -135,13 +140,30 @@ export class OnlineEvaluationEstimateService {
       ...(level === "batch" ? { schedule: BATCH_DESCRIBE_SCHEDULE } : {}),
     });
     if (!described.valid) return { valid: false, issues: described.issues };
-    const caller = await this.deps.analytics.resolveRunCaller({ userId: by.id, projectId });
+    const caller = await this.#callerOf({ projectId, by });
     try {
       return await this.#estimatePlan({ input, plan: described.matchPlan, caller });
     } catch (error) {
       if (!isStatementRefusal(error)) throw error;
       return { valid: false, issues: refusalIssuesOf(error) };
     }
+  }
+
+  /** The project and what the asker may read of it: a member's grants, or the credential's. */
+  async #callerOf({
+    projectId,
+    by,
+  }: {
+    projectId: string;
+    by: OnlineEvaluationEstimateReader;
+  }): Promise<LangWatchQLRunCaller> {
+    const { analytics } = this.deps;
+    if ("id" in by) return analytics.resolveRunCaller({ userId: by.id, projectId });
+    const [project, protections] = await Promise.all([
+      analytics.resolveApiKeyRunCaller({ projectId }),
+      analytics.resolveApiKeyProtections({ projectId, credential: by.credential }),
+    ]);
+    return { project, protections };
   }
 
   async #estimatePlan({

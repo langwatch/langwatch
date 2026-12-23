@@ -25475,6 +25475,24 @@ openapi: "POST /api/v1/monitors/{id}/toggle"
 
 ---
 
+# FILE: ./api-reference/monitors/check-a-query.mdx
+
+---
+title: "Check a query"
+openapi: "POST /api/v1/monitors/describe-query"
+---
+
+---
+
+# FILE: ./api-reference/monitors/count-what-a-query-matches.mdx
+
+---
+title: "Count what a query matches"
+openapi: "POST /api/v1/monitors/estimate"
+---
+
+---
+
 # FILE: ./api-reference/monitors/create-monitors.mdx
 
 ---
@@ -25498,6 +25516,15 @@ openapi: "DELETE /api/v1/monitors/{id}"
 ---
 title: "Get a monitor by its ID"
 openapi: "GET /api/v1/monitors/{id}"
+---
+
+---
+
+# FILE: ./api-reference/monitors/get-the-default-query.mdx
+
+---
+title: "Get the default query"
+openapi: "GET /api/v1/monitors/defaults"
 ---
 
 ---
@@ -43069,6 +43096,170 @@ Guardrails add latency. For time-sensitive applications:
 
 ---
 
+# FILE: ./evaluations/online-evaluation/cli-and-mcp.mdx
+
+---
+title: "Set up online evaluations from the CLI or MCP"
+sidebarTitle: CLI and MCP
+description: Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
+---
+
+An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
+
+| Step | CLI | MCP tool |
+|------|-----|----------|
+| Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
+| Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
+| Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Add the alert | `langwatch trigger create` | `platform_create_trigger` |
+
+## Judge conversations, step by step
+
+<Steps>
+<Step title="Create the evaluator">
+The judge's prompt reads the names your query selects as `{{name}}`.
+
+```bash
+langwatch evaluator create "Request solved" \
+  --type langevals/llm_boolean \
+  --settings '{"model":"openai/gpt-5-mini","prompt":"Did the agent solve what the user asked for? Answer false when it did not.\n\n{{conversation}}"}'
+```
+</Step>
+
+<Step title="Check the query">
+```bash
+cat > conversations.sql <<'SQL'
+SELECT
+  TraceId,
+  ConversationId,
+  conversation(ConversationId) AS conversation
+FROM conversations
+WHERE Origin IN ('', 'application')
+  AND TraceCount > 3
+SQL
+
+langwatch monitor check-query --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId>
+```
+
+The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and saves nothing.
+</Step>
+
+<Step title="Create it">
+```bash
+langwatch monitor create "Request solved" --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId> \
+  --sample 0.5 --daily-cap 5
+```
+</Step>
+
+<Step title="Add the alert">
+An automation on the results fires once for each conversation that failed. In `evaluations`, `EvaluatorId` holds the id of the monitor, not of the evaluator.
+
+```bash
+langwatch trigger create "Request not solved" \
+  --monitor-id <monitorId> \
+  --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+  --action SEND_EMAIL --action-params '{"members":["you@example.com"]}'
+```
+</Step>
+</Steps>
+
+Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Levels
+
+| Level | One judged item | The query |
+|-------|-----------------|-----------|
+| `trace` | A trace, as it arrives | Selects `TraceId` from `traces` |
+| `conversation` | A conversation, once it ended | Selects `TraceId` and `ConversationId` from `conversations` |
+| `batch` | Every item of a period, on a schedule | Selects `TraceId` from `traces`, bounded by the window parameters |
+
+`thread` is the older name of `conversation`. The CLI and the MCP tools take both.
+
+**Trace**
+
+```sql
+SELECT TraceId, CapturedInput AS input, CapturedOutput AS output
+FROM traces
+WHERE Attributes['langwatch.origin'] IN ('', 'application')
+```
+
+**Conversation**
+
+```sql
+SELECT
+  TraceId,
+  ConversationId,
+  conversation(ConversationId) AS conversation
+FROM conversations
+WHERE Origin IN ('', 'application')
+  AND TraceCount > 3
+```
+
+A conversation ends when a span has the attribute `langwatch.conversation.ended`, or after 30 minutes with no new trace. Change it with `--quiet-minutes`, `--ends-when` and `--no-ended-attribute`, or `endRule` over MCP.
+
+**Batch**
+
+```sql
+SELECT TraceId, CapturedInput AS input, CapturedOutput AS output
+FROM traces
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}
+  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}
+  AND Attributes['langwatch.origin'] IN ('', 'application')
+```
+
+A batch needs a schedule: `--schedule "0 9 * * 1" --timezone Europe/Amsterdam` runs every Monday at 09:00. `--window-days` sets how far back each batch looks; without it, a batch covers one period of the schedule.
+
+## Application traffic only by default
+
+`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level. It judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges.
+
+A query you write is saved as written. Keep the origin condition from the examples to leave tests out.
+
+The default query is not used when:
+
+- the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
+- the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
+- the project cannot save a query on an online evaluation yet.
+
+A create through the [REST API](/api-reference/monitors/overview) never adds a query.
+
+## Choose the evaluator
+
+| You want to | Type | Settings |
+|-------------|------|----------|
+| Ask a yes or no question | `langevals/llm_boolean` | `model`, `prompt` |
+| Score from 0 to 1 | `langevals/llm_score` | `model`, `prompt` |
+| Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
+| Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
+
+`--fail-on` (`failOn` over MCP) sets the answers that count as a fail, for example `--fail-on rude,dismissive` on a category judge. `langwatch evaluator types` lists the rest.
+
+## Change an online evaluation
+
+An update changes only what you send:
+
+```bash
+langwatch monitor update <monitorId> --query-file conversations.sql
+langwatch monitor update <monitorId> --daily-cap none
+langwatch monitor update <monitorId> --enabled false
+```
+
+## When a query is refused
+
+The error names the field, the reason and the place in the query. The common ones:
+
+- **A conversation query without `ConversationId`**: select it next to `TraceId`.
+- **A batch without a window**: add both `dashboard_context_period_*` conditions.
+- **A name the evaluator reads is missing**: select an expression `AS` that name.
+- **`LIMIT`**: remove it, and use the sampling rate instead.
+
+See the [LangWatchQL reference](/features/langwatchql/overview) for the tables and functions a query can use.
+
+---
+
 # FILE: ./evaluations/online-evaluation/overview.mdx
 
 ---
@@ -43120,6 +43311,8 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 1. Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New Online Evaluation**.
 2. Pick an evaluator category and an evaluator, name it and map its inputs to the trace.
 3. Pick **Trace Level** or **Thread Level**, add preconditions and a sampling rate if you need them, and click **Create Online Evaluation**.
+
+To create one from the terminal or from a coding agent, with a query that chooses what to judge, see [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
@@ -43215,6 +43408,8 @@ description: Create an online evaluation that scores every incoming trace or thr
 A monitor is an evaluator attached to your production traffic. Traces that match its preconditions and sampling rate are scored asynchronously, so the score never delays the response to your user. A Trace Level monitor scores each trace as it arrives; a Thread Level monitor waits for the thread to go idle first.
 
 This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or jailbreak detection.
+
+To do it from the terminal or from a coding agent, see [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ## Prerequisites
 
@@ -49018,7 +49213,7 @@ langwatch <resource> delete <id>
 Available resources include:
 
 - **`evaluator`**, create and version evaluators (answer correctness, faithfulness, custom LLM judges)
-- **`monitor`**, online evaluations that score production traces automatically
+- **`monitor`**, online evaluations that judge production traces, conversations or scheduled batches (see [Online evaluations](#online-evaluations))
 - **`dataset`**, evaluation datasets (upload CSV, download, manage columns)
 - **`agent`**, agent definitions used by scenarios and monitors (see [Manage agents](#manage-agents))
 - **`dashboard`** and **`graph`**, custom analytics dashboards
@@ -49029,6 +49224,16 @@ Available resources include:
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Online evaluations
+
+```bash
+langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor update <id> --daily-cap 5
+```
+
+`check-query` says whether the query can be saved and about how much it matched, and saves nothing. Without `--query`, `create` judges application traffic only and leaves simulations and tests out. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -53435,9 +53640,10 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
 | `platform_list_monitors` | List the online evaluations |
-| `platform_get_monitor` | Get an online evaluation with its evaluator, preconditions and sampling |
-| `platform_create_monitor` | Create an online evaluation |
-| `platform_update_monitor` | Update, enable or disable an online evaluation |
+| `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
+| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, on application traffic only unless you send a query. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
+| `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
 | `platform_experiment_list` | List the experiments in the project |
 | `platform_run_experiment` | Start an experiment run, optionally with a `concurrency` from 1 to 24: the cells that run at once, for that run only |
@@ -71705,7 +71911,7 @@ Langy sets these up with the `langwatch` CLI, so the alert or automation lives i
   ```
 
   The threshold is in milliseconds, and `timePeriod` is the window in minutes. The Slack connection is one listed under **Settings → Integrations → Slack**; a webhook connection needs no `--slack-channel`.
-- A **per-trace automation**, such as flagging every trace where an evaluation fails, is `langwatch trigger create --filters`, keyed by the id of the monitor that runs the evaluation. If no monitor runs it yet, Langy adds one with `langwatch monitor create`.
+- A **per-trace automation**, such as flagging every trace where an evaluation fails, is `langwatch trigger create --filters`, keyed by the id of the monitor that runs the evaluation. If no monitor runs it yet, Langy checks a query with `langwatch monitor check-query` and adds one with `langwatch monitor create`.
 
 The [Triggers API](/api-reference/triggers/overview) has every option.
 
@@ -89621,7 +89827,7 @@ Read the relevant documentation before changing configuration or code:
 
 ```bash
 langwatch docs evaluations/online-evaluation/overview
-langwatch docs evaluations/online-evaluation/setup-monitors
+langwatch docs evaluations/online-evaluation/cli-and-mcp
 langwatch docs evaluations/guardrails/overview
 langwatch docs evaluations/evaluators/list
 ```
@@ -89635,7 +89841,7 @@ langwatch monitor list --format json
 langwatch evaluator list --format json
 ```
 
-Read recent traces only when they are needed to determine mappings, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
+Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
 ## Create an Online Evaluation
 
@@ -89645,18 +89851,47 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
-Then create the monitor with a descriptive name, a valid evaluator type or saved evaluator, and the correct level:
+An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
-- Use `trace` for per-interaction quality.
-- Use `thread` for multi-message outcomes and configure an appropriate idle timeout in the platform when needed.
-- Start with a conservative sample rate for expensive evaluators on high-volume traffic.
-- Use `ON_MESSAGE` for asynchronous online evaluation.
+1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
 
-Take the evaluator type from the catalog, never from memory:
+2. **Evaluator.** Reuse a saved one, or create it. The judge's prompt reads the names the query selects as `{{name}}`: `{{input}}` and `{{output}}` at trace level, `{{conversation}}` at conversation level. Take the type from the catalog, never from memory:
 
-```bash
-langwatch evaluator types --format json
-```
+   ```bash
+   langwatch evaluator types --format json
+   langwatch evaluator create "Request solved" --type langevals/llm_boolean \
+     --settings '{"model":"openai/gpt-5-mini","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
+   ```
+
+3. **Query.** Without `--query` the default one is saved: application traffic only, with simulations and tests left out. Write one when the user wants a narrower set, and keep the origin condition:
+
+   ```sql
+   SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
+   FROM conversations
+   WHERE Origin IN ('', 'application') AND TraceCount > 3
+   ```
+
+   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+
+   ```bash
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+   Tell the user what `scope` in the answer says it judges.
+
+5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+
+   ```bash
+   langwatch trigger create "Request not solved" --monitor-id <monitorId> \
+     --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+     --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
+   ```
 
 If a create still fails with a `validation_error` whose reason names the field and an `expected` list, correct that exact field from the list and retry once. That failure is yours to fix. Do not ask the user to pick a type slug.
 
@@ -89669,7 +89904,7 @@ langwatch monitor list --format json
 langwatch monitor get <idOrSlugOrName> --format json
 ```
 
-The task is complete only when the created monitor appears with the intended evaluator, execution mode, level, sample rate, and enabled state.
+The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
 ## Add a Guardrail
 
@@ -89716,6 +89951,7 @@ For a guardrail:
 - Do not create a batch experiment from this skill.
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
+- Do not save a query you have not checked with `langwatch monitor check-query`.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 ````
@@ -93409,7 +93645,7 @@ Read the relevant documentation before changing configuration or code:
 
 ```bash
 langwatch docs evaluations/online-evaluation/overview
-langwatch docs evaluations/online-evaluation/setup-monitors
+langwatch docs evaluations/online-evaluation/cli-and-mcp
 langwatch docs evaluations/guardrails/overview
 langwatch docs evaluations/evaluators/list
 ```
@@ -93423,7 +93659,7 @@ langwatch monitor list --format json
 langwatch evaluator list --format json
 ```
 
-Read recent traces only when they are needed to determine mappings, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
+Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
 ## Create an Online Evaluation
 
@@ -93433,18 +93669,47 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
-Then create the monitor with a descriptive name, a valid evaluator type or saved evaluator, and the correct level:
+An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
-- Use `trace` for per-interaction quality.
-- Use `thread` for multi-message outcomes and configure an appropriate idle timeout in the platform when needed.
-- Start with a conservative sample rate for expensive evaluators on high-volume traffic.
-- Use `ON_MESSAGE` for asynchronous online evaluation.
+1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
 
-Take the evaluator type from the catalog, never from memory:
+2. **Evaluator.** Reuse a saved one, or create it. The judge's prompt reads the names the query selects as `{{name}}`: `{{input}}` and `{{output}}` at trace level, `{{conversation}}` at conversation level. Take the type from the catalog, never from memory:
 
-```bash
-langwatch evaluator types --format json
-```
+   ```bash
+   langwatch evaluator types --format json
+   langwatch evaluator create "Request solved" --type langevals/llm_boolean \
+     --settings '{"model":"openai/gpt-5-mini","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
+   ```
+
+3. **Query.** Without `--query` the default one is saved: application traffic only, with simulations and tests left out. Write one when the user wants a narrower set, and keep the origin condition:
+
+   ```sql
+   SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
+   FROM conversations
+   WHERE Origin IN ('', 'application') AND TraceCount > 3
+   ```
+
+   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+
+   ```bash
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+   Tell the user what `scope` in the answer says it judges.
+
+5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+
+   ```bash
+   langwatch trigger create "Request not solved" --monitor-id <monitorId> \
+     --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+     --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
+   ```
 
 If a create still fails with a `validation_error` whose reason names the field and an `expected` list, correct that exact field from the list and retry once. That failure is yours to fix. Do not ask the user to pick a type slug.
 
@@ -93457,7 +93722,7 @@ langwatch monitor list --format json
 langwatch monitor get <idOrSlugOrName> --format json
 ```
 
-The task is complete only when the created monitor appears with the intended evaluator, execution mode, level, sample rate, and enabled state.
+The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
 ## Add a Guardrail
 
@@ -93504,6 +93769,7 @@ For a guardrail:
 - Do not create a batch experiment from this skill.
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
+- Do not save a query you have not checked with `langwatch monitor check-query`.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 
@@ -94756,6 +95022,7 @@ When a hypothesis needs more production data, or a fixed issue must stay fixed, 
 
 ```bash
 langwatch evaluator list --format json        # What exists already
+langwatch monitor check-query ...             # Check which traffic a query matches
 langwatch monitor create ...                  # Watch the signal on live traffic
 ```
 

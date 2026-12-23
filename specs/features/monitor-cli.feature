@@ -41,9 +41,92 @@ Feature: Online Evaluation Monitor CLI Commands
     Then I see an error that no monitor has that id
     And the error says to find its id with "langwatch monitor get <name>"
 
-  Scenario: Create a monitor with default settings
-    When I run "langwatch monitor create 'Toxicity Check' --check-type ragas/toxicity"
-    Then a new monitor is created with ON_MESSAGE mode and 100% sampling
+  @unit
+  Scenario: Create without a query judges application traffic only
+    Given my project can save a query on an online evaluation
+    And the evaluator reads nothing the default query does not select
+    When I run "langwatch monitor create 'Helpful' --evaluator-id evaluator_1"
+    Then it is created at trace level with the default query, running on every match
+    And its check type is read from the evaluator
+    And the answer says it judges application traffic only
+
+  @unit
+  Scenario: Create without a query keeps working where the default cannot be used
+    Given my project cannot save a query, or runs an older LangWatch, or the evaluator reads a name the default query does not select
+    When I create a monitor at level trace or thread without a query
+    Then it is created without a query, as before
+    And the answer says it judges every trace, simulations and tests included, and why
+
+  @unit
+  Scenario: Create at conversation level with a query
+    When I run "langwatch monitor create" with --level conversation, --query and --daily-cap
+    Then it is created with that query, the cap and the default end rule
+    And --quiet-minutes, --ends-when and --no-ended-attribute change the end rule
+
+  @unit
+  Scenario: Create a batch on a schedule
+    When I run "langwatch monitor create" with --level batch, --schedule, --timezone and --window-days
+    Then it is created with that schedule and the default batch query
+
+  @unit
+  Scenario: Create a batch without a schedule is refused
+    When I run "langwatch monitor create" with --level batch and no --schedule
+    Then nothing is created
+    And the error names --schedule and shows one
+
+  @unit
+  Scenario: Create a conversation evaluation the default query does not fit is refused
+    Given the evaluator reads a name the default conversation query does not select
+    When I run "langwatch monitor create" with --level conversation and no query
+    Then nothing is created
+    And the error names what is missing and says to pass --query
+
+  @unit
+  Scenario: A malformed query flag fails before any network call
+    When I pass an unknown level, --query with --query-file, a file that does not exist, a cap that is not an amount or --window-days without --schedule
+    Then the command fails with validation_error naming the flag
+    And no request is sent
+
+  @unit
+  Scenario: A failing server does not silently create without the default query
+    Given reading the default query fails with a server error
+    When I create a monitor without a query
+    Then nothing is created
+
+  @unit
+  Scenario: Check a query before saving it
+    When I run "langwatch monitor check-query" with a query and an evaluator
+    Then I see the names it gives the evaluator and about how many traces a day it matched
+    And I see the names the evaluator reads that the query does not select
+    And the answer holds counts and issues only, no trace content
+    And nothing is created
+
+  @unit
+  Scenario: Check the default query
+    When I run "langwatch monitor check-query --level conversation" without a query
+    Then the default query of that level is printed and checked
+
+  @unit
+  Scenario: Check a query with a mistake
+    When I check a query that does not parse
+    Then the command fails with validation_error
+    And the error says what is wrong and at which line and column
+
+  @unit
+  Scenario: Update the query of a monitor
+    When I run "langwatch monitor update" with --query, --level and --daily-cap none
+    Then only those fields change
+
+  @unit
+  Scenario: Update one part of a schedule or an end rule
+    Given a monitor with a saved schedule or end rule
+    When I run "langwatch monitor update" with only --timezone or only --quiet-minutes
+    Then the rest of the saved schedule or end rule is kept
+
+  @unit
+  Scenario: Update a monitor to run another evaluator
+    When I run "langwatch monitor update" with --evaluator-id
+    Then the check type of that evaluator is saved with it
 
   Scenario: Create a guardrail monitor
     When I run "langwatch monitor create 'Content Filter' --check-type ragas/toxicity --execution-mode AS_GUARDRAIL --sample 0.5"

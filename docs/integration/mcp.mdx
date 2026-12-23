@@ -439,9 +439,10 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
 | `platform_list_monitors` | List the online evaluations |
-| `platform_get_monitor` | Get an online evaluation with its evaluator, preconditions and sampling |
-| `platform_create_monitor` | Create an online evaluation |
-| `platform_update_monitor` | Update, enable or disable an online evaluation |
+| `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
+| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, on application traffic only unless you send a query. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
+| `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
 | `platform_experiment_list` | List the experiments in the project |
 | `platform_run_experiment` | Start an experiment run, optionally with a `concurrency` from 1 to 24: the cells that run at once, for that run only |

@@ -50,6 +50,7 @@ export async function createEvaluator(data: {
   type?: "evaluator" | "code" | "workflow";
   config: Record<string, unknown>;
   workflowId?: string;
+  failOn?: string[];
 }): Promise<EvaluatorSummary> {
   return makeRequest("POST", "/api/v1/evaluators", data) as Promise<EvaluatorSummary>;
 }
@@ -59,6 +60,7 @@ export async function updateEvaluator(params: {
   id: string;
   name?: string;
   config?: Record<string, unknown>;
+  failOn?: string[] | null;
 }): Promise<EvaluatorSummary> {
   const { id, ...data } = params;
   return makeRequest(

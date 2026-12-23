@@ -106,6 +106,8 @@ async function createEvaluator(params: {
     type: params.input.type,
     config: params.input.config,
     ...(params.input.workflowId !== void 0 && { workflowId: params.input.workflowId }),
+    ...(params.input.failOn !== void 0 && { failOn: params.input.failOn }),
+    ...(params.input.decisionAsks !== void 0 && { decisionAsks: params.input.decisionAsks }),
     caller: params.caller,
   });
   const enriched = await app.findByIdOrSlugWithFields({ idOrSlug: created.id, projectId });
@@ -155,6 +157,8 @@ async function updateEvaluator(params: {
     projectId,
     data,
     commitMessage: input.commitMessage,
+    ...(input.failOn !== void 0 && { failOn: input.failOn }),
+    ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
     caller: params.caller,
   });
   const enriched = await app.findByIdOrSlugWithFields({ idOrSlug: updated.id, projectId });
