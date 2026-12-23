@@ -253,7 +253,13 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: A DateTime64 column is a member of bound epoch milliseconds
     Given a read testing a DateTime64 column against a list of epoch milliseconds
     When it is built
-    Then the column is compared as epoch milliseconds against one bound array
+    Then the bound array of epoch milliseconds is converted to dates and the column is compared as it is
+
+  @integration
+  Scenario: A date's membership and equality agree below the millisecond
+    Given a DateTime64(9) row 500 nanoseconds past a millisecond and rows exactly on it
+    When one read tests membership in that millisecond and another tests equality with it
+    Then both return only the rows exactly on it
 
   @unit
   Scenario: A selected date is typed as the text ClickHouse returns

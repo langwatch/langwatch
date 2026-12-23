@@ -169,12 +169,12 @@ describe("given the expression layer of the typed builder", () => {
   });
 
   describe("when a date tests membership in epoch milliseconds", () => {
-    it("widens a DateTime to DateTime64(3) before reading its milliseconds", () => {
+    it("converts the bound milliseconds and leaves a DateTime column as it is", () => {
       const built = read()
         .where(({ oneOf }) => oneOf(probes.At, [1000]))
         .build();
       expect(built.sql).toBe(
-        `${HEAD} AND toUnixTimestamp64Milli(toDateTime64(At, 3)) IN ({v0:Array(Int64)})`,
+        `${HEAD} AND At IN arrayMap(v -> fromUnixTimestamp64Milli(v), {v0:Array(Int64)})`,
       );
     });
 
@@ -183,7 +183,7 @@ describe("given the expression layer of the typed builder", () => {
         .where(({ oneOf }) => oneOf(fn.toStartOfDay(probes.At64), [0]))
         .build();
       expect(built.sql).toBe(
-        `${HEAD} AND toUnixTimestamp64Milli(toDateTime64(toStartOfDay(At64), 3)) IN ({v0:Array(Int64)})`,
+        `${HEAD} AND toStartOfDay(At64) IN arrayMap(v -> fromUnixTimestamp64Milli(v), {v0:Array(Int64)})`,
       );
     });
   });

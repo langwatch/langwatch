@@ -52,15 +52,24 @@ const probes = defineClickHouseTable({
     Cost: column.nullable(column.float64()),
     At: column.dateTime(),
     At64: column.dateTime64({ precision: 3 }),
+    At9: column.dateTime64({ precision: 9 }),
   },
 });
 
-/** r1 has no parent, r2 an empty one, r3 a real one; no row has a cost. */
+/**
+ * r1 has no parent, r2 an empty one, r3 a real one; no row has a cost; r1's At9 is 500 ns
+ * past noon.
+ */
 const ROWS = [
   { Id: "r1", A: 1, B: 2, Flag: true, Parent: null, At: second(NOON), At64: at(NOON + 5) },
   { Id: "r2", A: 1, B: 0, Flag: false, Parent: "", At: second(NOON + 1000), At64: at(NOON) },
   { Id: "r3", A: 0, B: 0, Flag: true, Parent: "p", At: second(NOON + 2000), At64: at(NOON) },
-].map((row) => ({ TenantId: A, Cost: null, ...row }));
+].map((row) => ({
+  TenantId: A,
+  Cost: null,
+  At9: row.Id === "r1" ? `${at(NOON)}000500` : `${at(NOON)}000000`,
+  ...row,
+}));
 
 let container: StartedClickHouseContainer | undefined;
 let admin: ClickHouseClient;
@@ -110,7 +119,7 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
       `CREATE DATABASE IF NOT EXISTS ${DATABASE}`,
       `CREATE TABLE ${DATABASE}.probe_rows (TenantId String, Id String, A UInt8, B UInt8,
          Flag Bool, Parent Nullable(String), Cost Nullable(Float64), At DateTime('UTC'),
-         At64 DateTime64(3, 'UTC')) ENGINE = MergeTree ORDER BY (TenantId, Id)`,
+         At64 DateTime64(3, 'UTC'), At9 DateTime64(9, 'UTC')) ENGINE = MergeTree ORDER BY (TenantId, Id)`,
       `CREATE USER ${READER} IDENTIFIED WITH plaintext_password BY '${READER_PASSWORD}'`,
       `CREATE SETTINGS PROFILE ${READER}_profile SETTINGS ${TENANT_IDS_SETTING} = '' TO ${READER}`,
       `GRANT SELECT ON ${DATABASE}.* TO ${READER}`,
@@ -187,6 +196,18 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
         .where(({ oneOf }) => oneOf(fn.toStartOfDay(probes.At64), [DAY]))
         .build();
       expect(await idsOf(built)).toEqual(["r1", "r2", "r3"]);
+    });
+
+    /** @scenario "A date's membership and equality agree below the millisecond" */
+    it("agrees with eq on a DateTime64(9) value past the millisecond", async () => {
+      const listed = read()
+        .where(({ oneOf }) => oneOf(probes.At9, [NOON]))
+        .build();
+      const equal = read()
+        .where(({ eq }) => eq(probes.At9, NOON))
+        .build();
+      expect(await idsOf(listed)).toEqual(["r2", "r3"]);
+      expect(await idsOf(equal)).toEqual(["r2", "r3"]);
     });
 
     it("still matches a DateTime64 column to the millisecond", async () => {

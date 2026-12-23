@@ -208,7 +208,7 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
     });
 
     /** @scenario "A DateTime64 column is a member of bound epoch milliseconds" */
-    it("compares a DateTime64 as epoch milliseconds against an array of them", () => {
+    it("compares a DateTime64 with an array of epoch milliseconds, converted", () => {
       const built = clickhouseRead({ scope: single })
         .from(summaries)
         .select({ TraceId: summaries.TraceId })
@@ -216,7 +216,7 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
         .build();
       expect(built.sql).toBe(
         "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String}" +
-          " AND toUnixTimestamp64Milli(toDateTime64(OccurredAt, 3)) IN ({v0:Array(Int64)})",
+          " AND OccurredAt IN arrayMap(v -> fromUnixTimestamp64Milli(v), {v0:Array(Int64)})",
       );
       expect(built.params).toEqual({ tenantId: "proj_a", v0: [1000, 2000] });
     });

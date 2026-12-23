@@ -486,13 +486,9 @@ const logic =
   (...terms: Condition<string>[]): Condition =>
     expression<boolean>({ kind: "logic", operator, terms: terms.map((term) => term.node) });
 
-const MILLIS_OF: Readonly<Record<Conversion, string>> = {
-  fromUnixTimestamp64Milli: "toUnixTimestamp64Milli",
-};
-
 /**
- * Bound values compare in the parameter's own type; a date compares as epoch millis, widened to
- * DateTime64(3) first, as toUnixTimestamp64Milli refuses a DateTime or a Date.
+ * Bound values compare in the parameter's own type; dates convert the bound millis, not the column,
+ * so `oneOf` agrees with `eq` on a sub-millisecond DateTime64(9) and works on a DateTime.
  */
 function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   if (isExpression(set)) {
@@ -508,25 +504,19 @@ function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
     return expression<boolean>({ kind: "in", left: left.node, set: { kind: "cte", name } });
   }
   if (left.binding === undefined) throw unsupported(left.node);
-  const { conversion } = left.binding;
-  const widened: ExpressionNode = {
-    kind: "call",
-    name: "toDateTime64",
-    parameters: [],
-    args: [left.node, { kind: "literal", value: 3 }],
-  };
-  const subject: ExpressionNode =
-    conversion === undefined
-      ? left.node
-      : { kind: "call", name: MILLIS_OF[conversion], parameters: [], args: [widened] };
-  const binding = { paramType: `Array(${left.binding.paramType})` };
+  const { conversion, paramType } = left.binding;
   const values: unknown[] = [...set];
   values.forEach(refuseNull);
-  return expression<boolean>({
-    kind: "in",
-    left: subject,
-    set: { kind: "value", value: values, binding },
-  });
+  const bound: ValueNode = {
+    kind: "value",
+    value: values,
+    binding: { paramType: `Array(${paramType})` },
+  };
+  if (conversion === undefined)
+    return expression<boolean>({ kind: "in", left: left.node, set: bound });
+  const render = (context: RenderContext) =>
+    `arrayMap(v -> ${conversion}(v), ${slotOf({ node: bound, context })})`;
+  return expression<boolean>({ kind: "in", left: left.node, set: { kind: "scalar", render } });
 }
 
 function range(
