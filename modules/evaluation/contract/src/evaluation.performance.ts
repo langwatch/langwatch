@@ -146,7 +146,7 @@ const onlineEvaluationSummarySchema = z.object({
   promptCacheShare: z.number().min(0).max(1).nullable(),
   /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
   cappedUntil: z.number().int().nullable(),
-  /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
+  /** When it last judged a trace of the window, epoch ms; null if never. Older servers omit it. */
   lastRunAt: z.number().int().nullable().optional(),
   /**
    * While it judged nothing: the project's traces that arrived too late to be judged. Left out

@@ -203,13 +203,20 @@ describe("OnlineEvaluationResultsService", () => {
         monitors: [monitor({ id: "judge" }), monitor({ id: "idle" })],
         runs: [
           run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday - DAY_MS }),
+          // Judged an hour ago by a backfill, on a trace of three days ago.
+          run({
+            evaluatorId: "judge",
+            passed: true,
+            scheduledAt: NOW_MS - 3 * DAY_MS,
+            updatedAt: NOW_MS - HOUR_MS,
+          }),
           run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday }),
         ],
       });
 
       const { evaluations } = await service.listSummaries({ projectId: PROJECT });
 
-      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
+      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([NOW_MS - HOUR_MS, null]);
     });
 
     /** @scenario "The list reads why an evaluation skipped everything only when it judged nothing" */

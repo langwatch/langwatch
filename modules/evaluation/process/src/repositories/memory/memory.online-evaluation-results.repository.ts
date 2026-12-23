@@ -346,5 +346,6 @@ function runCountsOf(run: EvaluationRunData, scheduledAt: number): RunCounts {
     judgeCacheReadTokens: run.judgeCacheReadTokens ?? 0,
     firstRunAt: scheduledAt,
     lastRunAt: scheduledAt,
+    lastJudgedAt: run.updatedAt,
   };
 }

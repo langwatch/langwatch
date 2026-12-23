@@ -34,6 +34,8 @@ export type OnlineEvaluationResultBucket = {
   judgeCacheReadTokens: number;
   firstRunAt: number;
   lastRunAt: number;
+  /** When the newest result was written; the other two times are of the runs' traces. */
+  lastJudgedAt: number;
 };
 
 export type OnlineEvaluationResultBucketQuery = {

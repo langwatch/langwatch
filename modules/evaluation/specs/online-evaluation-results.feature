@@ -50,10 +50,11 @@ Feature: Online evaluation results in the list and the Results tab
 
     @unit
     Scenario: The list says when each evaluation last ran
-      Given an evaluation whose newest run this week was yesterday
+      Given an evaluation that judged yesterday's trace yesterday
+      And it judged a trace of three days ago an hour ago, in a backfill
       And an evaluation without a run this week
       When the viewer opens the online evaluations list
-      Then the first's last run is yesterday's run and the second has none
+      Then the first last ran an hour ago and the second has no last run
 
     @unit
     Scenario: The list reads why an evaluation skipped everything only when it judged nothing

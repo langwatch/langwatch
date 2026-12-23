@@ -151,7 +151,7 @@ export class OnlineEvaluationResultsService {
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
         cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
-        lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
+        lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
       };
     });
     const skippedAll = monitors.filter((_monitor, index) => {

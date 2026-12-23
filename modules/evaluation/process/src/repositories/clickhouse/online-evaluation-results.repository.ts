@@ -93,10 +93,12 @@ const latestRunsSql = (late: string, withMessage = false): string => `
     tupleElement(Latest, 12) AS JudgeCacheReadTokens,
     tupleElement(Latest, 13) AS ConversationId,
     ${withMessage ? "tupleElement(Latest, 14) AS Message," : ""}
+    JudgedAt,
     EvaluationId
   FROM (
     SELECT
       EvaluationId,
+      max(UpdatedAt) AS JudgedAt,
       argMax(
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
@@ -199,7 +201,8 @@ const bucketsSql = ({
     sum(ifNull(JudgeInputTokens, 0)) AS JudgeInputTokens,
     sum(ifNull(JudgeCacheReadTokens, 0)) AS JudgeCacheReadTokens,
     toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
-    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
+    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt,
+    toUnixTimestamp64Milli(max(JudgedAt)) AS LastJudgedAt
   FROM (${countedRunsSql(late)})
   GROUP BY EvaluatorId, BucketStart, Version
   ORDER BY EvaluatorId, BucketStart, Version
@@ -477,6 +480,7 @@ type ClickHouseBucketRow = {
   JudgeCacheReadTokens: number | string;
   FirstRunAt: number | string;
   LastRunAt: number | string;
+  LastJudgedAt: number | string;
 };
 
 type ClickHouseScoreBoundsRow = {
@@ -558,6 +562,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       judgeCacheReadTokens: Number(row.JudgeCacheReadTokens),
       firstRunAt: Number(row.FirstRunAt),
       lastRunAt: Number(row.LastRunAt),
+      lastJudgedAt: Number(row.LastJudgedAt),
     }));
   }
 

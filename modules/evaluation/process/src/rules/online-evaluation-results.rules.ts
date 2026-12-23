@@ -234,6 +234,7 @@ const EMPTY_COUNTS: BucketCounts = {
   judgeCacheReadTokens: 0,
   firstRunAt: Number.POSITIVE_INFINITY,
   lastRunAt: Number.NEGATIVE_INFINITY,
+  lastJudgedAt: Number.NEGATIVE_INFINITY,
 };
 
 /** The counts of several buckets added together. */
@@ -260,6 +261,7 @@ export function sumCounts(buckets: readonly BucketCounts[]): BucketCounts {
       judgeCacheReadTokens: sum.judgeCacheReadTokens + bucket.judgeCacheReadTokens,
       firstRunAt: Math.min(sum.firstRunAt, bucket.firstRunAt),
       lastRunAt: Math.max(sum.lastRunAt, bucket.lastRunAt),
+      lastJudgedAt: Math.max(sum.lastJudgedAt, bucket.lastJudgedAt),
     };
   }, EMPTY_COUNTS);
 }

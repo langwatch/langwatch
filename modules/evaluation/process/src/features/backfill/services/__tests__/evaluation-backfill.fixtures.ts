@@ -319,5 +319,6 @@ export function bucketOf({
     judgeCacheReadTokens: 0,
     firstRunAt: NOW - 7 * DAY_MS,
     lastRunAt: NOW - DAY_MS,
+    lastJudgedAt: NOW - DAY_MS,
   };
 }
