@@ -135,6 +135,7 @@ async function appOver({
       authz: createApiFixture<AuthzApi>({
         hasApiKeyPermission: () => Promise.resolve(true),
         can: () => Promise.resolve(true),
+        recordPersonalProjectLooks: () => Promise.resolve(),
         canBatchPermissionsByIds: ({ permissions, teams, projects }) =>
           Promise.resolve({
             organizationRole: null,

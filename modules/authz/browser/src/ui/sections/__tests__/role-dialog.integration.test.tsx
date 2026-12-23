@@ -18,12 +18,15 @@ const { api, state } = vi.hoisted(() => {
     updated: [] as unknown[],
     createOptions: null as MutationOptions | null,
     updateOptions: null as MutationOptions | null,
+    /** What the server says of the operators' switch; undefined where it could not be read. */
+    viewing: undefined as { isOpen: boolean } | undefined,
   };
   const api = {
     useUtils: () => ({
       role: { getAll: { invalidate: () => void 0 } },
       authz: { listManagedGrants: { invalidate: () => void 0 } },
     }),
+    authz: { arePersonalProjectsOpen: { useQuery: () => ({ data: state.viewing }) } },
     role: {
       create: {
         useMutation: (options: MutationOptions) => {
@@ -341,6 +344,97 @@ describe("given somebody writing a new role", () => {
       const preview = within(screen.getByTestId("role-preview"));
       expect(preview.getByText("View traces")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save role" })).toBeEnabled();
+    });
+  });
+});
+
+describe("given the right to look inside personal projects", () => {
+  const LINE = "access-level-personalProjects";
+  const WORDS =
+    "Look inside other people's personal projects. Works only while overseer access is on for your organization. Looks are recorded in the audit log.";
+  /** The levels a screen reader hears as chosen on that line. */
+  const chosen = () =>
+    within(screen.getByTestId(LINE))
+      .getAllByRole<HTMLInputElement>("radio")
+      .filter((radio) => radio.checked)
+      .map((radio) => radio.value);
+  const holding = (permissions: string[]): EditedRole => ({
+    id: "role_1",
+    name: "Support lead",
+    description: null,
+    permissions,
+  });
+
+  afterEach(() => {
+    state.viewing = undefined;
+    state.updated = [];
+    cleanup();
+  });
+
+  describe("when overseer access is off, or that cannot be read", () => {
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it.each([undefined, { isOpen: false }])("does not offer it (%o)", async (viewing) => {
+      state.viewing = viewing;
+      renderDialog();
+
+      await openArea("Organization");
+      expect(screen.getByTestId("access-level-project")).toBeInTheDocument();
+      expect(screen.queryByTestId(LINE)).toBeNull();
+
+      await userEvent.type(screen.getByLabelText("Search permissions"), "personal projects");
+      expect(screen.queryByTestId(LINE)).toBeNull();
+    });
+
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it("shows it on a role that already has it, so it can be taken out", async () => {
+      state.viewing = { isOpen: false };
+      renderDialog(holding(["traces:view", "personalProjects:view"]));
+
+      await setLevel({ resource: "personalProjects", area: "Organization", level: "None" });
+      expect(screen.getByTestId(LINE)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Save role" }));
+
+      expect(state.updated).toEqual([expect.objectContaining({ permissions: ["traces:view"] })]);
+    });
+  });
+
+  describe("when overseer access is on", () => {
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it("marks exactly one level as chosen, before and after each choice", async () => {
+      state.viewing = { isOpen: true };
+      renderDialog();
+      await openArea("Organization");
+      await waitFor(() => expect(chosen()).toEqual(["none"]));
+
+      await setLevel({ resource: "personalProjects", area: "Organization", level: "Read" });
+      await waitFor(() => expect(chosen()).toEqual(["read"]));
+
+      await setLevel({ resource: "personalProjects", area: "Organization", level: "None" });
+      await waitFor(() => expect(chosen()).toEqual(["none"]));
+    });
+
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it("marks Read as chosen on a role that already has it", async () => {
+      state.viewing = { isOpen: true };
+      renderDialog(holding(["personalProjects:view"]));
+
+      await openArea("Organization");
+      await waitFor(() => expect(chosen()).toEqual(["read"]));
+    });
+
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it("offers one switch that says looks are recorded, off beside full Projects", async () => {
+      state.viewing = { isOpen: true };
+      renderDialog();
+
+      await setLevel({ resource: "project", area: "Organization", level: "Full access" });
+
+      expect(screen.getByText(WORDS)).toBeInTheDocument();
+      const line = within(screen.getByTestId(LINE));
+      expect(line.getByText("Read")).toBeInTheDocument();
+      expect(line.queryByText("Full access")).toBeNull();
+      const preview = within(screen.getByTestId("role-preview"));
+      expect(preview.queryByText("Look inside other people's personal projects")).toBeNull();
     });
   });
 });

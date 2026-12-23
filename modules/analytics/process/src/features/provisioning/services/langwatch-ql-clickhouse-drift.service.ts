@@ -8,6 +8,7 @@ import {
   traceIdsViewName,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { windowedBaseViewName, windowedViewName } from "../../../rules/lwql-dedup-window.rules.ts";
+import { deriveUnjoinedView, unjoinedViewName } from "../../../rules/lwql-unused-join.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../../../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
@@ -18,6 +19,12 @@ const catalogShapes = LangWatchQLCatalogShapesService.create();
 
 /** The view a floored or trace-ids twin is cut from, whose columns it carries; else `name`. */
 const twinBase = (name: string) => baseViewName(traceIdsBaseViewName(windowedBaseViewName(name)));
+
+/** The definition `name` is judged by: an unjoined twin's own, which lacks the joined columns. */
+const pickRelationDefinition = (name: string): LangWatchQLViewDefinition | undefined =>
+  LWQL_VIEW_CATALOG.flatMap((view) => deriveUnjoinedView(view) ?? []).find(
+    (view) => view.name === name,
+  ) ?? pickLwqlViewByName(twinBase(name));
 
 /** What the probe found in ClickHouse for the relations it looked at. */
 export type LwqlRelationsFound = Readonly<{
@@ -51,7 +58,7 @@ export class LangWatchQLClickHouseDriftService {
     // A floored twin carries its view's columns (analytics ADR-005); system.columns lists none for
     // a parameterised view, so it is judged by its view's, and drifts with it.
     const lacksColumns = (name: string) => {
-      const view = pickLwqlViewByName(twinBase(name));
+      const view = pickRelationDefinition(name);
       const held = found.columns[name] ?? found.columns[twinBase(name)];
       return !!view && !!held && view.columns.some((column) => !held.includes(column.name));
     };
@@ -90,6 +97,7 @@ export class LangWatchQLClickHouseDriftService {
         drifted.has(view.name) ||
         drifted.has(flooredViewName(view.name)) ||
         drifted.has(traceIdsViewName(view.name)) ||
+        drifted.has(unjoinedViewName(view.name)) ||
         drifted.has(windowedViewName(view.name)) ||
         (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
     );

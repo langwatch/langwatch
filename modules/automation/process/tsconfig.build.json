@@ -31,6 +31,9 @@
       "path": "../../webhook/contract/tsconfig.build.json"
     },
     {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/upgrade/tsconfig.build.json"
     },
     {
@@ -91,10 +94,10 @@
       "path": "../../../packages/group-queue/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/eventing/tsconfig.build.json"
+      "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
-      "path": "../../feature-flag/contract/tsconfig.build.json"
+      "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
       "path": "../../evaluator/contract/tsconfig.build.json"

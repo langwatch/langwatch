@@ -12,6 +12,7 @@ import type { LwqlCollectionState } from "../../../repositories/langwatch-ql-pro
 import { flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
 import { traceIdsViewNames } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { windowedViewNames } from "../../../rules/lwql-dedup-window.rules.ts";
+import { unjoinedViewNames } from "../../../rules/lwql-unused-join.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLAccessModelDefinitionService } from "../../../services/langwatch-ql-access-model-definition.service.ts";
 import {
@@ -440,6 +441,7 @@ export class LangWatchQLSelfProvisioningService {
       ...LWQL_VIEW_CATALOG.map((view) => view.name),
       ...flooredViewNames(LWQL_VIEW_CATALOG),
       ...traceIdsViewNames(LWQL_VIEW_CATALOG),
+      ...unjoinedViewNames(LWQL_VIEW_CATALOG),
       ...windowedViewNames(LWQL_VIEW_CATALOG),
     ];
   }

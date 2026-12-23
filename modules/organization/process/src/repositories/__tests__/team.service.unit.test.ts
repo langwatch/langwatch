@@ -144,6 +144,9 @@ class MemoryGroups extends GroupRepository {
   findForMember(): never {
     throw new Error("not used");
   }
+  findIdsForMember(): never {
+    throw new Error("not used");
+  }
   findMembers(): never {
     throw new Error("not used");
   }

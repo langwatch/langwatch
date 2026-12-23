@@ -169,16 +169,34 @@ function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string 
   return parts.join(", ") || "nothing new";
 }
 
-/** Why a run was skipped; a reason the contract does not list says what is sure. */
-function skipWords({ reason }: InsightLastRun): string {
-  const known = INSIGHT_RUN_RECORDED_SKIP_REASONS.find((skipReason) => skipReason === reason);
-  return known ? SKIP_REASON_WORDS[known] : "nothing was filed";
+/**
+ * "nothing was filed", or "filed 2 new": a run that failed or was skipped may have filed what it
+ * found wrong with the board itself before it ended.
+ */
+export function filedWords({ filedCount }: Pick<InsightLastRun, "filedCount">): string {
+  return filedCount > 0 ? `filed ${filedCount} new` : "nothing was filed";
 }
 
-const FAILED_WORDS = "nothing was filed, the next run tries again";
+/** The same words at the start of a sentence. */
+export function filedSentence(run: Pick<InsightLastRun, "filedCount">): string {
+  const words = filedWords(run);
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+/** Why a run was skipped; a reason the contract does not list says what is sure. */
+function skipWords({ reason, filedCount }: InsightLastRun): string {
+  const known = INSIGHT_RUN_RECORDED_SKIP_REASONS.find((skipReason) => skipReason === reason);
+  if (!known) return filedWords({ filedCount });
+  const why = SKIP_REASON_WORDS[known];
+  return filedCount > 0 ? `${why}; ${filedWords({ filedCount })}` : why;
+}
+
+function failedTail(run: Pick<InsightLastRun, "filedCount">): string {
+  return `${filedWords(run)}, the next run tries again`;
+}
 
 /**
- * Why a run that reached Langy filed nothing, named for its person: `verb` leads the board's
+ * Why a run that reached Langy failed, named for its person: `verb` leads the board's
  * line, `cause` follows it there, `happened` ends "The run …" wherever one run is told of.
  */
 type FailureWords = Readonly<{ verb: string; cause: string | null; happened: string }>;
@@ -241,7 +259,7 @@ function waitedWords({ at, startedAt }: Pick<InsightLastRun, "at" | "startedAt">
 function failedWords({ lastRun, when }: { lastRun: InsightLastRun; when: string }): string {
   const { verb, cause } = failureWordsOf(lastRun);
   const waited = lastRun.reason === "timeout" ? waitedWords(lastRun) : "";
-  const tail = cause === null ? FAILED_WORDS : `${cause}; ${FAILED_WORDS}`;
+  const tail = cause === null ? failedTail(lastRun) : `${cause}; ${failedTail(lastRun)}`;
   return `${verb} ${when}${waited} · ${tail}`;
 }
 
@@ -259,7 +277,7 @@ export function lostRunWords({
   timezone: string;
 }): string {
   const when = runWhen({ at: lostRun.startedAt, now, timezone });
-  return `Started ${when}, never finished · ${FAILED_WORDS}`;
+  return `Started ${when}, never finished · ${failedTail({ filedCount: 0 })}`;
 }
 
 /**
@@ -283,7 +301,9 @@ export function lastRunWords({
     return `Ran ${when} · ${ranWords(lastRun)}`;
   }
   if (lastRun.outcome === "failed") return failedWords({ lastRun, when });
-  return `Did not run ${when} · ${skipWords(lastRun)}`;
+  // One that filed something did run, and stopped part of the way.
+  const verb = lastRun.filedCount > 0 ? "Stopped" : "Did not run";
+  return `${verb} ${when} · ${skipWords(lastRun)}`;
 }
 
 /** What a person is told when the run they asked for ended with no conversation to open. */
@@ -293,9 +313,10 @@ export function requestedRunEndWords(lastRun: InsightLastRun): string {
   }
   if (lastRun.outcome === "failed") {
     const { happened } = failureWordsOf(lastRun);
-    return `The run ${happened}. Nothing was filed; the next run tries again.`;
+    return `The run ${happened}. ${filedSentence(lastRun)}; the next run tries again.`;
   }
-  return `The run did not start: ${skipWords(lastRun)}.`;
+  const ended = lastRun.filedCount > 0 ? "stopped" : "did not start";
+  return `The run ${ended}: ${skipWords(lastRun)}.`;
 }
 
 /**

@@ -143,6 +143,7 @@ export class AutomationUpsertService {
     });
     const trigger = await this.rows.write({
       input,
+      author,
       data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,
       isGraphAlert,
     });
@@ -284,6 +285,7 @@ export class AutomationUpsertService {
     };
     const trigger = await this.rows.write({
       input,
+      author,
       data,
       isGraphAlert: false,
       pinsImmediate: columns.triggerKind === "ALERT",

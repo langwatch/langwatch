@@ -117,6 +117,14 @@ export const analyticsProcessModule: PublishedProcessModule<
       run: async () => ({ reconciler: "langwatchql" }),
     }),
     defineMigrationStep({
+      id: "analytics:reprovision-lwql-session-events-unjoined-twin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the coding_session_events__unjoined twin and grants it.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
       id: "analytics:reprovision-lwql-traces-window-twin",
       kind: "data",
       mode: "blocking",

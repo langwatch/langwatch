@@ -1,7 +1,7 @@
 /**
- * The parameterised twins provisioned beside a LangWatchQL view: the floored twin (analytics
- * ADR-005), the trace-ids twin and the windowed twin (analytics ADR-006).
- * @see specs/lwql/dedup-floor.feature, dedup-trace-ids.feature and dedup-window.feature
+ * The twins provisioned beside a LangWatchQL view: floored (analytics ADR-005), cut by trace and
+ * by period (ADR-006), and unjoined (ADR-012). @see specs/lwql/dedup-floor.feature,
+ * dedup-trace-ids.feature, dedup-window.feature and modules/analytics/specs/lwql-unused-join.feature
  */
 
 import {
@@ -18,6 +18,7 @@ import {
   LWQL_WINDOW_FROM_PARAMETER,
   LWQL_WINDOW_TO_PARAMETER,
 } from "../../../rules/lwql-dedup-window.rules.ts";
+import { deriveUnjoinedView } from "../../../rules/lwql-unused-join.rules.ts";
 import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import { type LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
 import { type LangWatchQLViewDefinition } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
@@ -111,6 +112,16 @@ export class LangWatchQLViewTwinStatementsService {
         ...(filledTables === undefined ? {} : { filledTables }),
       }),
     ];
+  }
+
+  /**
+   * `CREATE OR REPLACE VIEW` for a view's unjoined twin: the same rows with neither the join nor
+   * the columns it gives. It needs no floor: FINAL keeps the caller's bound on a plain view. None
+   * for a view whose join is not proven to match at most one row.
+   */
+  unjoinedViewStatements({ view, ...input }: TwinInput): string[] {
+    const unjoined = deriveUnjoinedView(view);
+    return unjoined ? [viewStatements.viewStatement({ ...input, view: unjoined })] : [];
   }
 
   /**

@@ -250,6 +250,12 @@ return to `FINAL`.
 keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
 evaluation page pass reads an evaluations subquery as written, at its old memory cost.
 
+**coding_session_events__unjoined twin.** The blocking step
+`analytics:reprovision-lwql-session-events-unjoined-twin` starts the upgrade so the reconciler
+creates `coding_session_events__unjoined` and grants it (analytics ADR 012). Until the twin exists
+and the reader may read it, a statement that reads no `Attributes` is answered with the join, at its
+old cost and after one refused try.
+
 **traces__window twin.** The blocking step
 `analytics:reprovision-lwql-traces-window-twin` starts the upgrade so the reconciler creates the
 `traces__window` twin (analytics ADR 006, amendment 2026-12-23). With `LWQL_ACCESS_MODEL_MODE=sql` the
