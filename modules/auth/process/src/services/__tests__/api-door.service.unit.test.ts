@@ -1130,7 +1130,8 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
         code: "account_under_review",
         httpStatus: 403,
-        message: "Your account is being reviewed; this unlocks shortly.",
+        message:
+          "Your account is being reviewed; this unlocks shortly. Reading and setting up keep working in the meantime.",
       });
       expect(asked).toEqual(["user-unsure"]);
     });

@@ -420,3 +420,4 @@ Feature: Handled errors — what the customer actually reads
     When the refusal is shown to them
     Then it opens with "Your account is being reviewed; this unlocks shortly."
     And no sentence or clause in it is said twice
+    And an API or CLI caller is still told that reading and setting up keep working

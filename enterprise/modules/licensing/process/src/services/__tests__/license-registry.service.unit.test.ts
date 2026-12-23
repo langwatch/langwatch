@@ -7,6 +7,7 @@ import {
   IssuedLicenseNotFoundError,
   LicenseAlreadyRegisteredError,
   LicenseAlreadyReissuedError,
+  OrganizationNotFoundError,
   LicenseKeyInvalidError,
   LicenseOverageMaxRequiresOverageError,
   LicenseSigningNotConfiguredError,
@@ -248,6 +249,16 @@ describe("the license registry", () => {
     await expect(registry.issue(issueInput())).rejects.toBeInstanceOf(
       LicenseSigningNotConfiguredError,
     );
+  });
+
+  /** @scenario "A license is issued only for an organization that exists" */
+  it("refuses an organization id that names no organization and records nothing", async () => {
+    const { registry } = harness();
+
+    await expect(
+      registry.issue(issueInput({ customer: { organizationId: "missing" } })),
+    ).rejects.toBeInstanceOf(OrganizationNotFoundError);
+    expect((await registry.list({ page: 0, pageSize: 10 })).total).toBe(0);
   });
 
   /** @scenario "Registering the same license twice is refused" */

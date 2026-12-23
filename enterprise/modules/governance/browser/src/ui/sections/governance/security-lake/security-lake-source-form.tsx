@@ -138,24 +138,27 @@ export function SecurityLakeSourceForm({
         </Field.Root>
       ))}
       {!isNew && externalId && <GeneratedExternalId externalId={externalId} />}
-      <Field.Root invalid={Boolean(errors.sources)}>
-        <Field.Label>Sources</Field.Label>
-        <VStack align="start" gap={2}>
-          {(Object.keys(CLOUDTRAIL_SOURCE_LABELS) as SecurityLakeCloudTrailSource[]).map(
-            (source) => (
-              <Checkbox
-                key={source}
-                checked={values.sources.includes(source)}
-                inputProps={{ "aria-label": CLOUDTRAIL_SOURCE_LABELS[source] }}
-                onCheckedChange={({ checked }) => toggleSource(source, checked === true)}
-              >
-                {CLOUDTRAIL_SOURCE_LABELS[source]}
-              </Checkbox>
-            ),
-          )}
-        </VStack>
-        {errors.sources && <Field.ErrorText>{errors.sources}</Field.ErrorText>}
-      </Field.Root>
+      {/* Not a Field.Root: the field would hand every checkbox the same id and label, so
+          clicking one source's label would tick the first. */}
+      <VStack align="start" gap={2} width="full">
+        <Text textStyle="sm" fontWeight="medium">
+          Sources
+        </Text>
+        {(Object.keys(CLOUDTRAIL_SOURCE_LABELS) as SecurityLakeCloudTrailSource[]).map((source) => (
+          <Checkbox
+            key={source}
+            checked={values.sources.includes(source)}
+            onCheckedChange={({ checked }) => toggleSource(source, checked === true)}
+          >
+            {CLOUDTRAIL_SOURCE_LABELS[source]}
+          </Checkbox>
+        ))}
+        {errors.sources && (
+          <Text textStyle="xs" color="fg.error" role="alert">
+            {errors.sources}
+          </Text>
+        )}
+      </VStack>
       <Button
         variant="ghost"
         size="sm"

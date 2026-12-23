@@ -41,13 +41,12 @@ export function LicenseTermsFields({
             <Checkbox
               key={service}
               checked={form.services.includes(service)}
-              onCheckedChange={({ checked }) =>
+              onChange={(event) =>
                 set({
                   key: "services",
-                  value:
-                    checked === true
-                      ? [...form.services, service]
-                      : form.services.filter((s) => s !== service),
+                  value: event.target.checked
+                    ? [...form.services, service]
+                    : form.services.filter((s) => s !== service),
                 })
               }
             >

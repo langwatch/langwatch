@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 /**
- * The license terms form: hosted services must be tickable (they were not, because the
- * checkbox was wired to `onChange`, which the Chakra v3 checkbox never fires).
+ * The license terms form: each hosted service ticks on its own. Both checkboxes once sat in one
+ * `Field.Root`, which gave them one id and label, so the second's label toggled the first.
  * Spec: enterprise/modules/licensing/specs/licensing.feature
  */
 import { fireEvent, screen, waitFor } from "@testing-library/react";

@@ -8,9 +8,11 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { addDays, nowInstant, toDate } from "@langwatch/time";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import { useShowErrorToast } from "../../../../behavior/ops-feedback.ts";
 import { useActivationCodeCommands } from "../../behavior/use-activation-code-commands.ts";
 import {
   developerSeatsProblem,
@@ -23,6 +25,8 @@ import { dateInputToISO } from "../elements/admin-cells.tsx";
 /** The controls a failed submit can land on; wrappers that carry the state are skipped. */
 const INVALID_CONTROL =
   'input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]';
+
+const UNKNOWN_ORGANIZATION = "No organisation with this id";
 
 type PlanType = "GROWTH" | "PRO" | "ENTERPRISE" | "CUSTOM";
 const PLANS: PlanType[] = ["ENTERPRISE", "GROWTH", "PRO", "CUSTOM"];
@@ -98,6 +102,8 @@ export function IssueActivationCodeDrawer({
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [issued, setIssued] = useState<string | null>(null);
   const [attempts, setAttempts] = useState(0);
+  const [unknownOrganization, setUnknownOrganization] = useState<string | null>(null);
+  const showErrorToast = useShowErrorToast();
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const commands = useActivationCodeCommands();
@@ -107,6 +113,7 @@ export function IssueActivationCodeDrawer({
     setDraft(emptyDraft());
     setIssued(null);
     setAttempts(0);
+    setUnknownOrganization(null);
   }, [open]);
 
   useEffect(() => {
@@ -114,7 +121,12 @@ export function IssueActivationCodeDrawer({
     formRef.current?.querySelector<HTMLElement>(INVALID_CONTROL)?.focus();
   }, [attempts]);
 
-  const problems = attempts > 0 ? problemsOf(draft) : {};
+  const problems: Problems = attempts > 0 ? problemsOf(draft) : {};
+  // The server answers that no organization has this id; the form says so on the field until
+  // the operator changes it.
+  if (unknownOrganization !== null && unknownOrganization === draft.organizationId.trim()) {
+    problems.organizationId = UNKNOWN_ORGANIZATION;
+  }
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
@@ -145,7 +157,17 @@ export function IssueActivationCodeDrawer({
         expiresAt,
         reusable: draft.reusable,
       },
-      { onSuccess: (result) => setIssued(result.code) },
+      {
+        onSuccess: (result) => setIssued(result.code),
+        onError: (error: unknown) => {
+          if (readHandledError(error)?.code === "organization_not_found") {
+            setUnknownOrganization(draft.organizationId.trim());
+            setAttempts((count) => count + 1);
+            return;
+          }
+          showErrorToast({ error, fallbackTitle: "The activation code was not issued" });
+        },
+      },
     );
   };
 

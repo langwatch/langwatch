@@ -116,6 +116,28 @@ describe("LicenseIssueDrawer, Developer seats", () => {
   });
 });
 
+describe("LicenseIssueDrawer, unknown organization", () => {
+  /** @scenario "A license is issued only for an organization that exists" */
+  it("says so on the organization id field when no organization has the id", async () => {
+    issue.mockReset();
+    issue.mockImplementation((_input: unknown, options?: { onError?: (error: unknown) => void }) =>
+      options?.onError?.({ code: "organization_not_found", httpStatus: 404 }),
+    );
+    renderWithOpsHost(<LicenseIssueDrawer open={true} onClose={vi.fn()} />);
+    fireEvent.change(await screen.findByPlaceholderText("Organization id on LangWatch Cloud"), {
+      target: { value: "org_typo" },
+    });
+    fireEvent.change(screen.getByLabelText(/Contact email/), {
+      target: { value: "ops@acme.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Term ends/), { target: { value: "2027-11-13" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Issue license" }));
+
+    expect(await screen.findByText("No organisation with this id")).toBeTruthy();
+  });
+});
+
 describe("LicenseDetailDrawer, Developer seats", () => {
   function renderDrawer(row: License) {
     byId.current = row;
