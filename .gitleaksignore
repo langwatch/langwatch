@@ -143,3 +143,6 @@ f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests
 # generic-api-key entropy bar. It was never a credential; the fixture is now built from a
 # repeated low-entropy piece, so only this pull request's history still carries the literal.
 a0e0784670d8f298f4d9f89dbd2010d3124c0487:modules/evaluation/contract/src/__tests__/evaluator-failure.unit.test.ts:generic-api-key:22
+
+# A made-up "API key not valid" test string in a unit test; not a credential.
+4abd46b96c53aa31d381ca99521fe24fc1cc01f6:modules/instant-eval-judge/process/src/channels/__tests__/http.instant-eval-decision-model.channel.unit.test.ts:generic-api-key:240

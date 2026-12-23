@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   decisionFailureOf,
+  isProviderKeyInvalidBody,
   decisionRequestBodyOf,
   parseDecisionResponse,
 } from "../instant-eval-decision-wire.rules.ts";
@@ -271,6 +272,14 @@ describe("decisionFailureOf", () => {
         ).toEqual({ kind, reason });
       },
     );
+  });
+
+  it("reads only Gemini's machine reason as a dead key", () => {
+    const body = (reason: string) => ({ error: { details: [{ reason }] } });
+    expect(isProviderKeyInvalidBody(body("API_KEY_INVALID"))).toBe(true);
+    expect(isProviderKeyInvalidBody(body("RATE_LIMIT"))).toBe(false);
+    expect(isProviderKeyInvalidBody({ error: { message: "API_KEY_INVALID" } })).toBe(false);
+    expect(isProviderKeyInvalidBody(undefined)).toBe(false);
   });
 
   /** @scenario "A model or deployment the account does not hold is skipped as not configured" */

@@ -250,6 +250,19 @@ export function decisionFailureOf({
   return { kind: "final", reason: "classifier_failed" };
 }
 
+/**
+ * Gemini answers a key it does not know with a 400, not a 401. Only the machine reason
+ * (`API_KEY_INVALID`) is read, never the message, so no key text can reach a result or a log.
+ */
+export function isProviderKeyInvalidBody(body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.error)) return false;
+  const { details } = body.error;
+  return (
+    Array.isArray(details) &&
+    details.some((detail) => isRecord(detail) && detail.reason === "API_KEY_INVALID")
+  );
+}
+
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */
 export function isGatewayBudgetRefusal(body: unknown): boolean {
   if (typeof body !== "object" || body === null || !("error" in body)) return false;

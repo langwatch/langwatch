@@ -11,6 +11,7 @@ import { clearPlannedBatch } from "../pii-line-answers.rules.ts";
 import { layoutOf } from "../pii-line-layout.rules.ts";
 import { findHeldLines, planBatch } from "../pii-line-plan.rules.ts";
 import {
+  clearWholeText,
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
   piecePlacementOf,
@@ -1012,6 +1013,97 @@ describe("singleEvaluationOf", () => {
     expect(singleEvaluationOf({ text, answer: { findings: [finding], anonymized } })).toEqual({
       findings: [finding],
       anonymized,
+    });
+  });
+});
+
+describe("first-person pronouns in the model's answer", () => {
+  const person = (start: number, end: number) => ({
+    entity_type: "PERSON",
+    score: 0.85,
+    start,
+    end,
+  });
+
+  /** @scenario "The masked text of an evaluated text leaves out a pronoun finding" */
+  it("leaves the pronoun out of an evaluated text's findings and masked text", () => {
+    const text = "I am Ivan";
+
+    const evaluated = singleEvaluationOf({
+      text,
+      answer: { findings: [person(0, 1), person(5, 9)], anonymized: "<PERSON> am <PERSON>" },
+    });
+
+    expect(evaluated.findings).toEqual([person(5, 9)]);
+    expect(evaluated.anonymized).toBe("I am <PERSON>");
+  });
+
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm and redacts the name in JSON with a line break, as the model folds it", () => {
+    const text = String.raw`{"content":"I'm sorry, Ivan.\nBye"}`;
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      findings: [person(12, 13), person(23, 27)],
+      anonymized: String.raw`{"content":"<PERSON>'m sorry, <PERSON>.\nBye"}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: String.raw`{"content":"I'm sorry, [PERSON].\nBye"}`,
+      findings: 1,
+    });
+    expect(singleEvaluationOf({ text, answer }).anonymized).toBe(
+      String.raw`{"content":"I'm sorry, <PERSON>.\nBye"}`,
+    );
+  });
+
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm in JSON with escaped quotes, which the model does not unfold", () => {
+    const text = String.raw`{"content":"\"I'm here\", said Maria Silva."}`;
+    const start = text.indexOf("Maria");
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      findings: [person(text.indexOf("I'm"), text.indexOf("I'm") + 1), person(start, start + 11)],
+      anonymized: String.raw`{"content":"\"<PERSON>'m here\", said <PERSON>."}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: String.raw`{"content":"\"I'm here\", said [PERSON]."}`,
+      findings: 1,
+    });
+  });
+
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm after an escaped backslash, where the model still unfolds the \\n", () => {
+    const text = String.raw`{"content":"I'm in C:\\new, Ivan."}`;
+    const ivan = text.indexOf("Ivan");
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      // The model's offsets: the `\n` after the backslash is one character there.
+      findings: [person(12, 13), person(ivan - 1, ivan + 3)],
+      anonymized: String.raw`{"content":"<PERSON>'m in C:\\new, <PERSON>."}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: String.raw`{"content":"I'm in C:\\new, [PERSON]."}`,
+      findings: 1,
+    });
+  });
+
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm in pretty-printed JSON that also holds an escaped line break", () => {
+    const text = `{\n  "content": "I'm here.\\nBye, Ivan"\n}`;
+    const unfolded = text.replace("\\n", "\n");
+    const ivan = unfolded.indexOf("Ivan");
+    const start = unfolded.indexOf("I'm");
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      findings: [person(start, start + 1), person(ivan, ivan + 4)],
+      anonymized: `{\n  "content": "<PERSON>'m here.\\nBye, <PERSON>"\n}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: `{\n  "content": "I'm here.\\nBye, [PERSON]"\n}`,
+      findings: 1,
     });
   });
 });

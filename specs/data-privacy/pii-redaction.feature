@@ -450,6 +450,33 @@ Feature: Redacting personal data from traces
     Then only the phone number is replaced by its marker
 
   @unit
+  Scenario: A first-person pronoun the analysis service reads as a person is not redacted
+    Given the analysis service finds "I" or "I'm" or "I've" as a person in an assistant's reply
+    When the reply is redacted at the strict level
+    Then the pronoun stays in the text
+    And a real name found beside it is still replaced by its marker
+
+  @unit
+  Scenario: A first-person pronoun in escaped JSON stays when the model's mask is kept
+    Given the model reads the escaped JSON text {"content":"I'm sorry, Ivan.\nBye"} and finds "I'm" and "Ivan" as persons
+    When the text is redacted at the strict level
+    Then "I'm" stays in the text
+    And "Ivan" is replaced by its marker
+
+  @unit
+  Scenario: The masked text of an evaluated text leaves out a pronoun finding
+    Given the model finds "I" and "Ivan" as persons in "I am Ivan"
+    When the text is evaluated
+    Then the evaluator reports one finding
+    And its masked text is "I am <PERSON>"
+
+  @unit
+  Scenario: A finding that cannot be placed keeps the service's full redaction
+    Given the analysis service returns a finding that falls outside the text
+    When the text is redacted
+    Then the service's own masked text is kept
+
+  @unit
   Scenario: Overlapping findings in a model name are redacted as one span
     Given the analysis service finds two overlapping identifiers in a model name value
     When the value is redacted

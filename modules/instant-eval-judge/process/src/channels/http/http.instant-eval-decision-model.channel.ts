@@ -21,6 +21,7 @@ import {
   decisionRequestBodyOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  isProviderKeyInvalidBody,
   parseDecisionResponse,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import type {
@@ -169,6 +170,11 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         isGatewayMetered &&
         response.status === 402 &&
         isGatewayBudgetRefusal(await response.json().catch(() => undefined));
+      const isKeyInvalidBody =
+        isOwnModel &&
+        !isGatewayMetered &&
+        response.status === 400 &&
+        isProviderKeyInvalidBody(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
       if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
         this.settings.logger.error(
@@ -179,8 +185,9 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       return {
         kind: "failed",
         status: response.status,
+        // A dead key a provider answers with a 400 (Gemini) is read as the 401 it means.
         failure: decisionFailureOf({
-          status: response.status,
+          status: isKeyInvalidBody ? 401 : response.status,
           isOwnModel,
           isGatewayMetered,
           isBudgetExceeded,

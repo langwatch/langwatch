@@ -21,6 +21,7 @@ from langevals_presidio.allcaps_names import (
     normalise_allcaps_runs,
 )
 from langevals_presidio.escaped_line_breaks import cover_escapes, read_escapes
+from langevals_presidio.first_person import without_first_person_names
 from langevals_presidio.surname_first import with_whole_surnames
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
@@ -349,6 +350,7 @@ class PresidioPIIDetectionEvaluator(
                 results=results,
                 case_sensitive=CASE_SENSITIVE_ENTITIES,
             )
+        results = without_first_person_names(content=detected, results=results)
         results = cover_escapes(results, runs)
 
         findings = [
