@@ -79,10 +79,11 @@ describe("TraceListRow", () => {
 
   /** @scenario "A lent trace row reads as the trace table does" */
   it("shows the labelled input and output with the image, and opens the trace", async () => {
-    query.data = HEADER;
+    query.data = { ...HEADER, timestamp: Date.now() - 3 * 60 * 60 * 1000 };
     renderWithDesignSystem(<TraceListRow traceId="trace_9" />);
 
     const row = screen.getByTestId("trace-row-trace_9");
+    expect(row).toHaveTextContent(/support agent\s*3h · \$0\.01/);
     expect(row).toHaveTextContent("Input");
     expect(row).toHaveTextContent("What is in this picture?");
     expect(row).not.toHaveTextContent('"role"');
