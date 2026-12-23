@@ -12,8 +12,7 @@ import {
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { checkAnswerText } from "./answer-check.ts";
-import { checkAnswerInput } from "./answer-input-check.ts";
+import { answers } from "./answers.ts";
 import {
   type DecisionBadCase,
   FAKE_UPSTREAMS,
@@ -150,7 +149,7 @@ describe("a number too large for JSON in an LLM's answer", () => {
     installReply({ agent, fake, reply: { status: 200, body: { output: [call] } } });
     const answer = await channel.call(callOf(nullable));
     if (answer.outcome !== "answered") throw new Error("not answered");
-    expect(checkAnswerInput({ schema: nullable, input: answer.input })).toEqual({
+    expect(answers.checkAnswerInput({ schema: nullable, input: answer.input })).toEqual({
       outcome: "failed",
       failure: "not_json",
     });
@@ -160,7 +159,7 @@ describe("a number too large for JSON in an LLM's answer", () => {
     ["at the top", { verdict: "faithful", reasoning: Number.POSITIVE_INFINITY }],
     ["deep down", { verdict: "faithful", reasoning: null, more: [{ n: Number.NaN }] }],
   ])("fails %s", (_name, input) => {
-    expect(checkAnswerInput({ schema: nullable, input })).toEqual({
+    expect(answers.checkAnswerInput({ schema: nullable, input })).toEqual({
       outcome: "failed",
       failure: "not_json",
     });
@@ -168,7 +167,7 @@ describe("a number too large for JSON in an LLM's answer", () => {
 
   it("leaves a real null valid", () => {
     const input = { verdict: "faithful", reasoning: null };
-    expect(checkAnswerInput({ schema: nullable, input })).toEqual({
+    expect(answers.checkAnswerInput({ schema: nullable, input })).toEqual({
       outcome: "valid",
       json: input,
     });
@@ -258,23 +257,23 @@ describe("the controls", () => {
     });
     if (filling.outcome !== "filled") throw new Error("not filled");
     const wrong = filling.content.replace('"ok"', '"okay"');
-    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: filling.content }).outcome).toBe(
+    expect(answers.checkAnswerText({ schema: BOOLEAN_SCHEMA, text: filling.content }).outcome).toBe(
       "valid",
     );
-    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: wrong })).toEqual({
+    expect(answers.checkAnswerText({ schema: BOOLEAN_SCHEMA, text: wrong })).toEqual({
       outcome: "failed",
       failure: "does_not_match_schema",
     });
-    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: "{" })).toEqual({
+    expect(answers.checkAnswerText({ schema: BOOLEAN_SCHEMA, text: "{" })).toEqual({
       outcome: "failed",
       failure: "not_json",
     });
-    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: undefined })).toEqual({
+    expect(answers.checkAnswerText({ schema: BOOLEAN_SCHEMA, text: undefined })).toEqual({
       outcome: "failed",
       failure: "no_answer",
     });
     const draft4 = { ...BOOLEAN_SCHEMA, $schema: "http://json-schema.org/draft-04/schema#" };
-    expect(checkAnswerText({ schema: draft4, text: '{"ok":true}' })).toEqual({
+    expect(answers.checkAnswerText({ schema: draft4, text: '{"ok":true}' })).toEqual({
       outcome: "failed",
       failure: "schema_not_checkable",
     });

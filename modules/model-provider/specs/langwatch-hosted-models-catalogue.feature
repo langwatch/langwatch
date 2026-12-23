@@ -65,10 +65,9 @@ Feature: LangWatch's own models are one list with their listed prices
     And a tiered average with a tier that names neither a version nor a day is refused
 
   @unit
-  Scenario: Only the models a public call can reach are offered on the gateway
+  Scenario: Every model a public call can reach is offered on the gateway
     When the hosted model list is read for the gateway
-    Then "langwatch/instant-preview", "langwatch/evals-preview" and "langwatch/pii-redaction-1" are offered
-    And "langwatch/judge-preview" is not offered until it can answer a public call
+    Then "langwatch/instant-preview", "langwatch/evals-preview", "langwatch/judge-preview" and "langwatch/pii-redaction-1" are offered
 
   @unit
   Scenario: The hosted models never appear in the chat model pickers

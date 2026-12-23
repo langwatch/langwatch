@@ -15,9 +15,13 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import {
+  createShareTestAuthz,
+  createShareTestDataRetention,
+  createShareTestProjects,
   createShareTestStoredObjects,
   shareTestProject,
 } from "../../app/__tests__/share.fixture.ts";
+import { MemoryShareRepositories } from "../../repositories/memory/memory.share.repositories.ts";
 import type { ShareCacheRepository } from "../../repositories/share-cache.repository.ts";
 import type { ShareRepository } from "../../repositories/share.repository.ts";
 import { ShareService } from "../share.service.ts";
@@ -98,7 +102,8 @@ describe("ShareService", () => {
       findById: vi.fn().mockResolvedValue(shareTestProject({ id: PROJECT_ID })),
     };
     cache = {
-      isNewViewing: vi.fn().mockResolvedValue(true),
+      hasViewing: vi.fn().mockResolvedValue(false),
+      recordViewing: vi.fn().mockResolvedValue(void 0),
       findPayload: vi.fn().mockResolvedValue(null),
       setPayload: vi.fn().mockResolvedValue(void 0),
       holdPayloads: vi.fn().mockResolvedValue(void 0),
@@ -127,7 +132,7 @@ describe("ShareService", () => {
 
       /** @scenario One viewing session counts as a single view */
       it("does not consume another view", async () => {
-        vi.mocked(cache.isNewViewing).mockResolvedValue(false);
+        vi.mocked(cache.hasViewing).mockResolvedValue(true);
 
         await service.resolveForViewer({
           token: "tok_abc",
@@ -140,7 +145,7 @@ describe("ShareService", () => {
 
       /** @scenario A viewer refreshing a single-view link keeps access */
       it("still resolves a link their own earlier view already spent", async () => {
-        vi.mocked(cache.isNewViewing).mockResolvedValue(false);
+        vi.mocked(cache.hasViewing).mockResolvedValue(true);
         vi.mocked(repo.findByToken).mockResolvedValue(buildShare({ maxViews: 1, viewCount: 1 }));
 
         await expect(
@@ -157,7 +162,7 @@ describe("ShareService", () => {
       /** @scenario A different viewer cannot reuse someone else's viewing */
       it("consumes a view", async () => {
         vi.mocked(repo.findByToken).mockResolvedValue(buildShare());
-        vi.mocked(cache.isNewViewing).mockResolvedValue(true);
+        vi.mocked(cache.hasViewing).mockResolvedValue(false);
 
         await service.resolveForViewer({
           token: "tok_abc",
@@ -169,17 +174,57 @@ describe("ShareService", () => {
       });
     });
 
+    describe("given a single-view link one viewer has opened", () => {
+      const open = async () => {
+        const repositories = MemoryShareRepositories.create();
+        const shares = ShareService.create({
+          repository: repositories.shares,
+          dataRetention: createShareTestDataRetention(),
+          permissions: createShareTestAuthz(),
+          projects: createShareTestProjects(),
+          cache: repositories.cache,
+          pictures: createShareTestStoredObjects(),
+        });
+        const { token } = await shares.createShare({
+          projectId: PROJECT_ID,
+          resourceType: "TRACE",
+          resourceId: "trace_a",
+          maxViews: 1,
+        });
+        const openAs = (viewerKey: string) =>
+          shares.resolveForViewer({ token, viewer: anonymousViewer, viewerKey });
+
+        await openAs("viewer_1");
+        return openAs;
+      };
+
+      /** @scenario Only a counted viewing is remembered */
+      it("does not remember a viewer it did not count", async () => {
+        const openAs = await open();
+
+        await expect(openAs("viewer_2")).rejects.toThrow(ShareLinkExhaustedError);
+        await expect(openAs("viewer_2")).rejects.toThrow(ShareLinkExhaustedError);
+      });
+
+      it("still lets the first viewer refresh", async () => {
+        const openAs = await open();
+
+        await expect(openAs("viewer_1")).resolves.toMatchObject({ resourceId: "trace_a" });
+      });
+    });
+
     describe("given no viewer key (dedupe unavailable)", () => {
       it("counts every request, the stricter behaviour", async () => {
         vi.mocked(repo.findByToken).mockResolvedValue(buildShare());
-        vi.mocked(cache.isNewViewing).mockResolvedValue(false);
+        vi.mocked(cache.hasViewing).mockResolvedValue(true);
 
         await service.resolveForViewer({
           token: "tok_abc",
           viewer: anonymousViewer,
         });
 
-        expect(cache.isNewViewing).not.toHaveBeenCalled();
+        expect(cache.hasViewing).not.toHaveBeenCalled();
+        expect(cache.recordViewing).not.toHaveBeenCalled();
         expect(repo.consumeView).toHaveBeenCalledTimes(1);
       });
     });
