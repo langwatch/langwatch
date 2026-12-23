@@ -8,6 +8,7 @@ import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import type { OnlineEvaluationSpendReference } from "../budget/online-evaluation-budget.ts";
+import { PROJECT_COST_RULE_RATE_VERSION } from "./gateway.spend-rating.ts";
 
 export type SpendEventStatus = "admitted" | "confirmed" | "failed" | "settled";
 
@@ -232,7 +233,7 @@ const gatewayProviderUsageSchemaDefinition = z.object({
   projectPrice: z
     .object({
       costNanoUsd: z.number().int().min(0),
-      rateVersion: z.string().min(1).max(128),
+      rateVersion: z.literal(PROJECT_COST_RULE_RATE_VERSION),
     })
     .optional(),
   /** Epoch milliseconds. */

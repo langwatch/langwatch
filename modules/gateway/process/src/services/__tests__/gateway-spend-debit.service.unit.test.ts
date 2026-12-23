@@ -525,23 +525,43 @@ describe("given a call priced by the project's own cost rule (10986)", () => {
     promptTokensForTier: 0,
   }).costNanoUsd;
 
-  it.each([
-    ["a rule of 0 USD", 0],
-    ["a rule at ten times the list price", listNanoUsd * 10],
-  ])(
-    /** @scenario A Connect contract budget is debited at the list price whatever the project's own price */
-    "debits the contract budget at the list price under %s",
-    async (_rule, projectNanoUsd) => {
-      const { debits, ledger, call } = debitedAt(projectNanoUsd);
+  async function amountsUnder(projectNanoUsd: number) {
+    const { debits, ledger, call } = debitedAt(projectNanoUsd);
+    await debits.write(call);
+    const amountOf = (budgetId: string) =>
+      ledger.batches.flat().find((row) => row.budgetId === budgetId)?.amountNanoUsd;
+    return {
+      contract: amountOf("b-contract"),
+      organization: amountOf("b-org"),
+      evaluationDay: amountOf("online_evaluation:monitor-1"),
+    };
+  }
 
-      await debits.write(call);
+  /** @scenario A Connect contract budget is debited at the list price whatever the project's own price */
+  it("debits the contract budget at the list price under a rule of 0 USD", async () => {
+    expect(listNanoUsd).toBeGreaterThan(0);
+    expect(await amountsUnder(0)).toEqual({
+      contract: listNanoUsd,
+      organization: 0,
+      evaluationDay: 0,
+    });
+  });
 
-      expect(listNanoUsd).toBeGreaterThan(0);
-      const amountOf = (budgetId: string) =>
-        ledger.batches.flat().find((row) => row.budgetId === budgetId)?.amountNanoUsd;
-      expect(amountOf("b-contract")).toBe(listNanoUsd);
-      expect(amountOf("b-org")).toBe(projectNanoUsd);
-      expect(amountOf("online_evaluation:monitor-1")).toBe(projectNanoUsd);
-    },
-  );
+  /** @scenario A Connect contract budget is debited at the list price whatever the project's own price */
+  it("debits the contract budget at the list price under a rule at ten times the list price", async () => {
+    expect(await amountsUnder(listNanoUsd * 10)).toEqual({
+      contract: listNanoUsd,
+      organization: listNanoUsd * 10,
+      evaluationDay: listNanoUsd * 10,
+    });
+  });
+
+  it("debits the contract budget the row's own price when no project rule priced it", async () => {
+    const { debits, ledger } = debitedAt(0);
+
+    await debits.write(payload({ model: MODEL, usage: USAGE, cost_nano_usd: 123_000_000 }));
+
+    const contract = ledger.batches.flat().find((row) => row.budgetId === "b-contract");
+    expect(contract?.amountNanoUsd).toBe(123_000_000);
+  });
 });
