@@ -402,7 +402,7 @@ export interface InsightReactionsSchema extends Named<typeof insightReactionsSch
 export const insightReactionsSchema: InsightReactionsSchema = insightReactionsSchemaDefinition;
 export type InsightReactions = z.infer<typeof insightReactionsSchema>;
 
-/** Each filter narrows; with neither, every team insight of the project is read. */
+/** Each filter narrows the project's team insights; at most the newest 500 are read. */
 const getInsightReactionsInputSchemaDefinition = z.object({
   ...insightProjectScopeSchema.shape,
   insightIds: z.array(z.string().min(1)).min(1).max(200).optional(),
@@ -470,10 +470,12 @@ const insightRestParamsSchemaDefinition = insightScopeSchemaDefinition.pick({ in
 export interface InsightRestParamsSchema extends Named<typeof insightRestParamsSchemaDefinition> {}
 export const insightRestParamsSchema: InsightRestParamsSchema = insightRestParamsSchemaDefinition;
 
+export const MARK_INSIGHTS_SEEN_MAX = 200;
+
 /** A folder visit marks what it shows; capped so one call stays one small batch. */
 const markInsightsSeenInputSchemaDefinition = z.object({
   ...insightProjectScopeSchema.shape,
-  insightIds: z.array(z.string().min(1)).min(1).max(200),
+  insightIds: z.array(z.string().min(1)).min(1).max(MARK_INSIGHTS_SEEN_MAX),
 });
 export interface MarkInsightsSeenInputSchema extends Named<
   typeof markInsightsSeenInputSchemaDefinition

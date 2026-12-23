@@ -14,7 +14,13 @@ import type { InsightEntry } from "@langwatch/insight-contract";
 import type { LangyAskRequest } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 import { act, render, type RenderResult } from "@testing-library/react";
-import { type ReactElement, type ReactNode, useReducer } from "react";
+import {
+  cloneElement,
+  type ReactElement,
+  type ReactNode,
+  useReducer,
+  useSyncExternalStore,
+} from "react";
 
 import { insightApi } from "./behavior/insight-api.ts";
 import {
@@ -51,6 +57,7 @@ export class StubInsightHost extends InsightHostApi {
   readonly langyAsks: LangyAskRequest[] = [];
   /** Every text written to the clipboard, oldest first. */
   readonly clipboard: string[] = [];
+  private readonly queryListeners = new Set<() => void>();
 
   constructor(private readonly options: StubInsightHostOptions = {}) {
     super();
@@ -82,7 +89,13 @@ export class StubInsightHost extends InsightHostApi {
 
   setQuery(next: Readonly<Record<string, string | undefined>>): void {
     this.queries.push(next);
+    for (const listener of this.queryListeners) listener();
   }
+
+  readonly onQuery = (listener: () => void): (() => void) => {
+    this.queryListeners.add(listener);
+    return () => void this.queryListeners.delete(listener);
+  };
 
   navigate(to: string): void {
     this.navigations.push(to);
@@ -149,6 +162,12 @@ export function FlagSwitch({
   );
 }
 
+/** Redraws the element on every `setQuery`, as the router does when the address changes. */
+function RedrawnOnQuery({ host, element }: { host: StubInsightHost; element: ReactElement }) {
+  useSyncExternalStore(host.onQuery, () => host.queries.length);
+  return cloneElement(element);
+}
+
 /**
  * Renders one element inside the harness and hands back the host it recorded on. `lends` is what a
  * peer lends by token (§10.1); none unless given. `readHint` stands in for the server's read hints:
@@ -184,7 +203,9 @@ export function renderWithInsightHost({
     <DesignSystemProvider forcedTheme="light">
       <UiHostServicesContextProvider value={capabilities}>
         <insightApi.Provider client={transport} queryClient={queryClient}>
-          <InsightHostProvider value={mounted}>{element}</InsightHostProvider>
+          <InsightHostProvider value={mounted}>
+            <RedrawnOnQuery host={mounted} element={element} />
+          </InsightHostProvider>
         </insightApi.Provider>
       </UiHostServicesContextProvider>
     </DesignSystemProvider>

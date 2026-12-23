@@ -80,15 +80,20 @@ export default function InsightsScreen() {
   const host = useInsightHost();
   const notices = useDailyRunNotices();
   const actionsOn = host.isActionsEnabled() === true;
-  // What the address asked for is kept; the flag, which may answer after the first draw, decides.
-  const [chosenFolder, setFolder] = useState<string | undefined>(() => host.query().folder);
-  const folder = folderOf({ value: chosenFolder, actionsOn });
-  const [chosenFeed, setFeed] = useState<InsightFeed>(() => insightFeedOf(host.query().feed));
+  // The address holds the feed and the folder, so a link here and the back button move both.
+  const asked = host.query();
+  const folder = folderOf({ value: asked.folder, actionsOn });
   // A team insight is a feed card (ADR-006 decision 5), so the Team feed comes with the cards.
   // A personal project has none, whatever the address asks for.
   const hasTeamFeed = actionsOn && host.project()?.isPersonal !== true;
-  const feed: InsightFeed = hasTeamFeed ? chosenFeed : "mine";
+  const feed: InsightFeed = hasTeamFeed ? insightFeedOf(asked.feed) : "mine";
   const reading = useInsightInbox({ feed });
+  // Held by the page, not the folder view, which a feed change or a failed read remounts.
+  const shown = reading.error ? undefined : reading.inbox?.[folder];
+  useMarkShownSeen({
+    projectId: reading.project?.id ?? "",
+    insightIds: (shown ?? []).filter(isUnseen).map((entry) => entry.id),
+  });
   const [density, setDensity] = useState<InsightDensity>("expanded");
 
   const address = (next: { feed: InsightFeed; folder: InsightFolder }) =>
@@ -96,14 +101,8 @@ export default function InsightsScreen() {
       feed: next.feed === "team" ? "team" : undefined,
       folder: next.folder === "inbox" ? undefined : next.folder,
     });
-  const selectFolder = (next: InsightFolder) => {
-    setFolder(next);
-    address({ feed, folder: next });
-  };
-  const selectFeed = (next: InsightFeed) => {
-    setFeed(next);
-    address({ feed: next, folder });
-  };
+  const selectFolder = (next: InsightFolder) => address({ feed, folder: next });
+  const selectFeed = (next: InsightFeed) => address({ feed: next, folder });
 
   return (
     <>
@@ -280,7 +279,6 @@ function FolderView({
     () => new Set([...inbox.inbox, ...inbox.stale].filter(isUnseen).map((entry) => entry.id)),
   );
   const shown = inbox[folder];
-  useMarkShownSeen({ projectId, insightIds: shown.filter(isUnseen).map((entry) => entry.id) });
   const actedCounts = useInsightTeamReactions({
     projectId,
     insightIds: shown.map((entry) => entry.id),

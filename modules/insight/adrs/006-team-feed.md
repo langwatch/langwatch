@@ -126,9 +126,10 @@ Its rules about what an insight is hold for a team feed too; who reads it change
       no person: the caller asks about the team, not for its own inbox;
     - MCP tool `platform_get_insight_reactions`, answering as the REST read.
 
-    Each takes an optional source filter (decision 15). The read covers team insights of the asked
-    project only: a personal insight, or an insight of another project, answers as not found
-    (REST, MCP) or is left out (lists), so no person's own insight is told to the team.
+    The in-process and tRPC reads take an optional source filter (decision 15); REST and MCP do
+    not. The read covers team insights of the asked project only: a personal insight, or an
+    insight of another project, answers as not found (REST, MCP) or is left out (lists), so no
+    person's own insight is told to the team.
 
 15. **A team insight carries the source of the turn that filed it.** `lw.insight.filed` gains an
     optional `turnSource: { kind, ref }`, `ref` a string-to-string map (Langy's shape), and

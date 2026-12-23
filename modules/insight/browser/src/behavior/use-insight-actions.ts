@@ -4,9 +4,13 @@
  * brings the folded row back.
  */
 
-import type { InsightEntry, PostponeInsightInput } from "@langwatch/insight-contract";
+import {
+  type InsightEntry,
+  MARK_INSIGHTS_SEEN_MAX,
+  type PostponeInsightInput,
+} from "@langwatch/insight-contract";
 import { format, nowInstant } from "@langwatch/time";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useInsightHost } from "../model/insight-host.ts";
 import { insightPlainText } from "../model/insight-presentation.ts";
@@ -160,8 +164,8 @@ export function useInsightActions({ projectId }: { projectId: string }) {
 }
 
 /**
- * A folder visit marks what it shows as seen, once per set of unseen ids. The cache is patched
- * first, so the next render finds nothing unseen and the effect settles.
+ * A folder visit marks what it shows as seen, each id once while the page is open. A refused
+ * write reloads the feeds, so its cards read unseen again and wait for the next opening.
  */
 export function useMarkShownSeen({
   projectId,
@@ -174,18 +178,22 @@ export function useMarkShownSeen({
   const { mutate } = insightApi.insights.markSeen.useMutation({
     onError: () => reloadFeeds({ utils, projectId }),
   });
+  const sent = useRef(new Set<string>());
   const key = insightIds.join(",");
 
   useEffect(() => {
-    if (!key) return;
-    const ids = key.split(",");
+    const ids = key.split(",").filter((id) => id !== "" && !sent.current.has(id));
+    if (ids.length === 0) return;
+    for (const id of ids) sent.current.add(id);
     patchFeeds({
       utils,
       projectId,
       insightIds: ids,
       apply: (entry, now) => ({ ...entry, seenAt: entry.seenAt ?? now }),
     });
-    mutate({ projectId, insightIds: ids });
+    for (let start = 0; start < ids.length; start += MARK_INSIGHTS_SEEN_MAX) {
+      mutate({ projectId, insightIds: ids.slice(start, start + MARK_INSIGHTS_SEEN_MAX) });
+    }
   }, [key, projectId, mutate, utils]);
 }
 

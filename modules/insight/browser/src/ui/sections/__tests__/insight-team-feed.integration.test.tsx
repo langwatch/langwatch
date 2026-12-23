@@ -5,8 +5,9 @@
  * @see modules/insight/specs/insight-team-feed.feature
  */
 
+import { UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import type { InsightEntry, InsightReaction, InsightReactions } from "@langwatch/insight-contract";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -97,6 +98,80 @@ describe("given member A's personal insight and a team insight in the project", 
         ),
       ).toBeInTheDocument();
       expect(screen.queryByText("Only you see your insights.")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("given member A switched the Insights page to Team", () => {
+  const at = (query: Readonly<Record<string, string>>) =>
+    new StubInsightHost({ actionsEnabled: true, query });
+
+  async function onTeam() {
+    const rendered = renderWithInsightHost({
+      element: <InsightsScreen />,
+      host: at({}),
+      answer: project({ entries: [CARD], team: [TEAM_CARD] }).answer,
+    });
+    await openTeamFeed();
+    await card(TEAM_CARD.title);
+    expect(rendered.host.query().feed).toBe("team");
+    return rendered;
+  }
+
+  describe("when they choose Insights in the side menu", () => {
+    /** @scenario "Opening Insights from the side menu while on Team shows the personal feed" */
+    it("shows their personal feed", async () => {
+      const { swapHost } = await onTeam();
+
+      swapHost(at({}));
+
+      expect(await card(CARD.title)).toBeTruthy();
+      expect(screen.queryByRole("article", { name: TEAM_CARD.title })).not.toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Mine" })).toBeChecked();
+    });
+  });
+
+  describe("when they then press the browser's back button", () => {
+    /** @scenario "The browser's back button brings back the feed its address names" */
+    it("shows the Team feed again", async () => {
+      const { swapHost } = await onTeam();
+      swapHost(at({}));
+      await card(CARD.title);
+
+      swapHost(at({ feed: "team" }));
+
+      expect(await card(TEAM_CARD.title)).toBeTruthy();
+      expect(screen.queryByRole("article", { name: CARD.title })).not.toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Team" })).toBeChecked();
+    });
+  });
+});
+
+describe("given an insight whose seen write was refused", () => {
+  describe("when the reader switches from Mine to Team and back", () => {
+    /** @scenario "Changing feed does not send a refused seen write again" */
+    it("sends its seen write no second time", async () => {
+      const refused = () => Promise.reject(new UiProcedureRefusal("BAD_REQUEST", 400));
+      const server = project({
+        entries: [{ ...CARD, seenAt: null }],
+        team: [{ ...TEAM_CARD, seenAt: NOW }],
+        answers: { "insights.markSeen": [refused, refused] },
+      });
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: memberA(),
+        answer: server.answer,
+      });
+      // The second read is the refusal's reload, which shows the card unseen again.
+      await waitFor(() => expect(server.callsTo("insights.getAll")).toHaveLength(2));
+
+      await openTeamFeed();
+      await card(TEAM_CARD.title);
+      await userEvent.click(screen.getByRole("radio", { name: "Mine" }));
+      await card(CARD.title);
+      await flushReads();
+
+      expect(server.callsTo("insights.markSeen")).toHaveLength(1);
     });
   });
 });

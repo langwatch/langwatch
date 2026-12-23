@@ -350,6 +350,31 @@ Feature: The insights inbox
       Then both are marked seen
       And a second visit sends no new seen event
 
+    @integration
+    Scenario: More unseen insights than one call takes are marked in batches
+      Given 401 unseen insights in the inbox
+      When the reader opens the Inbox folder
+      Then every one of them is sent exactly once, at most 200 in a call
+
+    @integration
+    Scenario: A refused seen write is not sent again by itself
+      Given 201 unseen insights in the inbox and a server that refuses every seen write
+      When the reader opens the Inbox folder and the page reads its insights again
+      Then each batch is sent once and no more
+      And the insights still count as unseen
+
+    @integration
+    Scenario: A new unseen insight is marked seen after a refused write
+      Given an insight whose seen write was refused
+      When a new unseen insight arrives while the page is open
+      Then the new insight alone is sent
+
+    @integration
+    Scenario: Changing feed does not send a refused seen write again
+      Given an insight whose seen write was refused
+      When the reader switches from Mine to Team and back
+      Then its seen write is not sent again
+
   Rule: Refusals
 
     @integration
@@ -383,6 +408,20 @@ Feature: The insights inbox
       Given a member without analytics:view on the project
       When they ask for their insights
       Then the request is refused before the handler runs
+
+  Rule: The folder follows the address
+
+    @integration
+    Scenario: Opening Insights from the side menu while in Archived shows the Inbox folder
+      Given the reader opened the Archived folder
+      When they choose Insights in the side menu, whose address names no folder
+      Then the Inbox folder shows
+
+    @integration
+    Scenario: The browser's back button brings back the folder its address names
+      Given the reader went from the Archived folder to the Inbox through the side menu
+      When they press the browser's back button
+      Then the Archived folder shows
 
   Rule: The inbox page
 

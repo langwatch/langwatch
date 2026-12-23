@@ -294,6 +294,18 @@ Feature: Insights team feed
       And the page says everyone on the project's team sees these insights and done and postponed stay theirs
 
     @integration
+    Scenario: Opening Insights from the side menu while on Team shows the personal feed
+      Given member A switched the Insights page to Team
+      When they choose Insights in the side menu, whose address names no feed
+      Then member A reads their personal feed
+
+    @integration
+    Scenario: The browser's back button brings back the feed its address names
+      Given member A went from Team to their personal feed through the side menu
+      When they press the browser's back button
+      Then member A reads the Team feed
+
+    @integration
     Scenario: A personal project shows the personal feed only
       Given a personal project whose Insights address asks for the Team feed
       When its owner opens the Insights page
