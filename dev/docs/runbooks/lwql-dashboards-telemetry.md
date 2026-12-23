@@ -89,6 +89,7 @@ choose it.
 - Board widget or Workbench (tRPC): `dashboard_widget` or `workbench`. A From
   LangWatch board's widgets count as `dashboard_widget`.
 - Saved chart and source check: `saved_chart` and `source_presence`.
+- A daily insights run's look at a board's widgets: `insight_run`.
 - `/api/v1/query`: `langy` for Langy's session key; `cli` and `mcp` from the
   headers the CLI and MCP servers already send; anything else is `rest_api`. A
   copied header only moves a run between `cli`, `mcp` and `rest_api`, so the
@@ -134,12 +135,12 @@ link does not send it again.
   change every module's events.
 - `dashboards.viewed.widget` also counts a card that is half visible only while
   the board lays out. If it looks high, require 500 ms on screen.
-- No sampling. Metrics add a fixed set of series per process (9 callers,
+- No sampling. Metrics add a fixed set of series per process (10 callers,
   `unnamed` included, times their outcomes, targets and buckets, plus at most
   one widget-failure series per stock widget and `custom`, times the outcomes).
-  Of those, 97 at `query_memory_exceeded` are written at 0 when the process
-  starts: 79 widget-failure series (78 stock widgets and `custom`) and 18 run
-  series (9 callers on each of the 2 targets). Log and PostHog volume grow with runs and board
+  Of those, 99 at `query_memory_exceeded` are written at 0 when the process
+  starts: 79 widget-failure series (78 stock widgets and `custom`) and 20 run
+  series (10 callers on each of the 2 targets). Log and PostHog volume grow with runs and board
   views; measure after the first production week.
 
 ## Memory limit hits

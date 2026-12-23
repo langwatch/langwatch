@@ -7,6 +7,7 @@ import type {
   SessionKeyPresented,
 } from "@langwatch/authorization";
 import { moduleApi } from "@langwatch/module";
+import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { LangyLocalRecord } from "./event-sourcing/folds/turn-fold.ts";
@@ -433,6 +434,11 @@ export interface LangyApi {
   }): Promise<LangyTurnOutcomeCounts>;
   /** One conversation's turns; `LangyConversationNotFoundError` when the project holds none. */
   getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]>;
+  /**
+   * Ids of the project's conversations of origin `run` created since the instant, newest first and
+   * capped. Archived ones are included: their traces remain.
+   */
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]>;
   /** The setup skill's prompt the empty states copy; an unknown skill throws `not_found`. */
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }>;
   /** Rollout gate, then the key's owner; an unowned or unentitled key throws. */

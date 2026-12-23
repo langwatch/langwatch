@@ -628,3 +628,36 @@ describe("LangySessionKeyService held keys", () => {
     expect(released).toEqual([{ organizationId: "organization-1", holdKey: "turn-1" }]);
   });
 });
+
+describe("LangySessionKeyService retired keys", () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const inMs = (offset: number) => new Date(Date.now() + offset);
+
+  function serviceOver(row: { revokedAt: Date | null; expiresAt: Date | null } | null) {
+    const apiKeys: ApiKeyApi = Object.create(null);
+    apiKeys.findById = async () => row && Object.assign(Object.create(null), row);
+    return createService({
+      repository: new SessionKeyRepository(),
+      apiKeys,
+      authz: createApiFixture<AuthzApi>(),
+      metrics: new SessionKeyMetrics(),
+    });
+  }
+
+  /** @scenario "A turn delivered again after its key was revoked runs on a fresh key" */
+  it.each([
+    { label: "revoked", row: { revokedAt: inMs(-HOUR_MS), expiresAt: inMs(HOUR_MS) } },
+    { label: "past its expiry", row: { revokedAt: null, expiresAt: inMs(-HOUR_MS) } },
+  ])("reads a key $label as retired", async ({ row }) => {
+    await expect(serviceOver(row).isRetired({ apiKeyId: "key-1" })).resolves.toBe(true);
+  });
+
+  /** @scenario "A key not known to be revoked is dispatched as it is" */
+  it.each([
+    { label: "a live key", row: { revokedAt: null, expiresAt: inMs(HOUR_MS) } },
+    { label: "a key with no expiry", row: { revokedAt: null, expiresAt: null } },
+    { label: "a key with no row yet", row: null },
+  ])("does not read $label as retired", async ({ row }) => {
+    await expect(serviceOver(row).isRetired({ apiKeyId: "key-1" })).resolves.toBe(false);
+  });
+});

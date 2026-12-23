@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:355`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:356`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -228,6 +228,14 @@ One conversation's turns; `LangyConversationNotFoundError` when the project hold
 
 ```typescript
 getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]>;
+```
+
+#### `findRunConversationIds`
+
+Ids of the project's conversations of origin `run` created since the instant, newest first and capped. Archived ones are included: their traces remain.
+
+```typescript
+findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]>;
 ```
 
 #### `getSetupSkillPrompt`
@@ -1466,7 +1474,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:320`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:321`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |

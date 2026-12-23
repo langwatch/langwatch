@@ -459,6 +459,13 @@ Feature: Insight cards act like feed cards
       Then the box closes and the card says it was sent
 
     @integration
+    Scenario: A comment that has no conversation to go to is refused on the card
+      Given an insight Langy did not write, whose daily run never reached Langy
+      When the owner sends a comment on it
+      Then the card says nothing was sent, why, and to ask in a new conversation instead
+      And the comment box keeps the text, and no error notice pops up
+
+    @integration
     Scenario: A postponed card comes back to the open Inbox on its date
       Given an insight postponed until a moment from now and the owner's insights open
       When that moment passes
