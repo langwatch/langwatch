@@ -196,6 +196,20 @@ export const read = (query: Query) => query.leftJoin(summaries, on).build();
       expect(workspace.messages()).toEqual(["analytics reads trace_summaries, owned by trace."]);
     });
 
+    /** @scenario "A builder full join on a foreign descriptor is a foreign read" */
+    it("reports a full join on an imported descriptor", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/summary-full-join.repository.ts`,
+        `import { summaries } from "../../../../../trace/process/src/repositories/clickhouse/clickhouse.trace-summaries.table.ts";
+export const read = (query: Query) => query.fullJoin(summaries, on).build();
+`,
+      );
+
+      expect(workspace.messages()).toEqual(["analytics reads trace_summaries, owned by trace."]);
+    });
+
     /** @scenario "A read handed a descriptor's table name is a read" */
     it("reports a read helper handed the descriptor's table name", () => {
       const workspace = fixture();
@@ -352,14 +366,12 @@ export const sql = \`SELECT TenantId FROM \${SUMMARIES}\`;
       workspace.traceOwns();
       workspace.write(
         `${ANALYTICS_CLICKHOUSE}/a.ts`,
-        `import { B } from "./b.ts";
-export const A = B.$table.name;
+        `export { A } from "./b.ts";
 `,
       );
       workspace.write(
         `${ANALYTICS_CLICKHOUSE}/b.ts`,
-        `import { A } from "./a.ts";
-export const B = A.$table.name;
+        `export { A } from "./a.ts";
 `,
       );
       workspace.write(
