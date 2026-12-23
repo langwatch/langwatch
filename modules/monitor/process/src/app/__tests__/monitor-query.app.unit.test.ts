@@ -963,6 +963,26 @@ describe("the online evaluation query on a monitor", () => {
       const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
       expect(stored).toMatchObject({ dailyCapUsd: 2, cappedUntil: null });
     });
+
+    /** @scenario "Changing what judges clears the capped mark" */
+    it.each([
+      ["clears the mark for another check", { checkType: "langevals/exact_match" }, null],
+      ["keeps the mark for a rename", { name: "Renamed" }, new Date("2026-12-14T00:00:00Z")],
+    ])("%s", async (_title, change, cappedUntil) => {
+      const { app, repository } = harness();
+      const monitor = await app.create({ ...created, dailyCapUsd: 1 });
+      await repository.markCapped({
+        id: monitor.id,
+        projectId: "project-1",
+        revision: fromDate(monitor.updatedAt),
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+
+      await app.patch({ id: monitor.id, projectId: "project-1", changes: change });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored?.cappedUntil).toEqual(cappedUntil);
+    });
   });
 
   describe("when the editor describes a draft", () => {

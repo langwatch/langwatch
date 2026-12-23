@@ -1,9 +1,3 @@
-/**
- * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
- * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
- * cannot be read, the run goes to langevals as before.
- * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
- */
 import { createHash } from "node:crypto";
 
 import {
@@ -20,6 +14,13 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+/**
+ * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
+ * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
+ * cannot be read, the run goes to langevals as before.
+ * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
+ */
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   AiCallFailedError,
@@ -41,6 +42,7 @@ import {
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   judgeStableContextOf,
+  traceSystemInstructionsOf,
   promptCacheLifetimeMsOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
@@ -196,12 +198,16 @@ export class EvaluationLlmJudgeService {
     signal,
     variables,
     trace,
+    onlineEvaluation,
+    systemInstructions,
   }: {
     projectId: string;
     evaluatorType: string;
     data: LlmJudgeRunData;
     /** The matched trace; its own system instructions join the stable context (ADR-249). */
     trace?: Pick<Trace, "spans"> | undefined;
+    /** Those instructions, for a caller that holds them and not the trace. */
+    systemInstructions?: string | undefined;
     /** The statement's variables; a built-in evaluator's data drops all but its own fields. */
     variables?: Readonly<Record<string, unknown>> | undefined;
     settings?: Record<string, unknown> | undefined;
@@ -215,6 +221,7 @@ export class EvaluationLlmJudgeService {
       | undefined;
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<LlmJudgeHere> {
     const engine = monitor?.engine;
     if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
@@ -222,7 +229,7 @@ export class EvaluationLlmJudgeService {
     const stable = judgeStableContextOf({
       variables,
       stableVariables: monitor?.promptCache?.stableVariables,
-      spans: trace?.spans,
+      instructions: systemInstructions ?? traceSystemInstructionsOf(trace?.spans),
     });
     const judged = { ...data.placeholders, ...stable.values, ...data.data };
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
@@ -243,6 +250,7 @@ export class EvaluationLlmJudgeService {
         ...promptCache,
         ...queued,
         droppedCategories,
+        onlineEvaluation,
       }),
     };
   }
@@ -296,6 +304,7 @@ export class EvaluationLlmJudgeService {
     monitorId,
     promptCache,
     queued = false,
+    onlineEvaluation,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -309,6 +318,8 @@ export class EvaluationLlmJudgeService {
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
     queued?: boolean;
+    /** The online evaluation the call's spend row names (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     const request = llmJudgeRequestOf({
@@ -340,6 +351,7 @@ export class EvaluationLlmJudgeService {
         },
         ...(signal ? { signal } : {}),
         ...(queued ? { maxRetries: 0 } : {}),
+        ...(onlineEvaluation ? { onlineEvaluation } : {}),
       });
     } catch (error) {
       return judgeCallFailure({ error, queued, projectId, model: judgeSettings.model });

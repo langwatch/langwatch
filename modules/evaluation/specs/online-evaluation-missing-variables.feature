@@ -14,7 +14,7 @@ Feature: A judge that reads a variable its query does not select is an error
     And its LLM judge or decision model has a prompt that reads {{output}}
     When a trace the micro-batch matched is judged
     Then the run is an error naming {{output}} and saying to add it in What to evaluate
-    And no judge is called and nothing is held against the daily cap
+    And no judge is called and neither the daily cap nor a budget is checked
 
   @unit
   Scenario: A trace judged on arrival checks the prompt's variables too

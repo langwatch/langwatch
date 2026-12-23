@@ -15,6 +15,7 @@ import {
   type ModelCostRate,
   type ModelProviderJudgeStructuredInput,
   type ModelProviderJudgeStructuredResult,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
@@ -94,12 +95,14 @@ function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>)
   featureKey: string;
   model?: string;
   preferMessagesDialect?: boolean;
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
 } {
   return {
     projectId: input.projectId,
     featureKey: input.featureKey,
     ...(input.model === undefined ? {} : { model: input.model }),
     ...(input.promptCache?.ttl ? { preferMessagesDialect: true } : {}),
+    ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
   };
 }
 

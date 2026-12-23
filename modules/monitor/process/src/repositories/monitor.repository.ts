@@ -7,6 +7,7 @@ import type {
   MonitorExecutionMode,
   MonitorExperimentUpsertInput,
   MonitorMappingState,
+  MonitorEndRule,
   MonitorMatchPlan,
   MonitorSummary,
   MonitorToggleInput,
@@ -17,6 +18,9 @@ import type {
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
+/** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
+export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
+
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -26,6 +30,8 @@ export interface MonitorRepository {
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
+  /** The monitor an experiment is published as: one row, or none. */
+  findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]>;
   findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
   /** The stored query settings this release cannot read (and so reads as unset). */
   findUnreadableQuerySettings(input: {
@@ -57,24 +63,59 @@ export interface MonitorRepository {
     revision: Instant;
     until: Instant;
   }): Promise<boolean>;
+  /**
+   * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
+   * the check type, a query with its plan and end rule where none is stored, or the query-only
+   * mark where one is. False when it is gone, was changed since, or got a query meanwhile.
+   */
+  recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    /** The check type as the caller read it: a move keeps updatedAt, so it guards the write. */
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean>;
+  /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
+  clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      /** True when the write names the preconditions: a query match then answers to them. */
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
   /** Never writes the slug: callers address the monitor by the one its creation set. */
   update(
     input: MonitorUpdateInput & {
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
       cappedUntil?: null;
       /** False clears the system-created mark, when the write repurposed the evaluation. */
       systemCreated?: false;
+      /** True when the write names the preconditions; absent keeps the stored mark. */
+      preconditionsAfterQuery?: true;
+      /** True when a write does not name the check type; the stored one stays, whatever it is. */
+      keepsCheckType?: true;
+      /** The row as the caller read it; one a write changed since refuses. */
+      read?: MonitorRead;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
@@ -90,6 +131,8 @@ export interface MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      /** The published row as the caller read it; one gone or changed since refuses. */
+      read?: MonitorRead;
     },
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */
