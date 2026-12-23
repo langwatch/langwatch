@@ -50,6 +50,7 @@ import {
 } from "../eventing/insight.pipeline.ts";
 import type { InsightRepositories } from "../repositories/insight.repositories.ts";
 import { InsightActionService } from "../services/insight-action.service.ts";
+import { InsightBoardCheckService } from "../services/insight-board-check.service.ts";
 import { InsightCommandsService } from "../services/insight-commands.service.ts";
 import { InsightDailyRunAuditService } from "../services/insight-daily-run-audit.service.ts";
 import { InsightDailyRunCommandsService } from "../services/insight-daily-run-commands.service.ts";
@@ -87,7 +88,7 @@ export class InsightModule implements InsightApiContract {
     dashboards: DashboardApi,
     /** The turn a daily run reads the board with, as the person and read-only. */
     langy: LangyApi,
-    /** Admits the query a finding keeps, and says whether the project took any trace. */
+    /** Runs a board's queries, admits the one a finding keeps, and says if any trace arrived. */
     analytics: AnalyticsApi,
     /** Where each run's outcome is written down, for the person it acted for. */
     auditLog: AuditLogApi,
@@ -151,6 +152,12 @@ export class InsightModule implements InsightApiContract {
         dashboards: dependencies.dashboards,
         organizations: dependencies.organizations,
         mail: dependencies.notifications,
+      }),
+      boardCheck: InsightBoardCheckService.create({
+        analytics: dependencies.analytics,
+        insights: repositories.insights,
+        commands,
+        rollout,
       }),
       langy: dependencies.langy,
       insights: repositories.insights,

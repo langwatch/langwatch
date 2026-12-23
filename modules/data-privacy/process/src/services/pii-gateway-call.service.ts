@@ -120,12 +120,20 @@ export class PiiGatewayCallService {
   }
 
   /**
-   * With credits released, a priced call nobody pays for is refused before the model runs with
-   * pii_credits_required (402): the door never falls back to the basic check. A failed read, or
-   * a bill named only because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
+   * With credits released (or paid-only, ADR-276), a priced call nobody pays for is refused
+   * before the model runs with pii_credits_required (402). A failed read, or a bill named only
+   * because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
    */
-  async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
-    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+  async #refuseUnpaid({
+    organizationId,
+    paidOnly,
+  }: {
+    organizationId: string;
+    paidOnly: boolean;
+  }): Promise<void> {
+    const payment = await this.deps.payers
+      .paymentOf({ organizationId, paidOnly })
+      .catch(() => null);
     if (payment?.kind === "not_released") return;
     if (payment?.kind === "paid" && !payment.balanceUnread) return;
     if (payment?.payer === "none") throw new PiiCreditsRequiredError();
@@ -154,13 +162,15 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
+    const paidOnly = input.paidOnly === true;
     const free =
-      this.deps.selfHosted ||
-      (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-        kind: "organization",
-        organizationId,
-      }));
-    if (!free) await this.#refuseUnpaid({ organizationId });
+      !paidOnly &&
+      (this.deps.selfHosted ||
+        (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
+          kind: "organization",
+          organizationId,
+        })));
+    if (!free) await this.#refuseUnpaid({ organizationId, paidOnly });
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });

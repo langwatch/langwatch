@@ -38,6 +38,7 @@ function makeRepo(
     findAllForUser: vi.fn(async () => []),
     findVisibleTeamRowsByCreation: vi.fn(async () => []),
     findRecentTeamConversationIds: vi.fn(async () => []),
+    findRunConversationIds: vi.fn(async () => []),
     findActiveOwnedIds: vi.fn(async () => []),
     getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     hasAdmittedTurn: vi.fn(async () => false),

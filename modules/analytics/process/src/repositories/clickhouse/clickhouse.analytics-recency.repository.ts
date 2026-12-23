@@ -1,6 +1,7 @@
 import type { AnalyticsMetricSource } from "@langwatch/analytics-contract";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import { type Instant, Temporal } from "@langwatch/time";
+import { LANGY_TRACE_ORIGIN } from "@langwatch/trace-contract";
 
 import { AnalyticsRecencyRepository } from "../analytics-recency.repository.ts";
 
@@ -13,6 +14,31 @@ const AGGREGATE_ID_COLUMN_BY_SOURCE: Record<AnalyticsMetricSource, string> = {
   trace: "TraceId",
   evaluation: "EvaluationId",
 };
+
+/** What a trace read leaves out of the newest versions, and the parameters it binds. */
+function traceExclusions({
+  excludeOrigins = [],
+  excludeConversationIds = [],
+}: {
+  excludeOrigins?: readonly string[];
+  excludeConversationIds?: readonly string[];
+}): { sql: string; params: Record<string, unknown> } {
+  const clauses: string[] = [];
+  const params: Record<string, unknown> = {};
+  if (excludeOrigins.length > 0) {
+    clauses.push("AND Origin NOT IN ({excludeOrigins:Array(String)})");
+    params.excludeOrigins = excludeOrigins;
+  }
+  if (excludeConversationIds.length > 0) {
+    // Only Langy's own traces: a customer's trace may carry the same id.
+    clauses.push(
+      "AND (Origin != {langyOrigin:String} OR ifNull(ConversationId, '') NOT IN ({excludeConversationIds:Array(String)}))",
+    );
+    params.langyOrigin = LANGY_TRACE_ORIGIN;
+    params.excludeConversationIds = excludeConversationIds;
+  }
+  return { sql: clauses.join("\n            "), params };
+}
 
 /**
  * Reads the newest `OccurredAt` of the deduped slim table (ADR-034 §6), bounded
@@ -33,12 +59,11 @@ export class ClickHouseAnalyticsRecencyRepository extends AnalyticsRecencyReposi
     source: AnalyticsMetricSource;
     since: Instant;
     excludeOrigins?: readonly string[];
+    excludeConversationIds?: readonly string[];
   }): Promise<Instant[]> {
     const table = SLIM_TABLE_BY_SOURCE[input.source];
     const idColumn = AGGREGATE_ID_COLUMN_BY_SOURCE[input.source];
-    const excludeOrigins = input.source === "trace" ? (input.excludeOrigins ?? []) : [];
-    const byOrigin =
-      excludeOrigins.length > 0 ? "AND Origin NOT IN ({excludeOrigins:Array(String)})" : "";
+    const exclusions = traceExclusions(input.source === "trace" ? input : {});
     const { rows } = await this.clickhouse.query<{ lastMs: string | number | null }>({
       tenantId: input.projectId,
       table,
@@ -56,13 +81,13 @@ export class ClickHouseAnalyticsRecencyRepository extends AnalyticsRecencyReposi
                 AND OccurredAt >= toDateTime64({startMs:UInt64} / 1000.0, 3)
               GROUP BY TenantId, ${idColumn}
             )
-            ${byOrigin}
+            ${exclusions.sql}
         )
       `,
       params: {
         tenantId: input.projectId,
         startMs: input.since.epochMilliseconds,
-        ...(excludeOrigins.length > 0 ? { excludeOrigins } : {}),
+        ...exclusions.params,
       },
     });
 

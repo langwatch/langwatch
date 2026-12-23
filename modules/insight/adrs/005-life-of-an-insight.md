@@ -40,7 +40,8 @@ not filed.
 4. If so, it files a new insight, or renews an open one it repeats.
 
 A run on a project with no trace since the window's start ends as `nothing` (reason
-`no_new_traces`) before Langy reads the board, and files nothing (ADR-004).
+`no_new_traces`) before Langy reads the board, unless the run's own board check files
+something (ADR-004).
 
 **Five life steps.** Code is cited by file and symbol.
 
@@ -104,7 +105,7 @@ its numbers. A filed insight's replay window keeps the step its evidence query w
 so a finding from the daily part replays at the daily step. The step is a reversible default.
 The run still files at most the person's maximum. A "gap" is a drop or hole in data Langy can
 still read in the window, such as a widget, metric or segment going quiet while the project
-still has traffic. A project's traffic stopping is ADR-004's `no_new_traces` gate, not a gap.
+still has traffic. A project's traffic stopping is ADR-004's board check, not a gap.
 
 **D3: "Names a next step" is a rule now, a field later.** The skill tells Langy that every
 finding names a next step, and a finding without one is not filed, as

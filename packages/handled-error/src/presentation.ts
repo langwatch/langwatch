@@ -894,8 +894,9 @@ const presentations = {
     describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
   },
   insight_conversation_missing: {
-    title: "This insight has no Langy conversation to send to",
-    describe: () => "Nothing was sent. Ask Langy about it in a new conversation instead.",
+    title: "This can't be sent to Langy from here",
+    describe: () =>
+      "Nothing was sent. This insight has no Langy conversation to add to. Open Langy and ask about it in a new conversation instead.",
   },
   insight_personal_key_required: {
     title: "Insights need an API key that belongs to a person",
@@ -5105,6 +5106,11 @@ const presentations = {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  models_playground_not_enabled: {
+    title: "The Playground isn't on for this organisation yet",
+    describe: () =>
+      "It opens once LangWatch models and prepaid credits are switched on, on LangWatch cloud. Nothing was charged.",
   },
   pii_credits_required: {
     title: "PII calls need prepaid credits",

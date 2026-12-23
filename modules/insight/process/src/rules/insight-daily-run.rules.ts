@@ -61,6 +61,22 @@ export function runInsightId({
   return `insight_run_${digest([scheduleId, runId, String(position)])}`;
 }
 
+/**
+ * The id of the card a run's board check files under `key`: the same on a retry, whatever else
+ * that attempt found, and never the id of a finding.
+ */
+export function boardCheckInsightId({
+  scheduleId,
+  runId,
+  key,
+}: {
+  scheduleId: string;
+  runId: string;
+  key: string;
+}): string {
+  return `insight_check_${digest([scheduleId, runId, key])}`;
+}
+
 /** A half-open `[start, end)` in epoch milliseconds. */
 type RunWindow = Readonly<{ start: number; end: number }>;
 
