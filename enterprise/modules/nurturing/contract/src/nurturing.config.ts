@@ -39,7 +39,12 @@ export const nurturingConfig = Config.define((c) => ({
   /** Off at release; switch-on steps: process README, "Switching on the email verified sync". */
   emailVerifiedSync: {
     enabled: c.env("NURTURING_EMAIL_VERIFIED_SYNC", onOrOff),
-    /** Set, each run sends only these people (at most 500); unset, it walks everyone. */
+    /** "everyone" walks every account; the default "list" sends only `userIds`. */
+    scope: c.env(
+      "NURTURING_EMAIL_VERIFIED_SYNC_SCOPE",
+      z.enum(["list", "everyone"]).default("list"),
+    ),
+    /** The people of the "list" scope (at most 500); none listed, nobody is sent. */
     userIds: c.env("NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS", userIdList),
     /** The most people one run sends; under five, the refusals-in-a-row alarm could not fire. */
     maxPerRun: c.env(

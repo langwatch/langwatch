@@ -12,6 +12,8 @@ export type CustomerIoChannelOptions = {
     customerIoBaseUrl?: string;
   };
   fetchFn?: typeof fetch;
+  /** Where failed calls are logged; absent, the channel's own logger. */
+  logger?: { error(payload: Record<string, unknown>, message: string): void };
   errorReporter?: { capture(error: Error, context?: Record<string, unknown>): void };
 };
 

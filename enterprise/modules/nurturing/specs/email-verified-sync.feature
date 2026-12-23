@@ -60,6 +60,12 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     Then it is refused, while five is taken
 
   @unit
+  Scenario: A bad email verified sync setting stops the boot and names the setting
+    Given a switch, scope, id list, per-run cap or alarm count the config cannot read
+    When the process reads its config
+    Then the boot is refused with a message naming the environment variable
+
+  @unit
   Scenario: A confirmed person is sent true and an unconfirmed one false
     Given the sync is switched on over a confirmed and an unconfirmed person who sign in with a password
     When it runs
@@ -95,13 +101,36 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
 
   # Without an alarm a stopped sync is a queue nobody sees.
   @unit
-  Scenario: A rejected key or many refusals in a row stop the run with an alarm
+  Scenario: A rejected key stops the run with an alarm
     Given the sync is switched on
-    When Customer.io answers 401 or 403, or refuses five people in a row
-    Then the run stops there and the alarm fires: an error line and the alarm's failure count
-    And after five refusals in a row the walk keeps its place before the first of them
-    And it does so when the refusals span two pages
-    And a person who is sent nothing does not end the run of refusals
+    When Customer.io answers 401 or 403
+    Then the run stops there
+    And the alarm fires: an error line and the alarm's failure count
+
+  @unit
+  Scenario: Five refusals in a row stop the run with an alarm
+    Given the sync is switched on
+    When Customer.io refuses five people in a row
+    Then the run stops at the fifth
+    And the alarm fires: an error line and the alarm's failure count
+
+  @unit
+  Scenario: After an alarm on refusals the walk keeps its place before the first of them
+    Given five refusals in a row that span two pages
+    When the alarm stops the run
+    Then the saved place is the person before the first refused one
+
+  @unit
+  Scenario: A person who is sent nothing does not end a run of refusals
+    Given a person who is sent no value between people Customer.io refuses
+    When the fifth refusal comes
+    Then the alarm fires
+
+  @unit
+  Scenario: A taken send ends a run of refusals
+    Given four refusals, then a taken send, then four refusals
+    When the sync runs
+    Then no alarm fires
 
   # One person who always gets a 5xx would otherwise hold the walk in silence.
   @unit
@@ -137,17 +166,17 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
 
   # One run must end before its lease does, or a second worker walks the same people.
   @unit
-  Scenario: A run that is running out of time stops and the next run goes on from there
+  Scenario: A walk that uses up its 8 minutes stops with its place saved
     Given the sync is switched on and Customer.io answers slowly
-    When a run uses up its time budget partway through the walk
+    When a run uses up its 8 minutes partway through the walk
     Then it stops there with its place saved after the last person sent
     And the summary line says it ran out of time
 
   # A list moves no watermark, so the next run starts the list over.
   @unit
-  Scenario: A list run that is running out of time stops
+  Scenario: A list run that uses up its 8 minutes stops
     Given the sync is switched on with a list and Customer.io answers slowly
-    When a run uses up its time budget partway through the list
+    When a run uses up its 8 minutes partway through the list
     Then it sends no one after that point
     And the summary line says it ran out of time
 
@@ -171,10 +200,25 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     When its run comes
     Then no run is scheduled, no account is read and no send is counted
 
+  # A forgotten or misspelt list must never widen the sync to everyone.
+  @unit
+  Scenario: An empty user list sends nobody
+    Given the sync is switched on in the list scope with no user ids
+    When it runs
+    Then no account is read and nothing is sent
+    And the summary line says the user list is empty
+
+  @unit
+  Scenario: Everyone is synced only when the scope says so
+    Given a deployment whose scope setting is unset, blank or misspelt
+    When the config is read
+    Then the scope is the list
+    And it is everyone only when NURTURING_EMAIL_VERIFIED_SYNC_SCOPE says everyone
+
   # Stages one and two of the switch-on.
   @unit
   Scenario: A list of people limits the sync to them and moves no watermark
-    Given the sync is switched on with a list of two user ids
+    Given the sync is switched on in the list scope with two user ids
     When it runs twice
     Then each run sends those two people only
     And the walk over everyone has not started
@@ -183,5 +227,5 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
   @unit
   Scenario: A walk that caught up starts over from the first person a week after its pass began
     Given the sync walked everyone and caught up
-    When it runs a week after the pass began
-    Then the next run sends everyone again from the first person
+    When a caught-up run comes a week or more after the pass began
+    Then the run after it sends everyone again from the first person

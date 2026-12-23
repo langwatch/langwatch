@@ -12,7 +12,7 @@ import {
   type CustomerIoChannelOptions,
 } from "../customer-io.channel.ts";
 
-const logger = createLogger("ee:customer-io-channel");
+const defaultLogger = createLogger("ee:customer-io-channel");
 const EXTERNAL_SERVICE_TIMEOUT_MS = 10_000;
 type CustomerIoPath = "/identify" | "/track" | "/group" | "/batch" | "/api/v1/customers";
 const REGIONAL_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
@@ -48,6 +48,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
   private readonly trackBaseUrl: string;
   private readonly fetchFn: typeof fetch;
   private readonly errorReporter: CustomerIoChannelOptions["errorReporter"];
+  private readonly logger: NonNullable<CustomerIoChannelOptions["logger"]>;
 
   private constructor(options: CustomerIoChannelOptions) {
     super();
@@ -58,6 +59,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     this.trackBaseUrl = trackBaseUrlOf(options.config);
     this.fetchFn = options.fetchFn ?? fetch;
     this.errorReporter = options.errorReporter;
+    this.logger = options.logger ?? defaultLogger;
   }
 
   static create(options: CustomerIoChannelOptions): HttpCustomerIoChannel {
@@ -126,7 +128,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
 
   /**
    * `PUT /api/v1/customers/{id}` with `_update: true`: Customer.io changes a person it holds
-   * and creates none, logging a failed attribute change for an unknown id. CDP has no such mode.
+   * and creates none (an unknown id is logged). We found no update-only mode in CDP's docs.
    */
   override updatePersonOrThrow({
     userId,
@@ -200,7 +202,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
             : "<unreadable>";
         failure = new CustomerIoCallError({ path, status: response.status });
         if (logsFailure) {
-          logger.error(
+          this.logger.error(
             { path, status: response.status, responseBody: responseBody.slice(0, 500) },
             `[CIO] <<< ${path} FAILED: HTTP ${response.status}`,
           );
@@ -209,7 +211,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
       }
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error));
-      if (logsFailure) logger.error({ error, path }, `[CIO] <<< ${path} EXCEPTION`);
+      if (logsFailure) this.logger.error({ error, path }, `[CIO] <<< ${path} EXCEPTION`);
       this.errorReporter?.capture(failure);
     } finally {
       clearTimeout(timeoutId);

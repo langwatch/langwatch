@@ -33,9 +33,10 @@ export const EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW = 5;
 /** Why a run stopped with the alarm; each is also the alarm's counter outcome. */
 type EmailVerifiedSyncAlarmReason = "key_rejected" | "refusals_in_a_row" | "stuck_on_later";
 
-/** The deployment's switch, its optional list of people and its pace. */
+/** The deployment's switch, who it covers and its pace. */
 export type EmailVerifiedSyncSettings = Readonly<{
   enabled: boolean;
+  scope: "list" | "everyone";
   userIds: readonly string[];
   maxPerRun: number;
   laterRunsBeforeAlarm: number;
@@ -105,8 +106,8 @@ function streakAfter({
 
 /**
  * Sends each person's email_verified, read from user's own rows, to Customer.io. Switched off it
- * does nothing; with a list of people it sends just them each run; otherwise it walks every
- * account by last change from a stored watermark, at most `maxPerRun` people a run.
+ * does nothing; in the "list" scope it sends just the listed people each run; in "everyone" it
+ * walks every account by last change from a stored watermark, at most `maxPerRun` people a run.
  */
 export class NurturingEmailVerifiedSyncService {
   static create(dependencies: EmailVerifiedSyncDependencies): NurturingEmailVerifiedSyncService {
@@ -129,8 +130,15 @@ export class NurturingEmailVerifiedSyncService {
       await this.countLaterRuns(end);
       stopped = end;
     } finally {
-      this.dependencies.logger.info({ ...counts, stopped }, "the email verified sync ran");
+      this.dependencies.logger.info({ ...counts, stopped }, this.summaryMessage());
     }
+  }
+
+  private summaryMessage(): string {
+    const { scope, userIds } = this.dependencies.settings;
+    return scope === "list" && userIds.length === 0
+      ? "the email verified sync ran: the user list is empty, so nobody is sent"
+      : "the email verified sync ran";
   }
 
   /** Alarms once enough runs in a row stopped for later: one person or an outage holds the rest. */
@@ -142,7 +150,7 @@ export class NurturingEmailVerifiedSyncService {
     if (runs >= settings.laterRunsBeforeAlarm) this.alarm({ reason: "stuck_on_later", runs });
   }
 
-  /** Sends the listed people, or walks every account when no list is set. */
+  /** Walks every account in the "everyone" scope, else sends the listed people. */
   private async syncPeople({
     now,
     counts,
@@ -150,7 +158,8 @@ export class NurturingEmailVerifiedSyncService {
     const { settings, clock } = this.dependencies;
     const { userIds } = settings;
     const deadline = clock.nowMs() + EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS;
-    if (userIds.length === 0) return this.walk({ now, counts, deadline });
+    if (settings.scope === "everyone") return this.walk({ now, counts, deadline });
+    if (userIds.length === 0) return "none";
 
     const people = await this.dependencies.users.listEmailVerifications({
       upTo: now,

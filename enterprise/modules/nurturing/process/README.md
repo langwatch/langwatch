@@ -153,9 +153,10 @@ Declared at `src/eventing/nurturing.pipeline.ts:366`. Events: `nurturingSignalRe
 | config | `posthogKey`                             | `POSTHOG_KEY`                                           | `../contract/src/nurturing.config.ts:37` |
 | config | `posthogHost`                            | `POSTHOG_HOST`                                          | `../contract/src/nurturing.config.ts:38` |
 | config | `emailVerifiedSync.enabled`              | `NURTURING_EMAIL_VERIFIED_SYNC`                         | `../contract/src/nurturing.config.ts:41` |
-| config | `emailVerifiedSync.userIds`              | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`                | `../contract/src/nurturing.config.ts:43` |
-| config | `emailVerifiedSync.maxPerRun`            | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN`             | `../contract/src/nurturing.config.ts:45` |
-| config | `emailVerifiedSync.laterRunsBeforeAlarm` | `NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM` | `../contract/src/nurturing.config.ts:50` |
+| config | `emailVerifiedSync.scope`                | `NURTURING_EMAIL_VERIFIED_SYNC_SCOPE`                   | `../contract/src/nurturing.config.ts:43` |
+| config | `emailVerifiedSync.userIds`              | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`                | `../contract/src/nurturing.config.ts:48` |
+| config | `emailVerifiedSync.maxPerRun`            | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN`             | `../contract/src/nurturing.config.ts:50` |
+| config | `emailVerifiedSync.laterRunsBeforeAlarm` | `NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM` | `../contract/src/nurturing.config.ts:55` |
 
 <!-- readme:generated:end -->
 
@@ -171,8 +172,12 @@ stages, one deploy per stage, reading the values back in Customer.io before the 
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. One account   | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<one user id>`                                                   |
 | 2. A small group | the same, with a comma list of at most 500 user ids                                                                                          |
-| 3. Everyone      | unset `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run, at least 5) |
+| Before 3         | the alarm is proven live (a test refusal reaches #alerts) before the switch goes to everyone                                                 |
+| 3. Everyone      | `NURTURING_EMAIL_VERIFIED_SYNC_SCOPE=everyone`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run, at least 5) |
 | Off              | unset `NURTURING_EMAIL_VERIFIED_SYNC` or set it to `off`                                                                                     |
+
+`NURTURING_EMAIL_VERIFIED_SYNC_SCOPE` is `list` unless set to `everyone`. In `list`, no user ids
+means nobody is sent, and the run's log line says so. In `everyone`, the user ids are ignored.
 
 Stage 1 uses one test account: a real app account from a test sign-up, with the same id in
 Customer.io, alone in its own organisation and younger than 21 days. During the test, no sign-in,
@@ -199,7 +204,8 @@ After a run at each stage, read the values back yourself, before the next stage 
 
 If anything differs, switch the job off and stop.
 
-With a list, each run sends just those people. Without one, the first run starts a walk over every
+In the `list` scope, each run sends just the listed people. In `everyone`, the first run starts a
+walk over every
 active account by last change, 100 a page, saving its place in Redis after each page. Once caught
 up it follows new changes, and a week after a walk began it starts over, which catches changes that
 left `updatedAt` alone.

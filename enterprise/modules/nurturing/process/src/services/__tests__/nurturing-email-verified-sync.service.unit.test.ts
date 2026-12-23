@@ -172,6 +172,7 @@ function syncOver({
     updatePerson: updatePerson ?? ((input) => channel.updatePersonOrThrow(input)),
     settings: {
       enabled: true,
+      scope: "everyone",
       userIds: [],
       maxPerRun: 1000,
       laterRunsBeforeAlarm: 4,
@@ -243,6 +244,7 @@ describe("the email verified sync", () => {
       const leaves = nurturingConfig.emailVerifiedSync;
       const defaults = {
         enabled: leaves.enabled.schema.parse(undefined),
+        scope: leaves.scope.schema.parse(undefined),
         userIds: leaves.userIds.schema.parse(undefined),
         maxPerRun: leaves.maxPerRun.schema.parse(undefined),
         laterRunsBeforeAlarm: leaves.laterRunsBeforeAlarm.schema.parse(undefined),
@@ -271,7 +273,13 @@ describe("the email verified sync", () => {
       ];
       const { app, requests } = await moduleOver({
         rows,
-        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
+        emailVerifiedSync: {
+          enabled: true,
+          scope: "everyone",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
       });
 
       await app.syncEmailVerified({ now: NOW });
@@ -291,7 +299,13 @@ describe("the email verified sync", () => {
     it("schedules no run, reads nobody and counts no send", async () => {
       const { app, requests, reads } = await moduleOver({
         rows: [person({ userId: "confirmed" })],
-        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
+        emailVerifiedSync: {
+          enabled: true,
+          scope: "everyone",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
         apiKey: "",
       });
 
@@ -308,7 +322,13 @@ describe("the email verified sync", () => {
     it("schedules the run", async () => {
       const { app } = await moduleOver({
         rows: [],
-        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
+        emailVerifiedSync: {
+          enabled: true,
+          scope: "everyone",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
       });
 
       expect(schedulesRuns(app)).toBe(true);
@@ -489,7 +509,7 @@ describe("the email verified sync", () => {
   });
 
   describe("given Customer.io rejects the key", () => {
-    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    /** @scenario "A rejected key stops the run with an alarm" */
     it.each([401, 403])("on %s stops the run and fires the alarm", async (status) => {
       const { sync, requests, progress, logs, failures } = syncOver({
         rows: people(3),
@@ -512,7 +532,7 @@ describe("the email verified sync", () => {
   });
 
   describe("given Customer.io refuses several people in a row", () => {
-    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    /** @scenario "Five refusals in a row stop the run with an alarm" */
     it("stops at the last of them, fires the alarm, and keeps its place before them", async () => {
       const rows = people(10);
       const refused = rows
@@ -539,7 +559,7 @@ describe("the email verified sync", () => {
   });
 
   describe("given refusals in a row that span two pages", () => {
-    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    /** @scenario "After an alarm on refusals the walk keeps its place before the first of them" */
     it("keeps its place before the first of them, on the earlier page", async () => {
       const rows = people(150, (index) => CHANGED_AT + index);
       const refused = ["user-098", "user-099", "user-100", "user-101", "user-102"];
@@ -557,7 +577,7 @@ describe("the email verified sync", () => {
   });
 
   describe("given a person who is sent nothing between refused ones", () => {
-    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    /** @scenario "A person who is sent nothing does not end a run of refusals" */
     it("keeps counting the refusals and fires the alarm at the fifth", async () => {
       const rows = people(8).map((row, index) =>
         index === 4 ? { ...row, emailVerified: false, methods: ["microsoft" as const] } : row,
@@ -577,7 +597,7 @@ describe("the email verified sync", () => {
   });
 
   describe("given a taken send between two streaks of four refusals", () => {
-    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    /** @scenario "A taken send ends a run of refusals" */
     it("starts counting again and raises no alarm", async () => {
       const rows = people(9);
       const ids = rows.map(({ userId }) => userId);
@@ -626,7 +646,7 @@ describe("the email verified sync", () => {
       let failing = true;
       const { sync, logs } = syncOver({
         rows: people(3),
-        settings: { userIds: ["user-000"], laterRunsBeforeAlarm: 3 },
+        settings: { scope: "list", userIds: ["user-000"], laterRunsBeforeAlarm: 3 },
         failWith: () => (failing ? 503 : undefined),
       });
 
@@ -823,7 +843,7 @@ describe("the email verified sync", () => {
   });
 
   describe("given sends so slow that the run uses up its time budget", () => {
-    /** @scenario "A run that is running out of time stops and the next run goes on from there" */
+    /** @scenario "A walk that uses up its 8 minutes stops with its place saved" */
     it("stops mid-walk, keeps its place after the last sent person and says why", async () => {
       let time = NOW;
       const { sync, requests, progress, summaries, logs } = syncOver({
@@ -860,12 +880,34 @@ describe("the email verified sync", () => {
     });
   });
 
+  describe("given the list scope and no user ids", () => {
+    /** @scenario "An empty user list sends nobody" */
+    it("reads and sends nobody, and the summary line says why", async () => {
+      const { sync, requests, reads, progress, summaries } = syncOver({
+        rows: people(3),
+        settings: { scope: "list", userIds: [] },
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(requests).toEqual([]);
+      expect(reads).toEqual([]);
+      expect(await progress.getProgress()).toEqual({});
+      expect(summaries).toEqual([
+        {
+          payload: { sent: 0, skipped: 0, refused: 0, stopped: "none" },
+          message: "the email verified sync ran: the user list is empty, so nobody is sent",
+        },
+      ]);
+    });
+  });
+
   describe("given a list of two user ids", () => {
     /** @scenario "A list of people limits the sync to them and moves no watermark" */
     it("sends those two each run and leaves the walk unstarted", async () => {
       const { sync, requests, progress } = syncOver({
         rows: people(5),
-        settings: { userIds: ["user-001", "user-003"] },
+        settings: { scope: "list", userIds: ["user-001", "user-003"] },
       });
 
       await sync.run({ now: NOW });
@@ -877,11 +919,11 @@ describe("the email verified sync", () => {
   });
 
   describe("given a list run whose key Customer.io rejects", () => {
-    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    /** @scenario "A rejected key stops the run with an alarm" */
     it("fires the alarm and says the run stopped with it", async () => {
       const { sync, logs, failures, summaries } = syncOver({
         rows: people(3),
-        settings: { userIds: ["user-001"] },
+        settings: { scope: "list", userIds: ["user-001"] },
         failWith: answering(401, ["user-001"]),
       });
 
@@ -902,13 +944,13 @@ describe("the email verified sync", () => {
   });
 
   describe("given a list whose sends outlast the run's time budget", () => {
-    /** @scenario "A list run that is running out of time stops" */
+    /** @scenario "A list run that uses up its 8 minutes stops" */
     it("sends no one after the budget is used and says it ran out of time", async () => {
       let time = NOW;
       const rows = people(5);
       const { sync, requests, summaries, progress } = syncOver({
         rows,
-        settings: { userIds: rows.map(({ userId }) => userId) },
+        settings: { scope: "list", userIds: rows.map(({ userId }) => userId) },
         clock: () => time,
         failWith: () => {
           time += EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS / 2;
