@@ -117,6 +117,25 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     And when gateway records it more than an hour later Customer.io receives key_budget_threshold
 
   @unit
+  Scenario: A warning whose send an earlier attempt still held is sent an hour later
+    Given a total budget's crossing whose track a crashed earlier attempt still holds
+    When gateway records the crossing and nothing is sent
+    Then the crossing is not held for good
+    And when gateway records it more than an hour later Customer.io receives key_budget_threshold
+
+  @unit
+  Scenario: A warning not sent for want of Customer.io is not held for good
+    Given a deploy with PostHog and no Customer.io key
+    When gateway records a total budget's crossing
+    Then the crossing's claim is left to lapse within an hour
+
+  @unit
+  Scenario: A warning resent after its claim lapsed is dropped by Customer.io
+    Given a key_budget_threshold crossing for the key's holder
+    When nurturing builds its track
+    Then the track's message id is an opaque id derived from the crossing and the holder
+
+  @unit
   Scenario: A budget whose window never rolls sends each crossing once
     Given a total budget's crossing already sent to the key's holder
     When gateway records the same crossing 30 days later

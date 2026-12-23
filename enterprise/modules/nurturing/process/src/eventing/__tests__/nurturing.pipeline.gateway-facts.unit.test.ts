@@ -410,6 +410,45 @@ describe("gateway's key facts in nurturing", () => {
       expect(thresholdProperties(facts.sent)).toHaveLength(1);
     });
 
+    /** @scenario "A warning whose send an earlier attempt still held is sent an hour later" */
+    it("sends a TOTAL budget's warning an hour after an attempt found its send still held", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const claim = claims.claim.bind(claims);
+      let crashedAttemptHolds = false;
+      // A crashed attempt's claim on the track itself, outliving the crossing's own claim.
+      vi.spyOn(claims, "claim").mockImplementation((key, ttlSeconds) =>
+        crashedAttemptHolds && key.includes(":track:")
+          ? Promise.resolve(false)
+          : claim(key, ttlSeconds),
+      );
+      facts = await gatewayFactsOver({ claims });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+      const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+      crashedAttemptHolds = true;
+      await crossedOnDay(1, total);
+      crashedAttemptHolds = false;
+      expect(thresholdProperties(facts.sent)).toHaveLength(0);
+
+      vi.setSystemTime(START + DAY_MS + 61 * 60 * 1000);
+      await facts.deliverFact(crossed(total));
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(1);
+    });
+
+    /** @scenario "A warning not sent for want of Customer.io is not held for good" */
+    it("holds no crossing for good on a deploy with PostHog and no Customer.io", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const confirm = vi.spyOn(claims, "confirm");
+      facts = await gatewayFactsOver({ claims, postHogOnly: true });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+
+      await crossedOnDay(1, { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null });
+
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
     /** @scenario "A budget whose window never rolls sends each crossing once" */
     it("sends nothing more for a TOTAL budget 30 days later", async () => {
       const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };

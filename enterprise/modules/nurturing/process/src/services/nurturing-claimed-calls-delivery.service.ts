@@ -29,7 +29,7 @@ function recipientDigestOf(userId: string): string {
  * Sends a claimed signal's calls in order, each claimed by type and recipient inside the
  * signal's claim: a retry after the first call went sends the rest alone, or all of them to a new
  * person. A refused call gives back its claim and the signal's, then fails the delivery so its
- * job retries.
+ * job retries. `deliver` is true only when every call went this attempt.
  */
 export class NurturingClaimedCallsDeliveryService {
   static create(
@@ -43,24 +43,36 @@ export class NurturingClaimedCallsDeliveryService {
   async deliver({
     signal,
     deliveredClaim,
-  }: Readonly<{ signal: ClaimedSignal; deliveredClaim: string }>): Promise<void> {
+  }: Readonly<{ signal: ClaimedSignal; deliveredClaim: string }>): Promise<boolean> {
+    let allSent = true;
     for (const call of fireClaimedSignal(signal)) {
-      await this.sendOnce({ call, deliveredClaim, confirms: isConfirmedAfterSend(signal) });
+      const sent = await this.sendOnce({
+        call,
+        deliveredClaim,
+        confirms: isConfirmedAfterSend(signal),
+      });
+      allSent &&= sent;
     }
+    return allSent;
   }
 
+  /** True when Customer.io took the call; false when another attempt still holds its claim. */
   private async sendOnce({
     call,
     deliveredClaim,
     confirms,
-  }: Readonly<{ call: CioBatchCall; deliveredClaim: string; confirms: boolean }>): Promise<void> {
+  }: Readonly<{
+    call: CioBatchCall;
+    deliveredClaim: string;
+    confirms: boolean;
+  }>): Promise<boolean> {
     const { claims, customerIo, windowSeconds } = this.dependencies;
     const callClaim = `${deliveredClaim}:${call.type}:${recipientDigestOf(call.userId)}`;
     let claimed = false;
     try {
       const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : windowSeconds;
       claimed = await claims.claim(callClaim, heldSeconds);
-      if (!claimed) return;
+      if (!claimed) return false;
       await customerIo.batchOrThrow([call]);
     } catch (error) {
       await NurturingClaimReleaseService.create(claims).rethrowAfterReleasing({
@@ -70,5 +82,6 @@ export class NurturingClaimedCallsDeliveryService {
     }
     // Outside the try: a failed confirm must not give back the claim of a call that went.
     if (confirms) await claims.confirm(callClaim, windowSeconds);
+    return true;
   }
 }

@@ -7,6 +7,8 @@
  * names its top keys by name and spend only, never their ids.
  * Spec: enterprise/modules/nurturing/specs/gateway-facts.feature
  */
+import { createHash } from "node:crypto";
+
 import type {
   CioBatchCall,
   NurturingSignal,
@@ -243,7 +245,8 @@ export function fireVirtualKeyCreated(signal: VirtualKeyCreatedSignal): CioBatch
 
 /**
  * One event per crossing. `budget_period_end` is left out when gateway named no end, and the top
- * model's two properties when it named no model: never sent as null.
+ * model's two properties when it named no model: never sent as null. Its message id hashes the
+ * crossing and the holder, so nothing identifying reaches Customer.io and a resend is dropped.
  */
 export function fireKeyBudgetThreshold(signal: KeyBudgetThresholdSignal): CioBatchCall[] {
   return [
@@ -264,6 +267,9 @@ export function fireKeyBudgetThreshold(signal: KeyBudgetThresholdSignal): CioBat
           ? { key_top_model: signal.topModel, key_top_model_share: signal.topModelShare }
           : {}),
       },
+      messageId: createHash("sha256")
+        .update(`nurturing-key-budget-threshold:${signal.sourceEventId}:${signal.userId}`)
+        .digest("hex"),
     },
   ];
 }

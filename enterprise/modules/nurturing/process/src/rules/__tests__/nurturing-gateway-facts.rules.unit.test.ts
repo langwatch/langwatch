@@ -3,6 +3,8 @@
  * @vitest-environment node
  * @see enterprise/modules/nurturing/specs/gateway-facts.feature
  */
+import { createHash } from "node:crypto";
+
 import type {
   RecordBudgetCrossingCommandData,
   RecordVkLifecycleCommandData,
@@ -363,6 +365,23 @@ describe("fireKeyBudgetThreshold", () => {
         key_top_model: "gpt-5-mini",
         key_top_model_share: 62,
       });
+    });
+  });
+
+  describe("given any crossing", () => {
+    /** @scenario "A warning resent after its claim lapsed is dropped by Customer.io" */
+    it("names the crossing and the holder as a hashed message id", () => {
+      const [call] = fireKeyBudgetThreshold(signal);
+      const expected = createHash("sha256")
+        .update(
+          "nurturing-key-budget-threshold:budget-1:threshold_crossed:1000000:vk_1:user-holder",
+        )
+        .digest("hex");
+      const messageId = call?.type === "track" ? call.messageId : undefined;
+
+      expect(messageId).toBe(expected);
+      expect(messageId).toMatch(/^[0-9a-f]{64}$/);
+      expect(messageId).not.toContain("budget-1");
     });
   });
 
