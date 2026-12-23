@@ -1015,12 +1015,12 @@ Contract `src/transport/authz.trpc.ts:51`, router `src/transport/authz.trpc.ts:1
 
 ```typescript
 // authz.effectivePermissions
-// Input: authzOwnStandingInputSchema, ../contract/src/authz.queries.ts:720
+// Input: authzOwnStandingInputSchema, ../contract/src/authz.queries.ts:721
 interface Input {
   projectId?: string;
   organizationId?: string;
 }
-// Output: authzOwnStandingSchema, ../contract/src/authz.queries.ts:704
+// Output: authzOwnStandingSchema, ../contract/src/authz.queries.ts:705
 interface Output {
   scope: {
     type: "project" | "team" | "organization" | "resource";
@@ -1266,28 +1266,28 @@ Declared at `src/eventing/authz-aggregate-read.pipeline.ts:18`. Events: `authzAg
 
 ### Pipeline `authz_grant` (aggregate `authz_grant`)
 
-Declared at `src/eventing/authz-grant.pipeline.ts:91`. Events: `authzGrantEventSchemas`.
+Declared at `src/eventing/authz-grant.pipeline.ts:94`. Events: `authzGrantEventSchemas`.
 
-The chain builds early when `!sessionVersions` (`src/eventing/authz-grant.pipeline.ts:192`); the rows built only past that return say so. The caller's arguments decide which role gets which build.
+The chain builds early when `!sessionVersions` (`src/eventing/authz-grant.pipeline.ts:196`); the rows built only past that return say so. The caller's arguments decide which role gets which build.
 
 | Kind                      | Name                                                           | Handles                                                               | Declared at                                | Built                |
 | ------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------ | -------------------- |
-| command                   | `attachGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:109` | always               |
-| command                   | `changeGrantRole`                                              | –                                                                     | `src/eventing/authz-grant.pipeline.ts:113` | always               |
-| command                   | `revokeGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:117` | always               |
-| command                   | `defineRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:121` | always               |
-| command                   | `changeRolePermissions`                                        | –                                                                     | `src/eventing/authz-grant.pipeline.ts:122` | always               |
-| command                   | `deleteRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:123` | always               |
-| subscriber                | `auditTrail`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:99`  | always               |
-| subscriber                | `braidChangeRevoke`                                            | `lw.authz.grant.attached` from [authz](../README.md)                  | `src/eventing/authz-grant.pipeline.ts:127` | always               |
-| peer subscriber           | `engineMigrationRolledBack`                                    | `lw.ops.tenant_migration.rolled_back` from [ops](../../ops/README.md) | `src/eventing/authz-grant.pipeline.ts:145` | always               |
-| peer subscriber           | `projectMoved`                                                 | `lw.project.moved` from [project](../../project/README.md)            | `src/eventing/authz-grant.pipeline.ts:162` | always               |
-| peer subscriber           | `projectArchived`                                              | `lw.project.archived` from [project](../../project/README.md)         | `src/eventing/authz-grant.pipeline.ts:167` | always               |
-| peer subscriber           | `userDeactivated`                                              | `lw.user.deactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:176` | always               |
-| peer subscriber           | `userReactivated`                                              | `lw.user.reactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:181` | always               |
-| peer subscriber           | `userErased`                                                   | `lw.identity.user_erased` from [identity](../../identity/README.md)   | `src/eventing/authz-grant.pipeline.ts:186` | always               |
-| ClickHouse map projection | `≈ AuthzGrantProjection.create(options.authzGrantsWriteStore)` | –                                                                     | `src/eventing/authz-grant.pipeline.ts:98`  | always               |
-| projection subscriber     | `sessionVersion`                                               | –                                                                     | `src/eventing/authz-grant.pipeline.ts:196` | past the early build |
+| command                   | `attachGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:113` | always               |
+| command                   | `changeGrantRole`                                              | –                                                                     | `src/eventing/authz-grant.pipeline.ts:117` | always               |
+| command                   | `revokeGrant`                                                  | –                                                                     | `src/eventing/authz-grant.pipeline.ts:121` | always               |
+| command                   | `defineRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:125` | always               |
+| command                   | `changeRolePermissions`                                        | –                                                                     | `src/eventing/authz-grant.pipeline.ts:126` | always               |
+| command                   | `deleteRole`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:127` | always               |
+| subscriber                | `auditTrail`                                                   | –                                                                     | `src/eventing/authz-grant.pipeline.ts:102` | always               |
+| subscriber                | `braidChangeRevoke`                                            | `lw.authz.grant.attached` from [authz](../README.md)                  | `src/eventing/authz-grant.pipeline.ts:131` | always               |
+| peer subscriber           | `engineMigrationRolledBack`                                    | `lw.ops.tenant_migration.rolled_back` from [ops](../../ops/README.md) | `src/eventing/authz-grant.pipeline.ts:149` | always               |
+| peer subscriber           | `projectMoved`                                                 | `lw.project.moved` from [project](../../project/README.md)            | `src/eventing/authz-grant.pipeline.ts:166` | always               |
+| peer subscriber           | `projectArchived`                                              | `lw.project.archived` from [project](../../project/README.md)         | `src/eventing/authz-grant.pipeline.ts:171` | always               |
+| peer subscriber           | `userDeactivated`                                              | `lw.user.deactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:180` | always               |
+| peer subscriber           | `userReactivated`                                              | `lw.user.reactivated` from [user](../../user/README.md)               | `src/eventing/authz-grant.pipeline.ts:185` | always               |
+| peer subscriber           | `userErased`                                                   | `lw.identity.user_erased` from [identity](../../identity/README.md)   | `src/eventing/authz-grant.pipeline.ts:190` | always               |
+| ClickHouse map projection | `≈ AuthzGrantProjection.create(options.authzGrantsWriteStore)` | –                                                                     | `src/eventing/authz-grant.pipeline.ts:101` | always               |
+| projection subscriber     | `sessionVersion`                                               | –                                                                     | `src/eventing/authz-grant.pipeline.ts:200` | past the early build |
 
 ### Pipeline `authz_member_offboarded` (aggregate `authz_member_offboarded`)
 

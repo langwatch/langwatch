@@ -16,7 +16,11 @@ import {
   scopeOrganizationId,
 } from "@langwatch/authz-contract";
 
-import type { AuthzReadRepository } from "../repositories/authz-read.repository.ts";
+import type {
+  AuthzReadRepository,
+  PersonalProjectRow,
+  ScopeLineageRepository,
+} from "../repositories/authz-read.repository.ts";
 import type { AuthzCollectorService } from "./authz-collector.service.ts";
 import type { AuthzGrantSnapshotService } from "./authz-grant-snapshot.service.ts";
 import type { AuthzPersonalProjectLookService } from "./authz-personal-project-look.service.ts";
@@ -57,6 +61,8 @@ type AuthzPersonalProjectsOptions = {
     "findPersonalProjects" | "findPersonalTeams" | "findProjectOwnerships"
   >;
   collector: Pick<AuthzCollectorService, "findPersonalOwner">;
+  /** The held lineage every check resolves its scope by. */
+  lineage: Pick<ScopeLineageRepository, "findProjectLineage">;
   snapshots: Pick<AuthzGrantSnapshotService, "collectWithOwnerCeiling">;
   switchesOf: (input: { organizationId: string }) => Promise<PersonalProjectSwitches>;
   looks: Pick<AuthzPersonalProjectLookService, "record">;
@@ -169,7 +175,7 @@ export class AuthzPersonalProjectsService {
     permission,
   }: AuthzFindClosedPersonalProjectsInput): Promise<ReadonlySet<string>> {
     if (permission !== undefined && isKeptOnPersonalProject(permission)) return new Set();
-    const personal = await this.options.reader.findPersonalProjects({ projectIds });
+    const personal = await this.findPersonalAmong(projectIds);
     if (personal.length === 0) return new Set();
 
     if (asker.type === "anonymous") return new Set(personal.map(({ projectId }) => projectId));
@@ -191,7 +197,7 @@ export class AuthzPersonalProjectsService {
   }
 
   /** How the rule answers this asker on each personal project among these, however many there are:
-   *  one read for the projects, one for the switches and one snapshot of the asker. */
+   *  at most one read for the projects, one for the switches and one snapshot of the asker. */
   async judgeEach({
     organizationId,
     projectIds,
@@ -199,7 +205,7 @@ export class AuthzPersonalProjectsService {
     permission,
   }: Omit<AuthzPersonalProjectLooksInput, "impersonatorId">): Promise<JudgedPersonalProjects> {
     if (projectIds.length === 0 || isKeptOnPersonalProject(permission)) return NO_PERSONAL_PROJECTS;
-    const personal = await this.options.reader.findPersonalProjects({ projectIds });
+    const personal = await this.findPersonalAmong(projectIds);
     if (personal.length === 0) return NO_PERSONAL_PROJECTS;
 
     const [switches, asker] = await Promise.all([
@@ -255,6 +261,26 @@ export class AuthzPersonalProjectsService {
         look ? [{ type: "project" as const, id: projectId, ...look }] : [],
       ),
     });
+  }
+
+  /**
+   * The personal ones among these, archived included. Many are one read. One alone, as every
+   * request by a project's own key asks, is answered by its held lineage; a lineage that is
+   * missing, as an archived project's is, or does not say whose it is, settles nothing.
+   */
+  private async findPersonalAmong(
+    projectIds: readonly string[],
+  ): Promise<readonly PersonalProjectRow[]> {
+    const [projectId, ...others] = new Set(projectIds);
+    if (projectId !== undefined && others.length === 0) {
+      const lineage = await this.options.lineage.findProjectLineage({ projectId });
+      if (lineage?.isPersonal === false) return [];
+      if (lineage?.isPersonal && lineage.ownerUserId !== undefined) {
+        const { teamId, organizationId, ownerUserId } = lineage;
+        return [{ projectId, teamId, organizationId, ownerUserId }];
+      }
+    }
+    return this.options.reader.findPersonalProjects({ projectIds });
   }
 
   /** With a permission named, the engine's own answer; with none, what the rule alone says. */

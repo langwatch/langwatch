@@ -712,8 +712,14 @@ describe.each(backends)("given the decision reads on the $name backend", (backen
       const [one, other] = [id("apikey"), id("apikey")];
       await fixture.apiKey({ ...ofOlive, apiKeyId: one, lineageApiKeyId: other });
       await fixture.apiKey({ ...ofOlive, apiKeyId: other, lineageApiKeyId: one });
+      const itsOwn = id("apikey");
+      await fixture.apiKey({ ...ofOlive, apiKeyId: itsOwn, lineageApiKeyId: itsOwn });
+      const [ofOrphan, ofLoop] = [
+        await fixture.apiKey({ ...ofOlive, lineageApiKeyId: orphan }),
+        await fixture.apiKey({ ...ofOlive, lineageApiKeyId: one }),
+      ];
 
-      for (const apiKeyId of [orphan, one]) {
+      for (const apiKeyId of [orphan, one, itsOwn, ofOrphan, ofLoop]) {
         const origin = await fixture.repositories.read.findApiKeyOwner(apiKeyId);
         expect(origin).toMatchObject(ofOlive);
         expect(origin?.ancestors).toBeUndefined();

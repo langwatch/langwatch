@@ -49,7 +49,7 @@ const ago = ({ days = 0, minutes = 0 }: { days?: number; minutes?: number }) =>
 
 /** One row as authz writes it for a look into Olive's project, unless told otherwise. */
 function look({
-  id: _id,
+  id,
   metadata,
   ...overrides
 }: Partial<Omit<MemoryAuditLogRow, "metadata">> & {
@@ -57,6 +57,7 @@ function look({
   metadata?: Record<string, unknown>;
 }): MemoryAuditLogRow {
   return {
+    id,
     createdAt: ago({ minutes: 1 }),
     userId: "vera",
     organizationId: ACME,

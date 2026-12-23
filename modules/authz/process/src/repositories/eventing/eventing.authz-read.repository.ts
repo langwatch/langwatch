@@ -1,11 +1,6 @@
 // Read repository for cut-over organizations; deliberately independent for parity verification.
 import { grantConditionSchema, type ShareableResourceKind } from "@langwatch/authorization";
-import type {
-  ApiKeyMaking,
-  ApiKeyOrigin,
-  AuthzPrincipalRef,
-  CollectedBinding,
-} from "@langwatch/authz-contract";
+import type { ApiKeyOrigin, AuthzPrincipalRef, CollectedBinding } from "@langwatch/authz-contract";
 import { type Instant, fromDate } from "@langwatch/time";
 
 import { clearOwnerOf, type PersonalOwner } from "../../rules/personal-owner.rules.ts";
@@ -21,9 +16,14 @@ import {
   type SharedReadRow,
   type ShareLinkRow,
 } from "../authz-read.repository.ts";
+import {
+  type AuthzApiKeyChainDatabase,
+  PrismaAuthzApiKeyChainRepository,
+} from "../prisma/prisma.authz-api-key-chain.repository.ts";
 import { RESOURCE_KIND_TO_DB } from "../prisma/prisma.authz-grant.mapper.ts";
 import { findReplacedGrantIds, liveGrants, liveRoles } from "./eventing.authz-live-rows.mapper.ts";
 import {
+  findApiKeyOriginIn,
   BINDING_SCOPE_TYPES,
   type BindingGrantRow,
   collectBindings,
@@ -33,7 +33,6 @@ import {
   sharedProjectReadsOf,
   shareLinkRowFrom,
   SYSTEM_API_KEY_ROLE_KIND,
-  withApiKeyAncestors,
 } from "./eventing.authz-read.mapper.ts";
 
 /** A binding row as the store hands it back: the end moment is a stored Date. */
@@ -73,11 +72,17 @@ type StoredPersonalProject = {
 };
 
 export class EventingAuthzReadRepository extends AuthzReadRepository {
-  static create(database: AuthzDatabase): EventingAuthzReadRepository {
-    return new EventingAuthzReadRepository(database);
+  static create(database: AuthzDatabase & AuthzApiKeyChainDatabase): EventingAuthzReadRepository {
+    return new EventingAuthzReadRepository(
+      database,
+      PrismaAuthzApiKeyChainRepository.create(database),
+    );
   }
 
-  private constructor(private readonly database: AuthzDatabase) {
+  private constructor(
+    private readonly database: AuthzDatabase,
+    private readonly apiKeyChains: PrismaAuthzApiKeyChainRepository,
+  ) {
     super();
   }
 
@@ -259,21 +264,9 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
       .map(({ id, permissions }) => ({ id, permissions }));
   };
 
-  /** Membership again, not a grant: the legacy query, unchanged. */
-  findApiKeyOwner = async (apiKeyId: string): Promise<ApiKeyOrigin | null> => {
-    const findKey = async (id: string) =>
-      (await this.database.apiKey.findUnique({
-        where: { id },
-        select: {
-          userId: true,
-          createdByUserId: true,
-          lineageApiKeyId: true,
-          isSystemManaged: true,
-        },
-      })) as ApiKeyMaking | null;
-    const key = await findKey(apiKeyId);
-    return key && withApiKeyAncestors({ key, findKey });
-  };
+  /** Membership again, not a grant. */
+  findApiKeyOwner = async (apiKeyId: string): Promise<ApiKeyOrigin | null> =>
+    findApiKeyOriginIn({ apiKeyId, rows: await this.apiKeyChains.findChain({ apiKeyId }) });
 
   findApiKeyName = async (apiKeyId: string): Promise<string | null> => {
     const key = (await this.database.apiKey.findUnique({
@@ -294,8 +287,8 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
       where: { organizationId, id: { in: [...ids] } },
       select: { createdAt: true },
       orderBy: { createdAt: "desc" },
-    })) as { createdAt: Date } | null;
-    return row && fromDate(row.createdAt);
+    })) as { createdAt: unknown } | null;
+    return row && findStoredInstant(row.createdAt);
   };
 
   // Share links as RESOURCE grants with token possession in WHERE; organizationId optional.

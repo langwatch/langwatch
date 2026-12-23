@@ -9,7 +9,7 @@ export function extractCustomRoleId(roleKey: string | null | undefined): string 
     : undefined;
 }
 
-/** Whether a role's stored permissions hold the right to look inside personal projects (ADR-272). */
+/** Whether a role's stored permissions let its holder look inside personal projects (ADR-272). */
 export function carriesViewerRight(permissions: unknown): boolean {
   return Array.isArray(permissions) && permissions.includes(PERSONAL_PROJECTS_VIEW_PERMISSION);
 }

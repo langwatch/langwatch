@@ -209,6 +209,7 @@ export class AuthzService {
       engine: this.engine,
       reader: options.repository,
       collector,
+      lineage: scopeLineage,
       snapshots,
       switchesOf: options.findPersonalProjectSwitches ?? (async () => CLOSED_TO_ALL_BUT_OWNERS),
       looks,

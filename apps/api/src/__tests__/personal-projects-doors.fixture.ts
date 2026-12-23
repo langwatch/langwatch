@@ -10,6 +10,8 @@ import { generate } from "@langwatch/ksuid";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 
 import {
+  callTrpc,
+  type LiveApi,
   type LiveSession,
   removeSeededTraces,
   removeSignedUpRows,
@@ -31,8 +33,10 @@ export const PEOPLE = [
 ] as const;
 export type Person = (typeof PEOPLE)[number];
 export type LiveKey = Readonly<{ id: string; token: string }>;
+export type Answer = Readonly<{ status: number; body: string }>;
 export type LiveProject = Awaited<ReturnType<typeof seedProject>>;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const ADMINS: readonly Person[] = ["adam", "ada", "bruno"];
 
 /** Everything the doors are asked about; `remove` takes every seeded row away again. */
@@ -256,4 +260,99 @@ export async function rememberOverseerFlag({
     const rules = before.rules === null ? Prisma.DbNull : (before.rules as Prisma.InputJsonValue);
     await prisma.featureFlag.update({ where, data: { enabled: before.enabled, rules } });
   };
+}
+
+const window = () => ({ startDate: Date.now() - DAY_MS, endDate: Date.now() + DAY_MS });
+
+async function sent(request: Promise<Response>): Promise<Answer> {
+  const response = await request;
+  return { status: response.status, body: await response.text() };
+}
+
+/** The doors of the api: a person's app by session, and a key over REST. */
+export function openDoors(
+  live: () => Readonly<{ api: LiveApi; sessions: Readonly<Record<Person, LiveSession>> }>,
+) {
+  /** What a person's app asks of a project, each with the session's own cookie. */
+  const inApp = {
+    query: (person: Person, procedure: string, input: unknown): Promise<Answer> =>
+      callTrpc({
+        api: live().api,
+        path: procedure,
+        kind: "query",
+        input,
+        session: live().sessions[person],
+      }),
+    list: (person: Person, projectId: string, query?: string) =>
+      inApp.query(person, "traces.list", {
+        projectId,
+        timeRange: { from: window().startDate, to: window().endDate },
+        sort: { columnId: "time", direction: "desc" },
+        ...(query ? { query } : {}),
+      }),
+    trace: (person: Person, projectId: string, traceId: string) =>
+      inApp.query(person, "traces.getById", { projectId, traceId }),
+    export: (person: Person, projectId: string) =>
+      sent(
+        live().api.fetch("/api/export/traces/download", {
+          method: "POST",
+          headers: { ...live().sessions[person].headers, "content-type": "application/json" },
+          body: JSON.stringify({
+            projectId,
+            mode: "full",
+            format: "json",
+            filters: {},
+            ...window(),
+          }),
+        }),
+      ),
+    file: (person: Person, projectId: string, storedObjectId: string) =>
+      inApp.query(person, "storedObjects.getReadUrl", { projectId, storedObjectId }),
+    langWatchQL: (person: Person, projectId: string): Promise<Answer> =>
+      callTrpc({
+        api: live().api,
+        path: "analytics.lwql.query",
+        kind: "mutation",
+        input: { projectId, sql: "SELECT TraceId FROM traces LIMIT 100" },
+        session: live().sessions[person],
+      }),
+  };
+
+  const change = (person: Person, procedure: string, input: unknown) =>
+    callTrpc({
+      api: live().api,
+      path: procedure,
+      kind: "mutation",
+      input,
+      session: live().sessions[person],
+    });
+
+  /** The same reads by a key, over REST. */
+  const byKey = {
+    ask: (key: LiveKey, route: string, projectId?: string, body?: unknown) =>
+      sent(
+        live().api.fetch(route, {
+          method: body === undefined ? "GET" : "POST",
+          headers: {
+            Authorization: `Bearer ${key.token}`,
+            ...(projectId ? { "X-Project-Id": projectId } : {}),
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      ),
+    list: (key: LiveKey, projectId: string) =>
+      byKey.ask(key, "/api/traces/search", projectId, window()),
+    trace: (key: LiveKey, projectId: string, traceId: string) =>
+      byKey.ask(key, `/api/traces/${traceId}`, projectId),
+    file: (key: LiveKey, projectId: string, storedObjectId: string) =>
+      byKey.ask(key, `/api/files/${projectId}/${storedObjectId}`, projectId),
+    langWatchQL: (key: LiveKey, projects: string[] | "all") =>
+      byKey.ask(key, "/api/v1/query", undefined, {
+        sql: "SELECT TraceId FROM traces LIMIT 100",
+        projects,
+      }),
+  };
+
+  return { sent, inApp, change, byKey };
 }

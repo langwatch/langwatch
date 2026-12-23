@@ -90,6 +90,7 @@ import { doorCredentialOf } from "./credential-census.ts";
 import {
   admittedOwnerlessProjectKeyFor,
   admittedOwnerlessStaffKeyFor,
+  carryRequestRecords,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
   recordRouteTemplate,
 } from "./credential.ts";
@@ -851,7 +852,10 @@ function contextBindings<Api>({
   return bound;
 }
 
-/** The route's cap; a setting is read from the module's app on each request. */
+/**
+ * The route's cap; a setting is read from the module's app on each request. Measuring a body
+ * sent without a length replaces the request, so what the door recorded goes with it.
+ */
 function bodyLimitOf<Api>({
   limit,
   app,
@@ -867,12 +871,22 @@ function bodyLimitOf<Api>({
       },
     });
   const { maxBytes } = limit;
-  if (typeof maxBytes === "number") return capped(maxBytes);
-  const resolve = maxBytes as (app: Api) => number;
-  return async (context, next) => {
+  const capOf = (): MiddlewareHandler => {
+    if (typeof maxBytes === "number") return capped(maxBytes);
+    const resolve = maxBytes as (app: Api) => number;
     const maxSize = resolve(app());
     assertBodyLimitBytes(maxSize);
-    return capped(maxSize)(context, next);
+
+    return capped(maxSize);
+  };
+
+  return async (context, next) => {
+    const received = context.req.raw;
+
+    return capOf()(context, async () => {
+      carryRequestRecords({ from: received, to: context.req.raw });
+      await next();
+    });
   };
 }
 
@@ -1066,7 +1080,7 @@ const earlyContexts = new WeakMap<Context, ReadonlyMap<string, unknown>>();
 /**
  * Credential, then body, then what the body names (Alex, 2026-09-30): a public route's
  * credential context refuses before its body is capped, parsed or validated. A capped door route
- * resolves them here too, since the cap replaces the request its door recorded the credential on.
+ * resolves them here too, ahead of its cap.
  */
 function credentialContexts({
   route,

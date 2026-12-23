@@ -1096,7 +1096,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
 
   /**
    * An edit never gives or takes the right to look inside personal projects while somebody holds
-   * the role (ADR-272). The role module asks first and says who; under the role's lock this decides.
+   * the role (ADR-272). The role module asks first and says who; this decides, under the role's
+   * lock.
    */
   private async refuseMovedViewerRight({
     organizationId,

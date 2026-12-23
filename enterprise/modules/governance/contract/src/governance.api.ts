@@ -192,7 +192,7 @@ export type GovernanceReader =
   | Readonly<{
       type: "user";
       id: string;
-      /** The operator acting as this person, whom the record of a look names; null when nobody is. */
+      /** The operator acting as this person, whom the record names; null when nobody is. */
       impersonatorId?: string | null;
     }>
   | Readonly<{ type: "apiKey"; id: string }>

@@ -4,7 +4,10 @@
  */
 import { createLogger } from "@langwatch/observability";
 
-import { OPEN_ACCESS_CHECK_LIMIT_MS, OPEN_ACCESS_MAX_AGE_MS } from "../access/open-access.ts";
+import {
+  OPEN_ACCESS_CHECK_LIMIT_MS,
+  OPEN_ACCESS_MAX_AGE_MS,
+} from "../access/open-socket-access.ts";
 
 /** With one failed check between two turns, a stream still ends inside five minutes. */
 const TURN_MIN_MS = 90_000;

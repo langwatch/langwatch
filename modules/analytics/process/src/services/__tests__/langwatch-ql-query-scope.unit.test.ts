@@ -162,7 +162,8 @@ function scopeOver(input: {
         }),
       can: ({ scope, permission, recordsLook }) => {
         const projectId = scope.type === "project" ? scope.id : "";
-        if (recordsLook !== false) recordingChecks.push(projectId);
+        // As authz answers: a question about the organization is about no personal project.
+        if (scope.type !== "organization" && recordsLook !== false) recordingChecks.push(projectId);
         return Promise.resolve(input.grants[projectId]?.includes(permission) === true);
       },
       hasPermission: ({ projectId = "", permission, recordsLook }) => {
@@ -1188,9 +1189,9 @@ describe("given two members, each with a personal project", () => {
   describe("when nothing is read", () => {
     /** @scenario "PP18b What is not a look writes no row" */
     it.each([
-      ["a key in the owner's name, whoever made it", { ...keyOf(MEMBER) }],
-      ["an access token", { ...TOKEN_OF_ADMIN, projectId: THEIRS.id }],
-    ])("asks for no record on behalf of %s", async (_whose, reach) => {
+      ["a key in the owner's name, whoever made it", { ...keyOf(MEMBER) }, [THEIRS.id]],
+      ["an access token", { ...TOKEN_OF_ADMIN, projectId: THEIRS.id }, []],
+    ])("asks for no record on behalf of %s", async (_whose, reach, askedAbout) => {
       const { service, asked, recorded, recordingChecks } = organization();
 
       await service.assertReadableByKey({ reach, projectIds: [THEIRS.id] });
@@ -1202,7 +1203,7 @@ describe("given two members, each with a personal project", () => {
             : reach,
       });
 
-      if (reach.kind === "apiKey") expect(asked.map((a) => a.projectId)).toContain(THEIRS.id);
+      expect(asked.map((a) => a.projectId)).toEqual(expect.arrayContaining(askedAbout));
       expect(recordingChecks).toEqual([]);
       expect(recorded).toEqual([]);
     });

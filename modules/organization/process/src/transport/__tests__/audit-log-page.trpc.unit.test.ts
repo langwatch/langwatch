@@ -53,6 +53,8 @@ const look: Required<EnrichedAuditLog> = {
   channel: "app",
   apiKeyId: null,
   staffAccess: null,
+  detailsHidden: true,
+  hasFailed: true,
 };
 
 const trpc = initTRPC.context<TestContext>().create();

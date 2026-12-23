@@ -94,7 +94,7 @@ export class MemoryAuditLogRepository implements AuditLogRepository {
     return matches.map((row) =>
       auditLogHistoryEntrySchema.parse({
         id: row.id,
-        userId: row.userId,
+        userId: row.userId ?? null,
         action: row.action,
         createdAt: toDate(row.createdAt),
         args: row.args ?? null,

@@ -786,36 +786,52 @@ describe("EventingAuthzReadRepository", () => {
   });
 
   describe("when findApiKeyOwner reads a key's owner", () => {
-    it("distinguishes a service key from a key that is not there", async () => {
-      const findUnique = vi
-        .fn()
-        .mockResolvedValueOnce({ userId: null })
-        .mockResolvedValueOnce(null);
-      const repository = EventingAuthzReadRepository.create(
-        prismaDouble({ apiKey: { findUnique } }),
-      );
+    const madeByOlive = { createdByUserId: "olive", isSystemManaged: false };
+    const making = (id: string, lineageApiKeyId: string | null) => ({
+      id,
+      userId: "olive",
+      ...madeByOlive,
+      lineageApiKeyId,
+    });
+    const owning = (rows: readonly unknown[]) => {
+      const $queryRaw = vi.fn().mockResolvedValue(rows);
+      // A read by any other delegate throws: the double answers only what is scripted.
+      const repository = EventingAuthzReadRepository.create(prismaDouble({ $queryRaw }));
+      return { repository, $queryRaw };
+    };
 
-      expect(await repository.findApiKeyOwner("service-key")).toEqual({
+    it("distinguishes a service key from a key that is not there", async () => {
+      const service = owning([{ ...making("service-key", null), userId: null }]);
+
+      expect(await service.repository.findApiKeyOwner("service-key")).toEqual({
+        ...madeByOlive,
         userId: null,
+        lineageApiKeyId: null,
       });
-      expect(await repository.findApiKeyOwner("ghost")).toBeNull();
+      expect(await owning([]).repository.findApiKeyOwner("ghost")).toBeNull();
     });
 
     /** @scenario "PP27c A key uses the right only when its user made it" */
-    it("reads the one row for a key that was not made through another", async () => {
-      const findUnique = vi.fn().mockResolvedValue({
-        userId: "olive",
-        createdByUserId: "olive",
-        lineageApiKeyId: null,
-        isSystemManaged: false,
-      });
-      const repository = EventingAuthzReadRepository.create(
-        prismaDouble({ apiKey: { findUnique } }),
-      );
+    it.each([
+      ["a key not made through another", [making("key", null)], undefined],
+      [
+        "a key with three behind it, in whatever order they come back",
+        [
+          making("first", null),
+          making("key", "third"),
+          making("second", "first"),
+          making("third", "second"),
+        ],
+        ["second", "first", null],
+      ],
+    ])("asks the store once for %s", async (_which, rows, sources) => {
+      const { repository, $queryRaw } = owning(rows);
 
-      await repository.findApiKeyOwner("key-1");
+      const origin = await repository.findApiKeyOwner("key");
 
-      expect(findUnique).toHaveBeenCalledTimes(1);
+      expect($queryRaw).toHaveBeenCalledTimes(1);
+      expect($queryRaw.mock.calls[0]).toContain("key");
+      expect(origin?.ancestors?.map((key) => key.lineageApiKeyId)).toEqual(sources);
     });
   });
 

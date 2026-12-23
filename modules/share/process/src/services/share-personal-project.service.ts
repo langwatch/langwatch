@@ -15,8 +15,8 @@ export class SharePersonalProjectService {
   private constructor(private readonly authz: SharePersonalProjectAuthz) {}
 
   /**
-   * A link opens something in a personal project only when its owner made it: an overseer looks, and
-   * shares nothing. One with no maker on record is nobody's, so it opens nothing there.
+   * A link opens something in a personal project only when its owner made it: an overseer looks,
+   * and shares nothing. One with no maker on record is nobody's, so it opens nothing there.
    */
   isHonoured({ projectId, userId }: ShareWithProject): Promise<boolean> {
     return this.authz.passesOwnerOnlyRule({

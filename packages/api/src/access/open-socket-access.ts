@@ -1,11 +1,13 @@
 /** An open socket's access, asked again by whoever is about to send it something (ADR-272). */
 import { createLogger } from "@langwatch/observability";
+import { nowEpochMs } from "@langwatch/time";
 
-import {
-  isHandledRefusal,
-  OPEN_ACCESS_CHECK_LIMIT_MS,
-  OPEN_ACCESS_MAX_AGE_MS,
-} from "./open-access.ts";
+import { isHandledRefusal } from "../errors.ts";
+
+/** The longest one answer lets an open connection go on, a live page's stream included. */
+export const OPEN_ACCESS_MAX_AGE_MS = 120_000;
+/** A check that hangs counts as a failed one, which leaves the last answer standing. */
+export const OPEN_ACCESS_CHECK_LIMIT_MS = 15_000;
 
 const logger = createLogger("langwatch:api:open-socket");
 
@@ -23,7 +25,7 @@ export class OpenSocketAccess {
   #asking: Promise<Error | null> | undefined;
 
   /** Made once the door let the socket in, which is its first answer. */
-  static create({ now = Date.now, ...options }: OpenSocketAccessOptions): OpenSocketAccess {
+  static create({ now = nowEpochMs, ...options }: OpenSocketAccessOptions): OpenSocketAccess {
     return new OpenSocketAccess({ ...options, now });
   }
 

@@ -38,7 +38,6 @@ export * from "./cadences.ts";
 export * from "./providers.ts";
 export * from "./graph-alert.ts";
 export * from "./value-alert.ts";
-export * from "./owner-hold.ts";
 export * from "./runaway.ts";
 export * from "./persist-cap.ts";
 export * from "./test-fire.ts";

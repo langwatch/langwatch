@@ -1,10 +1,5 @@
 import { grantConditionSchema, type ShareableResourceKind } from "@langwatch/authorization";
-import type {
-  ApiKeyMaking,
-  ApiKeyOrigin,
-  AuthzPrincipalRef,
-  CollectedBinding,
-} from "@langwatch/authz-contract";
+import type { ApiKeyOrigin, AuthzPrincipalRef, CollectedBinding } from "@langwatch/authz-contract";
 import { type Instant, Temporal } from "@langwatch/time";
 
 import { clearOwnerOf, type PersonalOwner } from "../../rules/personal-owner.rules.ts";
@@ -19,13 +14,13 @@ import {
   type ShareLinkRow,
 } from "../authz-read.repository.ts";
 import {
+  findApiKeyOriginIn,
   BINDING_SCOPE_TYPES,
   collectBindings,
   rolesExclusiveTo,
   sharedProjectReadsOf,
   shareLinkRowFrom,
   SYSTEM_API_KEY_ROLE_KIND,
-  withApiKeyAncestors,
 } from "../eventing/eventing.authz-read.mapper.ts";
 import { RESOURCE_KIND_TO_DB } from "../prisma/prisma.authz-grant.mapper.ts";
 import type { AuthzMemoryGrantRow, AuthzMemoryStore } from "./authz-memory.store.ts";
@@ -163,20 +158,17 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
       .map(({ id, permissions }) => ({ id, permissions }));
   };
 
-  findApiKeyOwner = async (apiKeyId: string): Promise<ApiKeyOrigin | null> => {
-    const findKey = async (id: string): Promise<ApiKeyMaking | null> => {
-      const row = this.memory.apiKeys.find((candidate) => candidate.id === id);
-      if (!row) return null;
-      return {
+  findApiKeyOwner = async (apiKeyId: string): Promise<ApiKeyOrigin | null> =>
+    findApiKeyOriginIn({
+      apiKeyId,
+      rows: this.memory.apiKeys.map((row) => ({
+        id: row.id,
         userId: row.userId,
         createdByUserId: row.createdByUserId ?? null,
         lineageApiKeyId: row.lineageApiKeyId ?? null,
         isSystemManaged: row.isSystemManaged ?? false,
-      };
-    };
-    const key = await findKey(apiKeyId);
-    return key && withApiKeyAncestors({ key, findKey });
-  };
+      })),
+    });
 
   findApiKeyName = async (apiKeyId: string): Promise<string | null> =>
     this.memory.apiKeys.find((candidate) => candidate.id === apiKeyId)?.name ?? null;

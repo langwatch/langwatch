@@ -37,10 +37,6 @@ import type {
   RemoveOrganizationGroupGrantInput,
 } from "./features/group/group.ts";
 import type {
-  OverseerAccessStatus,
-  RequestOverseerAccessInput,
-} from "./features/overseer-access/overseer-access.trpc.ts";
-import type {
   HeldMemberships,
   MyAccessRequest,
   OpenSeatRequests,
@@ -115,6 +111,7 @@ import type {
   OrganizationApiUpdateTeamMemberRoleInput,
   OrganizationSeatCheckoutRedirect,
 } from "./organization.trpc-schemas.ts";
+import type { OverseerAccessStatus, RequestOverseerAccessInput } from "./organization.trpc.ts";
 import type {
   EnrichedAuditLog,
   GetOrganizationBillingProfileInput,

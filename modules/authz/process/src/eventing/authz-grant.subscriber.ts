@@ -405,20 +405,10 @@ async function findViewerRightRow({
 export class EventingAuthzAuditAdapter {
   readonly events = AUTHZ_AUDIT_EVENT_TYPES;
 
-  private constructor(
-    private readonly store: AuthzAuditTrailRepository,
-    private readonly braids: BraidReads | undefined,
-    private readonly viewerRights: ViewerRightReads | undefined,
-    private readonly findEventsRead: () => PriorEventsRead | undefined,
-  ) {}
+  private constructor(private readonly options: EventingAuthzAuditAdapterOptions) {}
 
   static create(options: EventingAuthzAuditAdapterOptions): EventingAuthzAuditAdapter {
-    return new EventingAuthzAuditAdapter(
-      options.store,
-      options.braids,
-      options.viewerRights,
-      options.findEventsRead ?? (() => void 0),
-    );
+    return new EventingAuthzAuditAdapter(options);
   }
 
   when(event: AuthzGrantsEvent): boolean {
@@ -428,14 +418,15 @@ export class EventingAuthzAuditAdapter {
   async handler(event: AuthzGrantsEvent, _context?: TriggerContext<unknown>): Promise<void> {
     if (!isAuditable(event)) return;
     const row = toRow(event);
-    await this.store.insert(await withBraidTerms({ row, event, braids: this.braids }));
-    if (!this.viewerRights) return;
+    const { store, braids, viewerRights, findEventsRead } = this.options;
+    await store.insert(await withBraidTerms({ row, event, braids }));
+    if (!viewerRights) return;
     const viewerRight = await findViewerRightRow({
       row,
       event,
-      reads: this.viewerRights,
-      readEvents: this.findEventsRead(),
+      reads: viewerRights,
+      readEvents: findEventsRead?.(),
     });
-    if (viewerRight) await this.store.insert(viewerRight);
+    if (viewerRight) await store.insert(viewerRight);
   }
 }

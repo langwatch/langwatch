@@ -62,8 +62,8 @@ type HeldProject = {
 
 /**
  * Whether an automation waits for its personal project's owner: it carries what is inside, so it
- * runs only when whoever saved it last may look inside now (ADR-272, decision 8): the owner always,
- * an overseer while overseer access is on. Every dispatch asks here. A read that fails throws, so nothing is sent and the delivery retries.
+ * runs only when whoever saved it last may look inside now (ADR-272, decision 8). Every dispatch
+ * asks here. A read that fails throws, so nothing is sent and the delivery retries.
  */
 export class AutomationOwnerHoldService {
   static create(deps: AutomationOwnerHoldDeps): AutomationOwnerHoldService {
@@ -194,8 +194,9 @@ export class AutomationOwnerHoldService {
   }
 
   /**
-   * Whether only the owner can have made a save nobody recorded, as one by API key was not at first:
-   * every grant on the project and its team is the owner's own, and no save there is anybody else's.
+   * Whether only the owner can have made a save nobody recorded, as one by API key was not at
+   * first: every grant on the project and its team is the owner's own, and no save there is
+   * anybody else's.
    */
   private async findIsOwnersAlone({
     organizationId,

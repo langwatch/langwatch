@@ -324,7 +324,7 @@ Permission `scenarios:manage`. Credential `project`. Declared at `src/transport/
 Answers at `/api/v1/agents/connect/register`.
 
 ```typescript
-type Body = z.infer<typeof agentConnectRegisterInputSchema>; // ../contract/src/connected-agent.connection.ts:72
+type Body = z.infer<typeof agentConnectRegisterInputSchema>; // ../contract/src/connected-agent.connection.ts:78
 // Response: inline, src/transport/agent-connect.rest.ts:123
 type Response = unknown;
 ```
@@ -338,7 +338,7 @@ Permission `scenarios:manage`. Credential `project`. Declared at `src/transport/
 Answers at `/api/v1/agents/connect/poll`.
 
 ```typescript
-// Query: agentConnectPollQuerySchema, ../contract/src/connected-agent.connection.ts:93
+// Query: agentConnectPollQuerySchema, ../contract/src/connected-agent.connection.ts:99
 interface Query {
   inFlight?: string;
 }
@@ -355,7 +355,7 @@ Permission `scenarios:manage`. Credential `project`. Declared at `src/transport/
 Answers at `/api/v1/agents/connect/frames`.
 
 ```typescript
-type Body = z.infer<typeof agentConnectFramesInputSchema>; // ../contract/src/connected-agent.connection.ts:112
+type Body = z.infer<typeof agentConnectFramesInputSchema>; // ../contract/src/connected-agent.connection.ts:118
 // Response: inline, src/transport/agent-connect.rest.ts:181
 type Response = unknown;
 ```
@@ -800,7 +800,7 @@ type Output = unknown;
 
 | Protocol  | Paths                    | Prefixes | Declared at                            |
 | --------- | ------------------------ | -------- | -------------------------------------- |
-| websocket | `/api/v1/agents/connect` | –        | `src/transport/agent-connect.ws.ts:24` |
+| websocket | `/api/v1/agents/connect` | –        | `src/transport/agent-connect.ws.ts:25` |
 
 ## Workers
 

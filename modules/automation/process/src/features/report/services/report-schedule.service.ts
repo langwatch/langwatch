@@ -28,25 +28,26 @@ type ReportScheduleConnection = Readonly<{
   instances?: ReportScheduleInstances;
 }>;
 
+type ReportScheduleDeps = Readonly<{
+  clock: AutomationClock;
+  triggers: TriggerRepository;
+  instances: ReportScheduleInstances;
+  /** Whether a report waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
+}>;
+
 /** Drives each report automation's `reportSchedule` process manager and reads its state back. */
 export class ReportScheduleService implements ReportRunSettlement {
   #commands: EventingCommands<AutomationsPipeline> | undefined;
 
-  private constructor(
-    private readonly clock: AutomationClock,
-    private readonly triggers: TriggerRepository,
-    private instances: ReportScheduleInstances,
-    private readonly holds: Pick<AutomationHolds, "isHeld">,
-  ) {}
+  private instances: ReportScheduleInstances;
 
-  static create(deps: {
-    clock: AutomationClock;
-    triggers: TriggerRepository;
-    instances: ReportScheduleInstances;
-    /** Whether a report waits for its personal project's owner (ADR-272). */
-    holds: Pick<AutomationHolds, "isHeld">;
-  }): ReportScheduleService {
-    return new ReportScheduleService(deps.clock, deps.triggers, deps.instances, deps.holds);
+  private constructor(private readonly deps: ReportScheduleDeps) {
+    this.instances = deps.instances;
+  }
+
+  static create(deps: ReportScheduleDeps): ReportScheduleService {
+    return new ReportScheduleService(deps);
   }
 
   static findReportActionParams(actionParams: unknown): ReportActionParams | null {
@@ -91,8 +92,8 @@ export class ReportScheduleService implements ReportRunSettlement {
   /** Each call is its own request, dispatched exactly once; a held report is refused by name. */
   async requestRun(input: { projectId: string; triggerId: string }): Promise<void> {
     const { projectId, triggerId } = input;
-    const report = await this.triggers.findById({ triggerId, projectId });
-    if (report && (await this.holds.isHeld(report))) throw new ReportHeldForOwnerError();
+    const report = await this.deps.triggers.findById({ triggerId, projectId });
+    if (report && (await this.deps.holds.isHeld(report))) throw new ReportHeldForOwnerError();
     await this.senders().requestReportRun.send({
       ...this.envelope(input.projectId),
       triggerId: input.triggerId,
@@ -126,7 +127,7 @@ export class ReportScheduleService implements ReportRunSettlement {
 
   /** Configures every active report with no process instance yet; a paused one keeps its pause. */
   async reconcile(): Promise<{ repaired: number }> {
-    const reports = await this.triggers.findActiveReportTargets();
+    const reports = await this.deps.triggers.findActiveReportTargets();
     let repaired = 0;
     for (const report of reports) {
       const parsed = ReportScheduleService.findReportActionParams(report.actionParams);
@@ -148,7 +149,7 @@ export class ReportScheduleService implements ReportRunSettlement {
   }
 
   async getAll(input: { projectId: string }): Promise<ReportSchedule[]> {
-    const triggers = await this.triggers.findAllByProjectId(input);
+    const triggers = await this.deps.triggers.findAllByProjectId(input);
     const schedules: ReportSchedule[] = [];
     for (const trigger of triggers) {
       if (!ReportScheduleService.findReportActionParams(trigger.actionParams)) continue;
@@ -165,12 +166,12 @@ export class ReportScheduleService implements ReportRunSettlement {
 
   /** Every report that is not deleted, across projects, paused ones included. */
   async findAllAcrossProjects(): Promise<OperatorReportSchedule[]> {
-    const targets = await this.triggers.findAllReportTargets();
+    const targets = await this.deps.triggers.findAllReportTargets();
     const reportIds = new Set(targets.map((target) => target.id));
     const projectIds = [...new Set(targets.map((target) => target.projectId))];
     const schedules: OperatorReportSchedule[] = [];
     for (const projectId of projectIds) {
-      const triggers = await this.triggers.findAllByProjectId({ projectId });
+      const triggers = await this.deps.triggers.findAllByProjectId({ projectId });
       for (const trigger of triggers.filter(({ id }) => reportIds.has(id))) {
         const instance = await this.findInstance({ projectId, triggerId: trigger.id });
         schedules.push(...toOperatorSchedules({ projectId, trigger, instance }));
@@ -191,7 +192,7 @@ export class ReportScheduleService implements ReportRunSettlement {
   }
 
   private envelope(projectId: string): { tenantId: string; occurredAt: number } {
-    return { tenantId: projectId, occurredAt: this.clock.now().epochMilliseconds };
+    return { tenantId: projectId, occurredAt: this.deps.clock.now().epochMilliseconds };
   }
 
   private senders(): EventingCommands<AutomationsPipeline> {

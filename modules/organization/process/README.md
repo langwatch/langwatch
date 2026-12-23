@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:325`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:324`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -2740,7 +2740,7 @@ interface Output {
 
 ### `overseerAccess`
 
-Contract `../contract/src/features/overseer-access/overseer-access.trpc.ts:44`, router `src/transport/overseer-access.trpc.ts:11`.
+Contract `../contract/src/organization.trpc.ts:276`, router `src/transport/overseer-access.trpc.ts:11`.
 
 | Procedure                | Kind     | Gate                             | Input                              | Output                       |
 | ------------------------ | -------- | -------------------------------- | ---------------------------------- | ---------------------------- |
@@ -2750,7 +2750,7 @@ Contract `../contract/src/features/overseer-access/overseer-access.trpc.ts:44`, 
 ```typescript
 // overseerAccess.status
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: overseerAccessStatusSchema, ../contract/src/features/overseer-access/overseer-access.trpc.ts:30
+// Output: overseerAccessStatusSchema, ../contract/src/organization.trpc.ts:257
 type Output =
   | {
       status: "on";
@@ -2765,12 +2765,12 @@ type Output =
     };
 
 // overseerAccess.request
-// Input: requestOverseerAccessInputSchema, ../contract/src/features/overseer-access/overseer-access.trpc.ts:41
+// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:268
 interface Input {
   organizationId: string;
   reason?: string;
 }
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/features/overseer-access/overseer-access.trpc.ts:30
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:257
 ```
 
 ### `personalWorkspaceFeatures`
@@ -3219,10 +3219,10 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScr
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                  |
 | ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:441`            |
-| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:442`            |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:443`            |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:444`            |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:443`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:444`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:445`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:446`            |
 | config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |

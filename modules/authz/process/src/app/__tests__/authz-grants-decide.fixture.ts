@@ -1,6 +1,7 @@
 /**
  * Who reads and who changes what is inside while overseer access is on (ADR-272): the people, the
- * projects and one table of answers. An admin only looks; a direct grant counts with no clear owner.
+ * projects and one table of answers. An admin only looks; a direct grant counts with no clear
+ * owner.
  */
 import type { AuthzPermission } from "@langwatch/authorization";
 import type { AuthzPrincipalRef } from "@langwatch/authz-contract";

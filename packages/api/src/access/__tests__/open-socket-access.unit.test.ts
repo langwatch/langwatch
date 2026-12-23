@@ -6,8 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ProjectInvalidCredentialsError } from "../../errors.ts";
-import { OPEN_ACCESS_MAX_AGE_MS } from "../open-access.ts";
-import { OpenSocketAccess } from "../open-socket-access.ts";
+import { OPEN_ACCESS_MAX_AGE_MS, OpenSocketAccess } from "../open-socket-access.ts";
 
 function openSocket() {
   const door: { failure: Error | null; asked: number } = { failure: null, asked: 0 };

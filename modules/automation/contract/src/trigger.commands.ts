@@ -33,7 +33,7 @@ const createTriggerCommandSchemaDefinition = z
     emailBodyTemplate: z.string().nullable().optional(),
     /** Written paused when false; active when left out. */
     active: z.boolean().optional(),
-    /** Who creates it, and who a Slack secret typed on this create is stored as a connection for. */
+    /** Who creates it, and who a Slack secret typed on this create is stored for. */
     actorId: z.string().min(1).optional(),
     /** Who last saved it; the service writes it from `actorId`. */
     savedById: z.string().min(1).nullable().optional(),

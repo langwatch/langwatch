@@ -31,7 +31,9 @@ import {
 import { langWatchQLEnvironment, provisionLangWatchQL } from "./live-langwatch-ql.fixture.ts";
 import { startMigratedClickHouseEndpoint } from "./monitor-performance.fixture.ts";
 import {
+  type Answer,
   type LiveKey,
+  openDoors,
   openOverseerAccessFor,
   OVERSEER_FLAG,
   PEOPLE,
@@ -346,11 +348,60 @@ describe.skipIf(!liveStoresConfigured)("given Adam, an admin who does not hold t
 
 const HERON = "the heron lands at noon";
 const PRIVATE = '"denialReason":"personal-project-private"';
-const DAY_MS = 24 * 60 * 60 * 1000;
 const LWQL = langWatchQLEnvironment({ suite: "personal_projects" });
 
-type Answer = Readonly<{ status: number; body: string }>;
 type World = Awaited<ReturnType<typeof seedAcmeAndBirch>>;
+
+async function storedSpans({ projectId, traceId }: { projectId: string; traceId: string }) {
+  const { client } = await startMigratedClickHouseEndpoint();
+  const answer = await client.query({
+    query:
+      "SELECT uniqExact(SpanId) AS n FROM stored_spans " +
+      "WHERE TenantId = {projectId:String} AND TraceId = {traceId:String}",
+    query_params: { projectId, traceId },
+    format: "JSONEachRow",
+  });
+  const [row] = await answer.json<{ n: string }>();
+  return Number(row?.n);
+}
+
+/** Every answer has the status; a failure names the read and shows what it said. */
+function expectStatus({
+  answers,
+  status,
+}: {
+  answers: Readonly<Record<string, Answer>> | readonly Answer[];
+  status: number;
+}) {
+  for (const [read, answer] of Object.entries(answers)) {
+    expect(answer.status, `${read}: ${answer.body}`).toBe(status);
+  }
+}
+
+function expectNoHeron(answers: readonly Answer[]) {
+  for (const { body } of answers) expect(body).not.toContain(HERON);
+}
+
+/** A key is told what it lacks, and never that the project is somebody's own. */
+function expectKeyRefused({ status, body }: Answer) {
+  expect(status, body).toBe(403);
+  expect(JSON.parse(body)).toMatchObject({ code: "api_key_permission_denied" });
+  expect(body).not.toContain("denialReason");
+  expect(body).not.toContain("personal-project-private");
+}
+
+const looksIn = async (organizationId: string) =>
+  (
+    await prisma.auditLog.findMany({
+      where: { organizationId, action: "personal_project.view" },
+      select: { userId: true, metadata: true },
+    })
+  ).map(({ userId, metadata }) => {
+    const { because, apiKeyId } = z
+      .looseObject({ because: z.string(), apiKeyId: z.string().optional() })
+      .parse(metadata);
+    return { userId, because, apiKeyId };
+  });
 
 describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal project each", () => {
   const signing = generateKeyPairSync("rsa", {
@@ -366,54 +417,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
   let storage: string | undefined;
   let putFlagBack: (() => Promise<void>) | undefined;
 
-  const window = () => ({ startDate: Date.now() - DAY_MS, endDate: Date.now() + DAY_MS });
-
-  async function sent(request: Promise<Response>): Promise<Answer> {
-    const response = await request;
-    return { status: response.status, body: await response.text() };
-  }
-
-  /** What a person's app asks of a project, each with the session's own cookie. */
-  const inApp = {
-    query: (person: Person, procedure: string, input: unknown): Promise<Answer> =>
-      callTrpc({ api, path: procedure, kind: "query", input, session: sessions[person] }),
-    list: (person: Person, projectId: string, query?: string) =>
-      inApp.query(person, "traces.list", {
-        projectId,
-        timeRange: { from: window().startDate, to: window().endDate },
-        sort: { columnId: "time", direction: "desc" },
-        ...(query ? { query } : {}),
-      }),
-    trace: (person: Person, projectId: string, traceId: string) =>
-      inApp.query(person, "traces.getById", { projectId, traceId }),
-    export: (person: Person, projectId: string) =>
-      sent(
-        api.fetch("/api/export/traces/download", {
-          method: "POST",
-          headers: { ...sessions[person].headers, "content-type": "application/json" },
-          body: JSON.stringify({
-            projectId,
-            mode: "full",
-            format: "json",
-            filters: {},
-            ...window(),
-          }),
-        }),
-      ),
-    file: (person: Person, projectId: string, storedObjectId: string) =>
-      inApp.query(person, "storedObjects.getReadUrl", { projectId, storedObjectId }),
-    langWatchQL: (person: Person, projectId: string): Promise<Answer> =>
-      callTrpc({
-        api,
-        path: "analytics.lwql.query",
-        kind: "mutation",
-        input: { projectId, sql: "SELECT TraceId FROM traces LIMIT 100" },
-        session: sessions[person],
-      }),
-  };
-
-  const change = (person: Person, procedure: string, input: unknown) =>
-    callTrpc({ api, path: procedure, kind: "mutation", input, session: sessions[person] });
+  const { sent, inApp, change, byKey } = openDoors(() => ({ api, sessions }));
 
   /** What one of Adam's changes answered, or the refusal in full. */
   async function adamChanges<T>(path: string, input: unknown, schema: z.ZodType<T>): Promise<T> {
@@ -421,33 +425,6 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
     expect(answer.status, answer.body).toBe(200);
     return schema.parse(answer.data);
   }
-
-  /** The same reads by a key, over REST. */
-  const byKey = {
-    ask: (key: LiveKey, route: string, projectId?: string, body?: unknown) =>
-      sent(
-        api.fetch(route, {
-          method: body === undefined ? "GET" : "POST",
-          headers: {
-            Authorization: `Bearer ${key.token}`,
-            ...(projectId ? { "X-Project-Id": projectId } : {}),
-            ...(body === undefined ? {} : { "content-type": "application/json" }),
-          },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        }),
-      ),
-    list: (key: LiveKey, projectId: string) =>
-      byKey.ask(key, "/api/traces/search", projectId, window()),
-    trace: (key: LiveKey, projectId: string, traceId: string) =>
-      byKey.ask(key, `/api/traces/${traceId}`, projectId),
-    file: (key: LiveKey, projectId: string, storedObjectId: string) =>
-      byKey.ask(key, `/api/files/${projectId}/${storedObjectId}`, projectId),
-    langWatchQL: (key: LiveKey, projects: string[] | "all") =>
-      byKey.ask(key, "/api/v1/query", undefined, {
-        sql: "SELECT TraceId FROM traces LIMIT 100",
-        projects,
-      }),
-  };
 
   /** Sends one trace with the organization's own key, as a collector does. */
   async function sendTrace({
@@ -485,19 +462,6 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
     return traceId;
   }
 
-  async function storedSpans({ projectId, traceId }: { projectId: string; traceId: string }) {
-    const { client } = await startMigratedClickHouseEndpoint();
-    const answer = await client.query({
-      query:
-        "SELECT uniqExact(SpanId) AS n FROM stored_spans " +
-        "WHERE TenantId = {projectId:String} AND TraceId = {traceId:String}",
-      query_params: { projectId, traceId },
-      format: "JSONEachRow",
-    });
-    const [row] = await answer.json<{ n: string }>();
-    return Number(row?.n);
-  }
-
   /** Puts a file holding the heron's words in Olive's project with her own key. */
   async function uploadOlivesFile(): Promise<string> {
     const { olives } = world.keys;
@@ -531,6 +495,15 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
     return upload.objectId;
   }
 
+  async function saveOlivesDashboard(): Promise<string> {
+    const saved = await change("olive", "dashboards.create", {
+      projectId: world.projects.olives.id,
+      name: "Herons",
+    });
+    expect(saved.status, saved.body).toBe(200);
+    return dashboardSchema.parse(saved.data).id;
+  }
+
   const adamReadsOlives = () => inApp.trace("adam", world.projects.olives.id, traces.olives);
 
   /** The operators turn Acme's switch, and the api answers by it within the 15 seconds it has. */
@@ -545,26 +518,18 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
     );
   }
 
-  /** A key is told what it lacks, and never that the project is somebody's own. */
-  function expectKeyRefused({ status, body }: Answer) {
-    expect(status, body).toBe(403);
-    expect(JSON.parse(body)).toMatchObject({ code: "api_key_permission_denied" });
-    expect(body).not.toContain("denialReason");
-    expect(body).not.toContain("personal-project-private");
+  /** LangWatchQL reads its own tables, which follow the stores a moment later. */
+  async function waitForLangWatchQL() {
+    await vi.waitFor(
+      async () => {
+        const own = await byKey.langWatchQL(world.keys.olives, [world.projects.olives.id]);
+        const shared = await byKey.langWatchQL(world.keys.adams, [world.projects.shop.id]);
+        expect(own.body).toContain(traces.olives);
+        expect(shared.body).toContain(traces.shop);
+      },
+      { timeout: 120_000, interval: 2_000 },
+    );
   }
-
-  const looksIn = async (organizationId: string) =>
-    (
-      await prisma.auditLog.findMany({
-        where: { organizationId, action: "personal_project.view" },
-        select: { userId: true, metadata: true },
-      })
-    ).map(({ userId, metadata }) => {
-      const { because, apiKeyId } = z
-        .looseObject({ because: z.string(), apiKeyId: z.string().optional() })
-        .parse(metadata);
-      return { userId, because, apiKeyId };
-    });
 
   beforeAll(async () => {
     putFlagBack = await rememberOverseerFlag({ prisma });
@@ -597,16 +562,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       key: world.keys.birchService,
     });
     olivesFile = await uploadOlivesFile();
-    // LangWatchQL reads its own tables, which follow the stores a moment later.
-    await vi.waitFor(
-      async () => {
-        const own = await byKey.langWatchQL(world.keys.olives, [olives.id]);
-        const shared = await byKey.langWatchQL(world.keys.adams, [shop.id]);
-        expect(own.body).toContain(traces.olives);
-        expect(shared.body).toContain(traces.shop);
-      },
-      { timeout: 120_000, interval: 2_000 },
-    );
+    await waitForLangWatchQL();
   }, 600_000);
 
   afterAll(async () => {
@@ -638,9 +594,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
         langWatchQLByKey: await byKey.langWatchQL(world.keys.olives, [id]),
       };
 
-      for (const [read, { status, body }] of Object.entries(answers)) {
-        expect(status, `${read}: ${body}`).toBe(200);
-      }
+      expectStatus({ answers, status: 200 });
       for (const { body } of [
         answers.list,
         answers.search,
@@ -704,7 +658,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
         expect(refusalOf(named)).toEqual(refusalOf(missing));
         expect(refusalOf(named)).toMatchObject({ status: 404, code: "project_not_found" });
         expect(all.body).not.toContain(traces.olives);
-        for (const { body } of [trace, file, named, all]) expect(body).not.toContain(HERON);
+        expectNoHeron([trace, file, named, all]);
       },
     );
 
@@ -784,7 +738,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
 
       expect(traceCount).toBe(1);
       expect(await storedSpans({ projectId, traceId })).toBe(0);
-      for (const { body } of [found, filed, request]) expect(body).not.toContain(HERON);
+      expectNoHeron([found, filed, request]);
     }, 360_000);
   });
 
@@ -811,7 +765,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       expect(inTheApp.map(({ status }) => status)).toEqual([403, 403, 403, 403]);
       expect(overRest.map(({ status }) => status)).toEqual([403, 403, 403]);
       expect(named.status, named.body).toBe(404);
-      for (const { body } of [...inTheApp, ...overRest, named]) expect(body).not.toContain(HERON);
+      expectNoHeron([...inTheApp, ...overRest, named]);
     });
 
     /** @scenario "PP24 Everything else a member reads stays the same" */
@@ -825,7 +779,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
         await inApp.trace("adam", shop.id, traces.shop),
       ];
 
-      for (const { status, body } of answers) expect(status, body).toBe(200);
+      expectStatus({ answers, status: 200 });
     });
   });
 
@@ -842,7 +796,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
         await byKey.trace(adams, id, traces.olives),
       ];
 
-      for (const { status, body } of answers) expect(status, body).toBe(200);
+      expectStatus({ answers, status: 200 });
       const looks = await looksIn(world.acmeId);
       const adam = world.idOf("adam");
       for (const look of [
@@ -893,12 +847,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       let dashboardId: string;
 
       beforeAll(async () => {
-        const saved = await change("olive", "dashboards.create", {
-          projectId: world.projects.olives.id,
-          name: "Herons",
-        });
-        expect(saved.status, saved.body).toBe(200);
-        dashboardId = dashboardSchema.parse(saved.data).id;
+        dashboardId = await saveOlivesDashboard();
       });
 
       /** @scenario "PP14e With overseer access on, an overseer reads what is inside and changes nothing" */
@@ -913,9 +862,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
             langWatchQL: await inApp.langWatchQL(person, projectId),
           };
 
-          for (const [read, { status, body }] of Object.entries(answers)) {
-            expect(status, `${read}: ${body}`).toBe(200);
-          }
+          expectStatus({ answers, status: 200 });
           expect(answers.list.body).toContain(traces.olives);
           expect(answers.trace.body).toContain(traces.olives);
           expect(answers.dashboard.body).toContain("Herons");
@@ -934,7 +881,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
             await change(person, "dashboards.delete", { projectId, dashboardId }),
           ];
 
-          for (const { status, body } of refused) expect(status, body).toBe(403);
+          expectStatus({ answers: refused, status: 403 });
           const kept = await prisma.dashboard.findMany({
             where: { projectId },
             select: { id: true, name: true },

@@ -47,8 +47,8 @@ Feature: Reopen an API key and rotate its secret
       Then the rotation is refused as not owned
       And the key's secret is unchanged
       And when "ada" rotates the key "ci" the rotation succeeds
-      # While overseer access is off (ADR-272) only the key's owner can when he owns a personal
-      # project, and always when he holds the right: personal-project-readers.feature, PP07 to PP07e.
+      # With overseer access on or off (ADR-272) only the key's owner can when he owns a personal
+      # project or holds the right: personal-project-readers.feature, PP07 to PP07e.
 
     @unit @integration
     Scenario: A key somebody else rotated names them as its maker

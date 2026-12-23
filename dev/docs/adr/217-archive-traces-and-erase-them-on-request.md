@@ -24,8 +24,8 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    moves (`APPENDED_RESOURCE_ACTIONS` in the registry), held by the Admin role by default.
    No API key or CLI login can be given it, and no REST route removes traces: only a person signed
    in to the screens does.
-   In a closed personal project, archiving, restoring or erasing chosen traces also asks
-   `traces:view` there. A request by person does not (ADR-272).
+   In a personal project, archiving, restoring or erasing chosen traces also asks for its owner's
+   `traces:view`, with overseer access on or off. A request by person does not (ADR-272).
    Every member administers their own personal workspace, so the Data deletion page, its history and
    a search by person need `traces:delete` on a shared project. A personal workspace is listed only
    when it holds the person's traces.

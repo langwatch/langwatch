@@ -314,10 +314,9 @@ export class AuthzModule implements AuthzApi {
   }
 
   /**
-   * The definition this module's eventing declaration registers. Refuses
-   * rather than returning nothing: the only app without one is hand-composed,
-   * which would ask to register a pipeline it already registers itself. `priorEvents` reads the
-   * pipeline's own log.
+   * The definition this module's eventing declaration registers. Refuses rather than returning
+   * nothing: the only app without one is hand-composed, and registers its pipeline itself.
+   * `priorEvents` reads the pipeline's own log.
    */
   eventingPipeline({
     priorEvents,

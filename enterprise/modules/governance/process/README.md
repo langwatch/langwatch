@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The ingestion-template operations the governance REST family calls.
 
-Peers call these through the token, declared at `../contract/src/governance.api.ts:224`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/governance.api.ts:229`; nothing else in this package is public.
 
 #### `registerMcpTools`
 

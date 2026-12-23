@@ -38,7 +38,6 @@ const TARGET_FILES = new Set([
   "access/declared-middleware.ts",
   "access/input-permission.ts",
   // ADR-272: how long one answer lets an open stream or socket go on, and the socket's own check.
-  "access/open-access.ts",
   "access/open-socket-access.ts",
   // Transport hosting: HTTP mux, API hosts and browser bundle (record section 4).
   "hosting/index.ts",

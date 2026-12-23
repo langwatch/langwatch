@@ -370,6 +370,13 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly OverseerAccessRequest: {
+    readonly organizationId: "String";
+    readonly requestedByUserId: "String";
+    readonly reason: "String?";
+    readonly requestedAt: "DateTime";
+    readonly staffNotifiedAt: "DateTime?";
+  };
   readonly OrganizationSeatLease: {
     readonly organizationId: "String";
     readonly holder: "String";
@@ -1147,6 +1154,7 @@ export interface LwqlPrismaRows {
     readonly active: "Boolean";
     readonly pausedReason: "String?";
     readonly pausedAt: "DateTime?";
+    readonly savedById: "String?";
     readonly message: "String?";
     readonly deleted: "Boolean";
     readonly alertType: "AlertType?";

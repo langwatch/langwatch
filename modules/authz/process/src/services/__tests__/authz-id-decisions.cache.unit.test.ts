@@ -21,19 +21,26 @@ function projectBinding(roleKey: BindingRoleKey): CollectedBinding {
   return { roleKey, scopeType: "PROJECT", scopeId: PROJECT, viaGroupId: null };
 }
 
+type Lineage = {
+  teamId: string;
+  organizationId: string;
+  isPersonal?: boolean;
+  ownerUserId?: string | null;
+};
+
 /** Bindings and the epoch are read through getters, so a test can revoke or demote mid-run. */
 function makeWorld({
   cacheEnabled = true,
   lineage = { teamId: TEAM, organizationId: ORG },
 }: {
   cacheEnabled?: boolean;
-  lineage?: { teamId: string; organizationId: string } | null;
+  lineage?: Lineage | null;
 } = {}) {
   let aliceBindings: CollectedBinding[] = [projectBinding("admin")];
   let keyBindings: CollectedBinding[] = [projectBinding("admin")];
   let epoch = 4;
   let lineageEpoch: number | null = 0;
-  let currentLineage = lineage;
+  let currentLineage: Lineage | null = lineage;
   const reader = makeReader({
     findOrganizationMembership: vi.fn().mockResolvedValue({ role: "MEMBER", disabled: false }),
     findUserBindings: vi.fn(() => Promise.resolve(aliceBindings)),
@@ -69,7 +76,7 @@ function makeWorld({
     lineageReads: () => reader.findProjectLineage.mock.calls.length,
     lineageEpochs,
     /** What project's fact does to storage: the project sits elsewhere, or nowhere. */
-    relocate: (next: { teamId: string; organizationId: string } | null) => {
+    relocate: (next: Lineage | null) => {
       currentLineage = next;
     },
     /** Another process heard the fact and moved the signal. */
@@ -246,6 +253,56 @@ function makeCutoverWorld() {
 
   return { authz };
 }
+
+describe("AuthzService asked if one project is closed, as each request by its key asks", () => {
+  const isClosed = async (authz: AuthzService) => {
+    const closed = await authz.findClosedPersonalProjects({
+      organizationId: ORG,
+      projectIds: [PROJECT],
+      asker: { type: "anonymous" },
+    });
+    return closed.has(PROJECT);
+  };
+  const OLIVES = { teamId: TEAM, organizationId: ORG, isPersonal: true, ownerUserId: "olive" };
+
+  it.each([
+    ["a shared", undefined, false],
+    ["a personal", OLIVES, true],
+  ])("answers for %s one from the held lineage", async (_which, lineage, closed) => {
+    const { authz, reader, lineageReads } = makeWorld({ lineage });
+
+    expect([await isClosed(authz), await isClosed(authz)]).toEqual([closed, closed]);
+
+    expect(lineageReads()).toBe(1);
+    expect(reader.findPersonalProjects).not.toHaveBeenCalled();
+  });
+
+  it("asks again once the lineage signal moves", async () => {
+    const { authz, relocate, moveSignalElsewhere } = makeWorld();
+    expect(await isClosed(authz)).toBe(false);
+
+    relocate(OLIVES);
+    moveSignalElsewhere();
+
+    expect(await isClosed(authz)).toBe(true);
+  });
+
+  it("reads the project itself where it has no lineage, as an archived one has none", async () => {
+    const { authz, reader } = makeWorld({ lineage: null });
+    reader.findPersonalProjects.mockResolvedValue([
+      { projectId: PROJECT, teamId: TEAM, organizationId: ORG, ownerUserId: "olive" },
+    ]);
+
+    expect(await isClosed(authz)).toBe(true);
+  });
+
+  it("answers nothing when the lineage cannot be read", async () => {
+    const { authz, reader } = makeWorld();
+    reader.findProjectLineage.mockRejectedValue(new Error("no store"));
+
+    await expect(isClosed(authz)).rejects.toThrow("no store");
+  });
+});
 
 describe("AuthzService api-key ceiling with the grants cache off", () => {
   describe("when the key and its owner are read during a storage cutover", () => {

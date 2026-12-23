@@ -92,7 +92,7 @@ offboarding, erasure requests.
    `traces:delete`. They open settings, never content. A permission only the organisation confers,
    such as `organization:view`, is not about the project and is not changed by it.
 
-   In a closed project, a route that asks one of them and touches content asks a content permission
+   In a personal project, a route that asks one of them and touches content asks a content permission
    too. Creating, updating or replacing an agent, uploading, confirming or deleting a file, pinning a
    trace and changing a Slack connection ask `project:view`. Archiving, restoring or erasing chosen
    traces asks `traces:view`. An overseer's look does not answer these, so the routes let in the owner
@@ -156,8 +156,9 @@ offboarding, erasure requests.
      by an overseer goes out only while overseer access is on. One saved by anybody else is held in
      both states. A held one stays as it is and sends nothing until the owner saves it, or, where an
      overseer saved it, until overseer access is on. Where nobody is on record as saving it, the
-     audit log answers, and after that only an email to the owner's address alone goes out. While the
-     answer cannot be read, nothing is sent and the delivery is tried again
+     audit log answers. With no save there either, an automation of a project that only its owner was
+     ever in counts as the owner's, and of any other only an email to the owner's address alone goes
+     out. While the answer cannot be read, nothing is sent and the delivery is tried again
      ([personal-project-owner-hold.feature](../../../modules/automation/specs/personal-project-owner-hold.feature));
    - only someone a role or grant would otherwise let in is told that the project is private. An
      address that opens nothing for anybody else is answered as one no project has.

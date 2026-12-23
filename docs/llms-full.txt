@@ -7665,7 +7665,7 @@ Each resource needs its own permission on the key:
 | Cache rules | `gatewayCacheRules:view` | `gatewayCacheRules:create`, `gatewayCacheRules:update`, `gatewayCacheRules:delete` |
 | Spend | `gatewaySpend:view` | `gatewaySpend:manage` |
 
-A legacy project key passes every check, but not in a personal project: there it only sends data, unless [overseer access](/platform/rbac#overseer-access) is on. A scoped API key is checked against its role bindings.
+A legacy project key passes every check, but not in a personal project: there it only sends data. A scoped API key is checked against its role bindings.
 
 ## Paging
 
@@ -7730,7 +7730,7 @@ const budget = await langwatch.gatewayBudgets.create(
   },
   {
     idempotencyKey: "signup-acme-4171",
-    onIdempotentReplay: () => console.log("replayed, nothing was created"),
+    onIdempotentReplay: () => console.log("replayed, no new resource was created"),
   },
 );
 
@@ -7758,7 +7758,7 @@ budget = langwatch.gateway_budgets.create(
     cycle_anchor_at="2026-01-17T09:00:00Z",
     external_id="acme-tenant-4171",
     idempotency_key="signup-acme-4171",
-    on_idempotent_replay=lambda: print("replayed, nothing was created"),
+    on_idempotent_replay=lambda: print("replayed, no new resource was created"),
 )
 
 langwatch.gateway_budgets.archive(budget["id"])
@@ -8017,6 +8017,7 @@ Body:
     // attributed_user takes exactly one of
     // anchor_virtual_key_id | anchor_project_id
   },
+
   "name": "project-monthly-cap",
   "description": "Standard monthly envelope",
   "window": "month", // minute | hour | day | week | month | total | manual

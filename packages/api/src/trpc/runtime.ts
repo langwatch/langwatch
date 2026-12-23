@@ -91,8 +91,7 @@ import {
   type ExactInputPermission,
   type InputPermission,
 } from "../access/input-permission.ts";
-import { isHandledRefusal } from "../access/open-access.ts";
-import { promoteStoreFailure } from "../errors.ts";
+import { isHandledRefusal, promoteStoreFailure } from "../errors.ts";
 import type { ApiHandlerArguments } from "../handler-arguments.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";

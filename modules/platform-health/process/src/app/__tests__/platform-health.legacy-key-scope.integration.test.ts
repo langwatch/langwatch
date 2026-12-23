@@ -1,10 +1,8 @@
 /**
  * @vitest-environment node
- * The project-keyed `/api/health/*` probes with a legacy project key, through the module's own
- * key resolution: every probe runs and logs outside the collector, only the collector runs once
- * the project is on `legacy_project_key_scope_enforced`, and full access runs all silently. In a
- * personal project only the collector runs (specs/ai-gateway/governance/personal-project-readers.feature).
+ * The project-keyed `/api/health/*` probes with a legacy project key.
  * @see modules/auth/specs/legacy-project-key-scope.feature
+ * @see specs/ai-gateway/governance/personal-project-readers.feature
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";

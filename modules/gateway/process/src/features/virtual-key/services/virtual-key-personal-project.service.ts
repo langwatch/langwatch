@@ -1,6 +1,6 @@
 import {
   type AuthzApi,
-  type AuthzPrincipalRef,
+  type AuthzOwnerOnlyInput,
   PersonalProjectGatewayKeyOwnerOnlyError,
 } from "@langwatch/authz-contract";
 import type { VirtualKeyWithScopes } from "@langwatch/gateway-contract";
@@ -12,6 +12,7 @@ import {
 import type { VirtualKeyActor } from "./virtual-key-authorization.service.ts";
 
 type PersonalProjectRule = Pick<AuthzApi, "passesOwnerOnlyRule">;
+type OwnerOnlyAsker = Pick<AuthzOwnerOnlyInput, "asker">;
 
 /**
  * ADR-272: where the calls of a personal project's key go is for its owner to decide, and so for a
@@ -35,19 +36,17 @@ export class VirtualKeyPersonalProjectService {
     changes: VirtualKeyDestinationChanges;
   }): Promise<void> {
     if (!redirectsVirtualKey({ existing, changes })) return;
-    const asker = principalOf(actor);
+    const asked = askerOf(actor);
     const scopes = [
       ...projectIdsOf(existing).map((id) => ({ type: "project", id }) as const),
       ...scopeIdsOf(existing, "TEAM").map((id) => ({ type: "team", id }) as const),
     ];
     const passes = await Promise.all(
-      scopes.map((scope) => this.authz.passesOwnerOnlyRule({ asker, scope })),
+      scopes.map((scope) => this.authz.passesOwnerOnlyRule({ ...asked, scope })),
     );
     if (passes.includes(false)) throw new PersonalProjectGatewayKeyOwnerOnlyError();
   }
 }
-
-type NamedPrincipal = Exclude<AuthzPrincipalRef, { type: "anonymous" }>;
 
 function scopeIdsOf({ scopes }: VirtualKeyWithScopes, type: "PROJECT" | "TEAM"): string[] {
   return scopes.flatMap(({ scopeType, scopeId }) => (scopeType === type ? [scopeId] : []));
@@ -59,16 +58,16 @@ function projectIdsOf(key: VirtualKeyWithScopes): string[] {
   return [...new Set([...(traceProjectId ? [traceProjectId] : []), ...scopeIdsOf(key, "PROJECT")])];
 }
 
-/** Null for a project's own legacy key, which is nobody, so never the owner. */
-function principalOf(actor: VirtualKeyActor): NamedPrincipal | null {
+/** A project's own legacy key asks as nobody, so never as the owner. */
+function askerOf(actor: VirtualKeyActor): OwnerOnlyAsker {
   switch (actor.kind) {
     case "session":
-      return actor.session ? { type: "user", id: actor.session.user.id } : null;
+      return { asker: actor.session ? { type: "user", id: actor.session.user.id } : null };
     case "cliAccessToken":
-      return { type: "user", id: actor.userId };
+      return { asker: { type: "user", id: actor.userId } };
     case "apiKey":
-      return { type: "apiKey", id: actor.apiKeyId };
+      return { asker: { type: "apiKey", id: actor.apiKeyId } };
     case "legacyProjectKey":
-      return null;
+      return { asker: null };
   }
 }

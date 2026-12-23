@@ -361,8 +361,8 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
         apiKeyId?: string,
       ) =>
         (await world.grantsFor(principal, world.ids.aggregate, apiKeyId))
-          .map(({ projectId }) => projectId)
-          .toSorted((a, b) => Number(a > b) - Number(a < b));
+          .map(({ projectId }) => projectId ?? "no project")
+          .toSorted();
 
       /** @scenario "PP06c An aggregate opens to each reader the personal projects they may see" */
       it.each(STATES)("follows the rule for an admin and for a custom role: %s", async (state) => {

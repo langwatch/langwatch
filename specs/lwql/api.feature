@@ -2261,7 +2261,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
       When the readable project set is resolved
       Then it holds exactly the projects the key grants analytics:view on
       And a project whose analytics:view permission is withheld is excluded
-      And a person's key excludes other members' personal projects, unless overseer access is on and the key holds analytics:view there (query-params.feature, QP09d and QP09g)
+      And a person's key excludes other members' personal projects, unless overseer access is on, that person is an overseer who made the key, and it holds analytics:view there (query-params.feature, QP09d and QP09g)
       And a project API key resolves to exactly its own project
 
     @unit
