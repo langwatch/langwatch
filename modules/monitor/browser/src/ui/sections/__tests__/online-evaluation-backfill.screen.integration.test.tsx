@@ -1,0 +1,349 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Backfill on an online evaluation's details page: what a member reads before starting one, what
+ * starting sends, the progress card, stopping it, and when it is off.
+ * @see modules/monitor/specs/online-evaluation-backfill-screens.feature
+ */
+import type {
+  OnlineEvaluationBackfill,
+  OnlineEvaluationBackfillPreview,
+  OnlineEvaluationBackfillState,
+} from "@langwatch/evaluation-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useSyncExternalStore } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import OnlineEvaluationDetailsScreen from "../online-evaluation-details.screen.tsx";
+
+const DAY = 24 * 60 * 60 * 1000;
+const MONITOR_ID = "mon_backfill";
+
+const { held, calls } = vi.hoisted(() => ({
+  held: {
+    state: { backfill: null, refusal: null } as unknown,
+    preview: null as unknown,
+    started: null as unknown,
+    stopped: null as unknown,
+    listeners: new Set<() => void>(),
+  },
+  calls: { preview: vi.fn(), start: vi.fn(), stop: vi.fn() },
+}));
+
+type MutationOptions = { onSuccess?: (result: unknown) => void };
+type Mutation = {
+  useMutation: (options: MutationOptions) => {
+    mutate: (input: unknown, options?: MutationOptions) => void;
+    reset: () => void;
+    isPending: boolean;
+    error: unknown;
+  };
+};
+type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
+/** The slice of the monitor client the details page calls for a trace-level evaluation. */
+type BackfillClient = {
+  useUtils: () => unknown;
+  monitors: { getById: { useQuery: () => unknown }; toggle: { useMutation: () => unknown } };
+  experiments: { getAllByProjectId: Query };
+  evaluations: {
+    getOnlineEvaluationResults: Query;
+    listOnlineEvaluationBatches: Query;
+    listOnlineEvaluationTopics: Query;
+    getOnlineEvaluationBackfill: Query;
+    previewOnlineEvaluationBackfill: Query;
+    startOnlineEvaluationBackfill: Mutation;
+    stopOnlineEvaluationBackfill: Mutation;
+  };
+};
+
+vi.mock("../../../behavior/monitor-api.ts", () => {
+  const answered = (data: unknown) => ({
+    data,
+    error: null,
+    isError: false,
+    isLoading: false,
+    refetch: () => {},
+  });
+  const subscribe = (listener: () => void) => {
+    held.listeners.add(listener);
+    return () => held.listeners.delete(listener);
+  };
+  /** Answers at once with what the test holds for it. */
+  const mutation = (call: (input: unknown) => void, result: () => unknown): Mutation => ({
+    useMutation: (options) => ({
+      isPending: false,
+      error: null,
+      reset: () => {},
+      mutate: (input, own) => {
+        call(input);
+        options.onSuccess?.(result());
+        own?.onSuccess?.(result());
+      },
+    }),
+  });
+  const MONITOR = {
+    id: "mon_backfill",
+    name: "Answers the question",
+    checkType: "langevals/llm_boolean",
+    level: "trace",
+    enabled: true,
+    executionMode: "ON_MESSAGE",
+    evaluator: null,
+    query: "SELECT TraceId FROM traces",
+  };
+  return {
+    monitorApi: createApiFixture<BackfillClient>(
+      {
+        useUtils: () => ({
+          monitors: { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
+          evaluations: {
+            getOnlineEvaluationBackfill: {
+              setData: (_key: unknown, update: (state: unknown) => unknown) => {
+                held.state = update(held.state);
+                for (const listener of held.listeners) listener();
+              },
+            },
+          },
+        }),
+        monitors: {
+          getById: { useQuery: () => answered(MONITOR) },
+          toggle: { useMutation: () => ({ mutate: () => {} }) },
+        },
+        experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
+        evaluations: {
+          getOnlineEvaluationResults: { useQuery: () => answered(undefined) },
+          listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
+          listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
+          getOnlineEvaluationBackfill: {
+            useQuery: () => answered(useSyncExternalStore(subscribe, () => held.state)),
+          },
+          previewOnlineEvaluationBackfill: {
+            useQuery: (input, options) => {
+              if (options.enabled) calls.preview(input);
+              return answered(options.enabled ? held.preview : undefined);
+            },
+          },
+          startOnlineEvaluationBackfill: mutation(calls.start, () => held.started),
+          stopOnlineEvaluationBackfill: mutation(calls.stop, () => held.stopped),
+        },
+      },
+      "monitorApi",
+    ),
+  };
+});
+
+const preview = (
+  overrides: Partial<OnlineEvaluationBackfillPreview> = {},
+): OnlineEvaluationBackfillPreview => ({
+  from: Date.now() - 30 * DAY,
+  to: Date.now(),
+  unit: "trace",
+  storedTraces: 4_000,
+  toJudge: { count: 1_200, precision: "exact" },
+  alreadyJudged: 300,
+  mostlyJudgedByAnotherVersion: false,
+  paysJudge: true,
+  costPerCallUsd: 0.002,
+  estimatedCostUsd: 2.4,
+  isOverLimit: false,
+  ...overrides,
+});
+
+const running = (overrides: Partial<OnlineEvaluationBackfill> = {}): OnlineEvaluationBackfill => ({
+  id: "backfill_1",
+  status: "running",
+  stopReason: null,
+  stopDetail: null,
+  from: Date.UTC(2026, 10, 1),
+  to: Date.UTC(2026, 11, 1),
+  reachedAt: Date.UTC(2026, 10, 20),
+  expected: 1_200,
+  alreadyJudged: 300,
+  sent: 500,
+  judged: 480,
+  skipped: 0,
+  failed: 0,
+  spentUsd: 0.96,
+  limitUsd: 2.88,
+  startedAt: Date.now() - 60_000,
+  finishedAt: null,
+  ...overrides,
+});
+
+const holds = (state: Partial<OnlineEvaluationBackfillState>) => {
+  held.state = { backfill: null, refusal: null, ...state };
+};
+
+const MANAGER = ["evaluations:view", "evaluations:manage", "cost:view", "traces:view"];
+
+const openPage = (grants: string[] = MANAGER) =>
+  renderWithMonitorHost(
+    <OnlineEvaluationDetailsScreen />,
+    new FakeMonitorHost({
+      editorEnabled: true,
+      timeZone: "UTC",
+      params: { monitorId: MONITOR_ID },
+      grants: new Set(grants),
+    }),
+  );
+
+async function openBackfill() {
+  const user = userEvent.setup();
+  openPage();
+  await user.click(screen.getByTestId("monitor-details-backfill"));
+  return { user, dialog: await screen.findByTestId("backfill-dialog") };
+}
+
+beforeAll(() => {
+  window.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+beforeEach(() => {
+  holds({});
+  held.preview = preview();
+  held.started = running({ reachedAt: null, sent: 0, judged: 0, spentUsd: 0 });
+  held.stopped = running({ status: "stopped", stopReason: "user", finishedAt: Date.now() });
+  for (const call of Object.values(calls)) call.mockReset();
+});
+
+afterEach(cleanup);
+
+describe("given an evaluation of new traces", () => {
+  /** @scenario "A member sees the count and the cost before starting a backfill" */
+  it("shows the count and the cost, then starts with what the member confirmed", async () => {
+    const { user, dialog } = await openBackfill();
+
+    const day = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+    const from = Date.parse(`${day}T00:00:00Z`);
+    expect(within(dialog).getByTestId("backfill-from")).toHaveValue(day);
+    expect(calls.preview).toHaveBeenLastCalledWith({
+      projectId: expect.any(String),
+      monitorId: MONITOR_ID,
+      from,
+    });
+    expect(within(dialog).getByTestId("backfill-count")).toHaveTextContent("1,200 traces");
+    expect(within(dialog).getByTestId("backfill-cost")).toHaveTextContent("About $2.40");
+    expect(dialog).toHaveTextContent("300 traces already have a result and are left as is.");
+    const amount = within(dialog).getByTestId("backfill-amount");
+    expect(amount).toHaveValue("2.88");
+
+    await user.clear(amount);
+    await user.type(amount, "2.50");
+    await user.click(within(dialog).getByTestId("backfill-start"));
+
+    expect(calls.start).toHaveBeenCalledExactlyOnceWith({
+      projectId: expect.any(String),
+      monitorId: MONITOR_ID,
+      from,
+      expected: 1_200,
+      limitUsd: 2.5,
+    });
+    await waitFor(() => expect(screen.queryByTestId("backfill-dialog")).not.toBeInTheDocument());
+    expect(screen.getByTestId("backfill-line")).toHaveTextContent("Starting");
+  });
+
+  /** @scenario "A member is told when most traces are judged again" */
+  it("says when most of them are judged again", async () => {
+    held.preview = preview({ mostlyJudgedByAnotherVersion: true });
+    const { dialog } = await openBackfill();
+
+    expect(dialog).toHaveTextContent(
+      "Most of these traces have a good result from an earlier version. They are judged again because the evaluation changed.",
+    );
+  });
+
+  /** @scenario "A judge with no known price needs an amount and says so" */
+  it("needs an amount when the price is not known", async () => {
+    held.preview = preview({ costPerCallUsd: null, estimatedCostUsd: null });
+    const { user, dialog } = await openBackfill();
+
+    expect(within(dialog).getByTestId("backfill-cost")).toHaveTextContent("Not known");
+    expect(dialog).toHaveTextContent("A judge that reports no cost is not stopped by the amount.");
+    await user.click(within(dialog).getByTestId("backfill-start"));
+    expect(dialog).toHaveTextContent("Enter an amount above $0");
+    expect(calls.start).not.toHaveBeenCalled();
+
+    await user.type(within(dialog).getByTestId("backfill-amount"), "5");
+    await user.click(within(dialog).getByTestId("backfill-start"));
+    expect(calls.start).toHaveBeenCalledWith(expect.objectContaining({ limitUsd: 5 }));
+  });
+
+  /** @scenario "An evaluation that pays no judge asks for no amount" */
+  it("asks for no amount when judging is free", async () => {
+    held.preview = preview({ paysJudge: false, costPerCallUsd: 0, estimatedCostUsd: 0 });
+    const { user, dialog } = await openBackfill();
+
+    expect(within(dialog).getByTestId("backfill-cost")).toHaveTextContent("Free");
+    expect(within(dialog).queryByTestId("backfill-amount")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByTestId("backfill-start"));
+    expect(calls.start).toHaveBeenCalledWith(expect.objectContaining({ limitUsd: null }));
+  });
+
+  /** @scenario "Nothing left to judge cannot be started" */
+  it("cannot be started when none is left to judge", async () => {
+    held.preview = preview({
+      toJudge: { count: 0, precision: "exact" },
+      estimatedCostUsd: 0,
+    });
+    const { dialog } = await openBackfill();
+
+    expect(within(dialog).getByTestId("backfill-empty")).toHaveTextContent(
+      "No trace from this date is left to judge.",
+    );
+    expect(within(dialog).getByTestId("backfill-start")).toBeDisabled();
+  });
+});
+
+describe("given a running backfill", () => {
+  beforeEach(() => holds({ backfill: running() }));
+
+  /** @scenario "A running backfill shows how far it got and can be stopped" */
+  it("shows how far it got, and stops", async () => {
+    const user = userEvent.setup();
+    openPage();
+
+    expect(screen.getByTestId("backfill-line")).toHaveTextContent(
+      "480 of about 1,200 judged · back to 20 Nov · $0.96 of $2.88 spent",
+    );
+    expect(screen.getByTestId("monitor-details-backfill")).toBeDisabled();
+
+    await user.click(screen.getByTestId("backfill-stop"));
+
+    expect(calls.stop).toHaveBeenCalledExactlyOnceWith({
+      projectId: expect.any(String),
+      monitorId: MONITOR_ID,
+      backfillId: "backfill_1",
+    });
+    expect(screen.getByTestId("backfill-reason")).toHaveTextContent("It was stopped.");
+    expect(screen.queryByTestId("backfill-stop")).not.toBeInTheDocument();
+    expect(screen.getByTestId("monitor-details-backfill")).toBeEnabled();
+  });
+
+  /** @scenario "A member who may not start a backfill sees only its progress" */
+  it("shows a viewer the progress alone", () => {
+    openPage(["evaluations:view"]);
+
+    expect(screen.getByTestId("backfill-line")).toHaveTextContent("480 of about 1,200 judged");
+    expect(screen.queryByTestId("monitor-details-backfill")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("backfill-stop")).not.toBeInTheDocument();
+  });
+});
+
+describe("given a paused evaluation", () => {
+  /** @scenario "An evaluation that cannot be backfilled says why" */
+  it("turns Backfill off and says to resume the evaluation", () => {
+    holds({ refusal: "off" });
+    openPage();
+
+    const button = screen.getByTestId("monitor-details-backfill");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Resume the evaluation to backfill it");
+  });
+});

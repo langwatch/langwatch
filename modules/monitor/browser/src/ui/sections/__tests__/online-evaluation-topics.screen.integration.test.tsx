@@ -122,6 +122,10 @@ function topicsRead({ withOutcome }: { withOutcome: boolean }) {
   };
 }
 
+vi.mock("../../../behavior/use-online-evaluation-backfill.ts", () => ({
+  useOnlineEvaluationBackfill: () => ({ state: { data: undefined }, start: {}, stop: {} }),
+}));
+
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: createApiFixture<TopicsClient>(
     {

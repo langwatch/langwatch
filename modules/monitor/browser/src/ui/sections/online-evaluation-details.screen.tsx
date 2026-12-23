@@ -21,10 +21,11 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { Activity, SearchX } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
@@ -54,6 +55,7 @@ import {
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
@@ -360,6 +362,31 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+/** What a member who manages the evaluation can do from its header. */
+function ManageActions({
+  backfill,
+  editTarget,
+  onEdit,
+  ...scope
+}: {
+  backfill: ReturnType<typeof useOnlineEvaluationBackfill>;
+  projectId: string;
+  monitorId: string;
+  timeZone: string;
+  editTarget: ComponentProps<typeof EditAction>["target"];
+  onEdit: () => void;
+}) {
+  const host = useMonitorHost();
+  // Its preview shows how many traces there are and what judging them costs.
+  const canBackfill = host.hasPermission("cost:view") && host.hasPermission("traces:view");
+  return (
+    <>
+      {canBackfill && <BackfillAction backfill={backfill} {...scope} />}
+      <EditAction target={editTarget} onEdit={onEdit} />
+    </>
+  );
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -393,6 +420,13 @@ export default function OnlineEvaluationDetailsScreen() {
     start: results.data?.window.start ?? 0,
     end: results.data?.window.end ?? 0,
     enabled: clustering && results.data !== undefined,
+  });
+
+  const backfill = useOnlineEvaluationBackfill({
+    projectId: projectId ?? "",
+    monitorId: monitorId ?? "",
+    enabled: monitor.data !== undefined,
+    onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
   });
 
   if (!projectId || !projectSlug || !monitorId) return null;
@@ -429,8 +463,12 @@ export default function OnlineEvaluationDetailsScreen() {
       <PageLayout.Header
         actions={
           canManage && data ? (
-            <EditAction
-              target={editTarget}
+            <ManageActions
+              backfill={backfill}
+              projectId={projectId}
+              monitorId={monitorId}
+              timeZone={timeZone}
+              editTarget={editTarget}
               onEdit={() => editMonitor({ host, projectSlug, target: editTarget, monitor: data })}
             />
           ) : undefined
@@ -471,6 +509,14 @@ export default function OnlineEvaluationDetailsScreen() {
               onNavigate={(to) => host.navigate(to)}
             />
           )}
+
+          <BackfillProgress
+            backfill={backfill}
+            projectId={projectId}
+            monitorId={monitorId}
+            timeZone={timeZone}
+            canManage={canManage}
+          />
 
           <HStack gap={3} flexWrap="wrap">
             <Text textStyle="lg" fontWeight="semibold">

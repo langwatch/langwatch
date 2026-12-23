@@ -62,6 +62,10 @@ const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => 
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
+vi.mock("../../../behavior/use-online-evaluation-backfill.ts", () => ({
+  useOnlineEvaluationBackfill: () => ({ state: { data: undefined }, start: {}, stop: {} }),
+}));
+
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: createApiFixture<DetailsClient>(
     {
