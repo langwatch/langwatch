@@ -217,6 +217,27 @@ describe("convergeAppReaders", () => {
     });
   });
 
+  describe("given a non-Helm install with a key pepper and no LangWatchQL mode or passwords", () => {
+    /** @scenario "A derived install provisions the app reader in SQL mode" */
+    it("creates the shared reader in sql mode, as the LangWatchQL converge resolves it", async () => {
+      const { open, commands } = fakeServers();
+
+      const failed = await convergeAppReaders({
+        source: {
+          CLICKHOUSE_URL: SHARED_ADMIN,
+          CLICKHOUSE_READER_URL: SHARED_READER,
+          API_KEY_PEPPER: "fake-key-pepper-0123456789",
+        },
+        open,
+      });
+
+      expect(failed).toEqual([]);
+      expect(commands.get(SHARED_ADMIN) ?? []).toContainEqual(
+        expect.stringContaining("CREATE USER IF NOT EXISTS langwatch_app_reader IDENTIFIED"),
+      );
+    });
+  });
+
   describe("given the shadow sampler's reader is configured too", () => {
     /** @scenario "The upgrade provisions the app reader in shadow on the shared server" */
     it("creates the enforcing reader with enforce pinned on", async () => {

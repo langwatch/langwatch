@@ -269,6 +269,12 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     And the upgrade completes as it did before the reader existed
 
   @unit
+  Scenario: A derived install provisions the app reader in SQL mode
+    Given an install outside Helm with a key pepper, a reader URL and no LangWatchQL mode or passwords
+    When the upgrade converges the app readers
+    Then the shared reader is created in SQL mode, as the LangWatchQL converge resolves the same install
+
+  @unit
   Scenario: The upgrade provisions the app reader in shadow on the shared server
     Given "CLICKHOUSE_URL" and "CLICKHOUSE_READER_URL" set, in sql mode
     When "pnpm task upgrade lwql-provision" runs

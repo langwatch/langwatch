@@ -77,6 +77,7 @@ import {
   type LwqlSecretLookup,
   resolveLwqlSource,
   withChainedSecrets,
+  withLwqlDefaultCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
 import {
   type LwqlKeyMapMode,
@@ -1272,7 +1273,8 @@ function sharedReader({ source }: { source: Readonly<Record<string, string | und
     ...(enforcingPassword ? { enforcingPassword } : {}),
     ...(writer.writerPassword ? { writerPassword: writer.writerPassword } : {}),
     enforce: tenancySwitch === "enforce",
-    mode: selfProvisioning.accessModelMode({ source: { ...source } }),
+    // As the LangWatchQL converge resolves it: a derived install provisions in sql mode.
+    mode: selfProvisioning.accessModelMode({ source: withLwqlDefaultCredentials(source) }),
   };
   const variable = "CLICKHOUSE_READER_URL";
   return {
