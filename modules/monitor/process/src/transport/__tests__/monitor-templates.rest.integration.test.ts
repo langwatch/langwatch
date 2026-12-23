@@ -10,7 +10,7 @@ import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import {
   LANGWATCH_WRITTEN_MODEL_ID,
   type ModelProviderApi,
-  type ModelProviderEditorValue,
+  type ModelProviderWithServedModels,
 } from "@langwatch/model-provider-contract";
 import { monitorQueryLevelOf } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -86,6 +86,35 @@ function refusingCreate({ api, at }: { api: EvaluatorApi; at?: number }): Evalua
   });
 }
 
+/** A stored provider row, on, with nothing customised unless given. */
+function providerRow(
+  over: Partial<ModelProviderWithServedModels> & { provider: string },
+): ModelProviderWithServedModels {
+  return {
+    id: `provider-${over.provider}`,
+    organizationId: "organization-1",
+    name: over.provider,
+    enabled: true,
+    routingHandle: null,
+    scopes: [{ scopeType: "PROJECT", scopeId: TEST_PROJECT.id }],
+    customKeys: null,
+    customModels: [],
+    customEmbeddingsModels: [],
+    extraHeaders: [],
+    rateLimitRpm: null,
+    rateLimitTpm: null,
+    rateLimitRpd: null,
+    fallbackPriorityGlobal: null,
+    providerConfig: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    isSystem: false,
+    embeddingsUnsupported: false,
+    servedModels: null,
+    ...over,
+  };
+}
+
 function mount(
   options: {
     editor?: boolean;
@@ -94,10 +123,10 @@ function mount(
     /** The create call, counted from 1, that is refused as if the evaluator cap were reached. */
     refuseCreate?: number;
     /** The project's model providers; OpenAI alone when absent. */
-    providers?: readonly ModelProviderEditorValue[];
+    providers?: ModelProviderWithServedModels[];
   } = {},
 ) {
-  const providers = options.providers ?? [{ provider: "openai", enabled: true }];
+  const providers = options.providers ?? [providerRow({ provider: "openai" })];
   const evaluators: EvaluatorApi = refusingCreate({
     api: evaluatorOverMemory({
       enabledFlags: options.editor === false ? [] : ["release_online_evaluations_editor"],
@@ -111,8 +140,8 @@ function mount(
     analytics,
     evaluatorApi: evaluators,
     modelProviders: createApiFixture<ModelProviderApi>({
-      findResolvedDefault: async () => undefined,
-      listForProjectWithServedModels: async () => providers as never,
+      findResolvedDefault: async () => null,
+      listForProjectWithServedModels: async () => providers,
     }),
   });
   const evaluatorsOf = (): Promise<Evaluator[]> =>
@@ -221,21 +250,22 @@ describe("turning evaluator templates on over REST", () => {
   describe("when the project's only provider is not OpenAI", () => {
     /** @scenario "Turn on judges with a model the project can call" */
     it.each([
-      { providers: [{ provider: "anthropic", enabled: true }], model: /^anthropic\// },
+      { providers: [providerRow({ provider: "anthropic" })], model: /^anthropic\// },
       {
         providers: [
-          {
+          providerRow({
             provider: "azure",
-            enabled: true,
-            customModels: [{ modelId: "judge-deployment", displayName: "Judge", mode: "chat" }],
-          },
-        ] satisfies ModelProviderEditorValue[],
+            customModels: [{ id: "judge-deployment", label: "Judge", type: "chat" }],
+          }),
+        ],
         model: /^azure\/judge-deployment$/,
       },
     ])("judges with a model of its own provider, $model", async ({ providers, model }) => {
       const { api, evaluatorsOf } = mount({ providers });
 
-      const response = await api.post(APPLY, { templates: [{ templateId: "task-resolved" }] });
+      const response = await api.post(APPLY, {
+        templates: [{ templateId: "false-success-claim" }],
+      });
 
       expect(response.status).toBe(201);
       const [evaluator] = await evaluatorsOf();
@@ -251,7 +281,7 @@ describe("turning evaluator templates on over REST", () => {
       const { api, evaluatorsOf } = mount({ providers: [] });
 
       const refused = await api.post(APPLY, {
-        templates: [{ templateId: "prompt-injection" }, { templateId: "task-resolved" }],
+        templates: [{ templateId: "prompt-injection" }, { templateId: "false-success-claim" }],
       });
       expect(await errorCodeOf(refused)).toBe("model_not_configured");
       expect(await evaluatorsOf()).toEqual([]);

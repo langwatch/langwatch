@@ -159,7 +159,11 @@ function LlmModelField({
       )}
       <HStack gap={2} flexWrap="wrap">
         {(defaultModel.status === "settled" || defaultModel.status === "none") && (
-          <Box flex="1 1 180px" minWidth="180px" maxWidth="264px">
+          <Box
+            flex="1 1 180px"
+            minWidth={defaultModel.status === "none" ? "264px" : "180px"}
+            maxWidth="264px"
+          >
             <Lent
               of={ModelSelectorToken}
               props={{

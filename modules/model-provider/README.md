@@ -43,6 +43,6 @@ Anything else model-provider needs belongs to another module and is reached thro
 
 ## Who depends on model-provider
 
-[enterprise-gateway](../../enterprise/modules/enterprise-gateway/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [instant-eval](../instant-eval/README.md), [langy](../langy/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [prompt](../prompt/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md), [workflow](../workflow/README.md) (as a peer).
+[enterprise-gateway](../../enterprise/modules/enterprise-gateway/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [instant-eval](../instant-eval/README.md), [langy](../langy/README.md), [monitor](../monitor/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [prompt](../prompt/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md), [workflow](../workflow/README.md) (as a peer).
 
 <!-- readme:generated:end -->

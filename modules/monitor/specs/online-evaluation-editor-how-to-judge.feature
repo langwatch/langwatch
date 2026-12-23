@@ -210,6 +210,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And why a trace was skipped shows on its own skipped verdict in Test it
 
   @integration
+  Scenario: A judge that fails on true reads True and False, so no red answer says Pass
+    Given an LLM judge with the result type "Pass or fail" whose true answer counts as a fail
+    Then the answers read True as a red chip and False as a green one
+
+  @integration
   Scenario: The model shows what it costs per 1,000 judged traces
     Given the cost strip has priced the picked model
     Then the model reads its price per 1,000 judged traces next to it
@@ -275,6 +280,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given two versions of an LLM judge whose messages have the same text in other roles
     When the model changed between them too
     Then the changes list the model and the prompt
+
+  @integration
+  Scenario: An edited message is sent once and stays as written
+    Given an LLM judge in messages mode with a user message
+    When the member edits the user message
+    Then the judge holds the edit, and no earlier text comes back over it
 
   @integration
   Scenario: An LLM judge written as messages saves them and opens with them

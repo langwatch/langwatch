@@ -1150,6 +1150,18 @@ describe("given a priced model", () => {
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
   });
 
+  /** @scenario "A judge that fails on true reads True and False, so no red answer says Pass" */
+  it("reads True and False once a true answer is the fail", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(answer("true"));
+    await user().click(answer("false"));
+    expect(screen.getByTestId("answer-true")).toHaveTextContent(/^True$/);
+    expect(screen.getByTestId("answer-false")).toHaveTextContent(/^False$/);
+    expect(answer("true")).toHaveAttribute("aria-pressed", "true");
+    expect(answer("false")).toHaveAttribute("aria-pressed", "false");
+  });
+
   /** @scenario "A decision model is picked from the picker the other models use" */
   it("names the picked decision model in full, and says what each one is in the list", async () => {
     store.decision = {

@@ -17,6 +17,7 @@ import {
   defaultChatModelOf,
   LANGWATCH_WRITTEN_MODEL_ID,
   ModelNotConfiguredError,
+  toSelectableProvider,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 import {
@@ -120,7 +121,10 @@ export class MonitorTemplateService {
       }),
       this.options.modelProviders.listForProjectWithServedModels({ projectId }),
     ]);
-    const start = defaultChatModelOf({ resolved: resolved?.model, providers });
+    const start = defaultChatModelOf({
+      resolved: resolved?.model,
+      providers: providers.map(toSelectableProvider),
+    });
     if (start.status === "none") {
       throw new ModelNotConfiguredError({ ...JUDGE_MODEL_FEATURE, projectId });
     }

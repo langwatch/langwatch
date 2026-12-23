@@ -379,9 +379,8 @@ export function promptVariablesOf(prompt: string): string[] {
 function defaultPromptsHolding(
   prompt: string,
 ): Readonly<Record<EvaluatorJudgeResultType, string>> | undefined {
-  return [DEFAULT_PROMPTS, CONVERSATION_DEFAULT_PROMPTS].find((prompts) =>
-    Object.values(prompts).includes(prompt),
-  );
+  if (!ALL_DEFAULT_PROMPTS.includes(prompt)) return undefined;
+  return prompt.includes("{{conversation}}") ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
 }
 
 /** The result type moved, with the failing answers it can still give and its default prompt. */

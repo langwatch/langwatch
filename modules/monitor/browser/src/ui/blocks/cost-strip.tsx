@@ -153,8 +153,8 @@ export function CostStrip({
       flexWrap={{ base: "wrap", md: "nowrap" }}
       minHeight="56px"
       paddingLeft={6}
-      // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={20}
+      // Clears the Ask Langy pill the shell pins to the bottom right corner.
+      paddingRight={40}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"

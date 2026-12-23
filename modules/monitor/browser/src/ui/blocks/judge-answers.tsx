@@ -19,6 +19,8 @@ import { FieldGroup } from "../elements/field-group.tsx";
 
 /** A pass or fail judge answers true or false; the form reads them as the result type does. */
 const PASS_FAIL_WORDS: Readonly<Record<string, string>> = { true: "Pass", false: "Fail" };
+/** What its question asks for, said when true is a fail, so no red chip reads Pass. */
+const TRUE_FALSE_WORDS: Readonly<Record<string, string>> = { true: "True", false: "False" };
 
 /** A category judge's new answer, typed at the end of the ones it has. */
 function NewAnswer({ onAdd }: { onAdd: (name: string) => void }) {
@@ -80,6 +82,7 @@ export function JudgeAnswers({
   const isCategory = judge.resultType === "category";
   const proposed = isCategory ? proposeJudgeAnswers({ prompt: judgePromptText(judge) }) : [];
   const canPropose = proposed.length > 0 && proposed.join("\n") !== answers.join("\n");
+  const words = judge.failOn.includes("true") ? TRUE_FALSE_WORDS : PASS_FAIL_WORDS;
   const without = (answer: string) => answers.filter((name) => name !== answer);
 
   return (
@@ -89,7 +92,7 @@ export function JudgeAnswers({
           {answers.map((answer) => (
             <AnswerChip
               key={answer}
-              label={isCategory ? answer : (PASS_FAIL_WORDS[answer] ?? answer)}
+              label={isCategory ? answer : (words[answer] ?? answer)}
               tone={judge.failOn.includes(answer) ? "fail" : "pass"}
               testId={`answer-${answer}`}
               onToggle={() => onChange(withFailOnToggled(judge, answer))}
