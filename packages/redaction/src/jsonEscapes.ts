@@ -638,18 +638,21 @@ function valueAcross(view: string, index: number): { start: number; end: number 
   return undefined;
 }
 
-const PASSWORD_CHARACTER = String.raw`(?:(?!\\+["ntr])[^\s"',;&<>])`;
+/** A run of backslashes counts as one character, so a long run is read once. */
+const PASSWORD_CHARACTER = String.raw`(?:[^\s"',;&<>\\]|\\+(?!["ntr\\]))`;
+/** An escaped character, a line feed after a carriage return included. */
+const ESCAPED_BREAK = String.raw`(?:\\+(?:r|u000d))?\\+(?:[bfnrt/]|u[\da-f]{4})`;
 /**
  * A labelled password as the Strict analysis service reads it, in group 1, that a masked value
  * follows on the next line, with whatever stands right after that value.
  */
 const JOINED_PASSWORD = new RegExp(
   String.raw`(?:password|passwd|pwd|passphrase|secret)(?:\s|\\+[ntr])*[=:](?:\s|\\+[ntr])*(?:\\*["'])?` +
-    String.raw`(${PASSWORD_CHARACTER}{0,1000})` +
-    String.raw`((?:\\+[ntr]\[(?:${[...REDACTION_MARKER_ENTITIES].join("|")})\]${PASSWORD_CHARACTER}*)+)`,
+    String.raw`(${PASSWORD_CHARACTER}{0,1000}?)` +
+    String.raw`((?:${ESCAPED_BREAK}\[(?:${[...REDACTION_MARKER_ENTITIES].join("|")})\]${PASSWORD_CHARACTER}*)+)`,
   "gi",
 );
-const MARKERS_ONLY = /^(?:\\+[ntr]\[[A-Z_]+\])+$/;
+const MARKERS_ONLY = new RegExp(String.raw`^(?:${ESCAPED_BREAK}\[[A-Z_]+\])+$`, "i");
 /** The shortest password the service masks. */
 const SHORTEST_PASSWORD = 6;
 
@@ -734,9 +737,11 @@ export class TextScan {
   /**
    * Masks a labelled password together with a masked value on the next line and the text right
    * after it, as in `ghp_...:second`. The service hides that text only when it is all one value.
+   * Returns how many of these no earlier pass had.
    */
-  maskJoinedPasswords(marker: string): void {
-    if (this.written.length === 0) return;
+  maskJoinedPasswords(marker: string): number {
+    if (this.written.length === 0) return 0;
+    const joined: TextEdit[] = [];
     const sent: JsonReading = { text: this.text, view: this.text, starts: null };
     const [reading] = withMarkers([sent], mergeRanges(this.edits));
     for (const { index, 0: labelled, 1: value, 2: rest } of reading!.view.matchAll(
@@ -747,8 +752,9 @@ export class TextScan {
       const end = index + labelled.length;
       const start = end - rest!.length - value!.length;
       const written = writtenRange(reading!, { start, end });
-      this.edits = this.edits.concat({ ...sourceRange(this.asWritten, written), marker });
+      joined.push({ ...sourceRange(this.asWritten, written), marker });
     }
+    return this.mask(joined);
   }
 
   /** The range with the rest of the numbers it cuts, their edges found in each decoded reading. */

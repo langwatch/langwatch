@@ -556,6 +556,8 @@ describe("redaction of JSON text", () => {
         "password: [SECRET]\nend",
       ],
       [String.raw`pwd=hunter22\nada@example.com:Zk41vQm9 ok`, "pwd=[SECRET] ok"],
+      [String.raw`pwd=hunter22\r\nada@example.com:Zk41vQm9 ok`, "pwd=[SECRET] ok"],
+      ["pwd=hunter22\\u000aada@example.com:Zk41vQm9 ok", "pwd=[SECRET] ok"],
       [
         String.raw`password: hunter22\nada@example.com:one1\nAda@example.com:two2`,
         "password: [SECRET]",
@@ -579,6 +581,45 @@ describe("redaction of JSON text", () => {
 
       expect(JSON.parse(text)).toEqual({ content: masked });
     });
+
+    /** @scenario "A labelled password that runs into the next line is masked with it" */
+    it("counts a joined password whose masked value was sent as a marker", () => {
+      const policy = {
+        pii: { level: "strict", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+
+      const { text, redactedCount } = redactStringNative({
+        text: String.raw`{"content":"password: hunter22\n[EMAIL_ADDRESS]:second"}`,
+        policy,
+      });
+
+      expect(JSON.parse(text)).toEqual({ content: "password: [SECRET]" });
+      expect(redactedCount).toBe(1);
+    });
+
+    /** @scenario "Long JSON text is redacted in time that grows with its length" */
+    it.each(["\\", '\\"', ":", " ", ",", "[", "\\n", "\\n[EMAIL_ADDRESS]x", "secret=\\\\"])(
+      "reads a labelled password with a long run of %s in time",
+      (run) => {
+        const policy = {
+          pii: { level: "strict", entities: [], exceptPatterns: [] },
+          secrets: { enabled: true, customPatterns: [] },
+        } as const;
+        const long = run.repeat(Math.ceil(40_000 / run.length));
+        const marker = String.raw`\n[EMAIL_ADDRESS]`;
+        const startedAt = performance.now();
+        for (const content of [
+          `password${long}: hunter22${marker}:x`,
+          `password: h${long}x${marker}:x`,
+          `password: hunter22${marker}${long}x`,
+        ]) {
+          redactStringNative({ text: `{"content":"${content}"}`, policy });
+        }
+
+        expect(performance.now() - startedAt).toBeLessThan(1_500);
+      },
+    );
 
     /** @scenario "A labelled password that runs into the next line is masked with it" */
     it.each([

@@ -96,7 +96,7 @@ export function redactStringNative({
     scan.keepNumbersWhole();
     if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
     if (needsStrictAnalysis(policy)) {
-      scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
+      redactedCount += scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
       scan.keepNumbersWhole();
     }
     return { text: scan.redacted(), redactedCount };
