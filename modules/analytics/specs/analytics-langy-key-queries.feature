@@ -112,4 +112,4 @@ Feature: The queries a Langy session key runs are recorded
     Given a Langy session key whose worker ran a query for a later turn
     When the queries of the first turn are counted between its start and its settlement
     Then the later turn's query is not counted
-    And a query whose start is not known is counted
+    And a query the first turn started just before its settlement is counted

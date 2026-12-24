@@ -314,7 +314,7 @@ export interface AnalyticsApi {
   ensureLwqlKeyMapRow(input: Readonly<{ projectId: string }>): Promise<boolean>;
   /**
    * The recorded queries of these Langy session keys that started between `from` and `until`
-   * (epoch ms), or whose start is not known; throws when the record cannot be read.
+   * (epoch ms), both included; throws when the record cannot be read.
    */
   countLangyKeyQueries(input: LangyKeyQueryCountsInput): Promise<LangyKeyQueryCounts>;
 }

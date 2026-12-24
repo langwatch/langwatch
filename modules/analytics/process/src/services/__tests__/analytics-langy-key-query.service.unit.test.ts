@@ -175,8 +175,14 @@ describe("AnalyticsLangyKeyQueryService", () => {
       const { service } = recorder(repository);
       const record = async (apiKeyId: string, state: "ok" | "failed" | "started") => {
         const queryId = `${apiKeyId}-${state}`;
-        await repository.recordStart({ apiKeyId, queryId });
-        if (state !== "started") await repository.recordEnd({ apiKeyId, queryId, state });
+        await repository.recordStart({ apiKeyId, queryId, startedAt: 10 });
+        if (state !== "started") {
+          await repository.recordEnd({
+            apiKeyId,
+            queryId,
+            entry: { state, startedAt: 10, endedAt: 20 },
+          });
+        }
       };
       await record("key-a", "ok");
       await record("key-a", "failed");
@@ -190,6 +196,43 @@ describe("AnalyticsLangyKeyQueryService", () => {
       });
 
       expect(counts).toEqual({ tried: 3, failed: 1, unconfirmed: 1 });
+    });
+
+    /** @scenario "A later turn's query on the same key is not counted" */
+    it("counts a query started by its own clock just before the settlement as unconfirmed", async () => {
+      let now = 1_000;
+      const { service, states } = recorder(undefined, () => now);
+      await service.track({ reach: LANGY_KEY, run: async () => "rows" });
+      now = 1_999;
+      void service.track({ reach: LANGY_KEY, run: () => new Promise(() => {}) });
+      await vi.waitFor(async () => expect(await states()).toEqual(["ok", "started"]));
+
+      const counts = await service.countsFor({
+        apiKeyIds: ["key-langy"],
+        from: 1_000,
+        until: 2_000,
+      });
+
+      expect(counts).toEqual({ tried: 2, failed: 0, unconfirmed: 1 });
+    });
+
+    /** @scenario "A later turn's query on the same key is not counted" */
+    it("leaves out the queries a later turn ran on the same key after the settlement", async () => {
+      let now = 1_500;
+      const { service } = recorder(undefined, () => now);
+      await service.track({ reach: LANGY_KEY, run: async () => "rows" });
+      now = 2_001;
+      await expect(
+        service.track({ reach: LANGY_KEY, run: () => Promise.reject(new Error("refused")) }),
+      ).rejects.toThrow("refused");
+
+      const counts = await service.countsFor({
+        apiKeyIds: ["key-langy"],
+        from: 1_000,
+        until: 2_000,
+      });
+
+      expect(counts).toEqual({ tried: 1, failed: 0, unconfirmed: 0 });
     });
 
     /** @scenario "A turn's keys' queries are counted by how they ended" */

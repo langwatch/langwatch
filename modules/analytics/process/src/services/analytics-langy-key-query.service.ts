@@ -86,8 +86,7 @@ export class AnalyticsLangyKeyQueryService {
     from,
     until,
   }: LangyKeyQueryCountsInput): Promise<LangyKeyQueryCounts> {
-    const states = await this.repository.statesOf({ apiKeyIds });
-    const entries = [...states.values()].flat().map((state) => ({ state }));
+    const entries = [...(await this.settings.repository.entriesOf({ apiKeyIds })).values()].flat();
     return countQueriesWithin({ entries, from, until });
   }
 
