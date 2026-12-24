@@ -168,8 +168,9 @@ Feature: Composing durable experiment-run processing
   @integration
   Scenario: The optimizer log prices against the project's cost rules and the static catalogue
     Given a worker whose model-provider peer holds one custom cost rule for the project
-    When the experiment module lists the project's model costs
-    Then the custom rule comes first, followed by the static catalogue's rates
+    When an optimizer step logs one call on the rule's model and one on a catalogue model
+    Then the call on the rule's model is priced at the project's rate
+    And the call on the catalogue model, which no rule matches, is priced from the catalogue
 
   @unit
   Scenario: Metrics jobs the previous release queued on trace run on experiment's lane
