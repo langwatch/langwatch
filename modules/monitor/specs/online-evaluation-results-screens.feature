@@ -480,7 +480,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with its runs, result and cost
 
     @integration
     Scenario: A scored evaluation shows how its scores spread
@@ -546,7 +546,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A category or topic evaluation reads each version as its split
       Given a topic clustering evaluation whose version grouped conversations into "Refund requests" (40%), "Billing" (40%) and "Other" (20%)
       When the viewer opens its Results tab
-      Then its version row in "By version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
+      Then its version row in "By evaluator version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
       And it never reads a bare "Refund requests 40%"
 
     @integration

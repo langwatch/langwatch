@@ -413,11 +413,11 @@ function Versions({
   isTopics: boolean;
 }) {
   return (
-    <Card title="By version" padding="none">
+    <Card title="By evaluator version" padding="none">
       <ListTable headerCase="sentence">
         <ListTable.Header>
           <ListTable.Row>
-            <ListTable.ColumnHeader width="14%">Version</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="14%">Evaluator version</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="24%">Ran</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="12%">Judged</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="36%">Result</ListTable.ColumnHeader>

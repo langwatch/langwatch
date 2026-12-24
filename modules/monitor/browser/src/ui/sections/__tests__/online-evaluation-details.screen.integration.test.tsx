@@ -350,6 +350,8 @@ describe("given an online evaluation with results", () => {
     it("shows pass rate, runs and cost, marks v8 on the chart and gives each version a row", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
+      expect(screen.getByText("By evaluator version")).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Evaluator version" })).toBeInTheDocument();
       expect(screen.getByTestId("results-headline")).toHaveTextContent("Pass rate85%");
       expect(screen.getByTestId("results-runs")).toHaveTextContent("140");
       expect(screen.getByTestId("results-cost")).toHaveTextContent("$2.80");
