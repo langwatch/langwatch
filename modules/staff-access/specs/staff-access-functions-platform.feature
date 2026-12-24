@@ -143,6 +143,7 @@ Feature: Platform ops functions
     Given a step that parked more tenants than one call names, or than one call scans
     When it is answered among all steps, then alone
     Then it names 20 tenants, then 200, and says more exist
+    And the step's tenant cursor reads the rest
     And past 10,000 rows it says the scan is incomplete
 
   @unit

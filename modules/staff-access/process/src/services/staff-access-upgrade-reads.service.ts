@@ -46,9 +46,9 @@ const MAX_TENANT_PAGES = 50;
 const TENANT_PAGE_SIZE = 200;
 /** Failed steps read at once for their targets. */
 const STEP_READS_IN_FLIGHT = 8;
-/** Tenants named per step: all steps asked for, or one. */
-const TENANTS_PER_STEP = 20;
-const TENANTS_OF_ONE_STEP = 200;
+/** Tenants, and failed targets, named per step: all steps asked for, or one. */
+const ENTRIES_PER_STEP = 20;
+const ENTRIES_OF_ONE_STEP = 200;
 
 /** `upgrade.steps`: the upgrade ledger as the Upgrades page shows it, through ops' own Api. */
 export class StaffAccessUpgradeReadsService {
@@ -90,7 +90,7 @@ export class StaffAccessUpgradeReadsService {
         subject,
         rows: rowsByStep.get(subject.stepId) ?? [],
         failedTargets: failedTargets.get(subject.stepId) ?? [],
-        tenantLimit: stepId === undefined ? TENANTS_PER_STEP : TENANTS_OF_ONE_STEP,
+        input,
         isScanComplete: parked.isComplete && held.isComplete,
       }),
     );
@@ -141,8 +141,8 @@ export class StaffAccessUpgradeReadsService {
     subjects,
   }: {
     subjects: readonly StepSubject[];
-  }): Promise<Map<string, UpgradeStepAnswer["failedTargets"]>> {
-    const byStep = new Map<string, UpgradeStepAnswer["failedTargets"]>();
+  }): Promise<Map<string, FailedTarget[]>> {
+    const byStep = new Map<string, FailedTarget[]>();
     await pMapLimited({
       items: subjects.flatMap(({ steps }) => steps).filter((step) => step.status === "failed"),
       concurrency: STEP_READS_IN_FLIGHT,
@@ -177,6 +177,7 @@ export class StaffAccessUpgradeReadsService {
   }
 }
 
+type FailedTarget = UpgradeStepAnswer["failedTargets"]["items"][number];
 type UnplacedAnswer = Omit<UpgradeStepAnswer, "tenants"> & {
   tenants: Omit<UpgradeStepAnswer["tenants"], "items"> & { items: UnplacedStepTenant[] };
 };
@@ -186,22 +187,36 @@ function answerOf({
   subject,
   rows,
   failedTargets,
-  tenantLimit,
+  input,
   isScanComplete,
 }: {
   subject: StepSubject;
   rows: readonly TenantRow[];
-  failedTargets: UpgradeStepAnswer["failedTargets"];
-  tenantLimit: number;
+  failedTargets: readonly FailedTarget[];
+  input: StaffAccessFunctionInput<"upgrade.steps">;
   isScanComplete: boolean;
 }): UnplacedAnswer {
   const [step] = subject.steps;
   const lastMovedAt = Math.max(0, ...rows.map((row) => row.updatedAt.getTime()));
   const tenantMovedAt = lastMovedAt > 0 ? isoOfMs(lastMovedAt) : null;
-  const reported = findReportTenants(step?.report);
-  const named = rows.slice(0, tenantLimit).map(stepTenantOf);
+  const { stepId } = subject;
+  const limit = input.stepId === undefined ? ENTRIES_PER_STEP : ENTRIES_OF_ONE_STEP;
+  const tenants = pageOf({
+    rows: tenantEntriesOf({ report: step?.report, rows }),
+    keyOf: (entry) => entry.key,
+    limit,
+    cursor: input.tenantCursor,
+    name: `upgrade.steps.tenants:${stepId}`,
+  });
+  const targets = pageOf({
+    rows: failedTargets.map((target, at) => ({ key: `${target.target}#${at}`, target })),
+    keyOf: (entry) => entry.key,
+    limit,
+    cursor: input.targetCursor,
+    name: `upgrade.steps.targets:${stepId}`,
+  });
   return {
-    stepId: subject.stepId,
+    stepId,
     kind: step ? plainWordOf(step.kind) : "tenant",
     mode: step ? plainWordOf(step.mode) : "tenant",
     release: step?.release ? releaseOf(step.release) : null,
@@ -214,15 +229,33 @@ function answerOf({
     checkpointCounts: reportCountsOf(step?.report),
     waitingOnProcesses: step?.waitingOn.length ?? 0,
     error: findUpgradeErrors({ text: step?.lastError ?? "" })[0] ?? null,
-    failedTargets,
+    failedTargets: { ...targets, items: targets.items.map(({ target }) => target) },
     tenants: {
       held: rows.filter((row) => row.status === "migrated").length,
       parked: rows.filter((row) => row.status === "parked").length,
-      items: [...reported, ...named].slice(0, tenantLimit),
-      truncated: reported.length + rows.length > tenantLimit,
+      ...tenants,
+      items: tenants.items.map((entry) => entry.read()),
       scanComplete: isScanComplete,
     },
   };
+}
+
+type TenantEntry = Readonly<{ key: string; read: () => UnplacedStepTenant }>;
+
+/** A step's tenants by id, each cleaned only when its page is answered. */
+function tenantEntriesOf({
+  report,
+  rows,
+}: {
+  report: unknown;
+  rows: readonly TenantRow[];
+}): TenantEntry[] {
+  const reported = findReportTenants(report).map((tenant, at) => ({
+    key: `${tenant.tenantId}#${at}`,
+    read: () => tenant,
+  }));
+  const stored = rows.map((row) => ({ key: `${row.tenantId}~`, read: () => stepTenantOf(row) }));
+  return [...reported, ...stored];
 }
 
 const failedTargetOf = (target: OpsUpgradeStepDetail["targets"][number]) => ({

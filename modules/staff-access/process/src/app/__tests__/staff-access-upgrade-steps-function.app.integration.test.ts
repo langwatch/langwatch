@@ -89,8 +89,16 @@ describe("upgrade.steps", () => {
       checkpointCounts: { done: 4 },
       waitingOnProcesses: 0,
       error: expect.objectContaining({ code: "clickhouse_timeout" }),
-      failedTargets: [],
-      tenants: { held: 0, parked: 0, items: [], truncated: false, scanComplete: true },
+      failedTargets: { items: [], total: 0, truncated: false, nextCursor: null },
+      tenants: {
+        held: 0,
+        parked: 0,
+        items: [],
+        total: 0,
+        truncated: false,
+        nextCursor: null,
+        scanComplete: true,
+      },
     });
     const text = JSON.stringify(answered);
     expect(text).not.toContain("ACME");
@@ -195,7 +203,9 @@ describe("upgrade.steps", () => {
           error: null,
         },
       ],
+      total: 2,
       truncated: false,
+      nextCursor: null,
       scanComplete: true,
     });
     expect(tenantsOf(stoppedSweep.id)?.items).toEqual([
@@ -225,7 +235,7 @@ describe("upgrade.steps", () => {
     const [step] = (await call({ stepId: id })).items;
 
     expect(step?.error?.code).toBe("targets_failed");
-    expect(step?.failedTargets).toEqual([
+    expect(step?.failedTargets.items).toEqual([
       {
         target: "shared",
         error: {

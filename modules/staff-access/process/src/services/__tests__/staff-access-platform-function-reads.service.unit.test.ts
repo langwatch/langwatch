@@ -300,7 +300,10 @@ describe("the platform ops function reads", () => {
   describe("when a step parked more tenants than one call names or scans", () => {
     /** @scenario "upgrade.steps caps the tenants it names and says when a scan stopped" */
     it("names 20 among all steps and 200 of one, and says what it left out", async () => {
-      const call = async (parkedTenants: number, input: { stepId?: string }) => {
+      const call = async (
+        parkedTenants: number,
+        input: { stepId?: string; tenantCursor?: string },
+      ) => {
         const reads = readsOver({ parkedTenants });
         const answered = await reads["upgrade.steps"]({ input, organizationId: "", at: AT });
         return answered.items.find((item) => item.stepId === "dataset:move-records")?.tenants;
@@ -313,6 +316,13 @@ describe("the platform ops function reads", () => {
       expect(amongAll).toMatchObject({ parked: 300, truncated: true, scanComplete: true });
       expect(amongAll?.items).toHaveLength(20);
       expect(alone?.items).toHaveLength(200);
+      const rest = await call(300, {
+        stepId: "dataset:move-records",
+        tenantCursor: alone?.nextCursor ?? "",
+      });
+      expect(rest).toMatchObject({ total: 300, truncated: false, nextCursor: null });
+      const named = [...(alone?.items ?? []), ...(rest?.items ?? [])];
+      expect(new Set(named.map((tenant) => tenant.tenantId)).size).toBe(300);
       expect(tooMany).toMatchObject({ parked: 10_000, scanComplete: false });
     });
   });

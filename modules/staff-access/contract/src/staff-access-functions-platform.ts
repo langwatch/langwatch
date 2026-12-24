@@ -184,7 +184,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     title: "Every upgrade step with its error explained, its checkpoint counts and its tenants",
     scope: "platform",
     answers:
-      "Why an upgrade step fails or waits: its cleaned error message and database code, what its checkpoint counted, and which tenants it held, parked or skipped. Name a step for up to 200 of its tenants.",
+      "Why an upgrade step fails or waits: its cleaned error message and database code, what its checkpoint counted, and which tenants it held, parked or skipped. Name a step to read 200 of its tenants a call.",
+    cleanedErrors: true,
     input: z
       .object({
         stepId: upgradeStepId.optional(),
@@ -193,6 +194,9 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           .string()
           .regex(/^[a-z][a-z0-9_-]{0,39}$/)
           .optional(),
+        /** Reads on in one step's tenants, or its failed targets; needs that step's id. */
+        tenantCursor: pageInput.cursor,
+        targetCursor: pageInput.cursor,
         ...pageInput,
       })
       .strict(),
@@ -213,7 +217,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           checkpointCounts: countsByCode,
           waitingOnProcesses: z.number().int(),
           error: upgradeError.nullable(),
-          failedTargets: z.array(
+          failedTargets: staffAccessPageSchema(
             z.object({ target: z.string(), error: upgradeError.nullable() }).strict(),
           ),
           tenants: z
@@ -235,8 +239,10 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
                   })
                   .strict(),
               ),
-              /** True when the step has more tenants than `items` names. */
+              /** Every tenant the step names, on this page or not. */
+              total: z.number().int(),
               truncated: z.boolean(),
+              nextCursor: z.string().nullable(),
               /**
                * False when a scan stopped at 10,000 tenant rows: counts are floors. When true, a
                * tenant that moved while an upgrade ran may still be missed.

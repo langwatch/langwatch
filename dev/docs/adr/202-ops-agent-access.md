@@ -423,6 +423,8 @@ statement or a row.
   or a quoted row on, are withheld whole.
 - **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
   `postgres_40001`.
+- **The registry declares it.** No function output may name a message; `upgrade.steps` is the one
+  function declared `cleanedErrors`, which allows the field `error.message` and nothing else.
 - **A checkpoint is answered as numbers.** A report's top-level whole numbers and the lengths of its
   lists leave; row keys, cursors and nested values do not.
 
