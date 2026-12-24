@@ -50,6 +50,18 @@ Feature: MCP online evaluation tools
     And a saved end rule or idle timeout is left alone
 
   @unit
+  Scenario: Agent sends a whole end rule with a query
+    Given a conversation evaluation with no end rule
+    When the agent calls platform_update_monitor with a query and an endRule
+    Then that end rule is saved, and the defaults are not read
+
+  @unit
+  Scenario: Agent changes the query with a key that may not view evaluations
+    Given an API key with evaluations:update and without evaluations:view
+    When the agent calls platform_update_monitor with a query
+    Then it is refused, nothing changes and the answer names evaluations:view
+
+  @unit
   Scenario: Agent moves to an evaluator whose check type cannot be read
     Given the platform does not answer what an evaluator reads
     When the agent calls platform_update_monitor with an evaluatorId
@@ -77,7 +89,13 @@ Feature: MCP online evaluation tools
     And a cost under a cent a day is said to be under 0.01 USD, never 0.00
     And the project's traces, counted over one day, are never said to be counted over seven
     And a batch over conversations is counted in conversations
+    And no unit is given when the platform does not say what it counted
     And nothing is saved
+
+  @unit
+  Scenario: Agent checks a query with an evaluator that calls no model
+    When the agent calls platform_check_monitor_query with an evaluator that runs code or the query alone
+    Then no model calls are named, and the cost still is
 
   @unit
   Scenario: Agent checks a query that cannot be saved

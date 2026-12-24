@@ -455,13 +455,17 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
-	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
+	dropped := append(paramsDroppedFrom(dispatchCtx), mistralDrops(cred, req.Body)...)
+	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
+		return nil, err
+	}
+	resp, berr := r.completeChat(bfCtx, bfReq, cred)
 	if berr != nil {
 		// Raw-forward paths (/v1/messages, OpenAI-compat chat) ask Bifrost
 		// to retain the provider's native response bytes on the error —
@@ -513,7 +517,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if _, translated := policyLaneFor(provider); translated {
 		body = ensureChoicesPresent(body)
 	}
-	body = injectParamsDropped(body, paramsDroppedFrom(dispatchCtx))
+	body = injectParamsDropped(body, dropped)
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
@@ -883,7 +887,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
-	dropped := paramsDroppedFrom(dispatchCtx)
+	dropped := append(paramsDroppedFrom(dispatchCtx), mistralDrops(cred, req.Body)...)
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
@@ -891,7 +895,10 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {
-		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped})
+		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped, inbound: req.Body, asked: req.Body})
+	}
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
+		return nil, err
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
@@ -1349,8 +1356,8 @@ func (r *BifrostRouter) responseFromBifrostError(
 	}
 	if raw.parseFailure != nil && r.logger != nil {
 		r.logger.Warn("provider 2xx body did not fit the engine schema, forwarded as-is",
-			zap.String("provider", string(berr.ExtraFields.Provider)),
-			zap.String("model", berr.ExtraFields.OriginalModelRequested),
+			zap.String("provider", string(berr.ExtraFields.RoutingInfo.Provider)),
+			zap.String("model", berr.ExtraFields.RoutingInfo.Model),
 			zap.Int("prompt_tokens", raw.usage.PromptTokens),
 			zap.Int("completion_tokens", raw.usage.CompletionTokens),
 			zap.Error(raw.parseFailure))
@@ -1378,19 +1385,8 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		}
 		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
 	}
-	u := domain.Usage{
-		WebSearchRequests: webSearchRequestsFromRawJSON(body),
-		PromptTokens:      firstInt(usage, "input_tokens", "prompt_tokens"),
-		CompletionTokens:  firstInt(usage, "output_tokens", "completion_tokens"),
-		TotalTokens:       int(usage.Get("total_tokens").Int()),
-		CacheReadTokens: firstInt(usage,
-			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
-		ReasoningTokens: firstInt(usage,
-			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
-	}
-	if u.TotalTokens == 0 {
-		u.TotalTokens = u.PromptTokens + u.CompletionTokens
-	}
+	u := openAIUsage(usage)
+	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
 	split := domain.ImageTokenSplit{
 		InputImage:  int(usage.Get("input_tokens_details.image_tokens").Int()),
 		InputText:   int(usage.Get("input_tokens_details.text_tokens").Int()),
@@ -1432,6 +1428,28 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 		return max(int(n.Int()), 0)
 	}
 	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
+}
+
+// openAIUsage reads an OpenAI usage object under the names of either dialect:
+// Responses (input_tokens / output_tokens) or chat (prompt_tokens /
+// completion_tokens). The input total includes the tokens read from the prompt
+// cache and those written to it, and both are reported on their own too.
+func openAIUsage(usage gjson.Result) domain.Usage {
+	u := domain.Usage{
+		PromptTokens:     firstInt(usage, "input_tokens", "prompt_tokens"),
+		CompletionTokens: firstInt(usage, "output_tokens", "completion_tokens"),
+		TotalTokens:      int(usage.Get("total_tokens").Int()),
+		CacheReadTokens: firstInt(usage,
+			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
+		CacheCreationTokens: firstInt(usage,
+			"input_tokens_details.cache_write_tokens", "prompt_tokens_details.cache_write_tokens"),
+		ReasoningTokens: firstInt(usage,
+			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
+	}
+	if u.TotalTokens == 0 {
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	}
+	return u
 }
 
 // firstInt returns the first of the paths that resolves to a number under
@@ -1626,7 +1644,7 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		// unblocks outbound-delta diagnosis (headers, body) when a
 		// provider-side behavior (e.g. Anthropic cache) fires on direct
 		// curl but not through the gateway. Do NOT set in production.
-		// bifrost v1.5 typed ProxyConfig.URL as *EnvVar (value/env_var/from_env).
+		// bifrost v1.5 typed ProxyConfig.URL as a secret reference.
 		proxyURLEnv := envVar(proxyURL)
 		cfg.ProxyConfig = &bfschemas.ProxyConfig{
 			Type: bfschemas.HTTPProxy,
@@ -1655,10 +1673,10 @@ func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
 }
 
 // warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
-// override that bifrost v1.5 no longer forwards. logger may be nil.
+// override that bifrost no longer forwards. logger may be nil.
 func warnIgnoredAzureAPIVersion(cred domain.Credential, logger *zap.Logger) {
 	if v := cred.Extra["api_version"]; v != "" && logger != nil {
-		logger.Warn("azure api_version override is ignored: bifrost v1.5 sets api-version itself",
+		logger.Warn("azure api_version override is ignored: bifrost sets api-version itself",
 			zap.String("api_version", v))
 	}
 }
@@ -1696,7 +1714,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		warnIgnoredAzureAPIVersion(cred, logger)
 		// bifrost v1.5 moved model->deployment mapping off AzureKeyConfig onto
 		// Key.Aliases, resolved uniformly via Aliases.Resolve.
-		k.Aliases = bfschemas.KeyAliases(cred.DeploymentMap)
+		k.Aliases = keyAliases(cred.DeploymentMap)
 		k.AzureKeyConfig = &bfschemas.AzureKeyConfig{
 			Endpoint: envVar(endpoint),
 		}
@@ -1708,7 +1726,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// gatewayproxy (/go/proxy) keeps the litellm aws_* names. Accept both
 		// so neither route lands here with empty credentials.
 		// bifrost v1.5 moved model->deployment mapping onto Key.Aliases (see Azure).
-		k.Aliases = bfschemas.KeyAliases(cred.DeploymentMap)
+		k.Aliases = keyAliases(cred.DeploymentMap)
 		cfg := &bfschemas.BedrockKeyConfig{
 			AccessKey: envVar(credExtra(cred, "access_key", "aws_access_key_id")),
 			SecretKey: envVar(credExtra(cred, "secret_key", "aws_secret_access_key")),
@@ -1758,8 +1776,19 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 	return k
 }
 
-func envVar(v string) bfschemas.EnvVar {
-	return bfschemas.EnvVar{Val: v, FromEnv: false}
+// envVar carries a credential value as it is. It never goes through
+// NewSecretVar, which reads an "env." or "vault." prefix as a reference.
+func envVar(v string) bfschemas.SecretVar {
+	return bfschemas.SecretVar{Val: v}
+}
+
+// keyAliases carries the model to deployment map of a credential.
+func keyAliases(deployments map[string]string) bfschemas.KeyAliases {
+	aliases := make(bfschemas.KeyAliases, len(deployments))
+	for model, deployment := range deployments {
+		aliases[model] = bfschemas.AliasConfig{ModelID: deployment}
+	}
+	return aliases
 }
 
 // --- Provider mapping ---
@@ -2367,6 +2396,9 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 	if d := resp.Usage.PromptTokensDetails; d != nil {
 		u.CacheReadTokens = d.CachedReadTokens
 		u.CacheCreationTokens = d.CachedWriteTokens
+		if d.CachedWriteTokenDetails != nil {
+			u.CacheCreation1hTokens = d.CachedWriteTokenDetails.CachedWriteTokens1h
+		}
 		split.InputAudio = d.AudioTokens
 		split.InputText = d.TextTokens
 	}
@@ -2417,8 +2449,8 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 // web_search_call output item per query, which is what OpenAI bills.
 func countWebSearchCalls(output []bfschemas.ResponsesMessage) int {
 	count := 0
-	for _, item := range output {
-		if item.Type != nil && *item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+	for i := range output {
+		if kind := output[i].Type; kind != nil && *kind == bfschemas.ResponsesMessageTypeWebSearchCall {
 			count++
 		}
 	}

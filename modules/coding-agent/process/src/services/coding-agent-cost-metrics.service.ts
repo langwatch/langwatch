@@ -1,7 +1,8 @@
 import { counter, type CounterHandle } from "@langwatch/observability/metrics";
 
 type CodingAgentCostMetric = {
-  eventId: string;
+  /** The fact's identity, shared by every append; an event id would count a re-send twice. */
+  factKey: string;
   agent: string;
   model: string;
   valueUsd: number;
@@ -51,12 +52,12 @@ export class OtelCodingAgentCostMetricsService implements CodingAgentCostMetrics
       return;
     }
 
-    const key = `${authority}:${input.eventId}`;
+    const key = `${authority}:${input.factKey}`;
     if (this.recorded.has(key)) {
       return;
     }
 
-    if (this.recorded.size >= MAX_RECORDED_EVENT_IDS) {
+    if (this.recorded.size >= MAX_RECORDED_FACTS) {
       this.recorded.clear();
     }
 
@@ -65,4 +66,4 @@ export class OtelCodingAgentCostMetricsService implements CodingAgentCostMetrics
   }
 }
 
-const MAX_RECORDED_EVENT_IDS = 100_000;
+const MAX_RECORDED_FACTS = 100_000;

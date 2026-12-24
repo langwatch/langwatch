@@ -67,7 +67,7 @@ The pattern is `governance_<resource_with_underscores>_<verb_with_underscores>`,
 
 Governance MCP tools register inside LangWatch's existing MCP server (served on the same host that serves the dashboard), there is **no separate `langwatch mcp serve` binary**. Clients connect over the Streamable HTTP transport at `/mcp`, and authenticate with one of:
 
-- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), the plain read tools work immediately. Sufficient to call `governance_*_list` and `governance_*_get`. Admin reads (`governance_*_admin_list`, which expose `ottlRules`) and every write tool require a user-bound session and reject a project-key-only caller.
+- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), for a shared project whose key still has full access. A personal project's key, and a key limited to ingestion, is refused with a `403`: use the OAuth flow. Sufficient to call `governance_*_list` and `governance_*_get`. Admin reads (`governance_*_admin_list`, which expose `ottlRules`) and every write tool require a user-bound session and reject a project-key-only caller.
 - **OAuth (PKCE) flow** at `/mcp/authorize` → `/oauth/token`, required for write tools and admin reads. The OAuth flow captures the user's id at authorize time, threads it through the session token cache, and surfaces it to governance tools as `ctx.callerUserId`. Without it, a write tool returns an `AUTH_REQUIRED:` error pointing the client at the OAuth flow.
 
 ```jsonc
@@ -77,7 +77,7 @@ Governance MCP tools register inside LangWatch's existing MCP server (served on 
   "mcpServers": {
     "langwatch-governance": {
       "url": "https://app.langwatch.ai/mcp",
-      // Read-only access: add Authorization: Bearer <projectApiKey>.
+      // Read-only access: add Authorization: Bearer <projectApiKey> (shared projects only).
       // Read+write access: complete the OAuth PKCE flow at /mcp/authorize.
     },
   },
@@ -95,7 +95,7 @@ The 9 governance tools register via `registerGovernanceMcpTools(server, ctx)` fr
   Local Claude Code runbook: `claude mcp add
   langwatch http://localhost:5560/mcp` (or the OAuth flow at
   `http://localhost:5560/mcp/authorize` for write tools). All 9 tools register over that proxy,
-  read tools return the catalog with a project apiKey Bearer, and write tools return
+  read tools return the catalog with a shared project's apiKey as Bearer, and write tools return
   `AUTH_REQUIRED:` until the OAuth flow completes.
 </Note>
 

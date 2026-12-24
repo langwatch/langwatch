@@ -407,20 +407,21 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
 
-Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedactionSpendPricedEventSchema`.
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:58`. Events: `piiRedactionSpendPricedEventSchema`.
 
-| Kind    | Name                | Handles | Declared at                                       |
-| ------- | ------------------- | ------- | ------------------------------------------------- |
-| command | `recordSpendPriced` | –       | `src/eventing/pii-redaction-spend.pipeline.ts:40` |
+| Kind            | Name                | Handles                                                                                                                                         | Declared at                                       |
+| --------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| command         | `recordSpendPriced` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:63` |
+| process manager | `piiRedactionSpend` | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:64` |
 
 ## Configuration
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:175`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:177`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:178`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:179`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:182`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:184`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:185`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:186`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

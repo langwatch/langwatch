@@ -183,7 +183,11 @@ func buildChatRequest(
 			nil
 	}
 
-	messages, params, err := parseOpenAIChatRequest(req.Body)
+	body, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: provider, model: model}, req.Body)
+	if err != nil {
+		return nil, ctx, err
+	}
+	messages, params, err := parseOpenAIChatRequest(body)
 	if err != nil {
 		return nil, ctx, err
 	}

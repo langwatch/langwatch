@@ -148,7 +148,8 @@ func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.Bifr
 	nova := converseModelFor(req.Model, bedrockModelID(req.Model, cred)).cache.textOnly
 	var items []bfschemas.ResponsesMessage
 	var lifted []bfschemas.ResponsesMessageContentBlock
-	for _, item := range req.Input {
+	for i := range req.Input {
+		item := req.Input[i]
 		if nova {
 			dropAttachmentMarkers(&item)
 		}
