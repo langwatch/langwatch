@@ -174,6 +174,15 @@ the folder.
   quoted delimiter read as written. A word that starts with a wildcard asks
   where it could stand for an option: for git and for a read-only command that
   has options which write or run a program.
+- **A word, a line and a here-document end where bash ends them.** A word ends
+  only at a space, a tab, a newline or an operator; a `#` that starts a word
+  comments out the rest of the line; a backslash before a newline joins the
+  lines, and asks unless it follows a space or a tab, since elsewhere bash reads
+  the joined text as a new word; `$[` fills in a value like `$((`; inside double quotes a backslash goes only before `$`, a backtick, `"`,
+  `\` or a newline. A here-document delimiter has its quotes removed as bash
+  removes them, and the command asks when the delimiter still holds a quote, a
+  backslash or a `$'...'` quote, or when an unquoted body joins a line that ends
+  in a backslash: there bash could end the body elsewhere and run the line after.
 - **Git is allowed by subcommand and by option.** `GIT_SUBCOMMAND_OPTIONS` names,
   per subcommand, the options that run without a card; any other option asks,
   and so does git's own abbreviation of a named one. The grant for it names the
@@ -193,6 +202,8 @@ the folder.
 --compress-program`, `-T` and `--files0-from`, `tree -R`, `file -C`, and `wc` and
   `du` with `--files0-from`. `env NAME=value` runs only for the variables that
   change how output reads (the language, the time zone, colour, the terminal).
+  `env -i`, `--ignore-environment`, `env -` and an `env` that unsets a `GIT_`
+  name, in any spelling, ask: they would drop the git settings below.
 - **A write under `.git` asks**, in any letter case and through a link that
   resolves there, and so does a write inside a bare repository kept in the
   folder: git keeps the settings and hooks it runs in those directories.
@@ -218,8 +229,13 @@ the folder.
   `skipped-hooks.ts`, from githooks(5)) and the repository has that hook
   installed, read as the developer's own git reads `core.hooksPath` (a husky
   stub counts only when the team wrote that hook), one sentence names those
-  hooks; `--no-verify` and `commit --dry-run` leave out what they never run. The terminal prints it, and it is the last line
-  of the stderr Langy reads, so a team's lint or scan hook is never skipped
+  hooks. Each subcommand's rule in `GIT_HOOK_RULES` says which of its forms run
+  hooks: options are read with their values and `--`, so `-m --dry-run` is a
+  message; `--no-verify` and `commit --dry-run` leave out what they never run;
+  forms that only list (`branch --list`, `worktree list`, `stash list`) run
+  none. The hooks are read before and after the command, so one a checkout in
+  the same chain brings in is named. The terminal prints it, and it is the last line
+  of the stderr Langy reads, and of the message when the command stops early, so a team's lint or scan hook is never skipped
   without a word. Langy can then ask the developer to run the command, or run
   it again through the card.
 

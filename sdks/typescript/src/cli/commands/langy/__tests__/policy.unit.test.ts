@@ -1155,7 +1155,6 @@ describe("when a command wraps another one in env", () => {
     ["printenv", "ask"],
     ["printenv PATH", "ask"],
     ["env ls -la", "run"],
-    ["env -i ls", "run"],
     ["env -u NODE_ENV ls", "run"],
     ["env NODE_ENV=test ls", "run"],
     ["env NODE_ENV=test rm -rf build", "ask"],
@@ -1176,6 +1175,24 @@ describe("when a command wraps another one in env", () => {
     for (const [command, kind] of forms) {
       expect(bash(command).kind).toBe(kind);
     }
+  });
+
+  /** @scenario "An env that empties the environment or unsets a git variable asks" */
+  it("asks when env empties the environment or unsets a GIT_ name, in every spelling", () => {
+    for (const command of [
+      "env -i ls",
+      "env -i git status",
+      "env --ignore-environment git status",
+      "env - git status",
+      "env -u GIT_CONFIG_COUNT git status --short",
+      "env --unset GIT_CONFIG_COUNT git status",
+      "env --unset=GIT_CONFIG_COUNT git status",
+      "env -uGIT_CONFIG_COUNT git status",
+      "env -u GIT_CONFIG_KEY_0 git log --oneline",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+    expect(bash("env -u NODE_ENV git status").kind).toBe("run");
   });
 
   /** @scenario "An env option that can carry a program asks" */
@@ -1733,6 +1750,70 @@ describe("when Langy writes under the git directory", () => {
       "src/git/client.ts",
     ]) {
       expect(write(target), target).toEqual({ kind: "run" });
+    }
+  });
+});
+
+describe("when a git option takes its value only when written straight after it", () => {
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("reads the next word after --unified or -U as its own option", () => {
+    for (const command of [
+      "git diff --unified --output=notes.txt",
+      "git diff -U --output=notes.txt",
+      "git log --unified --output=notes.txt",
+      "git show --unified --output=notes.txt",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+    for (const command of [
+      "git diff -U3",
+      "git diff --unified=5",
+      "git diff --unified",
+      "git log -U0 -p",
+    ]) {
+      expect(bash(command).kind, command).toBe("run");
+    }
+  });
+});
+
+describe("when bash would end a word, a line or a here-document elsewhere than the parse", () => {
+  /** @scenario "A line is read where bash ends it" */
+  it("asks when a here-document delimiter or a comment could hide the next line", () => {
+    for (const command of [
+      `cat <<"E'F"\nx\nE'F\ntouch marker`,
+      `cat <<'E\\F'\nx\nE\\F\ntouch marker`,
+      `cat <<"E\\F"\nx\nE\\F\ntouch marker`,
+      `cat <<E$'x'\nx\nEx\ntouch marker\nE$x`,
+      `cat <<E\u00a0F\nx\nE\u00a0F\ntouch marker`,
+      `cat <<EOF\r\nx\nEOF\r\ntouch marker`,
+      `cat <<EOF\nhello\nEO\\\nF\ntouch marker\nEOF`,
+      `ls # it's\ntouch marker\n'`,
+      `ls # <<EOF\ntouch marker\nEOF`,
+      `echo "a" #"\ntouch marker\n"`,
+      `# a note\ntouch marker`,
+      `cat <<\\\nEOF\n$(touch marker)\nEOF`,
+      `cat <<E\\\nOF\n$(touch marker)\nEOF`,
+      `echo $[ #$(touch marker)]`,
+      "echo $[ 1 #`touch marker`]",
+      `echo $[1<<2]\ntouch marker\n2]`,
+      `echo $\\\n(touch marker)`,
+      `echo "$\\\n(touch marker)"`,
+    ]) {
+      expect(bash(command).kind, JSON.stringify(command)).toBe("ask");
+    }
+  });
+
+  /** @scenario "A line is read where bash ends it" */
+  it("still runs ordinary here-documents and commented commands", () => {
+    for (const command of [
+      `cat <<'EOF'\nhello\nEOF`,
+      `cat <<"EOF"\nhello\nEOF\ngit status`,
+      `cat <<-EOF\n\thello\n\tEOF`,
+      `git status # check the tree`,
+      `echo a#b`,
+      "git log \\\n  --oneline -3",
+    ]) {
+      expect(bash(command).kind, JSON.stringify(command)).toBe("run");
     }
   });
 });

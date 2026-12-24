@@ -274,7 +274,7 @@ function gitOptions(spec: string, { counts = false }: { counts?: boolean } = {})
 
 const GIT_DIFF_OPTIONS = `--stat --shortstat --numstat --dirstat --summary --name-only --name-status
   --patch -p -u --no-patch -s --raw --patch-with-stat --patch-with-raw --compact-summary --color
-  --color-words --color-moved --word-diff --word-diff-regex= --unified= -U= --minimal --patience
+  --color-words --color-moved --word-diff --word-diff-regex= --unified -U? --minimal --patience
   --histogram --diff-algorithm= --anchored= --ignore-all-space -w --ignore-space-change -b
   --ignore-space-at-eol --ignore-cr-at-eol --ignore-blank-lines --ignore-matching-lines= -I=
   --function-context -W --inter-hunk-context= --exit-code --quiet --relative --text -a --binary
@@ -603,13 +603,16 @@ function unnamedLongOption({ word, options }: { word: string; options: GitOption
 
 /**
  * Reads the words after a git subcommand against its option set: the first
- * option it does not name, and the operands with every option value taken out.
+ * option it does not name, the operands with every option value taken out,
+ * and the options read, one name each (`-qn` is `-q` and `-n`).
  */
 export function readGitOptions({ rest, options }: { rest: string[]; options: GitOptionSet }): {
   unnamed: string | null;
   operands: string[];
+  flags: string[];
 } {
   const operands: string[] = [];
+  const flags: string[] = [];
   for (let index = 0; index < rest.length; index += 1) {
     const word = rest[index]!;
     if (word === "--") {
@@ -623,10 +626,22 @@ export function readGitOptions({ rest, options }: { rest: string[]; options: Git
     const read = word.startsWith("--")
       ? unnamedLongOption({ word, options })
       : unnamedShortOption({ word, next: rest[index + 1], options });
-    if (read.unnamed !== null) return { unnamed: read.unnamed, operands };
+    if (read.unnamed !== null) return { unnamed: read.unnamed, operands, flags };
+    flags.push(...optionNames({ word, options }));
     if (read.takesNext) index += 1;
   }
-  return { unnamed: null, operands };
+  return { unnamed: null, operands, flags };
+}
+
+/** The option names one word carries: a long one up to `=`, a short cluster letter by letter. */
+function optionNames({ word, options }: { word: string; options: GitOptionSet }): string[] {
+  if (word.startsWith("--")) return [word.split("=")[0]!];
+  const names: string[] = [];
+  for (const letter of word.slice(1)) {
+    names.push(`-${letter}`);
+    if (options.shortWithValue.has(letter) || options.shortAttached.has(letter)) break;
+  }
+  return names;
 }
 
 /** The `git config` forms that read: a mode that reads, or a bare key, or the read verbs. */
@@ -1081,6 +1096,22 @@ const ENV_UNDERSTOOD_OPTIONS: ReadonlySet<string> = new Set([
   "--unset",
 ]);
 
+/** `env` options that start the command with an empty environment. */
+const ENV_CLEARING_OPTIONS: ReadonlySet<string> = new Set(["-i", "--ignore-environment"]);
+
+/**
+ * True when the `env` options empty the environment or unset a `GIT_` name, which
+ * drops the git settings a command without a card runs under (ADR-129).
+ */
+function envDropsGitSettings(options: string[]): boolean {
+  return options.some((option, index) => {
+    if (ENV_CLEARING_OPTIONS.has(option)) return true;
+    const unset = option.startsWith("--unset=") ? option.slice("--unset=".length) : null;
+    const named = option === "-u" || option === "--unset" ? options[index + 1] : unset;
+    return named?.startsWith("GIT_") === true;
+  });
+}
+
 /** Flags that point a command at another directory. */
 const DIRECTORY_FLAGS: ReadonlySet<string> = new Set([
   "-C",
@@ -1189,12 +1220,17 @@ export interface ParsedCommand {
   hasSubstitution: boolean;
   /** A variable, a brace list, `$'...'` or `~user`: a word known only when bash runs it. */
   hasExpansion: boolean;
+  /** A here-document whose end bash could read elsewhere than this parse does. */
+  unclear: boolean;
 }
 
 const OPERATORS = ["&&", "||", ";", "|", "&", "\n"];
 
-/** What may follow a `$` for bash to fill in a value: a name, `{`, a special or a quote. */
-const EXPANSION_AFTER_DOLLAR = /^[A-Za-z0-9_{@*#?$!'"-]$/;
+/** Where bash ends a word: a blank (space or tab only), a newline or an operator character. */
+const WORD_END = /[ \t\n;&|<>()]/;
+
+/** What may follow a `$` for bash to fill in a value: a name, `{`, `[`, a special or a quote. */
+const EXPANSION_AFTER_DOLLAR = /^[A-Za-z0-9_{[@*#?$!'"-]$/;
 
 /**
  * True when the text starts a brace list or sequence, `{a,b}` or `{1..3}`: an
@@ -1207,7 +1243,7 @@ function startsBraceList(text: string): boolean {
     const char = text[index]!;
     if (char === "\\") index += 1;
     else if (char === "'" || char === '"') index = closingQuote({ text, index });
-    else if (/[\s;&|<>()]/.test(char)) return false;
+    else if (WORD_END.test(char)) return false;
     else if (char === "{") depth += 1;
     else if (char === "}" && --depth === 0) return false;
     else if (depth === 1 && (char === "," || text.startsWith("..", index))) return true;
@@ -1222,7 +1258,7 @@ function closingQuote({ text, index }: { text: string; index: number }): number 
 }
 
 /** A tilde that names another user or a directory stack entry: `~root`, `~+`, `~-`. */
-const TILDE_PREFIX = /^~[^/\s;&|<>()]/;
+const TILDE_PREFIX = /^~[^/ \t\n;&|<>()]/;
 
 /** A here-document opened on the current line, read once the line ends. */
 interface PendingHeredoc {
@@ -1231,9 +1267,51 @@ interface PendingHeredoc {
   stripTabs: boolean;
   /** A quoted delimiter keeps the body as written; a bare one fills in `$` and backticks. */
   quoted: boolean;
+  /** The delimiter still holds a quote, a backslash or a backtick: bash may end it elsewhere. */
+  unclear: boolean;
 }
 
-/** Where a `<<` operator's delimiter word ends, and the word itself. */
+/** The characters a backslash quotes inside double quotes; before any other it stays. */
+const DOUBLE_QUOTE_ESCAPES = new Set(["$", "`", '"', "\\", "\n"]);
+
+/** One double-quoted stretch of a delimiter, its quotes removed as bash removes them. */
+function readDoubleQuotedWord({ command, open }: { command: string; open: number }) {
+  let text = "";
+  let cursor = open + 1;
+  while (cursor < command.length && command[cursor] !== '"') {
+    const escaped = command[cursor] === "\\" && DOUBLE_QUOTE_ESCAPES.has(command[cursor + 1]!);
+    // A backslash-newline is kept as a backslash, which leaves the delimiter unclear.
+    if (escaped) text += command[cursor + 1] === "\n" ? "\\" : command[cursor + 1];
+    else text += command[cursor];
+    cursor += escaped ? 2 : 1;
+  }
+  return cursor < command.length ? { text, end: cursor + 1 } : null;
+}
+
+/** One stretch of a delimiter word from `cursor`: its text once bash removes the quotes. */
+function readDelimiterStretch({ command, cursor }: { command: string; cursor: number }) {
+  const char = command[cursor]!;
+  if (char === "'") {
+    const close = command.indexOf("'", cursor + 1);
+    return close === -1
+      ? null
+      : { text: command.slice(cursor + 1, close), end: close + 1, quoted: true };
+  }
+  if (char === '"') {
+    const read = readDoubleQuotedWord({ command, open: cursor });
+    return read === null ? null : { ...read, quoted: true };
+  }
+  // A backslash-newline joins the delimiter with the next line; it is left unclear.
+  if (char === "\\" && cursor + 1 < command.length) {
+    const text = command[cursor + 1] === "\n" ? "\\" : command[cursor + 1]!;
+    return { text, end: cursor + 2, quoted: true };
+  }
+  // `$'...'` and `$"..."` are a quoting of their own; the delimiter they make is left unclear.
+  const dollarQuote = char === "$" && (command[cursor + 1] === "'" || command[cursor + 1] === '"');
+  return { text: dollarQuote ? "$'" : char, end: cursor + 1, quoted: false };
+}
+
+/** Where a `<<` operator's delimiter word ends, and the word as bash reads it. */
 function readHeredocOpener(
   command: string,
   index: number,
@@ -1244,24 +1322,18 @@ function readHeredocOpener(
   while (cursor < command.length && (command[cursor] === " " || command[cursor] === "\t")) {
     cursor += 1;
   }
-  let written = "";
-  while (cursor < command.length && !/[\s;&|<>()]/.test(command[cursor]!)) {
-    const quote = command[cursor];
-    if (quote === "'" || quote === '"') {
-      const close = command.indexOf(quote, cursor + 1);
-      if (close === -1) return null;
-      written += command.slice(cursor, close + 1);
-      cursor = close + 1;
-      continue;
-    }
-    written += command[cursor];
-    cursor += 1;
+  let delimiter = "";
+  let quoted = false;
+  while (cursor < command.length && !WORD_END.test(command[cursor]!)) {
+    const stretch = readDelimiterStretch({ command, cursor });
+    if (stretch === null) return null;
+    delimiter += stretch.text;
+    quoted ||= stretch.quoted;
+    cursor = stretch.end;
   }
-  // Bash reads `E"OF"`, `'EOF'` and `\EOF` all as the delimiter EOF, quoted.
-  const delimiter = written.replace(/['"\\]/g, "");
   if (delimiter === "") return null;
-  const quoted = delimiter !== written;
-  return { heredoc: { delimiter, stripTabs, quoted }, end: cursor };
+  const unclear = /['"\\`]/.test(delimiter);
+  return { heredoc: { delimiter, stripTabs, quoted, unclear }, end: cursor };
 }
 
 /**
@@ -1287,6 +1359,7 @@ class CommandScanner {
   private readonly parts: CommandPart[] = [];
   private hasSubstitution = false;
   private hasExpansion = false;
+  private unclear = false;
   private heredocs: PendingHeredoc[] = [];
   private partStart = 0;
   private tokens: string[] = [];
@@ -1313,6 +1386,7 @@ class CommandScanner {
       parts: this.parts,
       hasSubstitution: this.hasSubstitution,
       hasExpansion: this.hasExpansion,
+      unclear: this.unclear || this.heredocs.some((heredoc) => heredoc.unclear),
     };
   }
 
@@ -1322,6 +1396,7 @@ class CommandScanner {
 
   private step(): void {
     const char = this.command[this.index]!;
+    if (char === "#" && !this.tokenOpen) return this.skipComment();
     if (char === "'") return this.readSingleQuoted();
     if (char === '"') return this.readDoubleQuoted();
     if (char === "\\" && this.index + 1 < this.command.length) return this.readEscaped();
@@ -1364,7 +1439,7 @@ class CommandScanner {
       this.partStart = this.index;
       return;
     }
-    if (/\s/.test(char)) {
+    if (char === " " || char === "\t") {
       this.endToken();
       this.index += 1;
       if (!this.tokenOpen && this.tokens.length === 0) this.partStart = this.index;
@@ -1389,7 +1464,19 @@ class CommandScanner {
     this.index += width;
   }
 
+  /** A `#` that starts a word comments out the rest of the line, quotes and `<<` included. */
+  private skipComment(): void {
+    const newline = this.command.indexOf("\n", this.index);
+    this.index = newline === -1 ? this.command.length : newline;
+  }
+
+  /** A backslash keeps the next character; before a newline both go, joining the lines. */
   private readEscaped(): void {
+    if (this.next === "\n") {
+      this.noteJoinedLine(this.index);
+      this.index += 2;
+      return;
+    }
     this.appendBare(this.command[this.index + 1]!, 2);
   }
 
@@ -1406,22 +1493,33 @@ class CommandScanner {
     const { command } = this;
     let cursor = this.index + 1;
     while (cursor < command.length && command[cursor] !== '"') {
-      if (command[cursor] === "\\" && cursor + 1 < command.length) {
-        this.token += command[cursor + 1];
+      if (command[cursor] === "\\" && DOUBLE_QUOTE_ESCAPES.has(command[cursor + 1]!)) {
+        if (command[cursor + 1] === "\n") this.noteJoinedLine(cursor);
+        else this.token += command[cursor + 1];
         cursor += 2;
         continue;
       }
-      if (command[cursor] === "$" && command[cursor + 1] === "(") this.hasSubstitution = true;
-      if (command[cursor] === "$" && EXPANSION_AFTER_DOLLAR.test(command[cursor + 1] ?? "")) {
-        this.hasExpansion = true;
-      }
-      if (command[cursor] === "`") this.hasSubstitution = true;
+      this.noteDoubleQuotedValue(cursor);
       this.token += command[cursor];
       cursor += 1;
     }
     this.tokenOpen = true;
     this.tokenQuoted = true;
     this.index = cursor + 1;
+  }
+
+  /** A backslash-newline after a blank joins blanks; elsewhere it makes a word bash reads anew. */
+  private noteJoinedLine(backslash: number): void {
+    const before = this.command[backslash - 1];
+    if (before !== " " && before !== "\t") this.unclear = true;
+  }
+
+  /** A `$` or a backtick inside double quotes still fills in a value when bash runs it. */
+  private noteDoubleQuotedValue(cursor: number): void {
+    const char = this.command[cursor];
+    const after = this.command[cursor + 1] ?? "";
+    if (char === "`" || (char === "$" && after === "(")) this.hasSubstitution = true;
+    if (char === "$" && EXPANSION_AFTER_DOLLAR.test(after)) this.hasExpansion = true;
   }
 
   private startRedirect(width: number): void {
@@ -1446,7 +1544,9 @@ class CommandScanner {
     for (const heredoc of this.heredocs) {
       const start = end;
       end = readHeredocBody(this.command, end, heredoc);
-      if (!heredoc.quoted && /[$`]/.test(this.command.slice(start, end))) this.hasExpansion = true;
+      const body = this.command.slice(start, end);
+      if (!heredoc.quoted && /[$`]/.test(body)) this.hasExpansion = true;
+      if (heredoc.unclear || (!heredoc.quoted && body.includes("\\\n"))) this.unclear = true;
     }
     this.heredocs = [];
     this.endPart(end);
@@ -1751,6 +1851,7 @@ function isReadOnlyGitOperation({
 export function isReadOnlyEnv(part: CommandPart): boolean {
   const start = envCommandStart(part.tokens);
   if (start === null || start >= part.tokens.length) return false;
+  if (envDropsGitSettings(part.tokens.slice(1, start))) return false;
   const assignments = part.tokens.slice(1, start).filter(isEnvironmentAssignment);
   if (!assignments.every(isReadingVariable)) return false;
   return isReadOnlyPart({
@@ -2307,6 +2408,17 @@ function refusalOf({
   return null;
 }
 
+/** Why a command whose words or lines are not settled before it runs asks. */
+function unknowableReason(parsed: ParsedCommand): string {
+  if (parsed.hasSubstitution) {
+    return "This runs a command substitution, so what it does is not knowable before it runs.";
+  }
+  if (parsed.unclear) {
+    return "This has a line or a here-document whose end is not clear before it runs, so what runs after it is not knowable.";
+  }
+  return "This uses a value the shell fills in when it runs, so what it does is not knowable before it runs.";
+}
+
 /** The decision for a command: the refusals first, then the read-only set. */
 function decideBash({
   command,
@@ -2327,7 +2439,7 @@ function decideBash({
   const context: CommandContext = {
     isDirectory: (relative) => isDirectory(path.resolve(root, relative)),
   };
-  const unknowable = parsed.hasSubstitution || parsed.hasExpansion;
+  const unknowable = parsed.hasSubstitution || parsed.hasExpansion || parsed.unclear;
 
   // Refusals hold in every mode, so they are decided before anything else.
   const refusal = refusalOf({ parts: parsed.parts, root, realpath, homedir });
@@ -2361,9 +2473,7 @@ function decideBash({
       summary: command,
       pattern: segments[0]!.pattern,
       patterns: segments.map((segment) => segment.pattern),
-      reason: parsed.hasSubstitution
-        ? "This runs a command substitution, so what it does is not knowable before it runs."
-        : "This uses a value the shell fills in when it runs, so what it does is not knowable before it runs.",
+      reason: unknowableReason(parsed),
       segments,
     };
   }

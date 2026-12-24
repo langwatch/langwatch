@@ -542,6 +542,13 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
     # command can reach around them, and what the CLI does about each.
 
     @unit
+    Scenario: An env that empties the environment or unsets a git variable asks
+      Given a connected folder
+      When Langy runs a command through env -i, env --ignore-environment or env -, or through an env that unsets a GIT_ variable as -u NAME, -uNAME, --unset NAME or --unset=NAME
+      Then the command asks for permission
+      And env -u with any other name still runs a read-only command
+
+    @unit
     Scenario: An env option that can carry a program asks
       Given a connected folder
       When Langy runs a command through env

@@ -593,6 +593,60 @@ describe("given a folder connected to a Langy conversation", () => {
       expect(fs.existsSync(hookRan)).toBe(false);
     });
 
+    /** @scenario "A command that runs without a card says which repository hooks it left out" */
+    it("names a hook an earlier checkout in the chain brought in, and says it when the command stops early", async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "core.hooksPath=", ...args], { cwd: root, stdio: "ignore" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      git("commit", "-q", "--allow-empty", "-m", "start");
+      git("checkout", "-q", "-b", "with-hooks");
+      fs.mkdirSync(path.join(root, ".githooks"));
+      fs.writeFileSync(path.join(root, ".githooks", "pre-commit"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      git("add", ".githooks");
+      git("commit", "-q", "-m", "hooks");
+      git("checkout", "-q", "main");
+      git("config", "core.hooksPath", ".githooks");
+      const approvals = fakeApprovals();
+      start({ approvals: approvals.prompt });
+      await settle();
+      register();
+      const notice = "Git ran without this repository's hooks (pre-commit)";
+
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "git checkout -q with-hooks && git commit -q --allow-empty -m x" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the chained commit to answer",
+      });
+      expect((socket.sentOf("result")[0]!.output as { stderr: string }).stderr).toContain(notice);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: {
+            command: "git commit -q --allow-empty -m y && tail -f .githooks/pre-commit",
+            timeout: 1,
+          },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the command that runs past its limit to answer",
+        timeoutMs: 10_000,
+      });
+      const stopped = socket.sentOf("result")[1]!;
+      expect(stopped.ok).toBe(false);
+      expect((stopped.error as { message: string }).message).toContain(notice);
+    });
+
     /** @scenario "Denying reads one line of text and sends it back to Langy" */
     it("refuses the call with the reason the developer typed", async () => {
       const approvals = await ask();

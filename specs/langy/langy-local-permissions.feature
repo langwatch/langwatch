@@ -108,6 +108,15 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And the same text in single quotes, or in a here-document with a quoted delimiter, is read as it is written
       And a wildcard where an option could stand asks for git and for a read-only command that has options which write or run a program
 
+    # The parse ends a word, a line and a here-document where bash ends it. When
+    # a delimiter keeps a quote or a backslash, the end is left to the answer.
+    @unit
+    Scenario: A line is read where bash ends it
+      When Langy runs a command whose here-document delimiter still holds a quote, a backslash or a $'...' quote once bash removes its quoting, whose unquoted here-document joins a line that ends in a backslash, or whose comment holds a quote or a here-document opener
+      Then the command asks for permission
+      And a word ends only at a space, a tab, a newline or an operator, as bash ends it
+      And an ordinary here-document, a comment after a command and a line continued with a backslash still run
+
     # Git runs without a card by subcommand and by option: each subcommand names
     # the options it runs with, so an option git adds later asks until it is named.
     @unit
