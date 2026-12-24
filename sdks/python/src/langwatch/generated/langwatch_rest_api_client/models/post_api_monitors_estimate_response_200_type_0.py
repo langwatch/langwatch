@@ -8,6 +8,7 @@ from attrs import define as _attrs_define
 from ..models.post_api_monitors_estimate_response_200_type_0_matched_unit import (
     PostApiMonitorsEstimateResponse200Type0MatchedUnit,
 )
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.post_api_monitors_estimate_response_200_type_0_calls import (
@@ -38,27 +39,27 @@ class PostApiMonitorsEstimateResponse200Type0:
         window (PostApiMonitorsEstimateResponse200Type0Window):
         traces (PostApiMonitorsEstimateResponse200Type0Traces):
         matched (PostApiMonitorsEstimateResponse200Type0Matched):
-        matched_unit (PostApiMonitorsEstimateResponse200Type0MatchedUnit): What matched counts: traces, or
-            conversations.
         calls (PostApiMonitorsEstimateResponse200Type0Calls):
         cost_per_call_usd (float | None):
         cost_per_day_usd (float | None):
         pricing (PostApiMonitorsEstimateResponse200Type0Pricing):
         counted_at (str):
         is_cached (bool):
+        matched_unit (PostApiMonitorsEstimateResponse200Type0MatchedUnit | Unset): What matched counts: traces, or
+            conversations.
     """
 
     valid: bool
     window: PostApiMonitorsEstimateResponse200Type0Window
     traces: PostApiMonitorsEstimateResponse200Type0Traces
     matched: PostApiMonitorsEstimateResponse200Type0Matched
-    matched_unit: PostApiMonitorsEstimateResponse200Type0MatchedUnit
     calls: PostApiMonitorsEstimateResponse200Type0Calls
     cost_per_call_usd: float | None
     cost_per_day_usd: float | None
     pricing: PostApiMonitorsEstimateResponse200Type0Pricing
     counted_at: str
     is_cached: bool
+    matched_unit: PostApiMonitorsEstimateResponse200Type0MatchedUnit | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         valid = self.valid
@@ -68,8 +69,6 @@ class PostApiMonitorsEstimateResponse200Type0:
         traces = self.traces.to_dict()
 
         matched = self.matched.to_dict()
-
-        matched_unit = self.matched_unit.value
 
         calls = self.calls.to_dict()
 
@@ -85,6 +84,10 @@ class PostApiMonitorsEstimateResponse200Type0:
 
         is_cached = self.is_cached
 
+        matched_unit: str | Unset = UNSET
+        if not isinstance(self.matched_unit, Unset):
+            matched_unit = self.matched_unit.value
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -93,7 +96,6 @@ class PostApiMonitorsEstimateResponse200Type0:
                 "window": window,
                 "traces": traces,
                 "matched": matched,
-                "matchedUnit": matched_unit,
                 "calls": calls,
                 "costPerCallUsd": cost_per_call_usd,
                 "costPerDayUsd": cost_per_day_usd,
@@ -102,6 +104,8 @@ class PostApiMonitorsEstimateResponse200Type0:
                 "isCached": is_cached,
             }
         )
+        if matched_unit is not UNSET:
+            field_dict["matchedUnit"] = matched_unit
 
         return field_dict
 
@@ -132,8 +136,6 @@ class PostApiMonitorsEstimateResponse200Type0:
 
         matched = PostApiMonitorsEstimateResponse200Type0Matched.from_dict(d.pop("matched"))
 
-        matched_unit = PostApiMonitorsEstimateResponse200Type0MatchedUnit(d.pop("matchedUnit"))
-
         calls = PostApiMonitorsEstimateResponse200Type0Calls.from_dict(d.pop("calls"))
 
         def _parse_cost_per_call_usd(data: object) -> float | None:
@@ -156,18 +158,25 @@ class PostApiMonitorsEstimateResponse200Type0:
 
         is_cached = d.pop("isCached")
 
+        _matched_unit = d.pop("matchedUnit", UNSET)
+        matched_unit: PostApiMonitorsEstimateResponse200Type0MatchedUnit | Unset
+        if isinstance(_matched_unit, Unset):
+            matched_unit = UNSET
+        else:
+            matched_unit = PostApiMonitorsEstimateResponse200Type0MatchedUnit(_matched_unit)
+
         post_api_monitors_estimate_response_200_type_0 = cls(
             valid=valid,
             window=window,
             traces=traces,
             matched=matched,
-            matched_unit=matched_unit,
             calls=calls,
             cost_per_call_usd=cost_per_call_usd,
             cost_per_day_usd=cost_per_day_usd,
             pricing=pricing,
             counted_at=counted_at,
             is_cached=is_cached,
+            matched_unit=matched_unit,
         )
 
         return post_api_monitors_estimate_response_200_type_0

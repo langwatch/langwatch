@@ -147,7 +147,7 @@ require (
 	github.com/langwatch/langwatch/pkg v0.0.0-00010101000000-000000000000
 	github.com/langwatch/langwatch/sdks/go v1.0.0
 	github.com/langwatch/scenario/go v0.0.0-00010101000000-000000000000
-	github.com/maximhq/bifrost/core v1.5.17
+	github.com/maximhq/bifrost/core v1.6.4
 	github.com/oklog/ulid/v2 v2.1.1
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v0.151.0
 	github.com/osteele/liquid v1.8.1

@@ -28974,30 +28974,18 @@ func (e PostApiMonitorsEstimate200JSONResponseBody0Valid) Valid() bool {
 	}
 }
 
-// Defines values for PostApiMonitorsEstimate200JSONResponseBody0WindowDays0.
+// Defines values for PostApiMonitorsEstimate200JSONResponseBody0WindowDays.
 const (
-	PostApiMonitorsEstimate200JSONResponseBody0WindowDays0N1 PostApiMonitorsEstimate200JSONResponseBody0WindowDays0 = 1
+	PostApiMonitorsEstimate200JSONResponseBody0WindowDaysN1 PostApiMonitorsEstimate200JSONResponseBody0WindowDays = 1
+	PostApiMonitorsEstimate200JSONResponseBody0WindowDaysN7 PostApiMonitorsEstimate200JSONResponseBody0WindowDays = 7
 )
 
-// Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0WindowDays0 enum.
-func (e PostApiMonitorsEstimate200JSONResponseBody0WindowDays0) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0WindowDays enum.
+func (e PostApiMonitorsEstimate200JSONResponseBody0WindowDays) Valid() bool {
 	switch e {
-	case PostApiMonitorsEstimate200JSONResponseBody0WindowDays0N1:
+	case PostApiMonitorsEstimate200JSONResponseBody0WindowDaysN1:
 		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiMonitorsEstimate200JSONResponseBody0WindowDays1.
-const (
-	N7 PostApiMonitorsEstimate200JSONResponseBody0WindowDays1 = 7
-)
-
-// Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0WindowDays1 enum.
-func (e PostApiMonitorsEstimate200JSONResponseBody0WindowDays1) Valid() bool {
-	switch e {
-	case N7:
+	case PostApiMonitorsEstimate200JSONResponseBody0WindowDaysN7:
 		return true
 	default:
 		return false
@@ -64869,7 +64857,7 @@ type PostApiMonitorsJSONBody struct {
 	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
 	DailyCapUsd *PostApiMonitorsJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
 
-	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults answers.
+	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults?level=conversation answers.
 	EndRule     *PostApiMonitorsJSONBody_EndRule `json:"endRule,omitempty"`
 	EvaluatorId *string                          `json:"evaluatorId,omitempty"`
 
@@ -65251,7 +65239,7 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	} `json:"matched"`
 
 	// MatchedUnit What matched counts: traces, or conversations.
-	MatchedUnit PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit `json:"matchedUnit"`
+	MatchedUnit *PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit `json:"matchedUnit,omitempty"`
 	Pricing     struct {
 		Basis         PostApiMonitorsEstimate200JSONResponseBody0PricingBasis      `json:"basis"`
 		SizedFrom     *PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom `json:"sizedFrom"`
@@ -65263,9 +65251,9 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	} `json:"traces"`
 	Valid  PostApiMonitorsEstimate200JSONResponseBody0Valid `json:"valid"`
 	Window struct {
-		Days  PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days `json:"days"`
-		End   string                                                   `json:"end"`
-		Start string                                                   `json:"start"`
+		Days  PostApiMonitorsEstimate200JSONResponseBody0WindowDays `json:"days"`
+		End   string                                                `json:"end"`
+		Start string                                                `json:"start"`
 	} `json:"window"`
 }
 
@@ -65281,16 +65269,8 @@ type PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom string
 // PostApiMonitorsEstimate200JSONResponseBody0Valid defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0Valid bool
 
-// PostApiMonitorsEstimate200JSONResponseBody0WindowDays0 defines parameters for PostApiMonitorsEstimate.
-type PostApiMonitorsEstimate200JSONResponseBody0WindowDays0 float32
-
-// PostApiMonitorsEstimate200JSONResponseBody0WindowDays1 defines parameters for PostApiMonitorsEstimate.
-type PostApiMonitorsEstimate200JSONResponseBody0WindowDays1 float32
-
-// PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days defines parameters for PostApiMonitorsEstimate.
-type PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days struct {
-	union json.RawMessage
-}
+// PostApiMonitorsEstimate200JSONResponseBody0WindowDays defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimate200JSONResponseBody0WindowDays float32
 
 // PostApiMonitorsEstimate200JSONResponseBody1 defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody1 struct {
@@ -65416,7 +65396,7 @@ type PatchApiMonitorsByIdJSONBody struct {
 	DailyCapUsd *PatchApiMonitorsByIdJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
 	Enabled     *bool                                     `json:"enabled,omitempty"`
 
-	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults answers.
+	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults?level=conversation answers.
 	EndRule     *PatchApiMonitorsByIdJSONBody_EndRule `json:"endRule,omitempty"`
 	EvaluatorId *string                               `json:"evaluatorId,omitempty"`
 
@@ -129894,68 +129874,6 @@ func (t PostApiMonitorsDescribeQuery200JSONResponseBody) MarshalJSON() ([]byte, 
 }
 
 func (t *PostApiMonitorsDescribeQuery200JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPostApiMonitorsEstimate200JSONResponseBody0WindowDays0 returns the union data inside the PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days as a PostApiMonitorsEstimate200JSONResponseBody0WindowDays0
-func (t PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) AsPostApiMonitorsEstimate200JSONResponseBody0WindowDays0() (PostApiMonitorsEstimate200JSONResponseBody0WindowDays0, error) {
-	var body PostApiMonitorsEstimate200JSONResponseBody0WindowDays0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiMonitorsEstimate200JSONResponseBody0WindowDays0 overwrites any union data inside the PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days as the provided PostApiMonitorsEstimate200JSONResponseBody0WindowDays0
-func (t *PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) FromPostApiMonitorsEstimate200JSONResponseBody0WindowDays0(v PostApiMonitorsEstimate200JSONResponseBody0WindowDays0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiMonitorsEstimate200JSONResponseBody0WindowDays0 performs a merge with any union data inside the PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days, using the provided PostApiMonitorsEstimate200JSONResponseBody0WindowDays0
-func (t *PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) MergePostApiMonitorsEstimate200JSONResponseBody0WindowDays0(v PostApiMonitorsEstimate200JSONResponseBody0WindowDays0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiMonitorsEstimate200JSONResponseBody0WindowDays1 returns the union data inside the PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days as a PostApiMonitorsEstimate200JSONResponseBody0WindowDays1
-func (t PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) AsPostApiMonitorsEstimate200JSONResponseBody0WindowDays1() (PostApiMonitorsEstimate200JSONResponseBody0WindowDays1, error) {
-	var body PostApiMonitorsEstimate200JSONResponseBody0WindowDays1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiMonitorsEstimate200JSONResponseBody0WindowDays1 overwrites any union data inside the PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days as the provided PostApiMonitorsEstimate200JSONResponseBody0WindowDays1
-func (t *PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) FromPostApiMonitorsEstimate200JSONResponseBody0WindowDays1(v PostApiMonitorsEstimate200JSONResponseBody0WindowDays1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiMonitorsEstimate200JSONResponseBody0WindowDays1 performs a merge with any union data inside the PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days, using the provided PostApiMonitorsEstimate200JSONResponseBody0WindowDays1
-func (t *PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) MergePostApiMonitorsEstimate200JSONResponseBody0WindowDays1(v PostApiMonitorsEstimate200JSONResponseBody0WindowDays1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiMonitorsEstimate200JSONResponseBody_0_Window_Days) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

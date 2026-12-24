@@ -332,14 +332,13 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
     .object({
       valid: z.literal(true),
       /** The window counted: 7 days, or 1 when the project sends over 100,000 traces a day. */
-      window: z
-        .object({ days: z.union([z.literal(1), z.literal(7)]), start: z.string(), end: z.string() })
-        .strict(),
+      window: z.object({ days: z.literal([1, 7]), start: z.string(), end: z.string() }).strict(),
       traces: estimateDailySchema,
       matched: estimateDailySchema,
-      /** What matched counts: conversations at that level or for a batch over them. */
+      /** What matched counts; optional so a client reads a server that does not send it. */
       matchedUnit: z
         .enum(["trace", "conversation"])
+        .optional()
         .describe("What matched counts: traces, or conversations."),
       calls: estimateDailySchema,
       /** Null when nothing prices the engine: an agent, a specialised evaluator, unknown model. */

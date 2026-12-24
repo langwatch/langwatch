@@ -166,8 +166,11 @@ export async function bootIsolatedLiveWorker({
       await worker.close();
       throw error;
     });
-    const { databaseUrl: ownUrl, drop } = stores;
-    return { ...worker, databaseUrl: ownUrl, close: () => worker.close().finally(drop) };
+    return {
+      ...worker,
+      databaseUrl: stores.databaseUrl,
+      close: () => worker.close().finally(stores.drop),
+    };
   } catch (error) {
     await stores.drop();
     throw error;
@@ -175,9 +178,8 @@ export async function bootIsolatedLiveWorker({
 }
 
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
-
-/** A worker and the Postgres database only it uses, for the rows its suite seeds. */
-export type IsolatedLiveWorker = LiveWorker & { databaseUrl: string };
+/** A worker on a database of its own, which a suite may also read and write by hand. */
+export type IsolatedLiveWorker = LiveWorker & Readonly<{ databaseUrl: string }>;
 
 /** Room for {@link bootIsolatedLiveWorker} to migrate an empty Postgres and ClickHouse. */
 export const ISOLATED_BOOT_TIMEOUT_MS = 600_000;
