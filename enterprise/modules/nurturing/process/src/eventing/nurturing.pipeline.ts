@@ -2,7 +2,9 @@
 import {
   APP_PAGE_OPENED_EVENT_TYPE,
   appPageOpenedEventDataSchema,
+  SESSION_RENEWED_EVENT_TYPE,
   SESSION_STARTED_EVENT_TYPE,
+  sessionRenewedEventDataSchema,
   sessionStartedEventDataSchema,
   SIGNED_UP_EVENT_TYPE,
   signedUpEventDataSchema,
@@ -173,6 +175,7 @@ import {
   scenarioCreatedSignal,
   scenarioRunActiveDaySignal,
   scenarioRunSucceededSignal,
+  sessionRenewedSignal,
   sessionStartedSignal,
   signedUpSignal,
   ssoAutoAddedSignal,
@@ -500,6 +503,14 @@ export function buildNurturingPipeline(deps: {
         data: sessionStartedEventDataSchema,
         handle: (data, { aggregateId }) => {
           const signal = sessionStartedSignal({ data, aggregateId });
+          return deliverSignal(signal);
+        },
+      })
+      .withPeerSubscriber("sessionRenewed", {
+        eventType: SESSION_RENEWED_EVENT_TYPE,
+        data: sessionRenewedEventDataSchema,
+        handle: (data, { aggregateId }) => {
+          const signal = sessionRenewedSignal({ data, aggregateId });
           return deliverSignal(signal);
         },
       })
