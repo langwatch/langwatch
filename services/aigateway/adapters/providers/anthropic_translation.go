@@ -335,6 +335,9 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	if usesMistralStreamLane(cred, bfReq.Provider) {
+		return r.dispatchMistralMessagesStream(ctx, mistralMessagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
