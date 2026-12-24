@@ -497,7 +497,20 @@ function sayTextOf(input: unknown): string | null {
 }
 
 /** One thing a turn did, in the order it did it. */
-type TurnSegment = { kind: "text"; narration: string } | { kind: "tool"; call: SettledToolCall };
+export type TurnSegment =
+  | { kind: "text"; narration: string }
+  | { kind: "tool"; call: SettledToolCall };
+
+/** A navigate instruction as the call the judge reads (README.md "langy-agent.ts"). */
+export function navigationCall({ href, seq }: { href: string; seq: number }): SettledToolCall {
+  return {
+    id: `navigate-${seq}`,
+    name: "browser_navigated",
+    input: { href },
+    output: `The user's browser opened ${href}`,
+    isError: false,
+  };
+}
 
 /** The tool-result message for a batch, mirroring the server's own 8KB
  * canonical output bound (README.md "langy-agent.ts" for why it states
@@ -523,7 +536,7 @@ function pushToolResultMessage(messages: ModelMessage[], batch: SettledToolCall[
  * it ran, interleaved the way it happened. See README.md "langy-agent.ts"
  * for why passages ride WITH their calls rather than as replies of their own.
  */
-function turnMessages({
+export function turnMessages({
   segments,
   text,
   hasEndedOnText,
@@ -684,15 +697,17 @@ export function makeLangyAdapter(
       if (opened) await adapterWithState.onConversationCreated?.(conversationId);
 
       const segments: TurnSegment[] = [];
-      const settledTools: SettledToolCall[] = [];
       const { text, hasEndedOnText } = await streamTurnText({
         cookie,
         params: { projectId: CONFIG.PROJECT_ID, conversationId, turnId },
-        onNavigate: (href) => state.navigateHrefs.push(href),
+        onNavigate: (href) => {
+          state.navigateHrefs.push(href);
+          const call = navigationCall({ href, seq: state.navigateHrefs.length });
+          segments.push({ kind: "tool", call });
+        },
         onNarration: (narration) => segments.push({ kind: "text", narration }),
         onToolFrame: (event) => state.toolEvents.push(event),
         onSettledTool: (call) => {
-          settledTools.push(call);
           segments.push({ kind: "tool", call });
           const command = (call.input as { command?: unknown } | null)?.command;
           if (typeof command === "string" && command) {
@@ -707,7 +722,7 @@ export function makeLangyAdapter(
         onUiAction: (entry) => adapterWithState.onUiAction?.(entry),
       });
       queuedParts = null;
-      if (settledTools.length === 0) {
+      if (!segments.some((segment) => segment.kind === "tool")) {
         return { role: "assistant", content: text };
       }
       return turnMessages({ segments, text, hasEndedOnText });
