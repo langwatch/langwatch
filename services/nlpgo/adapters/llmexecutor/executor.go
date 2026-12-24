@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/langwatch/langwatch/pkg/claudemodel"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
@@ -469,7 +470,7 @@ func addResponseFormat(body map[string]any, req app.LLMRequest, provider string)
 			body["tool_choice"] = choice
 			// Opus and Sonnet 5.5 and later answer 400 to a forced tool: they
 			// are asked to call it instead.
-			if messages, ok := body["messages"].([]app.ChatMessage); ok && refusesForcedTools(req.Model) {
+			if messages, ok := body["messages"].([]app.ChatMessage); ok && claudemodel.RefusesForcedTools(req.Model) {
 				body["tool_choice"] = "auto"
 				asked := app.ChatMessage{Role: "system", Content: askedToolInstruction}
 				body["messages"] = append([]app.ChatMessage{asked}, messages...)

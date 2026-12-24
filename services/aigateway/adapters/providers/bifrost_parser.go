@@ -187,7 +187,9 @@ func buildChatRequest(
 	if err != nil {
 		return nil, ctx, err
 	}
-	policy, err := applyParamPolicy(policyTarget{provider: provider, model: model}, req.Body, params)
+	policy, err := applyParamPolicy(policyTarget{
+		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(ctx)),
+	}, req.Body, params)
 	if err != nil {
 		return nil, ctx, err
 	}

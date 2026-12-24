@@ -5,7 +5,11 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  WorkflowExecutionFailedError,
+  WorkflowResultTooLargeError,
+  type WorkflowApi,
+} from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { WorkflowEvaluationService } from "../workflow-evaluation.service.ts";
@@ -104,8 +108,8 @@ describe("WorkflowEvaluationService.run", () => {
   });
 
   describe("given the workflow fails because its model provider refused the key", () => {
-    /** @scenario "Each failure cause lands in its own category with a plain message" */
-    it("reports the cause's plain sentence and none of the caught text", async () => {
+    /** @scenario "A customer's own error message never decides its cause" */
+    it("reports a workflow failure and none of the caught text", async () => {
       const workflows = stubWorkflows(() =>
         Promise.reject(new Error("Error code: 401 - Incorrect API key provided: sk-ab**yz")),
       );
@@ -118,15 +122,15 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect(outcome.result).toMatchObject({
         status: "error",
-        details: evaluatorFailureHintOf("evaluator_credential_invalid"),
+        details: "Workflow execution failed",
       });
       expect(JSON.stringify(outcome)).not.toContain("sk-ab");
     });
   });
 
   describe("given a failed node answers an error naming a rate limit and no result", () => {
-    /** @scenario "Each failure cause lands in its own category with a plain message" */
-    it("reports the cause's plain sentence from the answer's own error", async () => {
+    /** @scenario "A customer's own error message never decides its cause" */
+    it("reports the workflow's own error message", async () => {
       const workflows = stubWorkflows(() =>
         Promise.resolve({
           status: "error",
@@ -142,7 +146,86 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect(outcome.result).toMatchObject({
         status: "error",
-        details: evaluatorFailureHintOf("evaluator_rate_limited"),
+        details: "Error code: 429 - Rate limit reached for requests",
+        reason: "evaluator_error",
+      });
+    });
+  });
+
+  describe("given a node of the workflow failed with an error naming 401", () => {
+    const message = "Error code: 401 - order has no items";
+
+    /** @scenario "A workflow's failed model call is filed by the provider's error" */
+    it.each([
+      [
+        "llm_error",
+        "evaluator_credential_invalid",
+        evaluatorFailureHintOf("evaluator_credential_invalid"),
+      ],
+      ["code_error", "evaluator_error", message],
+    ])("files a %s under %s", async (type, reason, details) => {
+      const workflows = stubWorkflows(() =>
+        Promise.resolve({ status: "error", error: { type, message } } as never),
+      );
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({ error_type: "WORKFLOW_ERROR", reason, details });
+    });
+  });
+
+  describe("given the engine never finished the run", () => {
+    /** @scenario "A run the engine never finished is not filed as the customer's own error" */
+    it.each([
+      ["could not be reached", new TypeError("fetch failed")],
+      ["answered with an error", new WorkflowExecutionFailedError()],
+    ])("files an engine that %s as our own failure", async (_name, error) => {
+      const workflows = stubWorkflows(() => Promise.reject(error));
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({
+        details: "Workflow execution failed",
+        reason: "evaluator_internal_error",
+      });
+    });
+
+    it("names no cause for a failure that is the customer's to fix", async () => {
+      const workflows = stubWorkflows(() => Promise.reject(new WorkflowResultTooLargeError()));
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).not.toHaveProperty("reason");
+    });
+  });
+
+  describe("given a finished workflow whose answer is no verdict", () => {
+    it.each([[null], [{ details: 42 }]])("files %j as the workflow's own error", async (answer) => {
+      const workflows = stubWorkflows(() =>
+        Promise.resolve({ status: "success", result: answer } as never),
+      );
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({
+        details: "Workflow execution failed",
+        reason: "evaluator_error",
       });
     });
   });
@@ -162,6 +245,7 @@ describe("WorkflowEvaluationService.run", () => {
       });
 
       expect(outcome.status).toBe("error");
+      expect(outcome.result).not.toHaveProperty("reason");
       expect(run).not.toHaveBeenCalled();
     });
   });

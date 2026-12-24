@@ -170,6 +170,7 @@ trace_platform_labels__floor
 traces
 traces__floor
 traces__ids
+traces__window
 trigger_sents
 triggers
 virtual_key_scopes

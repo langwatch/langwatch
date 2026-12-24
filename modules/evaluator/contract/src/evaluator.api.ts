@@ -171,6 +171,8 @@ export interface EvaluatorApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
   /** Creates an evaluator against models already resolved by the caller. */

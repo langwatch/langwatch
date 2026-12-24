@@ -340,8 +340,8 @@ export class ModelProviderExecutionHandleService {
   ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
     return ModelProviderExecutionHandleService.prepareVercelAIModel({
       ...this.options,
-      ...input,
       sendsJsonSchema: true,
+      ...input,
     });
   }
 }

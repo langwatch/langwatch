@@ -18,6 +18,7 @@ import {
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
+import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
 import {
   INSTANT_EVAL_JUDGE_QUESTION_ID,
   scoreOnJudgeRange,
@@ -166,13 +167,18 @@ function verdictResultOf({
 }
 
 /**
- * The one place a reason Instant Evals did not judge is worded: skipped, or an error that alerts.
+ * The one place a reason Instant Evals did not judge is worded: skipped with its code beside the
+ * sentence, or an error that alerts.
  */
 export function instantEvalSkipResultOf(
   reason: InstantEvalJudgeSkipReason,
-): SingleEvaluationResult {
+): CausedEvaluationResult {
   if (SKIPPED_REASONS.has(reason)) {
-    return { status: "skipped", details: `Instant Evals skipped this evaluation: ${reason}` };
+    return {
+      status: "skipped",
+      details: `Instant Evals skipped this evaluation: ${reason}`,
+      reason,
+    };
   }
   const message = NEXT_STEPS[reason];
   return errorResultOf({ code: reason, ...(message ? { message } : {}) });
