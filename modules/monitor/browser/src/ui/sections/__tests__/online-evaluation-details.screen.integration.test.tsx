@@ -22,6 +22,7 @@ const { state, calls } = vi.hoisted(() => ({
   state: {
     monitor: null as Record<string, unknown> | null,
     monitorError: null as unknown,
+    weekLastRunAt: null as number | null,
     results: null as Record<string, unknown> | null,
     resultsError: null as unknown,
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
@@ -63,6 +64,7 @@ type DetailsClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationLatestResults: Query;
   };
@@ -140,6 +142,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       ),
       evaluations: createApiFixture<DetailsClient["evaluations"]>(
         {
+          listOnlineEvaluationSummaries: {
+            useQuery: () => ({
+              data: {
+                evaluations: [{ monitorId: "mon_judge", lastRunAt: state.weekLastRunAt }],
+              },
+            }),
+          },
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
           },
@@ -268,6 +277,7 @@ afterAll(() => vi.restoreAllMocks());
 beforeEach(() => {
   state.monitor = monitor();
   state.monitorError = null;
+  state.weekLastRunAt = null;
   state.results = versionedResults();
   state.resultsError = null;
   state.experiments = [];
@@ -310,6 +320,20 @@ describe("given an online evaluation with results", () => {
       ).toBeInTheDocument();
     });
 
+    /** @scenario "A long name on the details page is cut beside the engine and level" */
+    it("keeps the link back, the name, the engine and the level on one line that shrinks", () => {
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
+      expect(getComputedStyle(heading).textOverflow).toBe("ellipsis");
+      expect(getComputedStyle(heading).overflow).toBe("hidden");
+      const line = heading.parentElement as HTMLElement;
+      expect(getComputedStyle(line).minWidth).toMatch(/^0/);
+      expect(line).toContainElement(screen.getByRole("link", { name: /Online evaluations/ }));
+      expect(line).toContainElement(screen.getByTestId("monitor-details-facts"));
+      expect(line).not.toContainElement(screen.getByTestId("monitor-details-status"));
+    });
+
     /** @scenario The details page has one header row with the name, engine, level, status and Edit */
     it("puts everything about the evaluation in one header row, its name once", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
@@ -334,10 +358,33 @@ describe("given an online evaluation with results", () => {
       expect(screen.queryByRole("navigation", { name: "Online evaluation pages" })).toBeNull();
     });
 
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says since when it judged nothing, and nothing while it still runs", () => {
+      const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+      expect(screen.queryByTestId("results-quiet")).toBeNull();
+      unmount();
+
+      const results = versionedResults();
+      state.results = { ...results, versions: results.versions.slice(0, 1) };
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+      expect(screen.getByTestId("results-quiet")).toHaveTextContent(/^No results since \d+ Dec$/);
+    });
+
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says it over a window that holds no run too, by the week's last run", () => {
+      state.results = { ...versionedResults(), totals: totals({ skipped: 4 }), versions: [] };
+      state.weekLastRunAt = DAY_ONE + 3 * DAY;
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+      expect(screen.getByTestId("results-empty")).toBeInTheDocument();
+      expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 11 Dec");
+    });
+
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
     it("shows pass rate, runs and cost, marks v8 on the chart and gives each version a row", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
+      expect(screen.getByText("By evaluator version")).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Evaluator version" })).toBeInTheDocument();
       expect(screen.getByTestId("results-headline")).toHaveTextContent("Pass rate85%");
       expect(screen.getByTestId("results-runs")).toHaveTextContent("140");
       expect(screen.getByTestId("results-cost")).toHaveTextContent("$2.80");

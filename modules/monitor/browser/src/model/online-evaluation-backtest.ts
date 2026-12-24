@@ -185,6 +185,19 @@ export function datasetPlanLineOf({
   return [`Runs the judge on ${rows}.`, cost && `Costs ${cost} to run.`].filter(Boolean).join(" ");
 }
 
+/**
+ * The colour a verdict shows in: a pass green and a fail red, as everywhere, whether or not it
+ * agrees. An answer that is neither takes its agreement's colour, and grey with none.
+ */
+export function backtestVerdictToneOf(
+  row: Pick<OnlineEvaluationStoredVerdict, "status" | "passed"> & { agrees: boolean | null },
+): "green" | "red" | "gray" {
+  if (row.status === "error") return "red";
+  const isGood = row.status === "processed" ? (row.passed ?? row.agrees) : null;
+  if (isGood === null) return "gray";
+  return isGood ? "green" : "red";
+}
+
 /** The agreement line over the run, or "" when no row could be compared. */
 export function agreementLineOf({
   result,

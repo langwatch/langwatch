@@ -399,6 +399,15 @@ describe("given the Backtest tab", () => {
     expect(screen.getByTestId("run-backtest")).toBeDisabled();
   });
 
+  /** @scenario "A long dataset or column name in Backtest is cut with an ellipsis" */
+  it("ends a long name in an ellipsis in both pickers", async () => {
+    renderPane();
+    await pickDataset();
+    for (const picker of ["backtest-dataset", "backtest-expected"]) {
+      expect(getComputedStyle(screen.getByTestId(picker)).textOverflow).toBe("ellipsis");
+    }
+  });
+
   /** @scenario "Switching the backtest's source keeps the other source's run and picks" */
   it("keeps each source's run and picks across a switch", async () => {
     renderPane();

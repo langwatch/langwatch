@@ -1,4 +1,5 @@
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { Drop } from "liquidjs";
 
 import type { AlertType } from "../trigger.ts";
 
@@ -210,6 +211,7 @@ function timePeriodLabel(minutes: number): string {
   if (minutes < 60) return `last ${minutes} minutes`;
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
+  if (remainder === 0 && hours > 24 && hours % 24 === 0) return `last ${hours / 24} days`;
   if (remainder === 0) {
     return hours === 1 ? "last 1 hour" : `last ${hours} hours`;
   }
@@ -426,6 +428,51 @@ export function buildExampleGraphAlertTemplateContext({
 }
 
 /**
+ * Metadata whose custom names were hidden, as a template reads it: a name that is not shown
+ * prints the marker, at any depth. Listed or printed whole, it is the plain value.
+ */
+class HiddenContentDrop extends Drop {
+  readonly #marker: string;
+  readonly #shown: Readonly<Record<string, unknown>> | undefined;
+
+  constructor({ marker, shown }: { marker: string; shown?: Readonly<Record<string, unknown>> }) {
+    super();
+    this.#marker = marker;
+    this.#shown = shown;
+  }
+
+  /** Liquid's read of any name: the shown value, else the marker, which can be read into again. */
+  override liquidMethodMissing(key: string | number): unknown {
+    const shown = this.#shown;
+    if (shown && Object.hasOwn(shown, key) && shown[key] !== this.#marker) return shown[key];
+    if (shown && key === "size") return Object.keys(shown).length;
+    return new HiddenContentDrop({ marker: this.#marker });
+  }
+
+  /** What Liquid prints, compares and loops over. */
+  valueOf(): unknown {
+    return this.#shown ?? this.#marker;
+  }
+
+  /** What the `json` filter writes. */
+  toJSON(): unknown {
+    return this.valueOf();
+  }
+}
+
+/** A match's metadata for a template; the marker as a name says custom names were hidden. */
+function templateMetadata({
+  metadata,
+  marker,
+}: {
+  metadata: Record<string, unknown>;
+  marker: string | undefined;
+}): Record<string, unknown> {
+  if (marker === undefined || !Object.hasOwn(metadata, marker)) return metadata;
+  return new HiddenContentDrop({ marker, shown: metadata });
+}
+
+/**
  * Maps dispatch-layer match data into the template variable contract.
  * `baseHost` is injected (not read from env here) so the renderer stays pure
  * and testable.
@@ -438,6 +485,7 @@ export function buildTemplateContext({
   window,
   unlisted = 0,
   unlistedTracesUrl,
+  hiddenTextMarker,
 }: {
   /** Caller-supplied trigger vars *without* `editUrl` — we derive it here
    *  from `baseHost` + project slug + trigger id so the template author
@@ -455,6 +503,8 @@ export function buildTemplateContext({
   unlisted?: number;
   /** The traces page filtered to what the trigger matched; absent, the page unfiltered. */
   unlistedTracesUrl?: string;
+  /** What the matches carry in place of hidden text; absent, nothing in them was hidden. */
+  hiddenTextMarker?: string;
 }): TemplateContext {
   const mapped: TemplateMatchVars[] = matches.map((match) => ({
     trace: {
@@ -467,7 +517,7 @@ export function buildTemplateContext({
         traceId: match.traceId,
         graphId: match.graphId,
       }),
-      metadata: match.metadata ?? {},
+      metadata: templateMetadata({ metadata: match.metadata ?? {}, marker: hiddenTextMarker }),
     },
     evaluation: match.evaluation ?? null,
   }));

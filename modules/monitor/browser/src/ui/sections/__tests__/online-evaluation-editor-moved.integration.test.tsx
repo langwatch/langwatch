@@ -97,7 +97,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate },
+          evaluators: { listVersions: invalidate, getCreationAllowance: invalidate },
           evaluations: {
             previewOnlineEvaluationTest: {
               fetch: () => Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null }),
@@ -126,6 +126,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
             },
@@ -152,6 +153,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             })),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
+                if (String(input.query).includes("media_refs")) return answered(undefined);
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
                 return answered(
                   options.enabled

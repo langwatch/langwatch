@@ -6,7 +6,15 @@
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
+import {
+  Alert,
+  Box,
+  Button,
+  HStack,
+  Input,
+  Skeleton,
+  Text,
+} from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
@@ -17,8 +25,10 @@ import {
   releaseFollowUpDraft,
   useFollowUpActions,
   useFollowUpDestinations,
+  useFollowUpParticipants,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
+import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
   actionWords,
@@ -29,7 +39,9 @@ import {
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
+  fitFailLine,
   fitFollowUpLevel,
+  hasActionOnFail,
   buildFollowUpActions,
   deriveFollowUpIssues,
   seenFollowUpIds,
@@ -37,6 +49,7 @@ import {
   parseFollowUpBlock,
   tickedAlertDelivery,
   withLiveFollowUps,
+  withoutScoreLine,
   withStartingScoreLine,
   type FollowUpBlockState,
   type FollowUpIssues,
@@ -50,21 +63,23 @@ import {
 } from "../../model/trigger-condition-words.ts";
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
 import {
+  FailLineField,
   FollowUpActionChip,
   FollowUpIssueLine,
   FollowUpSettings,
   FollowUpWhenFields,
 } from "../blocks/follow-up-controls.tsx";
 
-type Kind = "alert" | "dataset" | "label";
+type Kind = "alert" | "dataset" | "label" | "annotation";
 
 const LABELS: Readonly<Record<Kind, string>> = {
   alert: "Send alert",
   dataset: "Add to dataset",
   label: "Add a label",
+  annotation: "Add to annotation queue",
 };
 
-const KINDS: readonly Kind[] = ["alert", "dataset", "label"];
+const KINDS: readonly Kind[] = ["alert", "dataset", "label", "annotation"];
 
 function issueIdOf(kind: Kind): string {
   return `follow-up-${kind}-issue`;
@@ -251,6 +266,29 @@ function LabelSettings({
   );
 }
 
+function AnnotationSettings({
+  state,
+  onChange,
+  onDone,
+}: {
+  state: FollowUpBlockState;
+  onChange: (state: FollowUpBlockState) => void;
+  onDone: () => void;
+}) {
+  return (
+    <FollowUpSettings label={LABELS.annotation} onDone={onDone}>
+      <Box width="320px">
+        <AddParticipants
+          annotators={[...state.annotation.annotators]}
+          setAnnotators={(annotators) =>
+            onChange({ ...state, annotation: { ...state.annotation, annotators } })
+          }
+        />
+      </Box>
+    </FollowUpSettings>
+  );
+}
+
 /** Whether an action needs one result, so is off here; one already stored can be taken off. */
 function isOffAtBatchLevel({
   kind,
@@ -329,6 +367,7 @@ function FollowUpChips({
     alert: alertSummary,
     dataset: datasetSummary,
     label: state.label.label.trim() || "no label yet",
+    annotation: state.annotation.annotators.map(({ name }) => name).join(", ") || "not picked yet",
   };
   // Shown only once Save was pressed, never while the member is still filling it in.
   const shownIssue = (kind: Kind) => (showIssues ? issues[kind] : undefined);
@@ -350,10 +389,16 @@ function FollowUpChips({
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
       ))}
+      {state.failLine && hasActionOnFail(state) && (
+        <FailLineField
+          line={state.failLine.line}
+          onChange={canEdit ? (line) => setState({ ...state, failLine: { line } }) : undefined}
+        />
+      )}
       {isBatch && KINDS.some(isOffAtBatch) && (
         <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
-          Add to dataset and Add a label act on one result at a time, so they work at trace and
-          conversation level.
+          The other actions act on one result at a time, so they work at trace and conversation
+          level.
         </Text>
       )}
       {open === "alert" && state.alert.on && (
@@ -386,6 +431,9 @@ function FollowUpChips({
       )}
       {open === "label" && state.label.on && (
         <LabelSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
+      )}
+      {open === "annotation" && state.annotation.on && (
+        <AnnotationSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
       )}
       {KINDS.map((kind) => {
         const message = shownIssue(kind);
@@ -503,14 +551,31 @@ function isUnchanged({
   return JSON.stringify(actions) === JSON.stringify(before);
 }
 
+/** Whether the member's row would write something other than what is stored. */
+function isChangedFrom({
+  state,
+  stored,
+  monitorId = "new",
+}: {
+  state: FollowUpBlockState | undefined;
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string | undefined;
+}): boolean {
+  if (!state) return false;
+  const actions = buildFollowUpActions({ state, monitorId, evaluationName: "" });
+  return !isUnchanged({ actions, stored, monitorId, name: "" });
+}
+
 export function FollowUpActionsBlock({
   projectId,
   monitorId,
   registerSave,
   showIssues,
   onBlockedChange,
+  onChangedChange,
   isBatch = false,
   scoreRange,
+  answers,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -526,6 +591,17 @@ export function FollowUpActionsBlock({
   if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
+  const participants = useFollowUpParticipants();
+  const [openedAnswers] = useState(answers);
+  const [readAnswers, setReadAnswers] = useState(answers);
+  if (answers !== readAnswers) {
+    setReadAnswers(answers);
+    if (answers === undefined && stateAsSet) {
+      const saved = openedAnswers === undefined ? stored.data : undefined;
+      const before = saved && parseFollowUpBlock({ triggers: saved, monitorId, email: undefined });
+      setState(withoutScoreLine({ state: stateAsSet, stored: before }));
+    }
+  }
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   // Without edit rights the row shows what is stored, never a level-fitted replacement.
@@ -534,7 +610,11 @@ export function FollowUpActionsBlock({
     stateAsSet &&
     (canEdit
       ? withStartingScoreLine({
-          state: fitFollowUpLevel({ state: stateAsSet, isBatch }),
+          state: fitFailLine({
+            state: fitFollowUpLevel({ state: stateAsSet, isBatch }),
+            answers,
+            scoreLine,
+          }),
           scoreLine,
         })
       : stateAsSet);
@@ -546,6 +626,7 @@ export function FollowUpActionsBlock({
           canEmail,
           allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
           datasets: datasetsLoaded ? datasets : undefined,
+          participants,
         })
       : {};
   const isBlocked = hasFollowUpIssues(issues);
@@ -556,6 +637,16 @@ export function FollowUpActionsBlock({
   }, [isBlocked, onBlockedChange]);
 
   const editable = canEdit ? state : undefined;
+  const isChanged = isChangedFrom({
+    // As the member set it: what the row fits to the level or the score is not their change.
+    state: canEdit ? stateAsSet : undefined,
+    stored: stored.data,
+    monitorId,
+  });
+  useEffect(() => {
+    onChangedChange?.(isChanged);
+    return () => onChangedChange?.(false);
+  }, [isChanged, onChangedChange]);
   useEffect(() => {
     registerSave(
       editable &&

@@ -34,7 +34,11 @@ import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createTenantId, type EventingCommands, type ProcessStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
-import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
+import type {
+  OtlpInstrumentationScope,
+  OtlpResource,
+  OtlpSpan,
+} from "@langwatch/otlp/trace-request";
 import type { FeatureSetup } from "@langwatch/process";
 import {
   apiKeyPepper,
@@ -584,7 +588,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#privacy.turnOnPiiRedaction(input);
   }
 
-  dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {
+  dropSpanContent(input: {
+    span: OtlpSpan;
+    instrumentationScope: OtlpInstrumentationScope | null;
+    projectId: string;
+  }): Promise<SpanContentDropResult> {
     return this.#spanContentDrop.dropSpanContent(input);
   }
 }

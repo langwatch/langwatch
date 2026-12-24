@@ -254,6 +254,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And no answer can be marked as a fail
 
   @unit
+  Scenario: A saved judge switched to a score starts on 1 to 5
+    Given a saved pass or fail judge
+    When the member picks the result type "Score"
+    Then the range reads from 1 to 5, as its default prompt says
+    But a score judge saved without a range reads 0 to 1, which it runs on
+
+  @unit
   Scenario: Changing the result type and back keeps the marks and the reasons
     Given a category judge with escalated marked as a fail and the reason wrong_order_status
     When the member picks Score and then Category again
@@ -665,6 +672,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the pane says how many verdicts match label
 
   @integration
+  Scenario: A long dataset or column name in Backtest is cut with an ellipsis
+    Given a dataset whose name is longer than its picker
+    When the member picks it
+    Then the picker ends the name in "..."
+    And so does a column's picker
+
+  @integration
   Scenario: Backtest says what it still needs before it can run
     When the member opens Backtest
     Then Run backtest is off and the pane asks for a dataset
@@ -693,6 +707,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A backtest's verdict named true or false reads as its answer
     Given a category verdict labelled "true" with no pass or fail
     Then its row reads "true", while a pass or fail verdict reads pass or fail
+
+  @unit
+  Scenario: A backtest's fail is red and its pass green, whether or not it agrees
+    Given verdicts compared with an expected answer or with the current version
+    Then a fail is red and a pass is green, and one that disagrees is outlined
+    And an answer that is neither is green when it agrees and red when it does not
 
   @integration
   Scenario: Backtest says why a run failed and offers Retry
@@ -1184,3 +1204,41 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the transcript reads as its messages, each with its role, without the heading, totals or turn headers
     And the JSON reads as a tree rather than one line of text
     And the plain text reads as it is, an empty one as "empty"
+
+  @integration
+  Scenario: Leaving the editor with unsaved changes asks first
+    Given an open online evaluation whose name the member changed
+    When they follow a link to another page or press the browser's back button
+    Then the editor asks "Discard unsaved changes?"
+    And Keep editing stays with the change kept
+    And Discard goes on to the other page
+    And reloading the page asks too
+
+  @integration
+  Scenario: Leaving the editor with nothing changed asks nothing
+    Given an open online evaluation
+    When the member clicks around without changing it, or changes a name and puts it back
+    Then a link to another page opens at once
+    And so does the list after a save
+    And a default model that arrives after a click is no change of theirs
+
+  @integration
+  Scenario: A save that stopped half way counts from what it stored
+    Given an evaluation whose new name was stored and whose new judge was not
+    When the member puts the old judge back
+    Then nothing counts as unsaved
+    But putting the old name back does
+
+  @integration
+  Scenario: A ticked follow-up action that is not saved counts as an unsaved change
+    Given an open online evaluation
+    When the member ticks a follow-up action
+    Then leaving the editor asks first
+
+  @integration
+  Scenario: Test it says the judge reads text only when a listed trace holds an image
+    Given Test it lists traces and one of them holds an image
+    When the member picks a judge that reads a prompt
+    Then Test it says the judge reads text only
+    But it says nothing when no listed trace holds an image
+    And the line goes once the member switches to a judge that reads no prompt

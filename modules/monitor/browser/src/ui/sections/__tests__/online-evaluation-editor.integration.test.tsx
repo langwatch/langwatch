@@ -139,6 +139,9 @@ const store = vi.hoisted(() => ({
     | { kind: "fail"; message: string },
   preview: undefined as unknown,
   previewFails: false,
+  hasImages: false,
+  allowance: undefined as unknown,
+  hasUnsavedChanges: (): boolean => false,
   previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
@@ -179,6 +182,9 @@ const store = vi.hoisted(() => ({
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
+  allowanceReads: [] as { input: unknown; filters: unknown }[],
+  /** Holds the project's default model back, as a slow read does. */
+  isDefaultModelPending: false,
   listReads: [] as { filters: unknown }[],
   listReadFails: false,
 }));
@@ -379,6 +385,13 @@ vi.mock("@langwatch/dataset-client", () => ({
   ),
 }));
 
+/** What the image check reads, which the preview refuses without a variable; else undefined. */
+function imagesAnswerOf(query: string): { traces: { traceId: string }[] } | undefined {
+  if (!query.includes("media_refs")) return undefined;
+  const isRead = store.hasImages && /TraceId, .+ AS \w+ FROM/.test(query);
+  return { traces: isRead ? [{ traceId: "trace_1" }] : [] };
+}
+
 /** The list's cache read again after a save, which can fail. */
 async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
   store.listReads.push({ filters });
@@ -421,7 +434,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             getAllForProject: { invalidate: readListAgain },
             getById: invalidate,
           },
-          evaluators: { listVersions: invalidate },
+          evaluators: {
+            listVersions: invalidate,
+            getCreationAllowance: {
+              invalidate: (input: unknown, filters: unknown) => {
+                store.allowanceReads.push({ input, filters });
+                return Promise.resolve();
+              },
+            },
+          },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
               read,
@@ -494,6 +515,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               }
               return {};
             }),
+            getCreationAllowance: { useQuery: () => answered(store.allowance) },
             listVersions: { useQuery: () => answered(store.versions) },
           } as never,
           "monitorApi.evaluators",
@@ -541,6 +563,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
+                const images = imagesAnswerOf((input as { query: string }).query);
+                if (images) return answered(images);
                 store.previewed.push(input);
                 if (store.previewFails) {
                   return {
@@ -565,7 +589,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 ? { ...refetching("modelProvider.listDecisionModelsForProject"), isError: true }
                 : answered(store.decision.own),
           },
-          getResolvedDefault: { useQuery: () => answered(null) },
+          getResolvedDefault: {
+            useQuery: () => answered(store.isDefaultModelPending ? undefined : null),
+          },
           listAllForProjectForFrontend: {
             useQuery: () => ({
               ...refetching("modelProvider.listAllForProjectForFrontend"),
@@ -588,6 +614,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     ),
   };
 });
+
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    store.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
 
 const TEST_RESULT = {
   window: { from: "2026-12-06T00:00:00Z", to: "2026-12-13T00:00:00Z" },
@@ -677,6 +710,8 @@ beforeEach(() => {
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
+  store.hasImages = false;
+  store.allowance = undefined;
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
@@ -700,6 +735,8 @@ beforeEach(() => {
   store.piiUnavailable = undefined;
   store.turnOnRefusal = undefined;
   store.invalidated = [];
+  store.allowanceReads = [];
+  store.isDefaultModelPending = false;
   store.listReads = [];
   store.listReadFails = false;
 });
@@ -1577,6 +1614,116 @@ describe("given Test it", () => {
       limit: 5,
     });
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("says the judge reads text only, only when a listed trace holds an image", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    const view = renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-rows");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+    view.unmount();
+
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(await screen.findByTestId("test-unread-images")).toHaveTextContent(
+      "Some of these traces hold images. The judge reads text only.",
+    );
+  });
+
+  /** @scenario "A new online evaluation says how many evaluators the plan has left" */
+  it("says how many evaluators are left on a capped plan, only for a new evaluation", async () => {
+    const uncapped = renderNew();
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+    uncapped.unmount();
+
+    store.allowance = { capped: true, used: 2, max: 3 };
+    const capped = renderNew();
+    expect(screen.getByTestId("evaluators-left")).toHaveTextContent("1 of 3 evaluators left");
+    capped.unmount();
+    expect(store.allowanceReads).toEqual([]);
+
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(await screen.findByTestId("save-evaluation")).toHaveTextContent("Save changes");
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+  });
+
+  /** @scenario "Creating an evaluation counts it against the evaluators left" */
+  it("reads the evaluators left again once a save created one", async () => {
+    store.monitorCreateFailures = 1;
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(store.allowanceReads).toEqual([
+      { input: { projectId: "proj-1" }, filters: { refetchType: "all" } },
+    ]);
+  });
+
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("takes the image line away when the member switches to a code judge", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-unread-images");
+    await pickEngine("code");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts no change when the default model arrives after a click", async () => {
+    const settings = { model: "", prompt: "Is {{output}} polite?" };
+    const evaluator = { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    store.isDefaultModelPending = true;
+    renderEdit();
+    await user().click(await screen.findByTestId("backtest-tab"));
+    expect(screen.getByTestId("llm-model-loading")).toBeInTheDocument();
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    store.isDefaultModelPending = false;
+    await name("Tone");
+    expect(screen.queryByTestId("llm-model-loading")).toBeNull();
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("Polite answers");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts as unsaved only what the member changed, and nothing once saved", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    await user().click(screen.getByTestId("backtest-tab"));
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    await name("Tone");
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("goes to the list after a save without counting anything as unsaved", async () => {
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(store.hasUnsavedChanges()).toBe(false);
   });
 
   /** @scenario "Test it reads the range the member picks" */
@@ -2685,6 +2832,27 @@ describe("given a saved online evaluation", () => {
       ]);
     });
 
+    /** @scenario "A save that stopped half way counts from what it stored" */
+    it("counts putting the old name back as a change once the new one is stored", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["evaluators.update"];
+      const { host } = renderEdit();
+      await screen.findByTestId("save-evaluation");
+      await name("Kind answers");
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(store.hasUnsavedChanges()).toBe(true);
+      await user().keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+
+      await setPrompt("Is {{output}} polite?");
+      expect(store.hasUnsavedChanges()).toBe(false);
+      await name("Polite answers");
+      expect(store.hasUnsavedChanges()).toBe(true);
+    });
+
     /** @scenario "An evaluation that could not be saved leaves its judge alone" */
     it("writes no version when the evaluation on the latest version fails to save", async () => {
       store.saved = { kind: "found", monitor: savedMonitor() };
@@ -3275,18 +3443,26 @@ describe("given the micro-batch is on for the project", () => {
 function lendFollowUps({
   refuses,
   blocked = false,
+  editorEnabled = false,
   until,
 }: {
   refuses: boolean;
   blocked?: boolean;
+  editorEnabled?: boolean;
   until?: Promise<void>;
 }) {
   const saves: { monitorId: string; name: string }[] = [];
-  const shown: { showIssues: boolean } = { showIssues: false };
+  const shown: {
+    showIssues: boolean;
+    answers?: OnlineEvaluationFollowUpActionsProps["answers"];
+    setChanged?: OnlineEvaluationFollowUpActionsProps["onChangedChange"];
+  } = { showIssues: false };
   function LentRow({
     registerSave,
     onBlockedChange,
+    onChangedChange,
     showIssues,
+    answers,
   }: OnlineEvaluationFollowUpActionsProps) {
     registerSave(async (saved) => {
       saves.push(saved);
@@ -3294,6 +3470,8 @@ function lendFollowUps({
       if (refuses) throw new Error("refused");
     });
     shown.showIssues = showIssues;
+    shown.answers = answers;
+    shown.setChanged = onChangedChange;
     useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
     return <span>the lent follow-up actions</span>;
   }
@@ -3322,7 +3500,7 @@ function lendFollowUps({
     <UiHostServicesContextProvider value={services}>
       <NewOnlineEvaluationScreen />
     </UiHostServicesContextProvider>,
-    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+    new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled }),
   );
   return { ...rendered, saves, shown };
 }
@@ -3343,6 +3521,36 @@ describe("given a peer lends the follow-up actions row", () => {
     expect(saves).toEqual([]);
     expect(host.successes).toEqual([]);
     expect(host.navigations).toEqual([]);
+  });
+
+  /** @scenario "A ticked follow-up action that is not saved counts as an unsaved change" */
+  it("asks before leaving while the lent row holds a change, and not once it is gone", async () => {
+    const { shown } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    act(() => shown.setChanged?.(true));
+    expect(store.hasUnsavedChanges()).toBe(true);
+    act(() => shown.setChanged?.(false));
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "The follow-up actions follow what the judge answers with" */
+  it("tells the lent row whether results carry a score or a pass or fail", async () => {
+    const { shown } = lendFollowUps({ refuses: false, editorEnabled: true });
+    await screen.findByText("the lent follow-up actions");
+    await pickEngine("llm_judge");
+    expect(shown.answers).toBe("verdict");
+    await pickResultType("Score");
+    expect(shown.answers).toBe("score");
+    await pickEngine("query");
+    expect(shown.answers).toBe("verdict");
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    expect(shown.answers).toBe("score");
+    for (const engine of ["pii", "code"]) {
+      await pickEngine(engine);
+      expect(shown.answers).toBeUndefined();
+    }
   });
 
   /** @scenario "A lent row replaces the disabled follow-up actions" */
@@ -3799,6 +4007,27 @@ describe("given conditions kept from an earlier setup", () => {
       "Fill in every condition under Only when, or remove it.",
     );
     expect(wrote("monitors.update")).toHaveLength(0);
+  });
+
+  /** @scenario "A kept condition on a field no longer offered stops the save until it is removed" */
+  it("shows the condition, names it when the save is refused, and saves once it is removed", async () => {
+    const TRACE_NAME = { field: "traces.name", rule: "not_contains", value: "health" };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [TRACE_NAME, REFUND] }) };
+    renderEdit();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveDisplayValue("Trace Name");
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveValue("health");
+    await save();
+    const refusal =
+      "Trace Name can no longer be used under Only when. Remove that condition to save.";
+    expect(await onlyWhen().findByText(refusal)).toBeInTheDocument();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveAttribute("aria-invalid", "true");
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveAccessibleDescription(refusal);
+    expect(wrote("monitors.update")).toHaveLength(0);
+
+    await user().click(onlyWhen().getByRole("button", { name: "Remove condition 1" }));
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([REFUND]);
   });
 
   /** @scenario "A kept condition may match a single space" */

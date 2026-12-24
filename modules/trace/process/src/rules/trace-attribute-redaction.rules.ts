@@ -25,10 +25,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function redactNode({
+  marker,
   matchers,
   node,
   prefix,
 }: {
+  marker?: string;
   matchers: readonly HiddenMatcher[];
   node: Record<string, unknown>;
   prefix: string;
@@ -39,13 +41,13 @@ function redactNode({
     const path = prefix ? `${prefix}.${key}` : key;
     const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
     if (hiddenBy) {
-      next[key] = `[REDACTED] (visible to ${hiddenBy.visibleTo})`;
+      next[key] = marker ?? `[REDACTED] (visible to ${hiddenBy.visibleTo})`;
       changed = true;
       continue;
     }
 
     if (isPlainObject(value)) {
-      const child = redactNode({ matchers, node: value, prefix: path });
+      const child = redactNode({ marker, matchers, node: value, prefix: path });
       next[key] = child.value;
       changed = changed || child.changed;
       continue;
@@ -58,14 +60,17 @@ function redactNode({
 }
 
 /**
- * Read-time redaction of restricted custom attributes: a value whose dotted path matches a hidden
- * pattern becomes a placeholder naming who can see it. Arrays are leaves, input is never mutated,
- * the original reference returns when nothing matches, and patterns compile once per redactor.
+ * Replaces each value whose dotted path matches a hidden pattern with `marker`, or by default a
+ * placeholder naming who can see it. Arrays are leaves, input is never mutated, the original
+ * reference returns when nothing matches, and patterns compile once per redactor.
  */
 export function createAttributeRedactor({
   hidden,
+  marker,
 }: {
   hidden: Protections["hiddenAttributes"];
+  /** What a message shows for every hidden value; the app leaves it out and names the audience. */
+  marker?: string;
 }): <T extends Record<string, unknown> | null | undefined>(value: T) => T {
   const rules = hidden ?? [];
   const matchers: HiddenMatcher[] = compileAttributePatterns(rules.map((rule) => rule.pattern)).map(
@@ -77,7 +82,7 @@ export function createAttributeRedactor({
       return value;
     }
 
-    const result = redactNode({ matchers, node: value, prefix: "" });
+    const result = redactNode({ marker, matchers, node: value, prefix: "" });
 
     return (result.changed ? result.value : value) as T;
   };

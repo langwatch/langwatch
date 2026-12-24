@@ -42,6 +42,7 @@ import {
   type BacktestColumns,
   backtestFailureWordsOf,
   backtestRowTitleOf,
+  backtestVerdictToneOf,
   backtestVerdictWordsOf,
   backtestWaitingWordsOf,
   type BacktestSource,
@@ -124,6 +125,7 @@ function ColumnSelect({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        textOverflow="ellipsis"
         data-testid={testId}
       >
         <option value="">{emptyOption}</option>
@@ -211,16 +213,6 @@ function ColumnMapping({
   );
 }
 
-/** Agreement colours a compared row; a row with nothing to compare is coloured by its verdict. */
-function agreementTone(
-  row: Pick<OnlineEvaluationBacktestRow, "status" | "agrees" | "passed">,
-): "green" | "red" | "gray" {
-  if (row.status === "error") return "red";
-  if (row.agrees !== null) return row.agrees ? "green" : "red";
-  if (row.status !== "processed" || row.passed === null) return "gray";
-  return row.passed ? "green" : "red";
-}
-
 /** Every row, or the ones that disagree: offered once a verdict does. */
 function useDisagreeing() {
   const [isOnly, setIsOnly] = useState(false);
@@ -295,7 +287,7 @@ function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }
             </Text>
           )}
           <Badge
-            colorPalette={agreementTone(row)}
+            colorPalette={backtestVerdictToneOf(row)}
             variant={row.agrees === false ? "outline" : "subtle"}
             flexShrink={0}
             data-testid="backtest-verdict"
@@ -468,6 +460,7 @@ function DatasetBacktest({
           aria-label="Dataset"
           value={datasetId}
           onChange={(event) => source.pickDataset(event.target.value)}
+          textOverflow="ellipsis"
           data-testid="backtest-dataset"
         >
           <option value="">Pick a dataset</option>
@@ -538,7 +531,7 @@ function TraceVerdict({ row }: { row: OnlineEvaluationTraceBacktestRow }) {
         </Text>
       )}
       <Badge
-        colorPalette={agreementTone(row)}
+        colorPalette={backtestVerdictToneOf(row)}
         variant={row.agrees === false ? "outline" : "subtle"}
         data-testid="backtest-verdict"
       >

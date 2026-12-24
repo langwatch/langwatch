@@ -130,6 +130,21 @@ describe("ListTable row activation", () => {
     );
   }
 
+  /** @scenario A row action cut by its cell ends in an ellipsis */
+  it("lets the cell draw the ellipsis over a link, and draws its own on a button", () => {
+    const { unmount } = renderWithDesignSystem(<Rows onRow={vi.fn()} onNavigate={vi.fn()} />);
+    // An inline-flex box is clipped whole: only an inline link leaves the ellipsis to the cell.
+    const link = screen.getByRole("link", { name: "Weather agent" });
+    expect(getComputedStyle(link).display).toBe("inline");
+    expect(getComputedStyle(link).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(link).overflow).toBe("hidden");
+    unmount();
+    renderWithDesignSystem(<Rows onRow={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Weather agent" });
+    expect(getComputedStyle(button).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(button).overflow).toBe("hidden");
+  });
+
   /** @scenario A row opens by mouse and keeps table semantics */
   it("opens on a click of the row surface and adds no tab stop, role or key handler", async () => {
     const user = userEvent.setup();

@@ -110,10 +110,24 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: An evaluation without runs this week waits for traces
-      Given an evaluation that has not run this week
+      Given an evaluation created this week that has not run
       When the viewer opens the online evaluations list
       Then its last seven days read "Waiting for traces" and "0 judged", without a graph
       And its cost a day reads "None"
+
+    @integration
+    Scenario: An older evaluation without runs this week says it had no results
+      Given an evaluation that is on, was created last month and has not run this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "No results in the last 7 days"
+
+    @integration
+    Scenario: An evaluation whose traces stopped coming says since when
+      Given an evaluation that is on and last ran 3 days ago
+      When the viewer opens the online evaluations list
+      Then the day of its last run reads under its week as "No results since"
+      And its Results tab says the same, whatever window is shown and when it only skipped traces
+      But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
     Scenario: An evaluation that is not running says so instead of waiting for traces
@@ -466,7 +480,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with its runs, result and cost
 
     @integration
     Scenario: A scored evaluation shows how its scores spread
@@ -532,7 +546,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A category or topic evaluation reads each version as its split
       Given a topic clustering evaluation whose version grouped conversations into "Refund requests" (40%), "Billing" (40%) and "Other" (20%)
       When the viewer opens its Results tab
-      Then its version row in "By version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
+      Then its version row in "By evaluator version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
       And it never reads a bare "Refund requests 40%"
 
     @integration
@@ -681,6 +695,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation that was paused automatically
       When the viewer resumes it from the list
       Then it reads as active with no automatic pause left
+
+    @integration
+    Scenario: A long name on the details page is cut beside the engine and level
+      Given an evaluation whose name is longer than the header
+      When the viewer opens its details page
+      Then the name is cut with "..." on the line of the link back, the engine and the level
+      And the status and Edit stay beside it
 
     @unit
     Scenario: The repeated hour when clocks go back reads as two points
