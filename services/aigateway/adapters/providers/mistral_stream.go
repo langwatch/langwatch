@@ -16,6 +16,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
+	bfutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -30,11 +31,11 @@ import (
 // with it (#10880). This lane reads Mistral's stream itself, folds the lists
 // into content and reasoning, and hands Bifrost-shaped chunks to the iterator.
 
-// usesMistralStreamLane reports whether a chat stream goes through this lane:
-// the stock Mistral provider only, so base-URL and private-endpoint
-// credentials keep their own routes.
+// usesMistralStreamLane reports whether a Mistral stream goes through this
+// lane: the stock provider, or a saved base URL (Bifrost's vLLM provider).
+// A private-endpoint binding pins its own provider key and stays on Bifrost.
 func usesMistralStreamLane(cred domain.Credential, provider bfschemas.ModelProvider) bool {
-	return cred.ProviderID == domain.ProviderMistral && provider == bfschemas.Mistral
+	return cred.ProviderID == domain.ProviderMistral && (provider == bfschemas.Mistral || provider == bfschemas.VLLM)
 }
 
 // mistralStreamCall is one chat stream for the Mistral lane: the request as
@@ -89,8 +90,9 @@ func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request
 			})
 		}
 		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
-			"reason": fmt.Sprintf("mistral stream dispatch: %v", err),
-			"fault":  "provider",
+			"message": "the gateway could not connect to the provider",
+			"reason":  fmt.Sprintf("mistral stream dispatch: %v", err),
+			"fault":   "provider",
 		})
 	}
 	resp.Body = newIdleLimitedBody(resp.Body, r.mistralIdleTimeout)
@@ -197,6 +199,38 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 // mistralStreamRequest builds the outbound request from Bifrost's own OpenAI
 // conversion, so parameter handling matches the non-streaming call.
 func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralStreamCall) (*http.Request, error) {
+	body, err := mistralStreamBody(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	base := mistralEUBaseURL
+	if own := credBaseURL(call.cred); own != "" {
+		base = normalizeOpenAICompatBaseURL(own)
+	} else if r.mistralBaseURL != "" {
+		base = r.mistralBaseURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
+			"message": "the gateway could not build a request to the provider's address",
+			"reason":  err.Error(),
+		})
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	if call.cred.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	}
+	return req, nil
+}
+
+// mistralStreamBody is a raw-forwarded chat (a saved base URL, Bifrost's vLLM
+// route) as the caller sent it, and anything else through Bifrost's OpenAI
+// conversion, with the extra parameters Bifrost's vLLM route passed through.
+func mistralStreamBody(ctx context.Context, call mistralStreamCall) ([]byte, error) {
+	if raw, ok := bfutils.CheckAndGetRawRequestBody(call.bfCtx, call.bfReq); ok {
+		return raw, nil
+	}
 	wire := bfopenai.ToOpenAIChatRequest(call.bfCtx, call.bfReq)
 	if wire == nil {
 		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "chat request could not be converted for mistral"})
@@ -204,21 +238,13 @@ func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralSt
 	wire.Stream = bfschemas.Ptr(true)
 	wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
 	body, err := sonic.Marshal(wire)
+	if extra := wire.GetExtraParams(); err == nil && len(extra) > 0 && call.bfReq.Provider == bfschemas.VLLM {
+		body, err = bfutils.MergeExtraParamsIntoJSON(body, extra)
+	}
 	if err != nil {
 		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": err.Error()})
 	}
-	base := mistralEUBaseURL
-	if r.mistralBaseURL != "" {
-		base = r.mistralBaseURL
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{"reason": err.Error()})
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
-	return req, nil
+	return body, nil
 }
 
 // run sends one chunk per SSE data line until [DONE], the end of the body,
