@@ -26,12 +26,14 @@ const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const externalCollectionAccessModel = LangWatchQLExternalCollectionAccessModelService.create();
 
-/** What a server asks of its reader beyond the shipped model; both absent on a self-run one. */
+/** What a server asks of its reader beyond the shipped model; all absent on a self-run one. */
 export interface LwqlReaderTerms {
   /** The profile's limits, where the server allows less than the shipped ones. */
   readonly limits?: LangWatchQLResourceLimits;
   /** System tables the server shows every user, which the reader is given no row of. */
   readonly hiddenSystemTables?: readonly string[];
+  /** Profile settings that make the server's answers read as a self-run server's do. */
+  readonly answerSettings?: Readonly<Record<string, number>>;
 }
 
 export class LangWatchQLReaderModelService {
@@ -46,7 +48,11 @@ export class LangWatchQLReaderModelService {
     restrictedPassword,
     sourceDatabase,
     ownCollection,
-    terms: { limits = DEFAULT_LWQL_RESOURCE_LIMITS, hiddenSystemTables = [] } = {},
+    terms: {
+      limits = DEFAULT_LWQL_RESOURCE_LIMITS,
+      hiddenSystemTables = [],
+      answerSettings = {},
+    } = {},
   }: {
     names: LangWatchQLNames;
     restrictedPassword: string;
@@ -72,6 +78,13 @@ export class LangWatchQLReaderModelService {
       table,
       predicate: "0",
     }));
-    return { ...model, rowPolicies: [...model.rowPolicies, ...hidden] };
+    const answers = Object.entries(answerSettings).map(
+      ([name, value]) => ({ name, value, constraint: "const" }) as const,
+    );
+    return {
+      ...model,
+      profile: { ...model.profile, settings: [...model.profile.settings, ...answers] },
+      rowPolicies: [...model.rowPolicies, ...hidden],
+    };
   }
 }

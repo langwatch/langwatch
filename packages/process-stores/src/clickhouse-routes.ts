@@ -6,6 +6,7 @@
 import {
   parseRetiredRoutingTable,
   parseRoutingTable,
+  parseServerKinds,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
   RETIRED_ROUTE_ENV_PREFIX,
@@ -20,10 +21,14 @@ import type {
 
 const logger = createLogger("langwatch:stores:clickhouse-routes");
 
-/** Each organization's own server, and the variables present but unusable, from the family. */
+/**
+ * Each organization's own server, and the variables present but unusable, from the family. A
+ * server kind that cannot be read marks no route here: the upgrade and LangWatchQL refuse it.
+ */
 export function clickhouseRouteFamilyOf(
   family: ReadonlyMap<string, string>,
   retiredFamily: ReadonlyMap<string, string> = new Map(),
+  serverKinds: ReadonlyMap<string, string> = new Map(),
 ): {
   routes: readonly ClickHousePrivateRoute[];
   malformed: readonly MalformedPrivateVariable[];
@@ -38,13 +43,15 @@ export function clickhouseRouteFamilyOf(
     logger.warn({ envVar, organizationId }, "ClickHouse private route name is ambiguous");
   }
 
+  const { kinds } = parseServerKinds(Object.fromEntries(serverKinds));
   const labelOf = (variable: string) =>
     privateRouteNameOf({ prefix: PRIVATE_ROUTE_ENV_PREFIX, variable }).label;
   const routes = [...table.routes].map(([organizationId, url]) => {
     const variable = table.variables?.get(organizationId);
+    const managed = kinds.get(organizationId) === "managed" ? { isManaged: true } : {};
     return variable === undefined
-      ? { organizationId, url }
-      : { organizationId, url, variable, label: labelOf(variable) };
+      ? { organizationId, url, ...managed }
+      : { organizationId, url, variable, label: labelOf(variable), ...managed };
   });
   const malformed = [...(table.malformed ?? [])].map(([organizationId, variable]) => ({
     organizationId,

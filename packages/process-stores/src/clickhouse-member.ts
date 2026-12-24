@@ -17,6 +17,7 @@ import {
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
   detectColdScan,
+  MANAGED_SERVER_ANSWER_SETTINGS,
   RetryPolicy,
   routingDriver,
   setIdIndexMissLogger,
@@ -102,9 +103,27 @@ export function vendorClickHouseClientOptions({
     // connection without closing it: a fresh one per statement is never such a socket (ADR-114).
     ...(input.instance === SHARED_CLICKHOUSE_TARGET ? {} : { keep_alive: { enabled: false } }),
     ...(config.requestTimeoutMs === undefined ? {} : { request_timeout: config.requestTimeoutMs }),
-    clickhouse_settings: vendorClickHouseSettings(config.settings),
+    clickhouse_settings: {
+      ...vendorClickHouseSettings(config.settings),
+      ...(isManagedServer({ config, instance: input.instance })
+        ? MANAGED_SERVER_ANSWER_SETTINGS
+        : {}),
+    },
     log: { LoggerClass: vendorLoggerClassFor(logSink) },
   };
+}
+
+function isManagedServer({
+  config,
+  instance,
+}: {
+  config: ClickHouseConfig;
+  instance: string;
+}): boolean {
+  if (instance === SHARED_CLICKHOUSE_TARGET) return false;
+  return (config.privateRoutes ?? []).some(
+    (route) => route.organizationId === instance && route.isManaged === true,
+  );
 }
 
 /** JS Dates travel as ISO strings, which ClickHouse parses only best-effort, as main always set. */

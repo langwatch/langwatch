@@ -16,6 +16,7 @@ class KeyMap extends LangWatchQLProvisioningRepository {
   findRowPolicies = vi.fn();
   holdsSelectGrant = vi.fn();
   holdsFillMark = vi.fn();
+  readThreadCap = vi.fn();
   findViewsNaming = vi.fn();
   readInventory = vi.fn();
   readCollectionState = vi.fn();

@@ -1,4 +1,8 @@
-import { PRIVATE_ROUTE_ENV_PREFIX, RETIRED_ROUTE_ENV_PREFIX } from "@langwatch/clickhouse-client";
+import {
+  PRIVATE_ROUTE_ENV_PREFIX,
+  RETIRED_ROUTE_ENV_PREFIX,
+  SERVER_KIND_ENV_PREFIX,
+} from "@langwatch/clickhouse-client";
 import { Config, type ProcessConfigOf } from "@langwatch/config";
 import {
   credentialsSecret,
@@ -133,6 +137,8 @@ export const storesOwner = {
     clickhouseRoutes: Secret.family(PRIVATE_ROUTE_ENV_PREFIX),
     /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared. */
     clickhouseRetiredRoutes: Secret.family(RETIRED_ROUTE_ENV_PREFIX),
+    /** `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`: `managed` or `self-run`, never a secret. */
+    clickhouseServerKinds: Secret.family(SERVER_KIND_ENV_PREFIX),
     redis: Secret.load("REDIS_URL", { optional: true }),
     /** The previous release's cluster Redis: endpoints read instead of REDIS_URL when set. */
     redisClusterEndpoints: Secret.load("REDIS_CLUSTER_ENDPOINTS", { optional: true }),

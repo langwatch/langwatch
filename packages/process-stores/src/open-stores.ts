@@ -202,25 +202,27 @@ export function openStores(options: {
     secrets.into(storesOwner.secrets.clickhouse, (clickhouse) =>
       secrets.into(storesOwner.secrets.clickhouseRoutes, (routes) =>
         secrets.into(storesOwner.secrets.clickhouseRetiredRoutes, (retired) =>
-          secrets.into(storesOwner.secrets.redis, (redis) =>
-            secrets.into(storesOwner.secrets.redisClusterEndpoints, (redisClusterEndpoints) =>
-              secrets.into(storesOwner.secrets.encryption, (credentials) =>
-                secrets.into(storesOwner.secrets.encryptionFallback, (session) =>
-                  secrets.into(storesOwner.secrets.encryptionPrevious, (previous) =>
-                    withStorageSecrets(secrets, (storage) =>
-                      buildProcessStores({
-                        config: processConfigOf({
-                          name,
-                          config,
-                          pipelines,
-                          urls: { database, clickhouse, redis, redisClusterEndpoints },
-                          clickhouseRoutes: clickhouseRouteFamilyOf(routes, retired),
-                          encryption: credentials ?? session,
-                          previousEncryption: previous,
-                          storage,
-                          production,
+          secrets.into(storesOwner.secrets.clickhouseServerKinds, (kinds) =>
+            secrets.into(storesOwner.secrets.redis, (redis) =>
+              secrets.into(storesOwner.secrets.redisClusterEndpoints, (redisClusterEndpoints) =>
+                secrets.into(storesOwner.secrets.encryption, (credentials) =>
+                  secrets.into(storesOwner.secrets.encryptionFallback, (session) =>
+                    secrets.into(storesOwner.secrets.encryptionPrevious, (previous) =>
+                      withStorageSecrets(secrets, (storage) =>
+                        buildProcessStores({
+                          config: processConfigOf({
+                            name,
+                            config,
+                            pipelines,
+                            urls: { database, clickhouse, redis, redisClusterEndpoints },
+                            clickhouseRoutes: clickhouseRouteFamilyOf(routes, retired, kinds),
+                            encryption: credentials ?? session,
+                            previousEncryption: previous,
+                            storage,
+                            production,
+                          }),
                         }),
-                      }),
+                      ),
                     ),
                   ),
                 ),

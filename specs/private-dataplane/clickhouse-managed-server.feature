@@ -76,6 +76,23 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the self-run server's profile keeps the shipped number, with no cap read
 
   # ---------------------------------------------------------------------------
+  # Answers: a managed service may quote 64-bit integers, so a count arrives as text
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A managed server answers the app with numbers, as the shared server does
+    Given the server of "org_1" is managed and the server of "org_2" is self-run
+    When the ClickHouse clients of the process are built
+    Then the client of "org_1" asks for 64-bit integers unquoted
+    And the clients of "org_2" and of the shared server name no such setting
+
+  @integration
+  Scenario: A LangWatchQL count on a managed server is a number
+    Given a managed server whose own profile quotes 64-bit integers
+    When the reader counts rows
+    Then the count is a number
+
+  # ---------------------------------------------------------------------------
   # LangWatchQL
   # ---------------------------------------------------------------------------
 

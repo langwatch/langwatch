@@ -19,6 +19,14 @@ export type ClickHouseServerKind = "managed" | "self-run";
  */
 export const MANAGED_SERVER_CLUSTER = "default";
 
+/**
+ * Settings a managed service may change from ClickHouse's own defaults and the app reads answers
+ * by: with 64-bit integers quoted, a count comes back as text instead of a number.
+ */
+export const MANAGED_SERVER_ANSWER_SETTINGS = {
+  output_format_json_quote_64bit_integers: 0,
+} as const;
+
 /** An organization's kind variable is not exactly `managed` or `self-run`, or is set twice. */
 export class ServerKindUnreadableError extends Error {
   readonly code = "clickhouse_server_kind_unreadable";

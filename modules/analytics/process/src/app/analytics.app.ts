@@ -71,9 +71,9 @@ import {
   OverloadedRefusal,
   parseServerKinds,
   privateRouteNameOf,
-  SERVER_KIND_ENV_PREFIX,
   serverKindOf,
   StatementBoundTelemetry,
+  storesOwner,
 } from "@langwatch/process-stores";
 import { isAggregateProjectKind, ProjectApi } from "@langwatch/project-contract";
 import {
@@ -689,7 +689,7 @@ export class AnalyticsModule
     /** `LWQL_PRIVATE_KEY_MAP__<label>__<orgId>`: `pushed` or `postgres`, never a secret. */
     lwqlPrivateKeyMap: Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX),
     /** `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`: `managed` or `self-run`, never a secret. */
-    clickhouseServerKind: Secret.family(SERVER_KIND_ENV_PREFIX),
+    clickhouseServerKind: storesOwner.secrets.clickhouseServerKinds,
   } as const;
 
   static async create(setup: AnalyticsSetup): Promise<AnalyticsModule> {

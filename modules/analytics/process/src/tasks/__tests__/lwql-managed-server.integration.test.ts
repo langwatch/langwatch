@@ -250,6 +250,19 @@ describe("given a managed organisation's server holding two tenants' rows", () =
     });
   });
 
+  describe("when the reader counts rows", () => {
+    /** @scenario "A LangWatchQL count on a managed server is a number" */
+    it("reads the count as a number, by the reader's own profile", async () => {
+      expect(
+        await selectRows<{ rows: number; setting: string }>(
+          reader,
+          `SELECT toUInt64(7) AS rows, value AS setting FROM system.settings ` +
+            `WHERE name = 'output_format_json_quote_64bit_integers' AND changed`,
+        ),
+      ).toEqual([{ rows: 7, setting: "0" }]);
+    });
+  });
+
   describe("when the managed guard proves users and functions on the server", () => {
     /** @scenario "The proof leaves nothing behind on a real server" */
     it("passes and leaves no throwaway user or function", async () => {

@@ -54,8 +54,8 @@ export { clickhouseRoutesOf } from "./clickhouse-routes.ts";
 export { privateRouteNameOf } from "@langwatch/clickhouse-client";
 /** Which organizations' own ClickHouse servers are managed, for a module that addresses them. */
 export {
+  MANAGED_SERVER_ANSWER_SETTINGS,
   parseServerKinds,
-  SERVER_KIND_ENV_PREFIX,
   serverKindOf,
 } from "@langwatch/clickhouse-client";
 export { OverloadedRefusal, StatementBoundTelemetry } from "./clickhouse-member.ts";
