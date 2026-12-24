@@ -166,6 +166,20 @@ Feature: The Automations page lists every trigger as one statement
       When a link opens the statement editor
       Then the old automation editor opens instead
 
+    # Emails and the REST API's platformUrl link every automation to the editor by one address.
+    @integration
+    Scenario: A link to an automation written as a query opens its query
+      Given an automation written as a query
+      When a link opens its editor
+      Then the statement editor opens with its query
+      And with the flag off, or for an automation on filters, the old editor opens
+
+    @integration
+    Scenario: The statement editor says from when a paused automation stopped
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When it opens in the statement editor
+      Then it says when it stopped, why, and how to switch it back on
+
     @integration
     Scenario: A label automation opens read-only, not as an email
       Given an automation that adds a label

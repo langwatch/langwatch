@@ -118,6 +118,7 @@ describe("given an active automation that is held", () => {
       kind: "paused",
       subject: "automation",
       pausedReason: OWNER_HOLD_REASON,
+      pausedAt: null,
     });
   });
 });
