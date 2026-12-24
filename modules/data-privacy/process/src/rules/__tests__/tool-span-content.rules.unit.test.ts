@@ -35,13 +35,16 @@ function canonicalType({ name = "step", scope = "test", attributes }: Signal): u
   }).attributes["langwatch.span.type"];
 }
 
-function typedAsTool({ name = "step", attributes }: Signal): boolean {
+function typedAsTool({ name = "step", scope = "test", attributes }: Signal): boolean {
   return isToolSpan({
-    name,
-    attributes: Object.entries(attributes).map(([key, stringValue]) => ({
-      key,
-      value: { stringValue },
-    })),
+    span: {
+      name,
+      attributes: Object.entries(attributes).map(([key, stringValue]) => ({
+        key,
+        value: { stringValue },
+      })),
+    },
+    scopeName: scope,
   });
 }
 
@@ -76,6 +79,37 @@ const TOOL_SIGNALS: Signal[] = [
       "gen_ai.operation.name": "execute_tool",
     },
   },
+  ...[STRANDS_SCOPE, "opentelemetry.instrumentation.strands"].map((scope) => ({
+    scope,
+    attributes: { "langwatch.span.type": "agent", "gen_ai.operation.name": "execute_tool" },
+  })),
+  { scope: STRANDS_SCOPE, attributes: { type: "tool", "gen_ai.operation.name": "chat" } },
+  { name: "ai.toolCall", scope: "ai", attributes: { "langwatch.span.type": "llm" } },
+  { name: "ai.generateText", attributes: { "langwatch.span.type": "tool" } },
+  { name: "ai.generateText", scope: "ai", attributes: { type: "tool" } },
+  { scope: "@mastra/otel", attributes: { "mastra.span.type": "tool_call" } },
+  // Canonicalisation consumes these keys before Strands could be recognised by them.
+  ...[{ "gen_ai.system": "strands-agents" }, { "gen_ai.agent.name": "Strands Agents" }].map(
+    (key): Signal => ({
+      attributes: { ...key, "langwatch.span.type": "tool", "gen_ai.operation.name": "chat" },
+    }),
+  ),
+];
+
+/** Every AI SDK span name that is not a tool step. */
+const VERCEL_OTHER_NAMES = [
+  "ai.generateText",
+  "ai.streamText",
+  "ai.generateObject",
+  "ai.streamObject",
+  "ai.generateText.doGenerate",
+  "ai.streamText.doStream",
+  "ai.generateObject.doGenerate",
+  "ai.streamObject.doStream",
+  "ai.embed",
+  "ai.embedMany",
+  "ai.embed.doEmbed",
+  "ai.embedMany.doEmbed",
 ];
 
 const OTHER_SIGNALS: Signal[] = [
@@ -105,7 +139,27 @@ const OTHER_SIGNALS: Signal[] = [
     },
   },
   { name: "claude_code.tool.execution", attributes: {} },
+  {
+    scope: STRANDS_SCOPE,
+    attributes: { "langwatch.span.type": "tool", "gen_ai.operation.name": "chat" },
+  },
+  ...VERCEL_OTHER_NAMES.flatMap((name): Signal[] => [
+    { name, scope: "ai", attributes: { "langwatch.span.type": "tool" } },
+    { name, attributes: { "langwatch.span.type": "tool", "ai.model": "gpt-5-mini" } },
+  ]),
+  { name: "ai.toolCall", attributes: { "langwatch.span.type": "llm" } },
+  ...[{ "gen_ai.system": "strands-agents" }, { "gen_ai.agent.name": "Strands Agents" }].map(
+    (key): Signal => ({
+      attributes: { ...key, "langwatch.span.type": "llm", "gen_ai.operation.name": "execute_tool" },
+    }),
+  ),
 ];
+
+/** The one disagreement: the drop counts this as a tool step, canonicalisation as `span`. */
+const UNTYPED_MASTRA_TOOL_RUN: Signal = {
+  scope: "@mastra/otel",
+  attributes: { "gen_ai.operation.name": "execute_tool" },
+};
 
 describe("isToolSpan()", () => {
   describe("given each signal an SDK uses to mark a step's type", () => {
@@ -122,6 +176,13 @@ describe("isToolSpan()", () => {
           expect(canonicalType(signal), label).not.toBe("tool");
           expect(typedAsTool(signal), label).toBe(false);
         }
+      });
+    });
+
+    describe("when a Mastra span names a tool run and declares no type", () => {
+      it("counts as a tool step in the drop only", () => {
+        expect(canonicalType(UNTYPED_MASTRA_TOOL_RUN)).toBe("span");
+        expect(typedAsTool(UNTYPED_MASTRA_TOOL_RUN)).toBe(true);
       });
     });
   });

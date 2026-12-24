@@ -915,7 +915,11 @@ describe("OtlpSpanContentDropService.dropSpanContent", () => {
         const { drop, getResolvedForProject } = service({});
         const target = span([{ key: "gen_ai.prompt", value: { stringValue: "secret" } }]);
 
-        const result = await drop.dropSpanContent({ span: target, projectId: "project-3" });
+        const result = await drop.dropSpanContent({
+          span: target,
+          instrumentationScope: null,
+          projectId: "project-3",
+        });
 
         expect(getResolvedForProject).toHaveBeenCalledWith({ projectId: "project-3" });
         expect(keys(target)).toEqual([PRIVACY_DROPPED_MARKER_ATTR]);
@@ -935,7 +939,11 @@ describe("OtlpSpanContentDropService.dropSpanContent", () => {
         const { drop } = service({ throws: new Error("postgres is down") });
         const target = span([{ key: "gen_ai.prompt", value: { stringValue: "secret" } }]);
 
-        const result = await drop.dropSpanContent({ span: target, projectId: "project-3" });
+        const result = await drop.dropSpanContent({
+          span: target,
+          instrumentationScope: null,
+          projectId: "project-3",
+        });
 
         expect(keys(target)).toEqual(["gen_ai.prompt"]);
         expect(result).toEqual({
@@ -960,7 +968,11 @@ describe("OtlpSpanContentDropService.dropSpanContent", () => {
         const { drop, getResolvedForProject } = service({ nativePolicyEnforced: false });
         const target = span([{ key: "gen_ai.prompt", value: { stringValue: "secret" } }]);
 
-        const result = await drop.dropSpanContent({ span: target, projectId: "project-3" });
+        const result = await drop.dropSpanContent({
+          span: target,
+          instrumentationScope: null,
+          projectId: "project-3",
+        });
 
         expect(getResolvedForProject).not.toHaveBeenCalled();
         expect(keys(target)).toEqual(["gen_ai.prompt"]);

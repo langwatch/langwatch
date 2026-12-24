@@ -8,7 +8,7 @@ import {
   type SpanContentDropResult,
 } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
-import type { OtlpSpan } from "@langwatch/otlp/trace-request";
+import type { OtlpInstrumentationScope, OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import { isToolContentKey, isToolSpan } from "../rules/tool-span-content.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
@@ -60,9 +60,11 @@ export class OtlpSpanContentDropService {
    */
   async dropSpanContent({
     span,
+    instrumentationScope,
     projectId,
   }: {
     span: OtlpSpan;
+    instrumentationScope: OtlpInstrumentationScope | null;
     projectId: string;
   }): Promise<SpanContentDropResult> {
     if (!this.options.nativePolicyEnforced) {
@@ -72,7 +74,7 @@ export class OtlpSpanContentDropService {
     try {
       const policy = await this.options.dataPrivacy.getResolvedForProject({ projectId });
 
-      return this.stripSpanContent({ span, policy });
+      return this.stripSpanContent({ span, scopeName: instrumentationScope?.name, policy });
     } catch (error) {
       logger.error(
         { error, projectId },
@@ -85,13 +87,16 @@ export class OtlpSpanContentDropService {
 
   /**
    * Strips every dropped content key from the span in place; marks dropped
-   * categories and custom attribute rules with separate markers.
+   * categories and custom attribute rules with separate markers. The scope's name
+   * helps tell which SDK sent the span, and so whether it is a tool step.
    */
   stripSpanContent({
     span,
+    scopeName = "",
     policy,
   }: {
     span: OtlpSpan;
+    scopeName?: string;
     policy: ResolvedDataPrivacy;
   }): SpanContentDropResult {
     const droppedKeys = this.policies.droppedKeys(policy);
@@ -108,7 +113,7 @@ export class OtlpSpanContentDropService {
     const roleStrip = this.policies.rolesDroppedFromChatArrays(policy);
     // Read before the strip, which may remove the attributes that type the span.
     const dropsTools = policy.categories.tools.disposition === "drop";
-    const onToolSpan = dropsTools && isToolSpan(span);
+    const onToolSpan = dropsTools && isToolSpan({ span, scopeName });
     const pass = (attributes: OtlpSpan["attributes"], eventName = ""): OtlpSpan["attributes"] => {
       const kept = this.stripKeys(attributes, { droppedKeys, dropMatchers }, tally);
       const withoutTools = dropsTools

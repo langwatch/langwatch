@@ -120,7 +120,25 @@ Feature: Dropping span content a project asked never to store
   Scenario: The drop and trace canonicalisation agree on what a tool step is
     Given a span carrying one of the signals an SDK uses to mark a step's type
     When the drop and trace canonicalisation each read it
-    Then both call it a tool step, or neither does
+    Then both call it a tool step, or neither does, except for a Mastra tool run without any type
+
+  @unit
+  Scenario: A Strands tool step known only by its scope loses its content
+    Given a policy dropping tool calls
+    When a span under a Strands scope runs a tool and declares itself an agent step
+    Then its input and output are removed, because the trace shows it as a tool step
+
+  @unit
+  Scenario: An AI SDK model step declared as a tool keeps its answer
+    Given a policy dropping tool calls
+    When a span the AI SDK names as a model call declares itself a tool step
+    Then its input and output are kept, because the trace shows it as an llm step
+
+  @unit
+  Scenario: A Mastra tool run without a Mastra type loses its input and output
+    Given a policy dropping tool calls
+    When a span under a Mastra scope runs a tool and declares no type
+    Then its input and output are removed, although the trace shows it as a plain span, because dropping is safer
 
   @unit
   Scenario: A value that is not a conversation is left untouched

@@ -239,7 +239,11 @@ turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactio
 Strips the content the project's policy never stores; fail-open, never throws.
 
 ```typescript
-dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
+dropSpanContent(input: {
+  span: OtlpSpan;
+  instrumentationScope: OtlpInstrumentationScope | null;
+  projectId: string;
+}): Promise<SpanContentDropResult>;
 ```
 
 ## REST transport

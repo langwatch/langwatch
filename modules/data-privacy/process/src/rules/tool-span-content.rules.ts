@@ -112,6 +112,52 @@ const MASTRA_TOOL_TYPES: ReadonlySet<string> = new Set(["tool_call", "mcp_tool_c
 const TOOL_OPERATIONS: ReadonlySet<string> = new Set(["execute_tool", "tool"]);
 const TOOL_SPAN_NAMES: ReadonlySet<string> = new Set(["pi.harness.tool", "claude_code.tool"]);
 const VERCEL_TOOL_CALL = "ai.toolCall";
+const VERCEL_SCOPE = "ai";
+
+/** The AI SDK's span names and the type each one is given, whatever type the span declares. */
+const VERCEL_SPAN_NAME_TYPES: ReadonlyMap<string, string> = new Map([
+  ["ai.generateText", "llm"],
+  ["ai.streamText", "llm"],
+  ["ai.generateObject", "llm"],
+  ["ai.streamObject", "llm"],
+  ["ai.generateText.doGenerate", "llm"],
+  ["ai.streamText.doStream", "llm"],
+  ["ai.generateObject.doGenerate", "llm"],
+  ["ai.streamObject.doStream", "llm"],
+  [VERCEL_TOOL_CALL, "tool"],
+  ["ai.embed", "component"],
+  ["ai.embedMany", "component"],
+  ["ai.embed.doEmbed", "component"],
+  ["ai.embedMany.doEmbed", "component"],
+]);
+
+/** Attributes that show a span came from the AI SDK when its scope does not. */
+const VERCEL_KEYS = [
+  "ai.model",
+  "ai.prompt.messages",
+  "ai.prompt",
+  "ai.response",
+  "ai.response.text",
+  "ai.response.object",
+  "ai.usage",
+  "ai.usage.inputTokens",
+  "ai.usage.cachedInputTokens",
+  "ai.toolCall.name",
+] as const;
+
+const MASTRA_SCOPE_PREFIX = "@mastra/";
+const MASTRA_TYPE_KEY = "mastra.span.type";
+
+const STRANDS_SCOPES: ReadonlySet<string> = new Set([
+  "strands.telemetry.tracer",
+  "opentelemetry.instrumentation.strands",
+]);
+
+/** Attributes that show a span came from Strands when its scope does not. */
+const STRANDS_NAMES = [
+  ["system.name", "strands-agents"],
+  ["service.name", "strands-agents"],
+] as const;
 
 const STRANDS_OPERATION_TYPES: ReadonlyMap<string, string> = new Map([
   ["chat", "llm"],
@@ -121,15 +167,24 @@ const STRANDS_OPERATION_TYPES: ReadonlyMap<string, string> = new Map([
 
 type SpanSignals = ReadonlyMap<string, string>;
 
+/** What types a span: its name, its instrumentation scope's name and its attributes. */
+type SpanIdentity = Readonly<{ name: string; scopeName: string; signals: SpanSignals }>;
+
 /**
  * Whether a span is a tool step, in the order trace canonicalisation types spans:
  * a declared type wins, and only an undeclared span is typed by its other signals.
  */
-export function isToolSpan(span: Pick<OtlpSpan, "name" | "attributes">): boolean {
+export function isToolSpan({
+  span,
+  scopeName,
+}: {
+  span: Pick<OtlpSpan, "name" | "attributes">;
+  scopeName: string;
+}): boolean {
   const signals: SpanSignals = new Map(
     span.attributes.map((attr) => [attr.key, attr.value?.stringValue ?? ""]),
   );
-  const declared = declaredSpanType({ name: span.name, signals });
+  const declared = declaredSpanType({ name: span.name, scopeName, signals });
 
   return declared === "" ? hasToolSignal({ name: span.name, signals }) : declared === "tool";
 }
@@ -158,19 +213,22 @@ function matchesRule(key: string, rule: KeyRule): boolean {
 }
 
 /**
- * The type the span declares, or "" for none. Strands' operation and the AI SDK's
- * tool span name come first, because canonicalisation lets both override an explicit type.
+ * The type the span declares, or "" for none. Canonicalisation lets Strands' operation and
+ * the AI SDK's span name override an explicit type, but not a bare `type`.
  */
-function declaredSpanType({ name, signals }: { name: string; signals: SpanSignals }): string {
-  const overriding = strandsSpanType(signals) || (name === VERCEL_TOOL_CALL ? "tool" : "");
-  if (overriding !== "") return overriding;
-
+function declaredSpanType(identity: SpanIdentity): string {
+  const { signals } = identity;
   const explicit = signals.get(EXPLICIT_TYPE_KEY);
+  const bare = signals.get("type") ?? signals.get("langwatch.type") ?? "";
+  if (explicit === undefined && SPAN_TYPES.has(bare)) return bare;
+
+  const overriding = strandsSpanType(identity) || vercelSpanType(identity);
+  if (overriding !== "") return overriding;
   if (explicit !== undefined) return explicitSpanType({ explicit, signals });
 
   const declarations = [
     ...SPAN_TYPE_KEYS.map((key) => acceptedSpanType(signals.get(key) ?? "")),
-    mastraSpanType(signals.get("mastra.span.type") ?? ""),
+    mastraSpanType(identity),
   ];
 
   return declarations.find((type) => type !== "") ?? "";
@@ -200,17 +258,28 @@ function acceptedSpanType(value: string): string {
   return SPAN_TYPES.has(type) ? type : "";
 }
 
-function mastraSpanType(value: string): string {
-  if (value === "") return "";
+function mastraSpanType({ scopeName, signals }: SpanIdentity): string {
+  const isMastra = scopeName.startsWith(MASTRA_SCOPE_PREFIX) || signals.has(MASTRA_TYPE_KEY);
+  if (!isMastra) return "";
+  // Canonicalisation says `span` here; dropping the content is the safer reading.
+  const isUntypedToolRun =
+    !signals.has(MASTRA_TYPE_KEY) && signals.get("gen_ai.operation.name") === "execute_tool";
+  if (isUntypedToolRun) return "";
 
-  return MASTRA_TOOL_TYPES.has(value) ? "tool" : "span";
+  return MASTRA_TOOL_TYPES.has(signals.get(MASTRA_TYPE_KEY) ?? "") ? "tool" : "span";
 }
 
-function strandsSpanType(signals: SpanSignals): string {
+function vercelSpanType({ name, scopeName, signals }: SpanIdentity): string {
+  const isVercel = scopeName === VERCEL_SCOPE || VERCEL_KEYS.some((key) => signals.has(key));
+  if (!isVercel) return "";
+
+  return VERCEL_SPAN_NAME_TYPES.get(name) ?? "";
+}
+
+function strandsSpanType({ scopeName, signals }: SpanIdentity): string {
   const isStrands =
-    ["gen_ai.system", "system.name", "service.name"].some(
-      (key) => signals.get(key) === "strands-agents",
-    ) || signals.get("gen_ai.agent.name") === "Strands Agents";
+    STRANDS_SCOPES.has(scopeName) ||
+    STRANDS_NAMES.some(([key, value]) => signals.get(key) === value);
   if (!isStrands) return "";
 
   return STRANDS_OPERATION_TYPES.get(signals.get("gen_ai.operation.name") ?? "") ?? "";
