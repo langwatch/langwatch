@@ -114,3 +114,44 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
     this.name = "OnlineEvaluationTestUnavailableError";
   }
 }
+
+/** A backtest names a dataset the project does not have, or one that was archived. */
+export class OnlineEvaluationBacktestDatasetNotFoundError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_dataset_not_found";
+
+  constructor() {
+    super("online_evaluation_backtest_dataset_not_found", "The dataset was not found.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBacktestDatasetNotFoundError";
+  }
+}
+
+/** A backtest points a variable or the expected answer at a column the dataset does not have. */
+export class OnlineEvaluationBacktestColumnMissingError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_column_missing";
+
+  constructor(columns: readonly string[]) {
+    super(
+      "online_evaluation_backtest_column_missing",
+      `The dataset has no column named ${columns.join(", ")}.`,
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestColumnMissingError";
+  }
+}
+
+/** Topic clustering finds topics over a window: no verdict per past trace or dataset row. */
+export class OnlineEvaluationBacktestTopicsUnsupportedError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_topics_unsupported";
+
+  constructor() {
+    super(
+      "online_evaluation_backtest_topics_unsupported",
+      "Topic clustering finds topics over a whole window, so it cannot be run on past traces or dataset rows one by one.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestTopicsUnsupportedError";
+  }
+}

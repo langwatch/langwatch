@@ -399,6 +399,16 @@ Feature: What to evaluate in the online evaluation editor
     Then nothing is written and the block says to fill in every condition or remove it
 
   @integration
+  Scenario: A kept condition on a field no longer offered stops the save until it is removed
+    Given a saved online evaluation whose preconditions hold "Trace Name does not contain health" and "Input contains refund"
+    When the member opens it in the editor
+    Then the block shows the field "Trace Name", the rule "does not contain" and the value "health"
+    When the member saves
+    Then nothing is written and the block says Trace Name can no longer be used and to remove that condition
+    When the member removes that condition and saves
+    Then the update writes only "Input contains refund"
+
+  @integration
   Scenario: A kept condition may match a single space
     Given a saved online evaluation whose preconditions hold "Input contains" one space
     When the member saves it

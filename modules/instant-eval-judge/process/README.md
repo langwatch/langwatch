@@ -18,7 +18,7 @@ Peers call these through the token, declared at `../contract/src/instant-eval-ju
 
 #### `isClassifierConfigured`
 
-Whether this deployment holds LangWatch's classifier key. A peer Api cannot be called at startup, so Instant Evals asks this on its first call to choose the key or Connect.
+Whether LangWatch's hosted judge answers here: the classifier key, or on Cloud a route table whose search slots can be called. Instant Evals asks this on its first call to choose it or Connect, since a peer Api cannot be called at startup.
 
 ```typescript
 isClassifierConfigured(): Promise<boolean>;
@@ -149,15 +149,15 @@ Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:62`. Events: `ins
 
 | Kind   | Leaf                      | Environment variable                    | Declared at                                        |
 | ------ | ------------------------- | --------------------------------------- | -------------------------------------------------- |
-| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:130`            |
-| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:131`            |
-| secret | `gatewayApiKey`           | `INSTANT_EVAL_GATEWAY_API_KEY`          | `src/app/instant-eval-judge.app.ts:132`            |
-| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:133`            |
-| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:134`            |
-| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:135`            |
-| secret | `anthropicApiKey`         | `ANTHROPIC_API_KEY`                     | `src/app/instant-eval-judge.app.ts:136`            |
-| secret | `geminiApiKey`            | `GEMINI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:137`            |
-| secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:138`            |
+| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:134`            |
+| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:135`            |
+| secret | `gatewayApiKey`           | `INSTANT_EVAL_GATEWAY_API_KEY`          | `src/app/instant-eval-judge.app.ts:136`            |
+| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:137`            |
+| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:138`            |
+| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:139`            |
+| secret | `anthropicApiKey`         | `ANTHROPIC_API_KEY`                     | `src/app/instant-eval-judge.app.ts:140`            |
+| secret | `geminiApiKey`            | `GEMINI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:141`            |
+| secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:142`            |
 | config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:130` |
 | config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:138` |
 | config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:144` |

@@ -29,7 +29,10 @@ import {
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
-import { instantEvalJudgeSearchCallOf } from "../instant-eval-judge-search-call.rules.ts";
+import {
+  instantEvalJudgeSearchCallOf,
+  isSearchReachingAnLlm,
+} from "../instant-eval-judge-search-call.rules.ts";
 
 const PRICING: InstantEvalJudgeRoutePricing = {
   version: "test",
@@ -144,6 +147,44 @@ describe("the routed search call", () => {
     const table = { ...base, backends, routes: { ...base.routes, search: slots } } as typeof base;
 
     expect(callOf({ table }).outcome).toBe(outcome);
+  });
+
+  /** @scenario "A call routes only where an enabled LLM can be reached" */
+  it("is unrouted when its own bucket's entry is switched off, though another bucket routes", () => {
+    const base = syntheticRouteTable();
+    const backends = {
+      ...base.backends,
+      "decision-b": { ...base.backends["decision-b"]!, enabled: false },
+    };
+    const llmFirst = { instant: { primary: "llm-a" } };
+    const offFirst = { instant: { primary: "decision-b" } };
+    const search = { short: offFirst, medium: llmFirst, long: llmFirst, arithmetic: llmFirst };
+    const table = { ...base, backends, routes: { ...base.routes, search } } as typeof base;
+
+    expect(callOf({ table }).outcome).toBe("unrouted");
+    expect(callOf({ table, text: "word ".repeat(2_000) }).outcome).toBe("routed");
+  });
+
+  /** @scenario "A call routes only where an enabled LLM can be reached" */
+  it.each([
+    ["its fallback", { instant: { primary: "decision-b" } }, ["llm-b"]],
+    [
+      "its escalation",
+      { instant: { primary: "decision-b", escalateTo: "llm-b", threshold: 0.6 } },
+      [],
+    ],
+  ])("routes past a switched-off, unpriced primary to %s", (_, entry, fallbacks) => {
+    const base = syntheticRouteTable();
+    const backends = {
+      ...base.backends,
+      "decision-b": { ...base.backends["decision-b"]!, enabled: false, fallbacks },
+    };
+    const search = { short: entry, medium: entry, long: entry, arithmetic: entry };
+    const table = { ...base, backends, routes: { ...base.routes, search } } as typeof base;
+    const { "decision-b": _off, ...priced } = PRICING.backends;
+
+    expect(callOf({ table, pricing: { version: "x", backends: priced } }).outcome).toBe("routed");
+    expect(isSearchReachingAnLlm({ table })).toBe(true);
   });
 
   /** @scenario "A routed call is held at its worst case" */

@@ -17,6 +17,7 @@ import { fromDate } from "@langwatch/time";
 import type { TraceApi, TraceListItem } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import { createTestSlackDestinations, NOTHING_HELD } from "../../__tests__/testing.ts";
 import { AutomationNotificationDelivery } from "../../channels/automation-notification-delivery.channel.ts";
 import { ReportChartService } from "../../features/report/services/report-chart.service.ts";
@@ -205,6 +206,7 @@ function chartReader({
       loadDashboardGraphs: async () => graphs,
       getTimeseries:
         getTimeseries ?? (async () => timeseries ?? { previousPeriod: [], currentPeriod: [] }),
+      hideRestrictedContent: contentRestriction({ restricted: false }),
     }).loadReportCharts({
       source,
       projectId,
@@ -503,6 +505,7 @@ describe("the composed trace-query report", () => {
         traces: createApiFixture<TraceApi>({
           translateTraceFilter: () => filterWhere,
           readTraceList,
+          hideRestrictedContent: contentRestriction({ restricted: false }),
         }),
         authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => proof }),
         baseHost: BASE_HOST,
