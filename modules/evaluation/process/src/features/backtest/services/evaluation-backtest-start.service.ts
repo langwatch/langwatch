@@ -11,7 +11,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 
-import type { EvaluationBacktestDefinition } from "../../../eventing/evaluation-backtest.events.ts";
+import type { EvaluationBacktestDefinition } from "../../../rules/evaluation-backtest-definition.rules.ts";
 import { BACKTEST_PAGE_ROWS } from "../../../rules/evaluation-backtest-run.rules.ts";
 import { backtestMissingColumnsOf } from "../../../rules/evaluation-backtest.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";

@@ -8,12 +8,14 @@ import type {
 } from "@langwatch/evaluation-contract";
 
 import type {
-  EvaluationBacktestDefinition,
   EvaluationBacktestFinished,
   EvaluationBacktestPageJudged,
-  EvaluationBacktestSpentBudget,
   EvaluationBacktestStarted,
 } from "../eventing/evaluation-backtest.events.ts";
+import type {
+  EvaluationBacktestDefinition,
+  EvaluationBacktestSpentBudget,
+} from "./evaluation-backtest-definition.rules.ts";
 import { backtestTallyOf } from "./evaluation-backtest.rules.ts";
 import { TIMED_OUT } from "./evaluation-draft-test.rules.ts";
 
@@ -52,7 +54,7 @@ export type EvaluationBacktestRunRow = Readonly<{
   costUsd: number | null;
 }>;
 
-/** What a background run adds to a short backtest: its rows claimed first, its costs written once. */
+/** What a background run adds to a short one: its rows claimed first, its costs written once. */
 export type BacktestRunHook = Readonly<{
   /** Rows of the dataset page to judge, so a run ends at its total. */
   rows?: number;
@@ -181,12 +183,11 @@ export function backtestPageOf({ page, total }: { page: number; total: number })
   return { start, end: Math.min(start + BACKTEST_PAGE_ROWS, total) };
 }
 
-/** The row's first variable as text, cut short, so a list names the row without opening it. */
-export function backtestExcerptOf(variables: Readonly<Record<string, unknown>>): string | null {
+/** The row's first variable as text, cut short, so a list can name the row; "" with none. */
+export function backtestExcerptOf(variables: Readonly<Record<string, unknown>>): string {
   const first = Object.values(variables).find((value) => value !== null && value !== undefined);
-  if (first === undefined) return null;
   const text = typeof first === "string" ? first : (JSON.stringify(first) ?? "");
-  return text === "" ? null : text.slice(0, EXCERPT_CHARS);
+  return text.slice(0, EXCERPT_CHARS);
 }
 
 /** Rows as a page's event names them: ids, verdicts and costs, never text. */

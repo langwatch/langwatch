@@ -29,7 +29,13 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((opened) => opened.close()));
 });
 
-const source = startInputOf().source;
+const source = {
+  kind: "dataset" as const,
+  datasetId: DATASET_ID,
+  columns: { input: "question" },
+  expectedColumn: "label",
+  limit: 1000,
+};
 const tracesSource = { kind: "traces", window: { days: 7 }, limit: 200 } as const;
 
 const latest = { input: { projectId: PROJECT_ID, monitorId: null }, by: USER };

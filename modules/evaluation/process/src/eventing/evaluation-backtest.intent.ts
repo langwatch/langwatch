@@ -17,7 +17,7 @@ export type BacktestIntentDeps = Readonly<{
 
 /** The error's own code when it has one, so the member reads why; else the unknown one. */
 function codeOf(error: unknown): string {
-  const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
   return isOutboxRetryRefused(error) && typeof code === "string" ? code : "internal_error";
 }
 

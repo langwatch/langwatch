@@ -123,8 +123,8 @@ describe("hasRetentionTTL", () => {
 });
 
 describe("RETENTION_MANAGED_TABLES", () => {
-  it("includes all 24 retention-managed tables", () => {
-    expect(RETENTION_MANAGED_TABLES).toHaveLength(24);
+  it("includes all 26 retention-managed tables", () => {
+    expect(RETENTION_MANAGED_TABLES).toHaveLength(26);
     expect(RETENTION_MANAGED_TABLES).toContain("stored_spans");
     expect(RETENTION_MANAGED_TABLES).toContain("event_log");
     expect(RETENTION_MANAGED_TABLES).toContain("trace_summaries");

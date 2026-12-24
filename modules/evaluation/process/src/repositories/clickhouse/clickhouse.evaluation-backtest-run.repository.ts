@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   evaluationBacktestDefinitionSchema,
   evaluationBacktestSpentBudgetSchema,
-} from "../../eventing/evaluation-backtest.events.ts";
+} from "../../rules/evaluation-backtest-definition.rules.ts";
 import type {
   EvaluationBacktestRunRepository,
   StoredBacktestRun,

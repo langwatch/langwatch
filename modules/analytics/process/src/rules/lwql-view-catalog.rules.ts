@@ -4946,10 +4946,9 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   clickhouseView("test_suite_runs", ["TenantId", "ProjectionId"]),
   // Deliberately excluded (absent = unqueryable), see specs/lwql/catalog-inclusion.feature:
   // the *_mv materialised-view objects, the *_id_index tables (read plumbing that maps an id to
-  // its time range, dev/docs/plans/id-index-2026-10-10.md), goose_db_version (tooling, no tenant
-  // column), instant_eval_runs, evaluation_backtests and evaluation_backtest_rows (read through
-  // their own APIs), lwql_api_key_tenant_map (access-control plumbing the row policy reads) and
-  // trace_removals (read only by the views).
+  // its time range), goose_db_version (tooling, no tenant column), instant_eval_runs and the
+  // evaluation_backtest* tables (read through their own APIs), lwql_api_key_tenant_map
+  // (access-control plumbing the row policy reads) and trace_removals (read only by the views).
   ...LWQL_POSTGRES_CATALOG,
 ];
 

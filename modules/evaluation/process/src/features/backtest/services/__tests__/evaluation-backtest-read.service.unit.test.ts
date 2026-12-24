@@ -2,7 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
-import type { TraceProtections } from "@langwatch/trace-contract";
+import type { Protections } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { backtestRowOf } from "../../../../__tests__/support/evaluation-backtest-run.fixtures.ts";
@@ -48,14 +48,14 @@ function storedRun(
   };
 }
 
-function harness(protections: Partial<TraceProtections> = allowed) {
+function harness(protections: Partial<Protections> = allowed) {
   const runs = MemoryEvaluationBacktestRunRepository.create();
   const rows = MemoryEvaluationBacktestRowRepository.create();
   const service = EvaluationBacktestReadService.create({
     runs,
     rows,
     commands: { requestStop: async () => {} },
-    traces: { resolveViewerProtections: async () => protections as TraceProtections },
+    traces: { resolveViewerProtections: async () => protections as Protections },
     now: () => NOW,
   });
   const latest = async ({ monitorId, by }: { monitorId: string | null; by: { id: string } }) =>

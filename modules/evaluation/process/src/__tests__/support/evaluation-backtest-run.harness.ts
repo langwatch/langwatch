@@ -13,7 +13,7 @@ import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceProtections } from "@langwatch/trace-contract";
+import type { Protections } from "@langwatch/trace-contract";
 import { expect, vi } from "vitest";
 
 import { MemoryProviderSpendChannel } from "../../channels/memory/memory.provider-spend.channel.ts";
@@ -75,7 +75,7 @@ export type BacktestWorld = {
   gone: readonly string[];
   flag: boolean;
   budget: OnlineEvaluationBudgetCheck;
-  protections: Partial<TraceProtections>;
+  protections: Partial<Protections>;
   judge: (input: DraftRun) => Promise<SingleEvaluationResult>;
 };
 
@@ -113,7 +113,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     budgets: MemoryProviderSpendChannel.create({ check: async () => world.budget }),
   });
   const traces = {
-    resolveViewerProtections: async () => world.protections as TraceProtections,
+    resolveViewerProtections: async () => world.protections as Protections,
   };
   const recordEntry = async (entry: EvaluationCostRecord) => {
     costs.push(entry);

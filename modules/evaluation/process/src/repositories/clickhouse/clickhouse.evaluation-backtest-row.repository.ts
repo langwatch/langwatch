@@ -189,11 +189,6 @@ export class ClickHouseEvaluationBacktestRowRepository implements EvaluationBack
   }
 }
 
-function flagOf(value: boolean | null): number | null {
-  if (value === null) return null;
-  return value ? 1 : 0;
-}
-
 function recordOf(row: EvaluationBacktestRunRow): Record<string, unknown> {
   return {
     Position: row.position,
@@ -201,14 +196,14 @@ function recordOf(row: EvaluationBacktestRunRow): Record<string, unknown> {
     TraceId: row.traceId ?? "",
     ConversationId: row.conversationId ?? "",
     Status: row.status,
-    Passed: flagOf(row.passed),
+    Passed: row.passed === null ? null : Number(row.passed),
     Score: row.score,
     Label: row.label,
     Details: row.details,
     Excerpt: row.excerpt,
     Expected: row.expected,
     Previous: row.previous === null ? "" : JSON.stringify(row.previous),
-    Agrees: flagOf(row.agrees),
+    Agrees: row.agrees === null ? null : Number(row.agrees),
     CostUsd: row.costUsd,
   };
 }

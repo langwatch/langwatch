@@ -70,7 +70,7 @@ describe.skipIf(!clickHouseUrl)("background backtest repositories (real ClickHou
 
   beforeAll(async () => {
     vendor = await startMigratedClickHouse();
-    clickhouse = vendorQueryClient({ vendor });
+    clickhouse = vendorQueryClient({ vendor, indexes: [] });
   }, 600_000);
 
   afterAll(async () => {

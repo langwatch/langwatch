@@ -3,9 +3,13 @@
  * picks once, then ids and verdicts per page. No event holds a row's text or a judge's reasoning.
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
-import { onlineEvaluationBacktestInputSchema } from "@langwatch/evaluation-contract";
 import { EventSchema } from "@langwatch/eventing";
 import { z } from "zod";
+
+import {
+  evaluationBacktestDefinitionSchema,
+  evaluationBacktestSpentBudgetSchema,
+} from "../rules/evaluation-backtest-definition.rules.ts";
 
 export const EVALUATION_BACKTEST_PIPELINE_NAME = "evaluation_backtest" as const;
 export const EVALUATION_BACKTEST_AGGREGATE_TYPE = "evaluation_backtest" as const;
@@ -16,28 +20,6 @@ export const EVALUATION_BACKTEST_EVENT_TYPES = {
   STOP_REQUESTED: "lw.evaluation.backtest.stop_requested",
   FINISHED: "lw.evaluation.backtest.finished",
 } as const;
-
-const draftInputShape = onlineEvaluationBacktestInputSchema.shape;
-
-/** What a run judges, fixed when it starts: a page is found again from this alone. */
-export const evaluationBacktestDefinitionSchema = z.object({
-  draft: draftInputShape.draft,
-  source: z.discriminatedUnion("kind", [
-    z.object({
-      kind: z.literal("dataset"),
-      datasetId: z.string(),
-      columns: z.record(z.string(), z.string()),
-      expectedColumn: z.string().nullable(),
-    }),
-    z.object({
-      kind: z.literal("traces"),
-      /** The window the start read, as two instants. */
-      window: z.object({ from: z.string(), to: z.string() }),
-      picks: z.array(z.object({ traceId: z.string(), conversationId: z.string().optional() })),
-    }),
-  ]),
-});
-export type EvaluationBacktestDefinition = z.infer<typeof evaluationBacktestDefinitionSchema>;
 
 export const evaluationBacktestStartedDataSchema = z.object({
   backtestId: z.string(),
@@ -72,12 +54,6 @@ export const evaluationBacktestStopRequestedDataSchema = z.object({ backtestId: 
 export type EvaluationBacktestStopRequested = z.infer<
   typeof evaluationBacktestStopRequestedDataSchema
 >;
-
-export const evaluationBacktestSpentBudgetSchema = z.object({
-  name: z.string(),
-  resumesAt: z.string().nullable(),
-});
-export type EvaluationBacktestSpentBudget = z.infer<typeof evaluationBacktestSpentBudgetSchema>;
 
 export const evaluationBacktestFinishedDataSchema = z.object({
   backtestId: z.string(),

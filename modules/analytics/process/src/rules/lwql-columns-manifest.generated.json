@@ -2062,6 +2062,240 @@
       ]
     },
     {
+      "name": "evaluation_backtest_rows",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, BacktestId, Position",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "BacktestId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Position",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "RowId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "ConversationId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Status",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "Passed",
+          "type": "Nullable(UInt8)",
+          "comment": ""
+        },
+        {
+          "name": "Score",
+          "type": "Nullable(Float64)",
+          "comment": ""
+        },
+        {
+          "name": "Label",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "Details",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "Excerpt",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "Expected",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "Previous",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Agrees",
+          "type": "Nullable(UInt8)",
+          "comment": ""
+        },
+        {
+          "name": "CostUsd",
+          "type": "Nullable(Float64)",
+          "comment": ""
+        },
+        {
+          "name": "CreatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "WrittenAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "_retention_days",
+          "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "name": "evaluation_backtests",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, BacktestId",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "BacktestId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "MonitorId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "UserId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Definition",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Status",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "SpentBudget",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "ErrorCode",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "Total",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "LastPage",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "Judged",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "Errors",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "Matched",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "Compared",
+          "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "CostUsd",
+          "type": "Float64",
+          "comment": ""
+        },
+        {
+          "name": "HasLateCosts",
+          "type": "UInt8",
+          "comment": ""
+        },
+        {
+          "name": "CreatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "FinishedAt",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
+        },
+        {
+          "name": "AcceptedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "OccurredAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "LastEventId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "ProjectionVersion",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "WrittenAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "_retention_days",
+          "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
       "name": "evaluation_runs",
       "engine": "ReplacingMergeTree",
       "sortingKey": "TenantId, EvaluationId",

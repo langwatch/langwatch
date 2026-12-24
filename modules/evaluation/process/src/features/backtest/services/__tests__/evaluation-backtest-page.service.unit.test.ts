@@ -133,7 +133,6 @@ describe("Feature: Judging a background backtest", () => {
         await opened.rows.upsertRows({
           projectId: PROJECT_ID,
           backtestId,
-          retentionDays: RETENTION_DAYS,
           rows: [10, 11].map((position) =>
             backtestRowOf({ position, status: "claimed", details: null, costUsd: null }),
           ),

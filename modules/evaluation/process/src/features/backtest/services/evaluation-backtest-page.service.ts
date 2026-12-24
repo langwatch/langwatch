@@ -1,11 +1,11 @@
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { OnlineEvaluationTestBudgetSpentError } from "@langwatch/evaluation-contract";
 
-import type { EvaluationBacktestDefinition } from "../../../eventing/evaluation-backtest.events.ts";
 import type {
   EvaluationBacktestRowRepository,
   EvaluationBacktestRunRepository,
 } from "../../../repositories/evaluation-backtest-run.repository.ts";
+import type { EvaluationBacktestDefinition } from "../../../rules/evaluation-backtest-definition.rules.ts";
 import {
   BACKTEST_INTERRUPTED,
   BACKTEST_PAGE_ROWS,
@@ -166,7 +166,7 @@ export class EvaluationBacktestPageService {
       position: page.start + at,
       traceId: null,
       conversationId: null,
-      excerpt: backtestExcerptOf(variables),
+      excerpt: backtestExcerptOf(variables) || null,
       previous: null,
     }));
   }
@@ -211,7 +211,8 @@ export class EvaluationBacktestPageService {
         return { ...claimed(row), conversationId, status: "skipped", details: BACKTEST_TRACE_GONE };
       }
       const { variables, ...verdict } = found;
-      return { ...verdict, ...row, excerpt: backtestExcerptOf(variables), expected: null };
+      const excerpt = backtestExcerptOf(variables) || null;
+      return { ...verdict, ...row, excerpt, expected: null };
     });
   }
 }
