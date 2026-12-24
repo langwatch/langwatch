@@ -5,6 +5,9 @@ import {
 } from "@langwatch/evaluator-contract";
 import { z } from "zod";
 
+/** The code a run stores when the judge refused an organization that pays, at the $1 limit. */
+export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
+
 /**
  * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
  * projection of `evaluatorFailureCauseSchema`, so its enum never grows under a generated SDK.
@@ -31,6 +34,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_retired",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
+  "evaluator_instant_evals_limit_reached",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -146,6 +150,13 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern: "instant_eval_free_budget_exhausted|free instant evals budget is used up",
     hint: "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+  },
+  {
+    // The $1 limit on an organization that pays: nothing tells it to upgrade (ADR-174 d. 19).
+    cause: "evaluator_instant_evals_limit_reached",
+    kind: "evaluator_error",
+    pattern: `${INSTANT_EVAL_LIMIT_REACHED_CODE}|reached its instant evals limit`,
+    hint: "Your organization reached its Instant Evals limit. Pick another model for this evaluator, or contact LangWatch to keep judging.",
   },
   {
     cause: "evaluator_out_of_credit",
@@ -356,6 +367,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_routing_error", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
+  [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);
 
 /** A cause as a run's `Reason` stores it; undefined for a judge's reason code or none. */

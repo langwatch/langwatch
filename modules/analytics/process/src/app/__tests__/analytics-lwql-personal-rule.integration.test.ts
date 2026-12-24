@@ -26,6 +26,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LWQL_ACCESS_MODEL_ANSWER_TTL_MS } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { MemoryLangWatchQLPlacementRepository } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import { project } from "../../services/__tests__/project.fixture.ts";
@@ -138,7 +139,11 @@ function seedAcme(state: State): AuthzOverMemory {
 /** The real analytics app, asking `authz` and nobody else who may read what. */
 async function analyticsOver({ authz }: { authz: AuthzApi }) {
   const memory = MemoryAnalyticsRepositories.create();
-  await memory.lwqlAccessModelAnswer.recordAnswer({ origin: ORIGIN, answer: "provisioned" });
+  await memory.lwqlAccessModelAnswer.recordAnswer({
+    origin: ORIGIN,
+    answer: "provisioned",
+    ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  });
   return AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({

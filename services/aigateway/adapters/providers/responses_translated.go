@@ -45,8 +45,12 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	if len(call.req.Body) == 0 {
 		return nil, fmt.Errorf("empty responses request body")
 	}
+	body, err := withAcceptedCacheLifetimes(bfCtx, policyTarget{provider: call.provider, model: call.model}, call.req.Body)
+	if err != nil {
+		return nil, err
+	}
 	var oaReq bfopenai.OpenAIResponsesRequest
-	if err := sonic.Unmarshal(call.req.Body, &oaReq); err != nil {
+	if err := sonic.Unmarshal(body, &oaReq); err != nil {
 		return nil, fmt.Errorf("parse responses body: %w", err)
 	}
 	var stored struct {
@@ -276,13 +280,14 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 }
 
 // prepareOwnConverter readies a request for a provider bifrost converts
-// Responses for itself: its schema, then Bedrock's attachments. It returns the
+// Responses for itself: its schema, its thinking, then Bedrock's attachments. It returns the
 // schema tool the model was asked to call.
 func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) (askedTool, error) {
 	asked, err := settleResponsesSchema(bfReq, bedrockModelID(bfReq.Model, cred))
 	if err != nil {
 		return "", classifyRequestBuildError(bfCtx, err)
 	}
+	settleResponsesThinking(bfCtx, bfReq, bedrockModelID(bfReq.Model, cred))
 	return asked, prepareBedrockMessages(bfCtx, bfReq, cred)
 }
 

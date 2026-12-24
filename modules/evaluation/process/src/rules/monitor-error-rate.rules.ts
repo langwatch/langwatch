@@ -22,6 +22,7 @@ const SETUP_ERROR_CAUSES: ReadonlySet<EvaluatorFailureCause> = new Set([
   "evaluator_model_retired",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
+  "evaluator_instant_evals_limit_reached",
 ]);
 /** The share of settled runs that must be errors. */
 const MONITOR_ERROR_RATE_THRESHOLD = 0.9;

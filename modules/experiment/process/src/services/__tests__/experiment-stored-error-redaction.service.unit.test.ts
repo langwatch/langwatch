@@ -55,6 +55,32 @@ describe("ExperimentStoredErrorRedactionService over the memory results", () => 
     expect([first.rowsRewritten, second.rowsRewritten]).toEqual([2, 0]);
   });
 
+  /** @scenario "Erasing an older result's trace leaves a newer result of another trace" */
+  it("keeps a newer result of another trace when the older one's trace is erased", async () => {
+    const storedErrors = MemoryExperimentStoredErrorRepository.create();
+    const newer = result("a", {
+      traceIds: ["trace_newer"],
+      version: String(Date.UTC(2026, 11, 20)),
+    });
+    storedErrors.store({
+      tenantId: "p1",
+      row: result("a", { targetError: LEAKED, traceIds: ["trace_older"] }),
+    });
+    storedErrors.store({ tenantId: "p1", row: newer });
+
+    await ExperimentStoredErrorRedactionService.create({
+      storedErrors,
+      traces: { findErasedTraceIds: async () => ["trace_older"] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => {},
+    });
+
+    expect(storedErrors.findLatest({ tenantId: "p1" })).toEqual([newer]);
+  });
+
   /** @scenario "Batch evaluation errors stored before the fix are redacted by a background step" */
   it("keeps a result on its week's last millisecond, as the ClickHouse results do", async () => {
     const storedErrors = MemoryExperimentStoredErrorRepository.create();

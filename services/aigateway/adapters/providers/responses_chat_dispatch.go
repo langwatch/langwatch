@@ -29,12 +29,29 @@ func answersInChat(call translatedResponses) bool {
 // chatFromResponses is the chat request a Responses request stands for, with the
 // attachments bifrost's conversion leaves out.
 func chatFromResponses(ctx context.Context, bfReq *bfschemas.BifrostResponsesRequest) (*bfschemas.BifrostChatRequest, error) {
+	refusalsAsText(bfReq.Input)
 	chat := bfReq.ToChatRequest()
 	if chat == nil {
 		return nil, classifyRequestBuildError(ctx, fmt.Errorf("responses body could not be converted to a chat request"))
 	}
 	restoreResponsesAttachments(bfReq, chat)
 	return chat, nil
+}
+
+// refusalsAsText turns the refusals of earlier turns into text. Bifrost's
+// conversion keeps such a part and drops the words in it.
+func refusalsAsText(input []bfschemas.ResponsesMessage) {
+	for i := range input {
+		if input[i].Content == nil {
+			continue
+		}
+		blocks := input[i].Content.ContentBlocks
+		for j := range blocks {
+			if refusal := blocks[j].ResponsesOutputMessageContentRefusal; refusal != nil && blocks[j].Text == nil {
+				blocks[j] = bfschemas.ResponsesMessageContentBlock{Type: bfschemas.ResponsesInputMessageContentBlockTypeText, Text: &refusal.Refusal}
+			}
+		}
+	}
 }
 
 // chatCall is a Responses call on its way to a provider's chat route.
@@ -51,7 +68,10 @@ func (r *BifrostRouter) dispatchResponsesAsChat(ctx context.Context, c chatCall)
 	if err != nil {
 		return nil, err
 	}
-	answer, berr := r.bf.ChatCompletionRequest(c.bfCtx, chat)
+	if err := (mistralChat{bfCtx: c.bfCtx, bfReq: chat, cred: c.call.cred, asked: c.call.req.Body}).settle(ctx); err != nil {
+		return nil, err
+	}
+	answer, berr := r.completeChat(c.bfCtx, chat, c.call.cred)
 	if berr != nil {
 		if forwarded, ok := r.responseFromBifrostError(berr, c.bfCtx, c.call.req.Type); ok {
 			return forwarded, nil
@@ -71,7 +91,7 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 		return nil, err
 	}
 	if usesMistralStreamLane(c.call.cred, chat.Provider) {
-		ch, cancel, err := r.startMistralChat(ctx, mistralStreamCall{bfCtx: c.bfCtx, bfReq: chat, cred: c.call.cred})
+		ch, cancel, err := r.startMistralChat(ctx, mistralStreamCall{bfCtx: c.bfCtx, bfReq: chat, cred: c.call.cred, asked: c.call.req.Body})
 		if err != nil {
 			return nil, err
 		}
@@ -79,10 +99,9 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 		it.cancel = cancel
 		return it, nil
 	}
-	if chat.Params == nil {
-		chat.Params = &bfschemas.ChatParameters{}
+	if err := (mistralChat{bfCtx: c.bfCtx, bfReq: chat, cred: c.call.cred, asked: c.call.req.Body}).settleStream(ctx); err != nil {
+		return nil, err
 	}
-	chat.Params.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
 	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, chat)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))

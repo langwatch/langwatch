@@ -14,6 +14,7 @@ import {
   SetupWithAgentButtonToken,
   TraceEditButtonToken,
   TraceIdPeekToken,
+  TraceListRowToken,
   TracePreviewHoverCardToken,
 } from "@langwatch/trace-client";
 
@@ -94,6 +95,11 @@ export const traceWeb = defineBrowserModule("trace")
   .lends(TracePreviewHoverCardToken, {
     load: async () => ({
       default: (await import("./ui/sections/explorer/trace-id-peek.tsx")).TracePreviewHoverCard,
+    }),
+  })
+  .lends(TraceListRowToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/explorer/trace-list-row.tsx")).TraceListRow,
     }),
   })
   .lends(RenderInputOutputToken, {

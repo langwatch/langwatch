@@ -11,6 +11,8 @@ import {
   LWQL_PASS_CONVERSATION_COLUMN,
   LWQL_PASS_AFTER_SPAN_PARAMETER,
   LWQL_PASS_AFTER_TRACE_PARAMETER,
+  LWQL_PASS_NEWEST_SINCE_PARAMETER,
+  LWQL_PASS_NEWEST_UNTIL_PARAMETER,
   LWQL_PASS_ROW_TIME_COLUMN,
   LWQL_PASS_SAMPLE_BUCKET_PARAMETER,
   type LangWatchQLPass,
@@ -184,6 +186,54 @@ function keyProjection(keyColumns: readonly LangWatchQLPassKeyColumn[]): string 
     .join(", ");
 }
 
+/** The view a newest-first pass reads each trace's own time from: one narrow row per trace. */
+const TRACE_TIMES_VIEW = "trace_metrics";
+
+/**
+ * The newest traces the statement answers, one row each. The statement need not output a time, so
+ * the time is the trace's own. Both reads are cut at `newestSinceMs`, which bounds the id set,
+ * and at `newestUntilMs` when the window ends before now.
+ * @see modules/evaluation/specs/online-evaluation-backtest.feature
+ */
+function newestKeys({
+  sql,
+  pass,
+  newestSinceMs,
+  newestUntilMs,
+}: {
+  sql: string;
+  pass: KeyedPass;
+  newestSinceMs: number;
+  newestUntilMs: number | undefined;
+}): LangWatchQLComposedPass {
+  const inWindow =
+    `OccurredAt >= fromUnixTimestamp64Milli({${LWQL_PASS_NEWEST_SINCE_PARAMETER}:Int64})` +
+    (newestUntilMs === undefined
+      ? ""
+      : ` AND OccurredAt < fromUnixTimestamp64Milli({${LWQL_PASS_NEWEST_UNTIL_PARAMETER}:Int64})`);
+  const newest =
+    `SELECT t.TraceId AS TraceId, t.OccurredAt AS OccurredAt` +
+    `\nFROM (SELECT TraceId, OccurredAt FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow}) AS t` +
+    `\nWHERE t.TraceId IN (\nSELECT k.TraceId FROM (\n${sql}\n) AS k` +
+    `\nWHERE k.TraceId IN (SELECT TraceId FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow})\n)` +
+    `\nORDER BY t.OccurredAt DESC, t.TraceId DESC\nLIMIT 1 BY t.TraceId\nLIMIT ${pass.limit}`;
+  const parameters = {
+    [LWQL_PASS_NEWEST_SINCE_PARAMETER]: newestSinceMs,
+    ...(newestUntilMs === undefined ? {} : { [LWQL_PASS_NEWEST_UNTIL_PARAMETER]: newestUntilMs }),
+  };
+  const order = `ORDER BY n.OccurredAt DESC, n.TraceId DESC`;
+  if (pass.keyColumns.length === 0) {
+    return { sql: `SELECT n.TraceId AS TraceId\nFROM (\n${newest}\n) AS n\n${order}`, parameters };
+  }
+  return {
+    sql:
+      `SELECT ${keyProjection(pass.keyColumns)}\nFROM (\n${sql}\n) AS q` +
+      `\nINNER JOIN (\n${newest}\n) AS n ON q.TraceId = n.TraceId` +
+      `\n${order}\nLIMIT 1 BY q.TraceId`,
+    parameters,
+  };
+}
+
 /** The columns that identify one row of a keyed pass: the trace, and the span for spans. */
 export function langWatchQLPassRowIdColumns(pass: KeyedPass): readonly string[] {
   return rowIdColumns(pass.keyColumns);
@@ -206,9 +256,11 @@ export function declaresPassTraceIdsParameter(sql: string): boolean {
 
 /**
  * Whether a pass reads its keys in two steps, the page's row ids and then its key columns for
- * those traces alone: a key or sample pass that projects a key column beyond the ids.
+ * those traces alone: a key or sample pass that projects a key column beyond the ids. A
+ * newest-first pass is one read.
  */
 export function readsKeysByTraceIds(pass: LangWatchQLPass): pass is KeyedPass {
+  if (pass.kind === "keys" && pass.newestSinceMs !== undefined) return false;
   return (
     (pass.kind === "keys" || pass.kind === "sample") &&
     pass.keyColumns.some((column) => column !== SPAN_COLUMN)
@@ -359,6 +411,14 @@ export function langWatchQLPassSql({
         parameters: {},
       };
     case "keys":
+      return pass.newestSinceMs === undefined
+        ? boundedKeys({ sql, pass })
+        : newestKeys({
+            sql,
+            pass,
+            newestSinceMs: pass.newestSinceMs,
+            newestUntilMs: pass.newestUntilMs,
+          });
     case "sample":
       return boundedKeys({ sql, pass });
     case "newest":
