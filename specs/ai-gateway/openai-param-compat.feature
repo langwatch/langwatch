@@ -249,6 +249,12 @@ Feature: AI Gateway — OpenAI client-param compatibility translation
       And a chat or Responses request with drop_tuning_params false is refused with 400 unsupported_parameter
 
     @unit
+    Scenario: Non-streaming Messages on the Anthropic API preserves effort for Claude 5.5 models
+      Given a Claude 5.5 model on the Anthropic API whose effort Bifrost does not recognize
+      When a non-streaming /v1/messages request sets output_config.effort
+      Then the Anthropic API receives that output_config.effort untouched
+
+    @unit
     Scenario: Thinking cannot be turned off on a Claude model that always thinks
       When a client sends reasoning_effort none toward Opus 5.5
       Then the gateway responds 400 unsupported_parameter and names "low" as the least thinking

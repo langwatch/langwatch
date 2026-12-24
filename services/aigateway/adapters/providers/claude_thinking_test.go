@@ -241,6 +241,19 @@ func TestClaude5Thinking_EffortOnVertexIsReported(t *testing.T) {
 	}
 }
 
+// @scenario "Non-streaming Messages on the Anthropic API preserves effort for Claude 5.5 models"
+func TestClaude5Thinking_AnthropicMessagesPreservesEffort(t *testing.T) {
+	const asked = `"max_tokens":3000,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}`
+	lane := claudeLane{name: "anthropic", cred: domain.Credential{ID: "a", ProviderID: domain.ProviderAnthropic}}
+	for _, model := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"} {
+		t.Run(model, func(t *testing.T) {
+			sent, err := thinkingBody(t, lane, domain.RequestTypeMessages, model, asked)
+			require.NotEmpty(t, sent.Raw, "%v", err)
+			assert.Equal(t, "high", sent.Get("output_config.effort").String(), sent.Raw)
+		})
+	}
+}
+
 // @scenario "Claude 5 models take a thinking level in the form they accept"
 func TestClaude5Thinking_MessagesSchemaOnVertexIsNotForced(t *testing.T) {
 	const asked = `"max_tokens":3000,"messages":[{"role":"user","content":"hi"}],"output_config":{"format":{"type":"json_schema","schema":` + verdictSchema + `}}`

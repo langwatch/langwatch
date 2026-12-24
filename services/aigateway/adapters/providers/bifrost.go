@@ -425,7 +425,10 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// format is translated rather than raw-forwarded. Forwarding verbatim
 	// hands the provider a body it cannot parse and surfaces its own
 	// "Unknown parameter: 'system'" back to the caller.
-	if req.Type == domain.RequestTypeMessages && !isAnthropicWireProvider(provider) {
+	if req.Type == domain.RequestTypeMessages {
+		if isAnthropicWireProvider(provider) {
+			return r.dispatchMessagesRaw(ctx, req, provider, model, cred)
+		}
 		return r.dispatchMessagesTranslated(ctx, req, provider, model, cred)
 	}
 
@@ -953,6 +956,61 @@ func stampParamsDropped(ctx context.Context, dropped []string) {
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.StringSlice("langwatch.gateway.params_dropped", dropped))
+}
+
+// dispatchMessagesRaw raw-forwards a non-streaming /v1/messages request
+// through Bifrost's Passthrough so the body reaches Anthropic-wire providers
+// byte-for-byte, matching dispatchMessagesStream. Bifrost's ChatCompletion
+// raw-body path runs StripUnsupportedFieldsFromRawBody, which drops
+// output_config.effort on Claude 5.5 models it does not yet recognize.
+func (r *BifrostRouter) dispatchMessagesRaw(
+	ctx context.Context,
+	req *domain.Request,
+	provider bfschemas.ModelProvider,
+	model string,
+	cred domain.Credential,
+) (*domain.Response, error) {
+	body := stripDropTuningParams(req.Body)
+	if model != "" && gjson.GetBytes(body, "model").String() != model {
+		if updated, err := sjson.SetBytes(body, "model", model); err == nil {
+			body = updated
+		}
+	}
+	bfReq := &bfschemas.BifrostPassthroughRequest{
+		Model:  model,
+		Method: "POST",
+		Path:   "/v1/messages",
+		Body:   body,
+		SafeHeaders: map[string]string{
+			"content-type": "application/json",
+			"accept":       "application/json",
+		},
+	}
+	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
+
+	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(cred, provider), bfReq)
+	if berr != nil {
+		if answer, ok := r.responseFromBifrostError(berr, bfCtx, req.Type); ok {
+			return answer, nil
+		}
+		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+
+	status := resp.StatusCode
+	if status == 0 {
+		status = http.StatusOK
+	}
+	out := &domain.Response{
+		Body:       resp.Body,
+		StatusCode: status,
+		Headers:    passthroughResponseHeaders(resp.Headers),
+	}
+	if counts := gjson.GetBytes(resp.Body, "usage"); counts.Exists() {
+		u := anthropicStreamedUsage(counts)
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+		out.Usage = u
+	}
+	return out, nil
 }
 
 // dispatchMessagesStream raw-forwards a streaming /v1/messages request
