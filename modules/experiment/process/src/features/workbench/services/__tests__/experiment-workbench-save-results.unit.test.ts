@@ -1,0 +1,141 @@
+/** Saves over a stored board, through the real service and an in-memory repository. */
+import { describe, expect, it } from "vitest";
+
+import {
+  actor,
+  agentOf,
+  board,
+  boardOf,
+  outputs,
+  PLACEHOLDER,
+  storedBoard,
+} from "./experiment-workbench-save.fixture.ts";
+
+const STALE = {
+  code: "experiment_stale_workbench_state",
+  message: expect.stringContaining("Reload the page"),
+};
+
+describe("given a stored board with results", () => {
+  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
+  it("keeps the stored output and saves the setup beside it", async () => {
+    const { save, stored } = await storedBoard();
+
+    await save({ ...boardOf(outputs(PLACEHOLDER, "Second")), name: "Renamed" });
+
+    expect((await stored())?.name).toBe("Renamed");
+    expect(agentOf(await stored())).toEqual(["First", "Second"]);
+  });
+
+  /** @scenario "A cleared cell is saved as cleared" */
+  it("stores no results when none are sent", async () => {
+    const { save, stored } = await storedBoard();
+
+    await save(boardOf());
+
+    expect(await stored()).not.toHaveProperty("results");
+  });
+
+  /** @scenario "A placeholder that cannot be placed refuses the save" */
+  it.each([{ expectedVersion: 2 }, { expectedVersion: undefined }])(
+    "changes nothing and says to reload with expected version $expectedVersion",
+    async ({ expectedVersion }) => {
+      const { save, stored } = await storedBoard();
+      await save(boardOf(outputs("First", "Second")));
+      const before = await stored();
+
+      const refused = save({ ...boardOf(outputs(PLACEHOLDER)), name: "Renamed" }, expectedVersion);
+
+      await expect(refused).rejects.toMatchObject({ ...STALE, meta: { currentVersion: 2 } });
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  /** @scenario "A new board stores no placeholder" */
+  it("stores a placeholder empty over a board that holds no results", async () => {
+    const { save, stored } = await storedBoard();
+    await save(boardOf());
+
+    await save(boardOf(outputs(PLACEHOLDER, "Real")));
+
+    expect(agentOf(await stored())).toEqual([null, "Real"]);
+  });
+
+  /** @scenario "An output that reads as a placeholder is kept" */
+  it("records a run's output whole and keeps it on the next save", async () => {
+    const { service, save, stored } = await storedBoard();
+
+    await service.recordWorkbenchRunResults({
+      ...board,
+      results: outputs(PLACEHOLDER),
+      expectedVersion: 1,
+      actor,
+      commitMessage: "Results from run run-1",
+    });
+    await save(boardOf(outputs(PLACEHOLDER)));
+
+    expect(agentOf(await stored())).toEqual([PLACEHOLDER]);
+  });
+
+  /** @scenario "A save made over an older version says to reload" */
+  it("refuses an older version", async () => {
+    const { save, stored } = await storedBoard();
+    await save({ ...boardOf(outputs("Second")), name: "Newer" }, 1);
+    const newer = await stored();
+
+    await expect(save(boardOf(outputs("Late")), 1)).rejects.toMatchObject({
+      ...STALE,
+      meta: { currentVersion: 2 },
+    });
+    expect(await stored()).toEqual(newer);
+  });
+});
+
+describe("given a board another writer keeps saving", () => {
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it("keeps the newest stored results", async () => {
+    const { save, stored, movedAfterEachRead } = await storedBoard();
+    movedAfterEachRead(2);
+
+    await save({ ...boardOf(outputs(PLACEHOLDER)), name: "Renamed" });
+
+    expect((await stored())?.name).toBe("Renamed");
+    expect(agentOf(await stored())).toEqual(["Moved 2"]);
+  });
+
+  /** @scenario "A save gives up when the board keeps moving" */
+  it("is refused after five attempts", async () => {
+    const { save, stored, movedAfterEachRead } = await storedBoard();
+    const moves = movedAfterEachRead(100);
+
+    await expect(
+      save({ ...boardOf(outputs(PLACEHOLDER)), name: "Renamed" }),
+    ).rejects.toMatchObject(STALE);
+
+    expect(moves()).toBe(5);
+    expect((await stored())?.name).toBe("Support");
+  });
+});
+
+describe("given no saved board", () => {
+  /** @scenario "A new board stores no placeholder" */
+  it.each(["created", "saved under a new id"])("stores the cell empty when %s", async (how) => {
+    const { service } = await storedBoard();
+    const command = {
+      projectId: board.projectId,
+      id: "experiment_2",
+      state: boardOf(outputs(PLACEHOLDER, "Real")),
+      actor,
+    };
+
+    await (how === "created"
+      ? service.createEvaluationsV3(command)
+      : service.saveWorkbenchState(command));
+
+    const { state } = await service.getWorkbenchState({
+      projectId: board.projectId,
+      id: "experiment_2",
+    });
+    expect(agentOf(state)).toEqual([null, "Real"]);
+  });
+});
