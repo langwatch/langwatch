@@ -407,8 +407,12 @@ func TestParseAnthropicPassthroughUsage_MessageStartCarriesPromptAndCacheTokens(
 	if !ok {
 		t.Fatalf("expected message_start usage to parse")
 	}
-	if u.PromptTokens != 462 {
-		t.Fatalf("PromptTokens: want 462, got %d", u.PromptTokens)
+	// Anthropic's input_tokens leaves the cached tokens out: 462 + 34434 + 23759.
+	if u.PromptTokens != 58655 {
+		t.Fatalf("PromptTokens: want 58655, got %d", u.PromptTokens)
+	}
+	if u.BillableInputTokens() != 462 {
+		t.Fatalf("BillableInputTokens: want 462, got %d", u.BillableInputTokens())
 	}
 	// Cache tokens kept distinct — a silent swap would inflate billed
 	// input by ~12× since cache_creation costs ~1.25× input and
@@ -497,10 +501,10 @@ func TestParseAnthropicPassthroughUsage_MessageDeltaUpdatesCompletionTokens(t *t
 	if u.CompletionTokens != 42 {
 		t.Fatalf("CompletionTokens: want 42, got %d", u.CompletionTokens)
 	}
-	// message_delta carries no input-side counters; the iterator's
-	// merge logic keeps the last-seen message_start values for those.
+	// This message_delta carries no input-side counters; the iterator's
+	// merge logic keeps the message_start values for those.
 	if u.PromptTokens != 0 {
-		t.Fatalf("PromptTokens: want 0 (only message_start carries it), got %d", u.PromptTokens)
+		t.Fatalf("PromptTokens: want 0, got %d", u.PromptTokens)
 	}
 }
 
