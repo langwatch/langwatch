@@ -20,6 +20,7 @@ import type {
   StaticPipelineDefinition,
 } from "./pipeline/staticBuilder.types.ts";
 import type { PipelineWithCommandHandlers, RegisteredPipeline } from "./pipeline/types.ts";
+import type { OutboxDatabasePressureOptions } from "./process-manager/outbox/databasePressureGate.ts";
 import type {
   DispatchableMessage,
   IntentHandler,
@@ -100,6 +101,8 @@ export interface EventSourcingOptions {
    * Process manager mode: "run" (default, requires ProcessStore) or "producer-only".
    */
   processManagerMode?: "run" | "producer-only";
+  /** The gate over this process's outboxes; absent or `off` leaves them unbounded (ADR-279). */
+  outboxDatabasePressure?: OutboxDatabasePressureOptions;
   /**
    * Which half of a pipeline the process installing modules on this runtime
    * runs. Absent lets the role decide (api produces, worker consumes), which
@@ -182,6 +185,7 @@ export class EventSourcing {
   private readonly _warnWhenProjectionsRunInline: boolean;
   private readonly _processStore?: ProcessStore;
   private readonly _processManagerMode: "run" | "producer-only";
+  private readonly _outboxDatabasePressure?: OutboxDatabasePressureOptions;
   private readonly _participation?: EventingParticipation;
   private readonly _maintenance?: () => readonly StaticPipelineDefinition<never>[];
   private readonly _readHints?: EventSourcingOptions["readHints"];
@@ -213,6 +217,7 @@ export class EventSourcing {
     this._warnWhenProjectionsRunInline = options.warnWhenProjectionsRunInline ?? false;
     this._processStore = options.processStore;
     this._processManagerMode = options.processManagerMode ?? "run";
+    this._outboxDatabasePressure = options.outboxDatabasePressure;
     this._participation = options.participation;
     this._maintenance = options.maintenance;
     this._readHints = options.readHints;
@@ -272,6 +277,9 @@ export class EventSourcing {
         store: processStore,
         consumersEnabled: this._consumersEnabled,
         held: this._consumersHeld,
+        ...(this._outboxDatabasePressure === undefined
+          ? {}
+          : { databasePressure: this._outboxDatabasePressure }),
       });
     }
     return this._processRuntimeInstance;
