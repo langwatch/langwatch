@@ -36,8 +36,9 @@ the key's Bedrock provider answers. A key serves one of them at a time.
    them.
 4. Set `SIGN_UP_SCREENING_MODEL=enforce` again only after an hour in which the
    counter below rises under `allow`, `unsure` or `refuse` for both subjects,
-   `sign_ups` and `companies`, with no `model_failed` and no
-   `model_timed_out`. When no company is created in that hour, create a test
+   `sign_ups` and `companies`, with no result that is
+   a missing answer (`model_failed`, `model_timed_out`, `model_capped`,
+   `model_unavailable` or `prompt_unavailable`). When no company is created in that hour, create a test
    one. New pods serving is not enough, and neither is a passing
    "Sign-up screening keys" row: it reads the key's model list, which looks the
    same before and after the provider changes.
