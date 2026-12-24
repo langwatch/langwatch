@@ -76,6 +76,16 @@ describe("counting rebuilds from an aggregate's history", () => {
     expect(meter.valueOf("es_projection_rebuild_total")).toBe(1);
   });
 
+  /** @scenario "A rebuild that never reaches the history is not counted" */
+  it("counts nothing when the stored state cannot be read", async () => {
+    const fold = seenFold(upToSecond);
+    vi.mocked(fold.store.get).mockRejectedValue(new Error("store down"));
+
+    await expect(executor.rebuild(fold, first, context)).rejects.toThrow("store down");
+
+    expect(meter.valueOf("es_projection_rebuild_total")).toBe(0);
+  });
+
   it("counts nothing for an event folded on top of its state", async () => {
     await executor.execute(seenFold(upToSecond), at(3_000), context);
 

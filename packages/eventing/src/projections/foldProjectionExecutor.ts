@@ -1071,16 +1071,16 @@ export class FoldProjectionExecutor {
     missed: E,
     context: ProjectionStoreContext,
   ): Promise<State> {
-    incrementEsProjectionRebuildTotal({
-      projectionKind: "fold",
-      projectionName: projection.name,
-      reason: "missed_handoff",
-    });
     const key = context.key ?? context.aggregateId;
     const { state: loaded, appliedEventIds } = await this.loadWithApplied({
       projection,
       key,
       context: withReadHints({ context, event: missed, projection }),
+    });
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "fold",
+      projectionName: projection.name,
+      reason: "missed_handoff",
     });
     const frontier =
       typeof loaded === "object" && loaded !== null

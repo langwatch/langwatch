@@ -392,7 +392,7 @@ export const observeEsSubscriberDuration = ({
 /**
  * `unrecorded` is the residual loss: the outbox write itself failed, so
  * nothing will re-drive the lane. `redriven` counts a re-staged row, whose
- * refusal is no longer known.
+ * refusal is no longer known. Every outcome counts outbox rows.
  */
 export const incrementEsHandoffTotal = ({
   pipelineName,
@@ -400,14 +400,16 @@ export const incrementEsHandoffTotal = ({
   laneName,
   reason,
   outcome,
+  rows = 1,
 }: {
   pipelineName: string;
   laneKind: HandoffLaneKind | "command";
   laneName: string;
+  rows?: number;
 } & (
   | { outcome: "recorded" | "unrecorded"; reason: HandoffRefusal }
   | { outcome: "redriven"; reason: "none" }
-)) => handoffTotal.labels(pipelineName, laneKind, laneName, reason, outcome).inc();
+)) => handoffTotal.labels(pipelineName, laneKind, laneName, reason, outcome).inc(rows);
 
 /** Counted as the history read starts, so a rebuild its job retries is counted again. */
 export const incrementEsProjectionRebuildTotal = ({

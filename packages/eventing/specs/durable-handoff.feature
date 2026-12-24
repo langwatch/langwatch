@@ -184,6 +184,12 @@ Feature: Durable hand-off from an append to its lanes
       | it threw any other error        | error        |
 
   @unit
+  Scenario: A refused batch of commands is counted once per command
+    Given a batch of two commands the queue refuses
+    When the hand-off outbox records the batch and drains
+    Then "es_handoff_total" counts two recorded and two redriven
+
+  @unit
   Scenario: A re-driven hand-off is counted by its lane
     Given a recorded hand-off
     When the hand-off outbox drains
@@ -202,6 +208,12 @@ Feature: Durable hand-off from an append to its lanes
       | a store that holds no state    | store_miss     |
       | an event older than its state  | out_of_order   |
       | an erasure                     | erasure        |
+
+  @unit
+  Scenario: A rebuild that never reaches the history is not counted
+    Given a projection store whose read fails
+    When a missed hand-off asks for a rebuild
+    Then "es_projection_rebuild_total" counts nothing
 
   @unit
   Scenario: A crash replay of a command without a declared key collapses onto the first append

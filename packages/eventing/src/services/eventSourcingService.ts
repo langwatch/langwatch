@@ -739,6 +739,7 @@ export class EventSourcingService<
           laneName: command,
           reason,
           outcome: "unrecorded",
+          rows: sends.length,
         });
         this.logger.error(
           {
@@ -757,6 +758,7 @@ export class EventSourcingService<
         laneName: command,
         reason,
         outcome: "recorded",
+        rows: sends.length,
       });
       this.logger.warn(
         { pipelineName: this.pipelineName, command, sends: sends.length },
