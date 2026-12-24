@@ -436,6 +436,29 @@ describe("gateway's key facts in nurturing", () => {
       expect(thresholdProperties(facts.sent)).toHaveLength(1);
     });
 
+    /** @scenario "A sent warning whose claim was not saved is not sent again a week later" */
+    it("sends a TOTAL budget's warning once when saving its claim failed after the send", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const confirm = claims.confirm.bind(claims);
+      let savingFails = true;
+      // The send went; saving the crossing's own claim then failed, so it lapses in an hour.
+      vi.spyOn(claims, "confirm").mockImplementation((key, ttlSeconds) =>
+        savingFails && !key.includes(":track:")
+          ? Promise.reject(new Error("claim store unavailable"))
+          : confirm(key, ttlSeconds),
+      );
+      facts = await gatewayFactsOver({ claims });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+      const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+      await expect(crossedOnDay(1, total)).rejects.toThrow("claim store unavailable");
+      savingFails = false;
+
+      await crossedOnDay(9, total);
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(1);
+    });
+
     /** @scenario "A warning not sent for want of Customer.io is not held for good" */
     it("holds no crossing for good on a deploy with PostHog and no Customer.io", async () => {
       const claims = MemoryNurturingClaimRepository.create();

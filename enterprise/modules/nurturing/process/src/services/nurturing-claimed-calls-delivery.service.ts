@@ -16,7 +16,7 @@ type ClaimedCallsDeliveryDependencies = Readonly<{
   claims: NurturingClaimRepository;
   /** Rejects when Customer.io did not take the call, so the delivery fails and is retried. */
   customerIo: Pick<NurturingService, "batchOrThrow">;
-  /** How long a sent call is remembered, the delivered window. */
+  /** How long a sent call is remembered when the signal names no window of its own. */
   windowSeconds: number;
 }>;
 
@@ -40,16 +40,23 @@ export class NurturingClaimedCallsDeliveryService {
 
   private constructor(private readonly dependencies: ClaimedCallsDeliveryDependencies) {}
 
+  /** `windowSeconds` is the signal's delivered window, so a call is held as long as the signal. */
   async deliver({
     signal,
     deliveredClaim,
-  }: Readonly<{ signal: ClaimedSignal; deliveredClaim: string }>): Promise<boolean> {
+    windowSeconds = this.dependencies.windowSeconds,
+  }: Readonly<{
+    signal: ClaimedSignal;
+    deliveredClaim: string;
+    windowSeconds?: number | null;
+  }>): Promise<boolean> {
     let allSent = true;
     for (const call of fireClaimedSignal(signal)) {
       const sent = await this.sendOnce({
         call,
         deliveredClaim,
         confirms: isConfirmedAfterSend(signal),
+        windowSeconds,
       });
       allSent &&= sent;
     }
@@ -61,12 +68,14 @@ export class NurturingClaimedCallsDeliveryService {
     call,
     deliveredClaim,
     confirms,
+    windowSeconds,
   }: Readonly<{
     call: CioBatchCall;
     deliveredClaim: string;
     confirms: boolean;
+    windowSeconds: number | null;
   }>): Promise<boolean> {
-    const { claims, customerIo, windowSeconds } = this.dependencies;
+    const { claims, customerIo } = this.dependencies;
     const callClaim = `${deliveredClaim}:${call.type}:${recipientDigestOf(call.userId)}`;
     let claimed = false;
     try {

@@ -124,6 +124,13 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     And when gateway records it more than an hour later Customer.io receives key_budget_threshold
 
   @unit
+  Scenario: A sent warning whose claim was not saved is not sent again a week later
+    Given a total budget's crossing that Customer.io received
+    And saving the crossing's claim failed afterwards
+    When gateway records the crossing again 8 days later
+    Then Customer.io receives no second key_budget_threshold
+
+  @unit
   Scenario: A warning not sent for want of Customer.io is not held for good
     Given a deploy with PostHog and no Customer.io key
     When gateway records a total budget's crossing

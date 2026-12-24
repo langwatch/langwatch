@@ -171,7 +171,7 @@ export class NurturingDeliveryService {
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
-    const sent = await this.toCustomerIo(signal, deliveredClaim);
+    const sent = await this.toCustomerIo({ signal, deliveredClaim, windowSeconds: ttlSeconds });
     // Unconfirmed when nothing went, so the claim lapses in an hour and a later debit retries.
     if (confirms && sent) await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
     this.toPostHogSafely(signal);
@@ -330,7 +330,15 @@ export class NurturingDeliveryService {
   }
 
   /** True when the signal's calls went: a claimed call only once Customer.io took it. */
-  private async toCustomerIo(signal: NurturingSignal, deliveredClaim: string): Promise<boolean> {
+  private async toCustomerIo({
+    signal,
+    deliveredClaim,
+    windowSeconds,
+  }: Readonly<{
+    signal: NurturingSignal;
+    deliveredClaim: string;
+    windowSeconds: number | null;
+  }>): Promise<boolean> {
     if (!this.deps.customerIo) return false;
     const route = customerIoRouteOf(signal);
     if (route.kind === "direct") {
@@ -339,7 +347,9 @@ export class NurturingDeliveryService {
     }
     // Each call is claimed on its own; a refused one fails the delivery, so its job retries.
     if (isClaimedSignal(signal)) {
-      return (await this.parts.claimedCalls?.deliver({ signal, deliveredClaim })) ?? false;
+      return (
+        (await this.parts.claimedCalls?.deliver({ signal, deliveredClaim, windowSeconds })) ?? false
+      );
     }
     await this.toUnclaimedCustomerIo(signal, deliveredClaim);
     return true;
