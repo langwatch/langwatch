@@ -399,6 +399,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
           onDuplicate={stage.duplicateMine}
           onRetry={dataFrom.retry}
           isAreaLoading={isAreaLoading}
+          isPickerAvailable={organizationArea}
           onChangeData={stage.mayPick ? () => dataFrom.setOpen(true) : undefined}
         />
         {boardWidgets.status === "error" && (
@@ -653,6 +654,7 @@ function DataFromStatus({
   onDuplicate,
   onRetry,
   isAreaLoading,
+  isPickerAvailable,
   onChangeData,
 }: {
   reading: DataFromReading | undefined;
@@ -661,6 +663,8 @@ function DataFromStatus({
   onRetry: () => void;
   /** True until it is known whether the picker, which comes with the organization area, is here. */
   isAreaLoading: boolean;
+  /** Whether that area is on, for this reader or another. */
+  isPickerAvailable: boolean;
   /** Opens the Data from picker; undefined for a reader who has none. */
   onChangeData: (() => void) | undefined;
 }) {
@@ -673,7 +677,13 @@ function DataFromStatus({
       return <BoardDataUnreadable isDuplicating={isDuplicating} onDuplicate={onDuplicate} />;
     case "aggregate":
       if (isAreaLoading) return <Spinner size="sm" />;
-      return <BoardDataAggregate name={reading.name} onChangeData={onChangeData} />;
+      return (
+        <BoardDataAggregate
+          name={reading.name}
+          isPickerAvailable={isPickerAvailable}
+          onChangeData={onChangeData}
+        />
+      );
     case "no-coding-agents":
       return (
         <Text textStyle="bodySm" color="fg.muted">

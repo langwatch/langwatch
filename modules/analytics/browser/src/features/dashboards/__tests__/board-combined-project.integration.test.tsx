@@ -37,16 +37,20 @@ const ON_COMBINED = {
   dataFromAggregateName: "All shops",
 } as const;
 const NOTICE = "Pick one project";
+const NO_PICKER_NOTICE = "This dashboard can't show a combined project";
 
 /** Opens my board, which I may edit, at an address carrying `query`. */
 function openBoard({
   reads,
   widgets = [WIDGET],
   query = {},
+  organizationArea = Promise.resolve(true),
 }: {
   reads: { dataFrom: DashboardDataFrom; dataFromAggregateName?: string };
   widgets?: readonly unknown[];
   query?: Readonly<Record<string, string | undefined>>;
+  /** Whether the organization area, which brings the picker, is on, once that is known. */
+  organizationArea?: Promise<boolean>;
 }) {
   const board = {
     ...HOME_BOARD,
@@ -67,7 +71,7 @@ function openBoard({
       case "dashboardWidgets.list":
         return Promise.resolve(widgets);
       case "featureFlag.isEnabledForEachOrganization":
-        return Promise.resolve({ enabledByOrganizationId: { "org-1": true } });
+        return organizationArea.then((isOn) => ({ enabledByOrganizationId: { "org-1": isOn } }));
       case "analytics.lwql.readableProjects":
         return Promise.resolve({ projects: [OPS] });
       case "boards.dataFromSources":
@@ -125,5 +129,35 @@ describe("widgets on a board already on a combined project", () => {
     openBoard({ reads, widgets: [], query: { addBlock: "open" } });
 
     expect(await screen.findByRole("dialog", { name: "Add a widget" })).toBeInTheDocument();
+  });
+
+  /** @scenario "A board on a combined project waits to know if Data from can be changed" */
+  it("shows no notice until it is known whether the picker is there", async () => {
+    let answerArea: (isOn: boolean) => void = () => void 0;
+    const organizationArea = new Promise<boolean>((resolve) => {
+      answerArea = resolve;
+    });
+    const { loaded } = openBoard({ reads: ON_COMBINED, organizationArea });
+
+    await loaded();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByText(NO_PICKER_NOTICE)).toBeNull();
+
+    answerArea(true);
+    expect(await screen.findByText(NOTICE)).toBeVisible();
+    expect(screen.queryByText(NO_PICKER_NOTICE)).toBeNull();
+  });
+
+  /** @scenario "A board on a combined project says when Data from can't be changed" */
+  it("tells an editor the change isn't available with the organization area off", async () => {
+    openBoard({ reads: ON_COMBINED, organizationArea: Promise.resolve(false) });
+
+    expect(await screen.findByText(NO_PICKER_NOTICE)).toBeVisible();
+    expect(
+      screen.getByText(
+        "This dashboard is set to All shops, which combines several projects. Changing Data from isn't available for your organization right now.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Change data" })).toBeNull();
   });
 });

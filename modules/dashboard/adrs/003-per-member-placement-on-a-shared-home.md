@@ -219,8 +219,12 @@ member runs nothing and is offered a copy.
 
 A duplicate keeps its source's Data from, read when it is made. Another member's coding agents
 become the copier's own; the copy's widgets then name no projects, so each reads all of it. Who sees
-a copy is ADR-002 decision 13. A source never picked stays unpicked, and a source the server refuses
-the copier fails the duplicate before any board is made. Whatever a board says, the query layer
+a copy is ADR-002 decision 13. A source never picked stays unpicked where the copy is stored in the
+project the source is shown in. Stored in another, the copy's Data from is that shown project, or
+the copier's own coding agents where it is their personal project. Where a widget names another
+project, which that Data from would refuse, the copy stays unpicked and its widgets naming none name
+the shown project. Gateway and Governance boards stay unpicked. A source the server refuses the
+copier fails the duplicate before any board is made. Whatever a board says, the query layer
 decides who reads a member's personal project (ADR-272).
 
 ### "All your data" as built (build, 9 Dec 2026)

@@ -346,6 +346,7 @@ Feature: Organization-wide Dashboards area
   Scenario: A copy from the library keeps the board's product and scope
     When I duplicate an Organization board homed in Gateway, owned by my store project
     Then the copy is homed in Gateway, at Organization, stored in my store project, and it opens at "/dashboards/<copy id>"
+    And its product and scope are the board's own now, also when it moved after the library listed it
     # Evidence: the quoted boards.createAtScope input and the address after the copy
 
   @integration

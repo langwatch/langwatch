@@ -6,7 +6,7 @@
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import type { DashboardScope } from "@langwatch/dashboard-contract";
+import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
@@ -37,6 +37,7 @@ function renderRow({
   isPinned = false,
   listed = "PRIVATE",
   stored = "PRIVATE",
+  homeProduct = HOME_BOARD.homeProduct,
   permissions,
 }: {
   element: ReactElement;
@@ -45,6 +46,7 @@ function renderRow({
   listed?: DashboardScope;
   /** Its scope as the server holds it now. */
   stored?: DashboardScope;
+  homeProduct?: DashboardHomeProduct;
   /** The member's grants; without analytics:update the server refuses `createAtScope`. */
   permissions?: readonly string[];
 }) {
@@ -52,7 +54,7 @@ function renderRow({
     flags: { release_dashboards: true },
     ...(permissions ? { permissions } : {}),
   });
-  const row = { ...NOTES, scope: listed };
+  const row = { ...NOTES, scope: listed, homeProduct };
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall) => {
     calls.push(call);
@@ -62,7 +64,7 @@ function renderRow({
       case "boards.listStarred":
         return Promise.resolve(isPinned ? [{ kind: "board", dashboard: row }] : []);
       case "boards.getById":
-        return Promise.resolve({ ...NOTES, scope: stored, dataFrom: null });
+        return Promise.resolve({ ...row, scope: stored, dataFrom: null });
       case "dashboardWidgets.list":
         return Promise.resolve([]);
       case "boards.createAtScope":
@@ -94,14 +96,15 @@ const writes = (calls: UiProcedureCall[]) =>
     .filter((path) => /^(boards|dashboardWidgets)\.(batch|create|delete|set|up)/.test(path));
 
 const SIDEBAR = <SavedDashboardsSection openPath="" />;
+const ROWS = [
+  { row: "sidebar row", element: SIDEBAR, isPinned: false },
+  { row: "pinned row", element: <StarredDashboardsSection />, isPinned: true },
+];
 
 describe("duplicating a board from a project's sidebars", () => {
   describe("given a member who may create and edit dashboards", () => {
     /** @scenario "A copy of an Only me board is Only me" */
-    it.each([
-      { row: "sidebar row", element: SIDEBAR, isPinned: false },
-      { row: "pinned row", element: <StarredDashboardsSection />, isPinned: true },
-    ])("makes an Only me copy from its $row, still listed as Project", async (shown) => {
+    it.each(ROWS)("makes an Only me copy from its $row, still listed as Project", async (shown) => {
       const { element, isPinned } = shown;
       const { host, calls, user } = renderRow({ element, isPinned, listed: "PROJECT" });
 
@@ -130,6 +133,31 @@ describe("duplicating a board from a project's sidebars", () => {
         ]);
       },
     );
+
+    /** @scenario "A copy from a project's sidebar keeps the board's product" */
+    it.each(ROWS)("keeps a Gateway board's product and scope from its $row", async (shown) => {
+      const { element, isPinned } = shown;
+      const { host, calls, user } = renderRow({
+        element,
+        isPinned,
+        listed: "ORGANIZATION",
+        stored: "ORGANIZATION",
+        homeProduct: "gateway",
+      });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for My notes" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+      await waitFor(() => expect(host.navigations).toHaveLength(1));
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        {
+          projectId: "proj-1",
+          name: "My notes copy",
+          scope: "ORGANIZATION",
+          homeProduct: "gateway",
+        },
+      ]);
+    });
   });
 
   describe("given a member who may create dashboards but not edit them", () => {

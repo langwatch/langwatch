@@ -517,6 +517,22 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: a screenshot as that member
 
   @integration
+  Scenario: A board on a combined project waits to know if Data from can be changed
+    Given a board I may edit whose stored Data from is "All shops"
+    When I open it before it is known whether the organization's Dashboards area is on
+    Then it shows neither "Pick one project" nor "This dashboard can't show a combined project"
+    When the area is known to be on
+    Then it says "Pick one project"
+
+  @integration
+  Scenario: A board on a combined project says when Data from can't be changed
+    Given a board I may edit whose stored Data from is "All shops"
+    And the organization's Dashboards area, which brings the Data from picker, is off
+    When I open it
+    Then it says "This dashboard can't show a combined project" and "This dashboard is set to All shops, which combines several projects. Changing Data from isn't available for your organization right now."
+    And it offers no "Change data"
+
+  @integration
   Scenario: Only a member who may edit the board can change Data from
     Given a board I may only view
     Then its header shows "Data from <source>" as text, with no picker
@@ -604,18 +620,36 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And a board on another member's coding agents gives a copy on my own coding agents
     And that copy is Only me, whatever the board's scope
     And that copy's widgets name no projects, while any other copy's widgets keep the ones they name
-    And a board whose Data from was never picked gives a copy that has none either
+    And a board never picked gives a copy that has none either, when stored in the project it was shown in
     When the server refuses me that Data from
     Then an error says "You can't read that data" and "You can't read the data chosen for this dashboard. Nothing was changed or copied."
     And the copy is refused before anything is written
     # Evidence: the quoted boards.createAtScope and dashboardWidgets.create inputs of each copy
+
+  # A board never picked reads the project it is shown in, so its copy would read another one.
+  @integration
+  Scenario: A copy stored in another project reads what its board showed
+    Given a board of "Shop" whose Data from was never picked, and "Ops" is my store project
+    When I duplicate it from the library
+    Then the copy's Data from is "Shop", whatever the board's scope
+    And a board shown in my own personal project gives a copy on my own coding agents
+    And where a widget names another project the copy has no Data from, and its widgets that name none name "Shop"
+    And a Gateway or Governance board's copy has no Data from, since it reads all my projects anywhere
+    # Evidence: the quoted boards.createAtScope and dashboardWidgets.create inputs
+
+  @integration
+  Scenario: A copy from a project's sidebar keeps the board's product
+    Given an Organization board homed in Gateway
+    When I duplicate it from its sidebar row or its pinned row
+    Then the copy is homed in Gateway, at Organization
+    # Evidence: the quoted boards.createAtScope input
 
   @integration
   Scenario: A copy of an Only me board is Only me
     Given an Only me board of mine in "Shop"
     When I duplicate it from its sidebar row or its pinned row
     Then the copy is Only me, also when the board became Only me after the sidebar listed it
-    And a copy made there of a Project or Organization board is Project
+    And a copy made there of an LLM Ops Project or Organization board is Project
     When the server refuses me an Only me board
     Then an error says so, and no copy is made at any other scope
 

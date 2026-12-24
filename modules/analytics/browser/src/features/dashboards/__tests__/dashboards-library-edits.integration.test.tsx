@@ -176,7 +176,12 @@ describe("the Dashboards library's board edits", () => {
         ]),
       );
       expect(inputsTo(calls, "boards.createAtScope")).toEqual([
-        { projectId: IN_VIEW.id, name: "Shop board copy", scope: "PRIVATE" },
+        {
+          projectId: IN_VIEW.id,
+          name: "Shop board copy",
+          scope: "PRIVATE",
+          dataFrom: { kind: "project", projectId: SHOP.id },
+        },
       ]);
       expect(inputsTo(calls, "dashboardWidgets.list")).toEqual([
         { projectId: SHOP.id, dashboardId: "board-shop" },
@@ -193,7 +198,7 @@ describe("the Dashboards library's board edits", () => {
 
         await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
         expect(inputsTo(calls, "boards.createAtScope")).toEqual([
-          { projectId: IN_VIEW.id, name: "Shop board copy", scope: "PRIVATE" },
+          expect.objectContaining({ projectId: IN_VIEW.id, scope: "PRIVATE" }),
         ]);
       },
     );
@@ -222,7 +227,7 @@ describe("the Dashboards library's board edits", () => {
 
       await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
       expect(inputsTo(calls, "boards.createAtScope")).toEqual([
-        { projectId: IN_VIEW.id, name: "My notes copy", scope: "PRIVATE" },
+        expect.objectContaining({ name: "My notes copy", scope: "PRIVATE" }),
       ]);
       expect(inputsTo(calls, "boards.setScope")).toEqual([]);
     });

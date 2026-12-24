@@ -312,7 +312,7 @@ export type CopiedDataFrom = Readonly<{
 
 /**
  * What a copy of a board reads: its source's Data from, with another member's coding agents
- * becoming the copier's own. A board never picked leaves its copy unpicked.
+ * becoming the copier's own. A board never picked has none here; see `shownSource` (board-copy.ts).
  */
 export function copiedDataFrom({
   dataFrom,
