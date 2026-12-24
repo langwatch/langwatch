@@ -12917,7 +12917,7 @@ A simpler setup is being rolled out gradually. When your project has it, the **N
 | Field                               | What it sets                                                                                                                                                |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Evaluator                           | The evaluator that decides pass or fail.                                                                                                                    |
-| Label                               | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
+| Version                             | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
 | When it runs                        | Before the model call, after it, or on each streamed chunk.                                                                                                 |
 | Variables                           | What each variable of the evaluator reads: the input or the output of the call. Only the input exists before the model call, only the output in a chunk.   |
 | If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk always goes through.                                                         |
