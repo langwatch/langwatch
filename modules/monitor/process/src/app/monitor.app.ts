@@ -35,6 +35,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -433,6 +434,10 @@ export class MonitorModule implements MonitorApi {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     return this.#move.migrateTenant(input);
+  }
+
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return this.#usage.countByOwnModel(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

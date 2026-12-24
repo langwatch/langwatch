@@ -28,12 +28,14 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
@@ -88,6 +90,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
       monitors: made.filter((at) => since === undefined || at >= since).length,
       ...(made.length === 0 ? {} : { firstMonitorAt: Math.min(...made) }),
     };
+  }
+
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return countMonitorsByOwnModel({ rows: this.#rows, models });
   }
 
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
