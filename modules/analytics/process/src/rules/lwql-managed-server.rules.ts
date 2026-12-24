@@ -36,14 +36,29 @@ export function privateTenantSettingOf({
 export const LWQL_MANAGED_HIDDEN_SYSTEM_TABLES = [
   "asynchronous_insert_log",
   "asynchronous_inserts",
+  "crash_log",
+  "distributed_ddl_queue",
+  "error_log",
   "errors",
+  "opentelemetry_span_log",
   "processes",
   "query_cache",
   "query_log",
   "query_thread_log",
   "query_views_log",
+  "session_log",
   "text_log",
 ] as const;
+
+/** A log whose columns an upgrade changed keeps its old rows as `<name>_<n>`. */
+export const LWQL_RENAMED_SYSTEM_TABLES_SQL =
+  "SELECT name FROM system.tables WHERE database = 'system' AND match(name, '_[0-9]+$') ORDER BY name";
+
+/** Every system table to hide: the listed ones and each renamed copy of one, by name. */
+export function hiddenSystemTablesOf({ renamed }: { renamed: readonly string[] }): string[] {
+  const hidden: ReadonlySet<string> = new Set(LWQL_MANAGED_HIDDEN_SYSTEM_TABLES);
+  return [...hidden, ...renamed.filter((name) => hidden.has(name.replace(/_\d+$/, "")))];
+}
 
 /** Whether some server accepts the setting: the declared prefix, or the managed one's name. */
 export function isAcceptedTenantSetting(name: string): boolean {

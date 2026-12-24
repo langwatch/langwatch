@@ -359,6 +359,33 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     });
   });
 
+  describe("given shared drops an insert equal to a recent one", () => {
+    /** @scenario "A copy that runs again writes the rows it has just deleted" */
+    it("holds ACME's rows after the same full copy back runs again", async () => {
+      // The window a Replicated table always has, and what our image pins in its profile.
+      await shared.command({
+        query:
+          "ALTER TABLE trace_analytics_rollup MODIFY SETTING non_replicated_deduplication_window = 100",
+      });
+      const url = serverUrlOf(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? "");
+      url.pathname = `/${sharedDatabase}`;
+      const pinned = createClient({
+        url: url.toString(),
+        clickhouse_settings: {
+          compatibility: "25.10",
+          deduplicate_insert: "backward_compatible_choice",
+        },
+      });
+
+      await copyBack({ replaceExisting: true, target: pinned }).copy();
+      await copyBack({ replaceExisting: true, target: pinned }).copy();
+      await pinned.close();
+
+      expect(await acmeSpans()).toBe(7);
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
   describe("given ACME kept writing to its own server after the full copy back", () => {
     /** @scenario "A delta copy back before the flip takes new rows and replaces the rollups on shared" */
     it("takes the new rows and replaces ACME's rollup rows on shared, as often as it runs", async () => {

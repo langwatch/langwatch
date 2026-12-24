@@ -72,11 +72,13 @@ export class LangWatchQLReaderModelService {
             limits,
           });
     // Named by the reader too: a policy of the same name would replace another reader's.
+    // Restrictive, so a policy the server gives every user cannot show the rows again.
     const hidden = hiddenSystemTables.map((table) => ({
       name: `${names.restrictedUser}_hidden_${table}`,
       database: "system",
       table,
       predicate: "0",
+      restrictive: true,
     }));
     const answers = Object.entries(serverSettings).map(
       ([name, value]) =>

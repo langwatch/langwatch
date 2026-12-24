@@ -15,6 +15,11 @@ export function threadCapOf(rows: readonly unknown[]): number | undefined {
   return Number.isInteger(cap) && cap > 0 ? cap : undefined;
 }
 
+/** Whether the server refused a statement for naming a setting outside what the plan allows. */
+export function isThreadCapRefusal(error: unknown): boolean {
+  return error instanceof Error && "code" in error && String(error.code) === "452";
+}
+
 /** The settings with `max_threads` lowered to the cap; one that is lower already is kept. */
 export function withinThreadCap({
   settings,

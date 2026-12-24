@@ -26,6 +26,7 @@ import {
   queryLimitOf,
   RetryPolicy,
   routingDriver,
+  SERVER_QUERY_LIMIT_QUERY,
   setIdIndexMissLogger,
   setWindowedReadMetrics,
   SHARED_CLICKHOUSE_TARGET,
@@ -332,15 +333,30 @@ function warnOfPrivateRoutesOnTheSharedServer({
 /** How long a failed read of a managed server's limit waits before it is tried again. */
 const QUERY_LIMIT_RETRY_MS = 30_000;
 
+/** The lowest limit a managed server sets on its users or on itself. */
+async function readStatementLimit(
+  client: Pick<ClickHouseClient, "query">,
+): Promise<number | undefined> {
+  const rowsOf = async (query: string) =>
+    (await client.query({ query, format: "JSONEachRow" })).json();
+  const [users, server] = await Promise.all([
+    rowsOf(QUERY_LIMIT_QUERY),
+    rowsOf(SERVER_QUERY_LIMIT_QUERY).catch(() => []),
+  ]);
+  return queryLimitOf([...users, ...server]);
+}
+
 /**
  * Reads how many statements a managed server runs at once and raises the organisation's bound to
  * this process's share. Until it answers the bound stays small, so no statement waits for it.
  * Returns what ends the retries.
  */
 function raiseToManagedLimit({
+  instance,
   readLimit,
   raise,
 }: {
+  instance: string;
   readLimit: () => Promise<number | undefined>;
   raise: (limit: number | undefined) => void;
 }): () => void {
@@ -350,8 +366,12 @@ function raiseToManagedLimit({
     try {
       const limit = await readLimit();
       if (!isClosed) raise(limit);
-    } catch {
+    } catch (error) {
       if (isClosed) return;
+      createLogger("langwatch:clickhouse:statement-limit").warn(
+        { instance, error, retryInMs: QUERY_LIMIT_RETRY_MS },
+        "A managed ClickHouse did not answer its statement limit: one read and one insert at a time until it does",
+      );
       timer = setTimeout(() => void attempt(), QUERY_LIMIT_RETRY_MS);
       timer.unref();
     }
@@ -505,12 +525,8 @@ export function buildClickHouse(options: {
     });
     limitReads.push(
       raiseToManagedLimit({
-        readLimit: async () => {
-          const answer = await connection
-            .resolveOrganization(target)
-            .query({ query: QUERY_LIMIT_QUERY, format: "JSONEachRow" });
-          return queryLimitOf(await answer.json());
-        },
+        instance: target,
+        readLimit: () => readStatementLimit(connection.resolveOrganization(target)),
         raise: (limit) =>
           raiseToShare({
             instance: target,

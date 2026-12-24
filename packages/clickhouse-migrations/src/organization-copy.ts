@@ -41,6 +41,7 @@ import {
   type OrganizationCopyReport,
   type TableCopyReport,
 } from "./organization-copy.report.ts";
+import { type RepeatSettings, repeatSettingsOf } from "./organization-copy.servers.ts";
 import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
 import { literal, quoted } from "./organization-copy.sql.ts";
 
@@ -51,15 +52,8 @@ const COPY_SETTINGS = {
   max_execution_time: 0,
 } as const;
 
-/**
- * A pushed insert reaches the target as blocks, not as an INSERT SELECT. It is written before it
- * answers, and a block whose rows a replace deleted is taken again instead of dropped as a repeat.
- */
-const PUSH_SETTINGS = {
-  async_insert: 0,
-  distributed_foreground_insert: 1,
-  insert_deduplicate: 0,
-} as const;
+/** A pushed insert reaches the target as blocks and is written before it answers. */
+const PUSH_SETTINGS = { async_insert: 0, distributed_foreground_insert: 1 } as const;
 
 /** On a Replicated target: a read of a helper table fails rather than miss a quorum insert. */
 const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
@@ -166,6 +160,12 @@ export class ClickHouseOrganizationCopy {
   /** Whether the target database is Replicated, read by each plan before a helper table is made. */
   private targetReplicated = false;
 
+  /** How each server is told to take a repeated insert, read by each plan before any write. */
+  private repeats: Record<"source" | "target", RepeatSettings> = {
+    source: { insert_deduplicate: 0 },
+    target: { insert_deduplicate: 0 },
+  };
+
   /** What the last plan read from the query log about tables an earlier catch-up stopped on. */
   private recovered: ApplyingStates = { added: [], notAdded: [], unknown: [] };
 
@@ -176,6 +176,7 @@ export class ClickHouseOrganizationCopy {
 
   private async planWith({ migrated }: { migrated: boolean }): Promise<OrganizationCopyReport> {
     this.targetReplicated = await this.databaseIsReplicated();
+    this.repeats = await repeatSettingsOf(this.options);
     const targetTables = await columnsByTableOf({
       client: this.options.target,
       database: this.options.targetDatabase,
@@ -643,6 +644,7 @@ export class ClickHouseOrganizationCopy {
     const replicated = this.targetReplicated;
     return {
       ...COPY_SETTINGS,
+      ...this.repeats[runsOn ?? "target"],
       ...(runsOn === "source" ? PUSH_SETTINGS : {}),
       ...(sync ? { mutations_sync: "2" } : {}),
       ...(replicated && quorum ? quorumSettingsOf({ targetReplicas }) : {}),

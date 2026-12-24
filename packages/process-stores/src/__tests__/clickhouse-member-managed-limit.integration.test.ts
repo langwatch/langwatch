@@ -23,6 +23,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
   let refused: number;
   let limitReads: number;
   let answersLimit: boolean;
+  let serverLimit: string;
   const members: ReturnType<typeof buildClickHouse>[] = [];
 
   beforeEach(async () => {
@@ -31,6 +32,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
     refused = 0;
     limitReads = 0;
     answersLimit = true;
+    serverLimit = "0";
     server = createServer((request, response) => {
       let body = "";
       request.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -40,6 +42,11 @@ describe("given an organisation's own server that runs 20 statements at once", (
           limitReads += 1;
           response.statusCode = answersLimit ? 200 : 500;
           response.end(answersLimit ? '{"max":"20"}\n{"max":"0"}\n' : "Code: 497. (ACCESS_DENIED)");
+          return;
+        }
+        if (body.includes("system.server_settings")) {
+          response.statusCode = serverLimit === "refused" ? 500 : 200;
+          response.end(serverLimit === "refused" ? "Code: 497." : `{"max":"${serverLimit}"}\n`);
           return;
         }
         if (inFlight >= 20) {
@@ -122,6 +129,21 @@ describe("given an organisation's own server that runs 20 statements at once", (
 
       expect(peak).toBe(3);
     });
+
+    /** @scenario "A process sends a managed server no more statements than its share of the limit" */
+    it.each([
+      ["12", 6],
+      ["refused", 10],
+    ])("counts a server-wide limit of %s", async (limit, expected) => {
+      serverLimit = limit;
+      const burst = open({ isManaged: true });
+      await burst(1);
+      await vi.waitFor(() => expect(limitReads).toBe(1));
+
+      await burst(60);
+
+      expect(peak).toBe(expected);
+    });
   });
 
   describe("when it is managed and does not say how many it runs", () => {
@@ -132,6 +154,25 @@ describe("given an organisation's own server that runs 20 statements at once", (
       expect(await open({ isManaged: true })(12)).toHaveLength(12);
 
       expect(peak).toBe(1);
+    });
+
+    /** @scenario "A managed server whose limit cannot be read is sent few statements at once" */
+    it("raises the bound once a later read is answered", async () => {
+      answersLimit = false;
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      const retryOf = () => timers.mock.calls.find(([, delay]) => delay === 30_000)?.[0];
+      const burst = open({ isManaged: true });
+      await burst(1);
+      await vi.waitFor(() => expect(retryOf()).toBeDefined());
+      const retry = retryOf();
+      timers.mockRestore();
+
+      answersLimit = true;
+      retry?.();
+      await vi.waitFor(() => expect(limitReads).toBe(2));
+      await burst(60);
+
+      expect(peak).toBe(10);
     });
   });
 

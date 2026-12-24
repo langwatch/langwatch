@@ -138,9 +138,8 @@ export function GroupsCard({ queueNames }: { queueNames: string[] }) {
     unpauseTenantMutation,
   } = actions;
 
-  // Tenant-scoped controls. Activated when the search box is a single
-  // tenant prefix (no slash) — typically `project_…`. Reuses the same
-  // search input the operator was already typing for filter scope.
+  // Tenant-scoped controls, shown when the search box holds one id: a project's or an
+  // organization's. Reuses the search input the operator was already typing in.
   const tenantScope = tenantScopeOf(search);
 
   const pausedTenantsQuery = api.ops.listPausedTenants.useQuery(

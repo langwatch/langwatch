@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   clickHouseRunOptions,
+  clickhouseTargets,
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
   noClickHouseLine,
@@ -179,6 +180,33 @@ describe("clickHouseRunOptions()", () => {
     });
 
     expect(options).toMatchObject({ clusterName: "default", managed: true });
+  });
+
+  /** @scenario "Each server is migrated with its own cluster and database engine" */
+  it("keeps the shared server's cluster and cold storage off the managed target alone", () => {
+    const { targets } = clickhouseTargets({
+      environment: {
+        CLICKHOUSE_URL: "http://shared:8123/langwatch",
+        CLICKHOUSE_CLUSTER: "shared_cluster",
+        CLICKHOUSE_COLD_STORAGE_ENABLED: "true",
+        CLICKHOUSE_URL__acme__org_1: "https://managed:8443/langwatch",
+        CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+        CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      },
+    });
+
+    expect(
+      targets.map(({ name, settings: own }) => [
+        name.replace(/^private:/, ""),
+        own?.clusterName,
+        own?.managed,
+        own?.coldStorageEnabled,
+      ]),
+    ).toEqual([
+      ["shared", "shared_cluster", undefined, true],
+      ["org_1", "default", true, false],
+      ["org_2", "shared_cluster", undefined, true],
+    ]);
   });
 
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */

@@ -62,6 +62,13 @@ Feature: Moving an organization's ClickHouse data to its own server
   # ---------------------------------------------------------------------------
 
   @unit
+  Scenario: The Ops console can pause every tenant the copy names
+    Given the copy names an organization id, and a project id that does not start with "project_"
+    When the operator searches the queue's groups for one of them
+    Then the console offers to pause that tenant
+    And a search that is a group id or several words offers nothing
+
+  @unit
   Scenario: A staged route is parsed apart from the live routes
     Given CLICKHOUSE_STAGED_URL__acme__org_1 names a server
     When the routing variables are parsed
@@ -267,6 +274,13 @@ Feature: Moving an organization's ClickHouse data to its own server
     Then the statement that reads the organization's rows runs on shared and writes to the target
     And every other statement runs on the target and names no remote server
 
+  # Without `push` a managed server would be asked to read shared, which it cannot reach.
+  @unit
+  Scenario: The task lets shared write to a managed server
+    Given the server of "org_1" is declared managed
+    When the copy task runs for "org_1"
+    Then the copy is made with shared as the writer, on the managed server's own cluster and replicas
+
   # insert_quorum = 'auto' never returns on a managed server of one replica.
   @unit
   Scenario: The quorum of a managed target is counted from its replicas
@@ -356,6 +370,20 @@ Feature: Moving an organization's ClickHouse data to its own server
     And the deleted row does not come back and the other organization's row is never copied
     And the recorded label of "org_1" stays set
     And every base and catch-up mark of "org_1" on shared is dropped, so no catch-up starts from them
+
+  # ClickHouse drops an insert equal to a recent one, also when its rows were deleted in between.
+  @integration
+  Scenario: A copy that runs again writes the rows it has just deleted
+    Given shared drops an insert equal to a recent one, as a replicated table does
+    When the same copy back runs twice with --replace-existing
+    Then shared holds the organization's rows after each run
+
+  @unit
+  Scenario: Shared too old to repeat a push is refused
+    Given a managed server that reads deduplicate_insert and a shared server without that setting
+    When the copy to the managed server is planned
+    Then it is refused before any write, naming the version shared needs
+    And where a server knows the setting its statements carry it, and elsewhere insert_deduplicate alone
 
   @integration
   Scenario: A delta copy back before the flip takes new rows and replaces the rollups on shared

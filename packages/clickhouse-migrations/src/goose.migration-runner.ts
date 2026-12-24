@@ -575,11 +575,26 @@ interface DatabaseInfo {
   engine: string;
 }
 
+/** Why a cluster's database is refused for its engine; undefined where the engine is right. */
+export function databaseEngineRefusalOf({
+  config: { database, clusterName, managed },
+  engine,
+}: {
+  config: Pick<ClickHouseConfig, "database" | "clusterName" | "managed">;
+  engine: string;
+}): string | undefined {
+  if (!clusterName || engine.startsWith("Replicated")) return undefined;
+  if (managed) {
+    return `The managed ClickHouse gave database "${database}" the engine "${engine}", and LangWatch needs a Replicated one there. Create the database as Replicated through the service, or drop it: DROP DATABASE ${database}`;
+  }
+  return `Database "${database}" exists with engine "${engine}", but CLICKHOUSE_CLUSTER is set which requires Replicated engine. Manual intervention required: DROP DATABASE ${database}`;
+}
+
 async function verifyDatabaseEngine(
   client: ClickHouseClient,
-  database: string,
-  clusterName: string | undefined,
+  config: Pick<ClickHouseConfig, "database" | "clusterName" | "managed">,
 ): Promise<void> {
+  const { database, clusterName } = config;
   const result = await client.query({
     query: `SELECT engine FROM system.databases WHERE name = {database:String}`,
     query_params: { database },
@@ -593,12 +608,8 @@ async function verifyDatabaseEngine(
 
   const actualEngine = firstRow.engine;
 
-  if (clusterName && !actualEngine.startsWith("Replicated")) {
-    throw new MigrationError(
-      `Database "${database}" exists with engine "${actualEngine}", but CLICKHOUSE_CLUSTER is set which requires Replicated engine. Manual intervention required: DROP DATABASE ${database}`,
-      "verify",
-    );
-  }
+  const refusal = databaseEngineRefusalOf({ config, engine: actualEngine });
+  if (refusal !== undefined) throw new MigrationError(refusal, "verify");
 
   // Warn if DB is replicated but env var not set (works but may be misconfigured)
   if (!clusterName && actualEngine.startsWith("Replicated")) {
@@ -865,7 +876,7 @@ async function bootstrapDatabase({
   // Use a single client for all bootstrap operations to ensure we hit the same node
   // (NLB can route each connection to a different node, causing issues with Replicated DBs)
   await withClient(config.serverUrl, async (client) => {
-    await verifyDatabaseEngine(client, config.database, config.clusterName);
+    await verifyDatabaseEngine(client, config);
 
     // Create database with appropriate engine
     // For replicated setup, use ON CLUSTER to ensure all nodes register the database
@@ -897,7 +908,7 @@ async function bootstrapDatabase({
     }
 
     // The service chooses the engine itself: a plain one would keep each table on one node.
-    if (config.managed) await verifyDatabaseEngine(client, config.database, config.clusterName);
+    if (config.managed) await verifyDatabaseEngine(client, config);
 
     // Pre-creates goose_db_version to avoid a race when workers start
     // simultaneously; schema must match goose's own table. For Replicated

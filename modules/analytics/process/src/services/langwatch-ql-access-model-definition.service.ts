@@ -63,6 +63,8 @@ interface LwqlRowPolicyTarget {
   readonly database: string;
   readonly table: string;
   readonly predicate: string;
+  /** Joined with AND to the server's other policies, where a plain one is joined with OR. */
+  readonly restrictive?: boolean;
 }
 
 export interface LwqlAccessModelDefinition {
@@ -237,7 +239,7 @@ export class LangWatchQLAccessModelDefinitionService {
       ...definition.rowPolicies.map(
         (policy) =>
           `CREATE ROW POLICY OR REPLACE ${policy.name} ON ${policy.database}.${policy.table}\n` +
-          `  USING ${policy.predicate}\n` +
+          `  USING ${policy.predicate}${policy.restrictive ? " AS RESTRICTIVE" : ""}\n` +
           `  TO ${user}`,
       ),
       privileges === ""

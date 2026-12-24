@@ -3,7 +3,12 @@
  * self-run server takes, so the operator declares it per organization; nothing detects it.
  * Spec: specs/private-dataplane/clickhouse-managed-server.feature
  */
-import { privateRouteNameOf } from "./tenancy.ts";
+import {
+  PRIVATE_ROUTE_ENV_PREFIX,
+  privateRouteNameOf,
+  RETIRED_ROUTE_ENV_PREFIX,
+  STAGED_ROUTE_ENV_PREFIX,
+} from "./tenancy.ts";
 
 /**
  * `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>=managed`: covers the organization's staged,
@@ -75,6 +80,34 @@ export function parseServerKinds(env: Readonly<Record<string, string | undefined
     }
   }
   return { kinds, refused };
+}
+
+const ROUTE_ENV_PREFIXES = [
+  PRIVATE_ROUTE_ENV_PREFIX,
+  STAGED_ROUTE_ENV_PREFIX,
+  RETIRED_ROUTE_ENV_PREFIX,
+] as const;
+
+/**
+ * Each kind variable naming an organization that no live, staged or retired route variable names.
+ * It compares names alone, so a route that cannot be used never stops it.
+ */
+export function serverKindsWithoutRoute(
+  env: Readonly<Record<string, string | undefined>>,
+): string[] {
+  const organizationsOf = (prefix: string) =>
+    Object.keys(env)
+      .filter((variable) => variable.startsWith(prefix) && env[variable] !== undefined)
+      .map((variable) => ({
+        variable,
+        organizationId: privateRouteNameOf({ prefix, variable }).organizationId,
+      }));
+  const routed = new Set(
+    ROUTE_ENV_PREFIXES.flatMap(organizationsOf).map(({ organizationId }) => organizationId),
+  );
+  return organizationsOf(SERVER_KIND_ENV_PREFIX)
+    .filter(({ organizationId }) => !routed.has(organizationId))
+    .map(({ variable }) => variable);
 }
 
 /** The organization's server kind; throws {@link ServerKindUnreadableError} where refused. */

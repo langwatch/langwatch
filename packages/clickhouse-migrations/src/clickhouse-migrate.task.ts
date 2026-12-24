@@ -7,6 +7,7 @@ import {
   parseStagedRoutingTable,
   type RoutingTable,
   serverKindOf,
+  serverKindsWithoutRoute,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
@@ -272,6 +273,13 @@ export function resolveClickHouseMigrationTaskConfig(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationTaskConfig {
   const privateEndpoints = endpointsOf({ table: parseRoutingTable(source), source });
+  // Most likely a typo, and the server it was meant for is then taken as self-run.
+  for (const envVar of serverKindsWithoutRoute(source)) {
+    logger.warn(
+      { envVar },
+      "A ClickHouse server kind names an organization with no live, staged or retired route",
+    );
+  }
   return {
     buildTime: source.BUILD_TIME !== undefined,
     ...(source.CLICKHOUSE_URL === undefined ? {} : { sharedUrl: source.CLICKHOUSE_URL }),

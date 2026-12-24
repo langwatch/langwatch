@@ -10,10 +10,18 @@ export const QUERY_LIMIT_QUERY =
   "SELECT value AS max FROM system.settings " +
   "WHERE name IN ('max_concurrent_queries_for_all_users', 'max_concurrent_queries_for_user')";
 
+/**
+ * Reads the limits on the whole server, which refuse a statement the same way. Asked apart: a
+ * service may refuse this table, and the limits above still count then.
+ */
+export const SERVER_QUERY_LIMIT_QUERY =
+  "SELECT value AS max FROM system.server_settings WHERE name IN " +
+  "('max_concurrent_queries', 'max_concurrent_select_queries', 'max_concurrent_insert_queries')";
+
 /** Sent at once to a managed server whose limit is not known yet: one read, one insert. */
 export const MANAGED_SERVER_STARTING_STATEMENTS = 2;
 
-/** The lowest limit in {@link QUERY_LIMIT_QUERY}'s answer; undefined where the server sets none. */
+/** The lowest limit in the answers to the queries above; undefined where the server sets none. */
 export function queryLimitOf(rows: readonly unknown[]): number | undefined {
   const limits = rows
     .map((row) =>

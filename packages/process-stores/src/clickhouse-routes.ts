@@ -22,8 +22,8 @@ import type {
 const logger = createLogger("langwatch:stores:clickhouse-routes");
 
 /**
- * Each organization's own server, and the variables present but unusable, from the family. A
- * server kind that cannot be read marks no route here: the upgrade and LangWatchQL refuse it.
+ * Each organization's own server, and the variables present but unusable, from the family. A route
+ * whose server kind cannot be read is unusable too: its statements would be sent on a guess.
  */
 export function clickhouseRouteFamilyOf(
   family: ReadonlyMap<string, string>,
@@ -43,21 +43,36 @@ export function clickhouseRouteFamilyOf(
     logger.warn({ envVar, organizationId }, "ClickHouse private route name is ambiguous");
   }
 
-  const { kinds } = parseServerKinds(Object.fromEntries(serverKinds));
+  const { kinds, refused } = parseServerKinds(Object.fromEntries(serverKinds));
   const labelOf = (variable: string) =>
     privateRouteNameOf({ prefix: PRIVATE_ROUTE_ENV_PREFIX, variable }).label;
-  const routes = [...table.routes].map(([organizationId, url]) => {
+  const unreadable = [...refused].filter(([organizationId]) => table.routes.has(organizationId));
+  for (const [organizationId, variables] of unreadable) {
+    logger.error(
+      { organizationId, variables },
+      'ClickHouse server kind must be one variable set to exactly "managed" or "self-run": the organisation\'s route is refused',
+    );
+  }
+  const served = [...table.routes].filter(([organizationId]) => !refused.has(organizationId));
+  const routes = served.map(([organizationId, url]) => {
     const variable = table.variables?.get(organizationId);
     const managed = kinds.get(organizationId) === "managed" ? { isManaged: true } : {};
     return variable === undefined
       ? { organizationId, url, ...managed }
       : { organizationId, url, variable, label: labelOf(variable), ...managed };
   });
-  const malformed = [...(table.malformed ?? [])].map(([organizationId, variable]) => ({
-    organizationId,
-    variable,
-    label: labelOf(variable),
-  }));
+  const malformed = [
+    ...[...(table.malformed ?? [])].map(([organizationId, variable]) => ({
+      organizationId,
+      variable,
+      label: labelOf(variable),
+    })),
+    ...unreadable.map(([organizationId, variables]) => ({
+      organizationId,
+      variable: variables.join(" and "),
+      label: labelOf(table.variables?.get(organizationId) ?? ""),
+    })),
+  ];
   return { routes, malformed, retired: retiredRoutesOf(retiredFamily) };
 }
 

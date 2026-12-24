@@ -34,6 +34,20 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it is refused by name of the variables and without their values
     And other organizations' kinds are still read
 
+  @unit
+  Scenario: The stores refuse a route whose server kind cannot be read
+    Given a live route for "org_1" whose server kind has another value
+    When the stores read their routes
+    Then the route of "org_1" is refused by the name of the kind variable, never served as self-run
+    And the error is logged with that name and without its value
+    And other organizations' routes are served
+
+  @unit
+  Scenario: A kind for an organization with no route is reported
+    Given a kind variable names an organization that no live, staged or retired route names
+    When the migrate task resolves its endpoints
+    Then it warns with the name of that variable
+
   # ---------------------------------------------------------------------------
   # Migrations
   # ---------------------------------------------------------------------------
@@ -44,6 +58,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When the migrate task or the upgrade runner migrates every live server
     Then the shared server keeps that cluster, that Keeper path and cold storage
     And the managed server is migrated on its own cluster, with no database engine named and no cold storage
+    And a managed server whose database is not Replicated is refused without a word about CLICKHOUSE_CLUSTER
 
   @unit
   Scenario: Migrations stop when a server's kind cannot be read
@@ -61,6 +76,20 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When statements that name 4 threads are routed to it
     Then they are sent with 2, and the server's cap was read once
     And a statement that names 1 thread is sent with 1
+
+  @unit
+  Scenario: A smaller plan is learned from the first refusal
+    Given the server of "org_1" allowed 4 threads when its cap was read
+    When its plan is made smaller and it refuses a statement for its threads (Code 452)
+    Then the next statement reads the cap again and is sent with the new one
+
+  # On one replica insert_quorum = 'auto' waits until it times out (Code 319).
+  @unit
+  Scenario: An insert waits for no quorum on a server of one replica
+    Given an insert that asks for insert_quorum = 'auto'
+    When it is routed to an organization's own server
+    Then it is sent without a quorum where the tables have one replica
+    And with it where they have more, or the server does not say, and on the shared server
 
   @unit
   Scenario: A cancelled statement does not wait for the thread cap
@@ -93,12 +122,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then the process sends 70% of the limit divided by CLICKHOUSE_CLIENT_REPLICAS, and queues the rest
     And it sends at least two, one read and one insert, and never more than the deployment configured
     And the limit was read once
+    And the lowest of the limits on the user, on all users and on the whole server counts
 
   @integration
   Scenario: A managed server whose limit cannot be read is sent few statements at once
     Given the managed server of "org_1" does not answer its limit
     When statements are sent
-    Then each is answered, one read and one insert at a time, and the limit is read again later
+    Then each is answered, one read and one insert at a time
+    And a warning names the organization
+    And the limit is read again later, and the bound goes up once it is answered
 
   @integration
   Scenario: A self-run private server keeps the configured bound
@@ -200,6 +232,8 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
   Scenario: The reader on a managed server is given no row of other users' statements
     When LangWatchQL is provisioned on a managed server and on a self-run server
     Then the managed server's reader has a policy that shows it no row of each system table holding statements
+    And of each older copy of one that an upgrade renamed, as query_log_0
+    And no policy the server gives every user can show those rows again
     And those policies are written before the reader is granted any table
     And the self-run server's reader gets none
 

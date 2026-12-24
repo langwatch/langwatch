@@ -74,7 +74,10 @@ import {
   resolveLwqlSource,
   withChainedSecrets,
 } from "../rules/lwql-default-credentials.rules.ts";
-import { LWQL_MANAGED_HIDDEN_SYSTEM_TABLES } from "../rules/lwql-managed-server.rules.ts";
+import {
+  hiddenSystemTablesOf,
+  LWQL_RENAMED_SYSTEM_TABLES_SQL,
+} from "../rules/lwql-managed-server.rules.ts";
 import {
   type LwqlKeyMapMode,
   parsePrivateKeyMapModes,
@@ -1301,9 +1304,10 @@ async function readerTermsOn({
   if (plan.serverKind !== "managed") return {};
   const limits = DEFAULT_LWQL_RESOURCE_LIMITS;
   const cap = (await repository.readThreadCap()) ?? limits.maxThreads;
+  const renamed = await repository.queryRows(LWQL_RENAMED_SYSTEM_TABLES_SQL);
   return {
     limits: { ...limits, maxThreads: Math.min(limits.maxThreads, cap) },
-    hiddenSystemTables: LWQL_MANAGED_HIDDEN_SYSTEM_TABLES,
+    hiddenSystemTables: hiddenSystemTablesOf({ renamed: renamed.map(({ name }) => String(name)) }),
     serverSettings: MANAGED_SERVER_QUERY_SETTINGS,
   };
 }

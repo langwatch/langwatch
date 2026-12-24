@@ -7,7 +7,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
-import { LWQL_MANAGED_HIDDEN_SYSTEM_TABLES } from "../../rules/lwql-managed-server.rules.ts";
+import {
+  LWQL_MANAGED_HIDDEN_SYSTEM_TABLES,
+  LWQL_RENAMED_SYSTEM_TABLES_SQL,
+} from "../../rules/lwql-managed-server.rules.ts";
 import type { LwqlKeyMapMode } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
@@ -73,6 +76,9 @@ function pushedServer({
         if (sql.includes("system.clusters")) return [{ host_count: String(hosts) }];
         if (sql.includes("system.replicas")) return [{ max_total_replicas: String(hosts) }];
         if (sql.includes("system.databases")) return [{ engine: databaseEngine }];
+        if (sql === LWQL_RENAMED_SYSTEM_TABLES_SQL) {
+          return [{ name: "query_log_0" }, { name: "query_log_12" }, { name: "metric_log_0" }];
+        }
         if (sql.includes("system.tables")) {
           return keyMapEngine === undefined ? [] : [{ engine: keyMapEngine }];
         }
@@ -271,14 +277,16 @@ describe("given a pushed organisation's server that is managed, and the same one
 
     const reader = PLAN.names.restrictedUser;
     const grants = managed.findIndex((statement) => statement.startsWith("GRANT "));
-    for (const table of LWQL_MANAGED_HIDDEN_SYSTEM_TABLES) {
+    const hidden = [...LWQL_MANAGED_HIDDEN_SYSTEM_TABLES, "query_log_0", "query_log_12"];
+    for (const table of hidden) {
       const at = managed.indexOf(
         `CREATE ROW POLICY OR REPLACE ${reader}_hidden_${table} ON system.${table}\n` +
-          `  USING 0\n  TO ${reader}`,
+          `  USING 0 AS RESTRICTIVE\n  TO ${reader}`,
       );
       expect(at, table).toBeGreaterThanOrEqual(0);
       expect(at, table).toBeLessThan(grants);
     }
+    expect(managed.join("\n")).not.toContain("metric_log_0");
     expect(selfRun.join("\n")).not.toContain(" ON system.");
   });
 });

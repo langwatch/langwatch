@@ -8,7 +8,12 @@ import {
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
 } from "../organization-copy.config.ts";
-import { assertDistinctCopyServers, findManagedCopyTarget } from "../organization-copy.servers.ts";
+import {
+  assertDistinctCopyServers,
+  findManagedCopyTarget,
+  RepeatedPushUnsafeError,
+  repeatSettingsOf,
+} from "../organization-copy.servers.ts";
 
 const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
 
@@ -303,6 +308,35 @@ describe("given a managed server's own cluster", () => {
         targetReplicas: 3,
       });
       await expect(findManagedCopyTarget({ client: reporting(0) })).rejects.toThrow(/no cluster/);
+    });
+  });
+});
+
+describe("given two servers that may not know deduplicate_insert", () => {
+  const server = (known: 0 | 1) =>
+    ({ query: async () => ({ json: async () => [{ known }] }) }) as never;
+  const older = { insert_deduplicate: 0 };
+  const newer = { insert_deduplicate: 0, deduplicate_insert: "disable" };
+
+  describe("when the copy asks how each takes a repeated insert", () => {
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("names the newer setting only where the server knows it", async () => {
+      await expect(
+        repeatSettingsOf({ source: server(1), target: server(1), push: true }),
+      ).resolves.toEqual({ source: newer, target: newer });
+      await expect(
+        repeatSettingsOf({ source: server(1), target: server(0), push: false }),
+      ).resolves.toEqual({ source: newer, target: older });
+    });
+
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("refuses a push the source cannot make repeatable, and no pull", async () => {
+      await expect(
+        repeatSettingsOf({ source: server(0), target: server(1), push: true }),
+      ).rejects.toBeInstanceOf(RepeatedPushUnsafeError);
+      await expect(
+        repeatSettingsOf({ source: server(0), target: server(1), push: false }),
+      ).resolves.toEqual({ source: older, target: newer });
     });
   });
 });

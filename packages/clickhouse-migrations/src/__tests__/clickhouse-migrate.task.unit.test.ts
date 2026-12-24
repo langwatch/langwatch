@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ClickHouseSchemaLock, ServerKindUnreadableError } from "@langwatch/clickhouse-client";
+import type * as Observability from "@langwatch/observability";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
@@ -13,7 +14,17 @@ const stubs = vi.hoisted(() => ({
     async (_options: { connectionUrl?: string; managed?: boolean }) => undefined,
   ),
   waitForClickHouse: vi.fn(async () => undefined),
+  warn: vi.fn((_fields: { envVar?: string }, _message: string) => undefined),
 }));
+
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const original = await importOriginal<typeof Observability>();
+  return {
+    ...original,
+    createLogger: (name: string) =>
+      Object.assign(Object.create(original.createLogger(name)), { warn: stubs.warn }),
+  };
+});
 
 vi.mock("../goose.migration-runner.ts", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -30,7 +41,7 @@ import {
   resolveClickHouseMigrationTaskConfig,
   resolveStagedClickHouseEndpoints,
 } from "../clickhouse-migrate.task.ts";
-import { databaseEngineClauseOf } from "../goose.migration-runner.ts";
+import { databaseEngineClauseOf, databaseEngineRefusalOf } from "../goose.migration-runner.ts";
 
 /** A lock of the test's own, so a migration elsewhere on the machine never holds it up. */
 function privateLock(): ClickHouseSchemaLock {
@@ -269,6 +280,35 @@ describe("clickhouse-migrate task", () => {
       expect(
         databaseEngineClauseOf({ config: { ...config, clusterName: "default", managed: true } }),
       ).toBe("");
+    });
+
+    /** @scenario "Each server is migrated with its own cluster and database engine" */
+    it("blames the service, not CLICKHOUSE_CLUSTER, for a managed database that is not Replicated", () => {
+      const config = { database: "langwatch", clusterName: "default" };
+      const refusalOf = (managed: boolean, engine: string) =>
+        databaseEngineRefusalOf({ config: { ...config, managed }, engine });
+
+      expect(refusalOf(true, "Atomic")).toMatch(/managed ClickHouse gave database "langwatch"/);
+      expect(refusalOf(true, "Atomic")).not.toContain("CLICKHOUSE_CLUSTER");
+      expect(refusalOf(false, "Atomic")).toContain("CLICKHOUSE_CLUSTER is set");
+      expect(refusalOf(true, "Replicated")).toBeUndefined();
+    });
+
+    /** @scenario "A kind for an organization with no route is reported" */
+    it("warns of a kind whose organization no live, staged or retired route names", () => {
+      stubs.warn.mockClear();
+      resolveClickHouseMigrationTaskConfig({
+        ...source,
+        CLICKHOUSE_STAGED_URL__c__org_3: "https://u:p@staged:8443/langwatch",
+        CLICKHOUSE_RETIRED_URL__d__org_4: "https://u:p@retired:8443/langwatch",
+        CLICKHOUSE_SERVER_KIND__c__org_3: "managed",
+        CLICKHOUSE_SERVER_KIND__d__org_4: "managed",
+        CLICKHOUSE_SERVER_KIND__acme__org_typo: "managed",
+      });
+
+      expect(stubs.warn.mock.calls.map(([fields]) => fields.envVar)).toEqual([
+        "CLICKHOUSE_SERVER_KIND__acme__org_typo",
+      ]);
     });
 
     /** @scenario "Migrations stop when a server's kind cannot be read" */

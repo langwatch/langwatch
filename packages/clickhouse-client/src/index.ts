@@ -212,6 +212,7 @@ export {
   SERVER_KIND_ENV_PREFIX,
   ServerKindUnreadableError,
   serverKindOf,
+  serverKindsWithoutRoute,
 } from "./serverKind.ts";
 export type { ClickHouseServerKind, ServerKinds } from "./serverKind.ts";
 export {
@@ -219,6 +220,7 @@ export {
   managedStatementShare,
   QUERY_LIMIT_QUERY,
   queryLimitOf,
+  SERVER_QUERY_LIMIT_QUERY,
 } from "./queryLimit.ts";
 export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
 

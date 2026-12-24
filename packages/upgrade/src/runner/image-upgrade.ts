@@ -108,10 +108,16 @@ export function sqlReader({
   };
 }
 
-function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">) {
+type MigrationTaskConfig = ReturnType<typeof resolveClickHouseMigrationTaskConfig>;
+
+/** Every ClickHouse server the upgrade migrates, each with the settings it is migrated by. */
+export function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">): {
+  config: MigrationTaskConfig;
+  targets: { name: string; url: string; settings: MigrationTaskConfig["settings"] }[];
+} {
   const config = resolveClickHouseMigrationTaskConfig({ ...environment });
   if (config.buildTime) return { config, targets: [] };
-  const targets: { name: string; url: string; settings: typeof config.settings }[] = [];
+  const targets: ReturnType<typeof clickhouseTargets>["targets"] = [];
   if (config.sharedUrl) {
     targets.push({ name: "shared", url: config.sharedUrl, settings: config.settings });
   }
