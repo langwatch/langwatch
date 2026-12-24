@@ -34,6 +34,10 @@ export class LwqlManagedServerUnprovenError extends Error {
   }
 }
 
+function isAccessDenied(error: unknown): boolean {
+  return error instanceof Error && "type" in error && error.type === "ACCESS_DENIED";
+}
+
 const ATTEMPTS = 20;
 const ATTEMPT_INTERVAL_MS = 250;
 
@@ -81,14 +85,19 @@ export class LangWatchQLManagedServerGuardService {
   /** Whether a function created through SQL reaches every replica; false where it is refused. */
   async functionsReplicate(statements: ManagedServerStatements): Promise<boolean> {
     const name = `lwql_probe_${randomBytes(6).toString("hex")}`;
-    const seenOn = await this.#seenOn({
-      statements,
-      create: `CREATE FUNCTION ${name} AS (x) -> x`,
-      drop: `DROP FUNCTION IF EXISTS ${name}`,
-      table: "system.functions",
-      name,
-    });
-    return seenOn.missing === 0;
+    try {
+      const seenOn = await this.#seenOn({
+        statements,
+        create: `CREATE FUNCTION ${name} AS (x) -> x`,
+        drop: `DROP FUNCTION IF EXISTS ${name}`,
+        table: "system.functions",
+        name,
+      });
+      return seenOn.missing === 0;
+    } catch (error) {
+      if (isAccessDenied(error)) return false;
+      throw error;
+    }
   }
 
   /** Creates one object, reads it on each replica until all hold it, and always drops it. */

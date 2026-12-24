@@ -116,6 +116,17 @@ describe("given a managed server of three replicas", () => {
   });
 });
 
+describe("given a managed server that refuses CREATE FUNCTION", () => {
+  describe("when provisioning asks whether app functions are safe", () => {
+    /** @scenario "App functions replicate where a throwaway function reaches every replica" */
+    it("answers no instead of stopping the provisioning", async () => {
+      const server = managedServer({ hosts: 1, refusesCreate: true });
+
+      expect(await guard().functionsReplicate(server.statements)).toBe(false);
+    });
+  });
+});
+
 describe("given a managed server that refuses CREATE USER", () => {
   describe("when the guard runs", () => {
     /** @scenario "A managed server proves that users replicate by creating one" */

@@ -223,6 +223,12 @@ async function copyOut({
   const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword });
   const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }) });
   const isManaged = endpoints.targetKind === "managed";
+  const managedTarget = isManaged
+    ? await findManagedCopyTarget({ client: target }).catch(async (error: unknown) => {
+        await Promise.allSettled([source.close(), target.close()]);
+        throw error;
+      })
+    : undefined;
   return {
     source,
     target,
@@ -244,7 +250,7 @@ async function copyOut({
       window: { since: parsed.since, until: parsed.until },
       excluded: parsed.excluded,
       targetTakesWrites: !endpoints.targetStaged,
-      ...(isManaged ? { push: true, ...(await findManagedCopyTarget({ client: target })) } : {}),
+      ...(managedTarget ? { push: true, ...managedTarget } : {}),
     }),
     beforeWrite: undefined,
     notes: isManaged ? ["the target is managed: shared writes the rows to it"] : [],

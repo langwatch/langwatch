@@ -130,7 +130,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given a managed server refuses system.zookeeper
     When provisioning decides whether app functions are safe there
     Then a throwaway function is created, looked for on every replica and dropped
-    And app functions are left out when a replica does not show it
+    And app functions are left out when a replica does not show it, or when the server refuses it
 
   @integration
   Scenario: The proof leaves nothing behind on a real server
