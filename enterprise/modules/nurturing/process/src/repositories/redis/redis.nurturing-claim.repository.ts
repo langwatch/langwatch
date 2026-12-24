@@ -9,7 +9,7 @@ export type NurturingClaimRedis = Pick<RedisConnection, "set" | "del" | "exists"
 /** The keys the process-wide idempotency claim wrote, so a rolling deploy still dedupes. */
 const CLAIM_KEY_PREFIX = "member:idempotency:";
 
-/** One SET NX EX per key: the first caller in the window wins. */
+/** One SET NX per key, EX unless it never lapses: the first caller in the window wins. */
 export class RedisNurturingClaimRepository implements NurturingClaimRepository {
   readonly #redis: NurturingClaimRedis;
 
@@ -23,11 +23,19 @@ export class RedisNurturingClaimRepository implements NurturingClaimRepository {
     this.#redis = redis;
   }
 
-  async claim(key: string, ttlSeconds: number): Promise<boolean> {
-    return (
-      (await this.#redis.set(`${CLAIM_KEY_PREFIX}${key}`, "claimed", "EX", ttlSeconds, "NX")) ===
-      "OK"
-    );
+  async claim(key: string, ttlSeconds: number | null): Promise<boolean> {
+    const redisKey = `${CLAIM_KEY_PREFIX}${key}`;
+    const reply =
+      ttlSeconds === null
+        ? await this.#redis.set(redisKey, "claimed", "NX")
+        : await this.#redis.set(redisKey, "claimed", "EX", ttlSeconds, "NX");
+    return reply === "OK";
+  }
+
+  async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    const redisKey = `${CLAIM_KEY_PREFIX}${key}`;
+    if (ttlSeconds === null) await this.#redis.set(redisKey, "claimed", "XX");
+    else await this.#redis.set(redisKey, "claimed", "EX", ttlSeconds, "XX");
   }
 
   async exists(key: string): Promise<boolean> {

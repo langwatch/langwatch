@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
- * A board's Data from in the browser over the real tRPC hooks: the picker, a change the server
- * refuses, the warning before sharing a board on my coding agents, a colleague's copy, what a
- * board reading "All your data" reads for each reader, and a reader with no project at all.
+ * A board's Data from in the browser over the real tRPC hooks: the picker, sharing, copies, what
+ * each reader's board reads, and what its widgets run and show. The sandboxed frame is stood in
+ * for: jsdom cannot run it.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
@@ -10,9 +10,15 @@ import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/tes
 import type { DashboardScope } from "@langwatch/dashboard-contract";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { useEffect, useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx", () => ({
+  SandboxedChartFrame: (props: SandboxedChartFrameProps) => <FrameStandIn {...props} />,
+}));
 
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
+import type { SandboxedChartFrameProps } from "../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx";
 import { useBoardDataFrom, useShareDataWarning } from "../behavior/use-board-data-from.ts";
 import type { SavedBoard } from "../behavior/use-saved-dashboards.ts";
 import { dataFromGroups } from "../model/board-data-from.ts";
@@ -442,7 +448,10 @@ const viewedWidgetCounts = (tracked: RecordingUiAnalytics) =>
     .map(({ attributes }) => attributes?.widgetCount);
 
 describe("a colleague on a board that reads my coding agents", () => {
-  /** @scenario "A colleague who opens a board on my coding agents sees why it is empty" */
+  /**
+   * @scenario "A colleague who opens a board on my coding agents sees why it is empty"
+   * @scenario "A copy of a board keeps its Data from"
+   */
   it("says why, runs no widget, and makes an Only me copy on their own coding agents", async () => {
     const user = userEvent.setup();
     const calls: UiProcedureCall[] = [];
@@ -452,6 +461,7 @@ describe("a colleague on a board that reads my coding agents", () => {
       homeProduct: "me",
       dataFrom: { kind: "coding-agents", userId: ME },
     } as const;
+    const named = { name: "main", sql: "SELECT 1", projects: ["ops"] };
     const answer = (call: UiProcedureCall): Promise<unknown> => {
       calls.push(call);
       switch (call.path) {
@@ -460,13 +470,12 @@ describe("a colleague on a board that reads my coding agents", () => {
         case "boards.listStarred":
           return Promise.resolve([]);
         case "dashboardWidgets.list":
-          return Promise.resolve([WIDGET]);
+          return Promise.resolve([{ ...WIDGET, graph: { ...WIDGET.graph, queries: [named] } }]);
         case "boards.createAtScope":
           return Promise.resolve({ ...BOARD, id: "copy-1", name: "Agent health copy" });
         case "dashboardWidgets.create":
           return Promise.resolve({ id: "copy-widget-1" });
         case "boards.update":
-        case "boards.setDataFrom":
         case "dashboardWidgets.batchUpdateLayouts":
           return Promise.resolve({ success: true });
         default:
@@ -495,14 +504,15 @@ describe("a colleague on a board that reads my coding agents", () => {
 
     await waitFor(() => expect(host.navigations).toHaveLength(1));
     expect(inputs("boards.createAtScope")).toEqual([
-      expect.objectContaining({ scope: "PRIVATE", homeProduct: "me" }),
-    ]);
-    expect(inputs("boards.setDataFrom")).toEqual([
-      {
-        projectId: "proj-1",
-        dashboardId: "copy-1",
+      expect.objectContaining({
+        scope: "PRIVATE",
+        homeProduct: "me",
         dataFrom: { kind: "coding-agents", userId: COLLEAGUE },
-      },
+      }),
+    ]);
+    // It names no projects, so it reads the copy's whole Data from.
+    expect(inputs("dashboardWidgets.create")).toEqual([
+      expect.objectContaining({ queries: [{ name: "main", sql: "SELECT 1" }] }),
     ]);
     expect(host.failures).toEqual([]);
   });
@@ -667,5 +677,280 @@ describe.each(["gateway", "governance"] as const)("an Organization board reading
 
     expect(screen.getByRole("status", { name: "reading" })).toHaveTextContent("null");
     expect(backend.inputsTo("boards.dataFromSources")).toEqual([]);
+  });
+});
+
+/** A widget's frame: it runs its query once on load, and draws the rows until it is taken away. */
+function FrameStandIn({ executeQuery }: SandboxedChartFrameProps) {
+  const [runOnLoad] = useState(() => executeQuery);
+  const [rows, setRows] = useState<readonly Record<string, unknown>[]>([]);
+  useEffect(() => {
+    const { signal } = new AbortController();
+    // The card draws a refusal itself, so a refused run leaves the frame without rows.
+    runOnLoad({ queryName: "main", params: {}, signal })
+      .then((answer) => setRows(answer.rows))
+      .catch(() => void 0);
+  }, [runOnLoad]);
+  return rows.map(({ read }) => <p key={String(read)}>{String(read)}</p>);
+}
+
+/** My copy of a Coding agents board, reading my own coding agents. */
+const COPY: SavedBoard = {
+  ...BOARD,
+  homeProduct: "me",
+  dataFrom: { kind: "coding-agents", userId: ME },
+};
+/** A widget naming a project outside my coding agents. */
+const OPS_WIDGET = {
+  ...WIDGET,
+  id: "widget-ops",
+  name: "Ops errors",
+  graph: { ...WIDGET.graph, queries: [{ name: "main", sql: "SELECT 2", projects: ["ops"] }] },
+  gridColumn: 4,
+};
+const MY_AGENTS = `personal-${ME}`;
+const ALL_MINE = ["proj-1", "ops", "shop", "workshop", MY_AGENTS];
+const OUTSIDE = "Outside this board's Data from";
+const REFUSED = "You can't read a project this widget uses";
+
+/** The footer's limits note on the card that reads Ops alone. */
+const OPS_LIMITS = /Hourly steps for ops$/;
+
+/** Opens my board; each run answers a row and a limits note naming its projects, or is refused. */
+function openCopy({
+  board = COPY,
+  permissions = ANALYTICS_MEMBER_PERMISSIONS,
+  widgets = [WIDGET],
+  graphAnswers = Promise.resolve(),
+  refuses = () => false,
+}: {
+  board?: SavedBoard;
+  permissions?: readonly string[];
+  widgets?: readonly unknown[];
+  /** Settles when my own data may be read. */
+  graphAnswers?: Promise<void>;
+  refuses?: (projects: readonly string[]) => boolean;
+} = {}) {
+  let stored = board;
+  const backend = server();
+  const runs: { sql: string; projects?: string[] }[] = [];
+  const answer = async (call: UiProcedureCall): Promise<unknown> => {
+    switch (call.path) {
+      case "boards.getAll":
+        return [stored];
+      case "boards.listStarred":
+        return [];
+      case "dashboardWidgets.list":
+        return widgets;
+      case "featureFlag.isEnabledForEachOrganization":
+        return { enabledByOrganizationId: { "org-1": true } };
+      case "analytics.lwql.readableProjects":
+        return { projects: SOURCES.projects };
+      case "organization.getScopeGraph":
+        await graphAnswers;
+        return backend.answer(call);
+      case "boards.setDataFrom":
+        stored = {
+          ...stored,
+          dataFrom: (call.input as Pick<SavedBoard, "dataFrom">).dataFrom,
+          // The server lets no combined project be picked, so the board names none from here on.
+          dataFromAggregateName: void 0,
+        };
+        return stored;
+      case "analytics.lwql.query": {
+        const run = call.input as (typeof runs)[number];
+        runs.push(run);
+        const projects = run.projects ?? [];
+        if (refuses(projects)) throw new UiProcedureRefusal("project_not_found", 404);
+        return {
+          columns: [{ name: "read", type: "String" }],
+          rows: [{ read: projects.join(" ") }],
+          statistics: { elapsedMs: 1, rowsRead: 1, bytesRead: 1, rowsReturned: 1 },
+          diagnostics: [
+            { code: "GRANULARITY_COARSENED", message: `Hourly steps for ${projects.join(" ")}` },
+          ],
+          followsTimeWindow: false,
+          followsGranularity: false,
+        };
+      }
+      default:
+        return backend.answer(call);
+    }
+  };
+  const host = new StubAnalyticsHost({
+    flags: { release_dashboards: true },
+    permissions: [...permissions],
+    route: { params: { dashboardId: BOARD.id }, query: {} },
+  });
+  const tracked = new RecordingUiAnalytics();
+  renderDashboards({ element: withAnalytics(<DashboardBoardScreen />, tracked), host, answer });
+  /** The projects each run named since the last call, by statement. */
+  const takeRuns = () =>
+    runs
+      .splice(0)
+      .map(({ sql, projects }) => ({ sql, projects }))
+      .toSorted((a, b) => a.sql.localeCompare(b.sql));
+  return { takeRuns, tracked, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+}
+
+/** Picks a source in the header once every source is listed, and waits for the board to read it. */
+async function switchTo({
+  user,
+  source,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  source: string;
+}) {
+  await user.click(screen.getByRole("button", { name: /^Data from / }));
+  const list = await screen.findByRole("group", { name: "Data from" });
+  await within(list).findByText("4 projects");
+  await user.click(within(list).getByRole("button", { name: source }));
+  await screen.findByRole("button", { name: `Data from ${source}` });
+}
+
+describe("my copy of a board, reading my coding agents", () => {
+  /** @scenario "A copy of a board keeps its Data from" */
+  it("runs nothing until my own data is known, then names my personal project alone", async () => {
+    let release: () => void = () => void 0;
+    const graphAnswers = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { takeRuns, tracked } = openCopy({ graphAnswers });
+
+    // The board has loaded its widget, and waits only for what it may read.
+    await waitFor(() => expect(viewedWidgetCounts(tracked)).toContain(1));
+    expect(screen.queryByText(WIDGET.name)).toBeNull();
+    expect(takeRuns()).toEqual([]);
+    release();
+
+    expect(await screen.findByText(MY_AGENTS)).toBeVisible();
+    expect(takeRuns()).toEqual([{ sql: "SELECT 1", projects: [MY_AGENTS] }]);
+  });
+
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it("runs nothing for a widget naming a project outside it, and says so", async () => {
+    const { takeRuns } = openCopy({ widgets: [OPS_WIDGET] });
+
+    expect(await screen.findByText(OUTSIDE)).toBeVisible();
+    expect(takeRuns()).toEqual([]);
+  });
+
+  /** @scenario "Picking a source makes the board read it" */
+  it("reads and shows only the source picked, there and back", async () => {
+    const { takeRuns, user } = openCopy({ widgets: [WIDGET, OPS_WIDGET] });
+    const expectMyAgentsAlone = async () => {
+      expect(await screen.findByText(MY_AGENTS)).toBeVisible();
+      expect(screen.getByText(OUTSIDE)).toBeVisible();
+      expect(screen.queryByText("ops")).toBeNull();
+      expect(screen.queryByText(ALL_MINE.join(" "))).toBeNull();
+      expect(takeRuns()).toEqual([{ sql: "SELECT 1", projects: [MY_AGENTS] }]);
+    };
+    await expectMyAgentsAlone();
+
+    await switchTo({ user, source: "All your data" });
+    expect(await screen.findByText(ALL_MINE.join(" "))).toBeVisible();
+    expect(await screen.findByText("ops")).toBeVisible();
+    expect(await screen.findByText(OPS_LIMITS)).toBeVisible();
+    expect(screen.queryByText(MY_AGENTS)).toBeNull();
+    expect(screen.queryByText(OUTSIDE)).toBeNull();
+    expect(takeRuns()).toEqual([
+      { sql: "SELECT 1", projects: ALL_MINE },
+      { sql: "SELECT 2", projects: ["ops"] },
+    ]);
+
+    await switchTo({ user, source: "Your coding agents" });
+    await expectMyAgentsAlone();
+    expect(screen.queryByText(OPS_LIMITS)).toBeNull();
+    // Nor can the earlier source's rows be exported from the card that now reads nothing.
+    await user.click(screen.getByRole("button", { name: "Actions for Ops errors" }));
+    await screen.findByRole("menuitem", { name: "Edit code" });
+    expect(screen.queryByRole("menuitem", { name: /^Export CSV/ })).toBeNull();
+  });
+
+  /** @scenario "Picking a source makes the board read it" */
+  it("shows the refusal and no rows when the server refuses the first run", async () => {
+    const { takeRuns } = openCopy({ refuses: () => true });
+
+    expect(await screen.findByText(REFUSED)).toBeVisible();
+    expect(screen.queryByText(MY_AGENTS)).toBeNull();
+    expect(takeRuns()).toEqual([{ sql: "SELECT 1", projects: [MY_AGENTS] }]);
+  });
+
+  /** @scenario "Picking a source makes the board read it" */
+  it("shows the refusal and no earlier rows when the run after a switch is refused", async () => {
+    const { takeRuns, user } = openCopy({ refuses: (projects) => projects.includes("ops") });
+    expect(await screen.findByText(MY_AGENTS)).toBeVisible();
+    takeRuns();
+
+    await switchTo({ user, source: "All your data" });
+
+    expect(await screen.findByText(REFUSED)).toBeVisible();
+    expect(screen.queryByText(MY_AGENTS)).toBeNull();
+    expect(takeRuns()).toEqual([{ sql: "SELECT 1", projects: ALL_MINE }]);
+  });
+});
+
+describe("a board already on a combined project", () => {
+  const COMBINED: SavedBoard = {
+    ...BOARD,
+    dataFrom: { kind: "project", projectId: "combined" },
+    dataFromAggregateName: "All shops",
+  };
+  const EDITOR_NOTICE = "Pick one project";
+  const VIEWER_NOTICE = "This dashboard can't show a combined project";
+
+  /** @scenario "A board already on a combined project says so in place of its charts" */
+  it("says so, runs nothing, and reads again once I pick another source", async () => {
+    const { takeRuns, tracked, user } = openCopy({ board: COMBINED });
+
+    expect(await screen.findByText(EDITOR_NOTICE)).toBeVisible();
+    expect(
+      screen.getByText(
+        "This dashboard is set to All shops, which combines several projects. Choose one in Data from.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(VIEWER_NOTICE)).toBeNull();
+    // The board has loaded its one widget, and draws none of it.
+    await waitFor(() => expect(viewedWidgetCounts(tracked)).toContain(1));
+    expect(screen.queryByText(WIDGET.name)).toBeNull();
+    expect(takeRuns()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
+
+    await user.click(await screen.findByRole("button", { name: "Change data" }));
+    const list = await screen.findByRole("group", { name: "Data from" });
+    await user.click(await within(list).findByRole("button", { name: "Ops" }));
+
+    expect(await screen.findByText("ops")).toBeVisible();
+    expect(screen.queryByText(EDITOR_NOTICE)).toBeNull();
+    expect(await screen.findAllByRole("button", { name: "Add a widget" })).not.toEqual([]);
+    expect(takeRuns()).toEqual([{ sql: "SELECT 1", projects: ["ops"] }]);
+  });
+
+  /** @scenario "A member who may only view a board on a combined project is told who can fix it" */
+  it("tells a member who may only view it, with no control to change it", async () => {
+    const { takeRuns, tracked } = openCopy({ board: COMBINED, permissions: ["analytics:view"] });
+
+    expect(await screen.findByText(VIEWER_NOTICE)).toBeVisible();
+    expect(
+      screen.getByText(
+        "This dashboard is set to All shops, which combines several projects. Someone who can edit it can choose one.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(EDITOR_NOTICE)).toBeNull();
+    await waitFor(() => expect(viewedWidgetCounts(tracked)).toContain(1));
+    expect(screen.queryByRole("button", { name: "Change data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Data from / })).toBeNull();
+    expect(takeRuns()).toEqual([]);
+  });
+
+  /** @scenario "A board already on a combined project says so in place of its charts" */
+  it("shows an ordinary project's board its charts, and no notice", async () => {
+    const board = { ...BOARD, dataFrom: { kind: "project", projectId: "ops" } } as const;
+    const { takeRuns } = openCopy({ board });
+
+    expect(await screen.findByText("ops")).toBeVisible();
+    expect(screen.queryByText(EDITOR_NOTICE)).toBeNull();
+    expect(screen.queryByText(VIEWER_NOTICE)).toBeNull();
+    expect(takeRuns()).toEqual([{ sql: "SELECT 1", projects: ["ops"] }]);
   });
 });

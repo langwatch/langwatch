@@ -231,6 +231,32 @@ describe("MonitorErrorRateService", () => {
     });
   });
 
+  describe("when a paying organization's Instant Evals judge refuses every run", () => {
+    const LIMIT_REACHED: EvaluationExecutionResult = {
+      status: "error",
+      error:
+        "Instant Evals could not judge this trace: instant_eval_limit_reached. This organization reached its Instant Evals limit.",
+      details:
+        "Instant Evals could not judge this trace: instant_eval_limit_reached. This organization reached its Instant Evals limit.",
+    };
+
+    /** @scenario "A monitor whose paying organization reached the Instant Evals limit still pauses at ten runs" */
+    it("records the fact on the tenth refused run, naming the limit and no upgrade", async () => {
+      const { settle, reported } = harness();
+
+      await settle(LIMIT_REACHED, 10);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("reached its Instant Evals limit"),
+        }),
+      ]);
+      expect(JSON.stringify(reported)).not.toMatch(/upgrade/i);
+    });
+  });
+
   describe("when 49 runs all errored", () => {
     /** @scenario "A monitor below the minimum volume is not reported" */
     it("records nothing", async () => {

@@ -1,11 +1,12 @@
 import { Alert, Button, HStack } from "@langwatch/design-system/primitives";
 
-import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 
 /** Why an online evaluation turned itself off, with the buttons that fix it and turn it back on. */
 export function AutoPausedNotice({
-  reason,
+  reason: storedReason,
   cause,
+  plan,
   canManage,
   onResume,
   onNavigate,
@@ -13,11 +14,13 @@ export function AutoPausedNotice({
   reason: string;
   /** The stored cause; null for a pause that recorded only its reason. */
   cause: string | null | undefined;
+  /** The organization's plan, which words a pause stored with the free words. */
+  plan: AutoPausedPlan;
   canManage: boolean;
   onResume: () => void;
   onNavigate: (to: string) => void;
 }) {
-  const { title, upgradeHref } = autoPausedWordsOf({ reason, cause });
+  const { title, reason, upgradeHref } = autoPausedWordsOf({ reason: storedReason, cause, plan });
   return (
     <Alert.Root status="warning" data-testid="monitor-auto-paused-notice">
       <Alert.Indicator />

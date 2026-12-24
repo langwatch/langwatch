@@ -91,6 +91,16 @@ Feature: Nurturing sends the signals its owners record
     Then the track is not sent
     And an OrThrow caller is rejected with the failure, while a fire-and-forget caller resolves and reports it
 
+  # Customer.io's Pipelines API answers 200 for a key it does not accept and drops the call,
+  # unless the call asks for strict mode; a wrong key went unnoticed in December 2026.
+  @unit
+  Scenario: A Customer.io key that Customer.io refuses fails the call instead of looking delivered
+    Given Customer.io does not accept nurturing's key
+    When nurturing sends a call to Customer.io's Pipelines API
+    Then the call asks for strict mode, so Customer.io answers 401
+    And an OrThrow caller is rejected with the refusal
+    And a fire-and-forget call is logged, but not sent again
+
   @unit
   Scenario: A Customer.io outage is logged and the delivery completes
     Given Customer.io answers every call with a server error

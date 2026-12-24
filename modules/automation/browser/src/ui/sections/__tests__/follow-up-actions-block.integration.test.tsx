@@ -59,6 +59,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
 // The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
 vi.unmock("@langwatch/dataset-client");
 
+import { buildScoreRule, printScoreStatement } from "../../../model/follow-up-statement.ts";
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
@@ -95,11 +96,13 @@ function renderBlock(
     showIssues = false,
     permissions = EDITOR,
     isBatch = false,
+    scoreRange,
   }: {
     monitorId?: string;
     showIssues?: boolean;
     permissions?: readonly string[];
     isBatch?: boolean;
+    scoreRange?: { min: number; max: number };
   } = {
     monitorId: MONITOR,
   },
@@ -109,7 +112,7 @@ function renderBlock(
     blocked: false,
   };
   const host = fakeAutomationHost({ permissions });
-  renderWithAutomationHost(
+  const block = (range = scoreRange) =>
     withPeerReads({
       reads: { datasets: reads.datasets },
       element: (
@@ -121,15 +124,16 @@ function renderBlock(
           }}
           showIssues={showIssues}
           isBatch={isBatch}
+          scoreRange={range}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
           }}
         />
       ),
-    }),
-    { host },
-  );
-  return { registered, host };
+    });
+  const { rerender } = renderWithAutomationHost(block(), { host });
+  const setScoreRange = (next: { min: number; max: number }) => rerender(block(next));
+  return { registered, host, setScoreRange };
 }
 
 describe("FollowUpActionsBlock", () => {
@@ -162,6 +166,16 @@ describe("FollowUpActionsBlock", () => {
         "15min_digest",
       );
       expect(within(settings).getByRole("button", { name: "Send a test" })).toBeEnabled();
+    });
+
+    /** @scenario "Send a test says why it is off" */
+    it("describes a Send a test that cannot send with what the alert misses", async () => {
+      reads.slack = [];
+      renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      const send = screen.getByRole("button", { name: "Send a test" });
+      expect(send).toBeDisabled();
+      expect(send).toHaveAccessibleDescription(/Add an email address\./);
     });
 
     /** @scenario "Add to dataset picks a dataset" */
@@ -241,7 +255,9 @@ describe("FollowUpActionsBlock", () => {
 
       await waitFor(() => expect(registered.blocked).toBe(true));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(screen.queryByText(/Add an email address/)).not.toBeInTheDocument();
+      expect(screen.getAllByText(/Add an email address/)).toEqual([
+        screen.getByTestId("send-test-reason"),
+      ]);
       const alert = screen.getByRole("checkbox", { name: "Send alert" });
       expect(alert).not.toHaveAttribute("aria-describedby");
       expect(alert).not.toBeInvalid();
@@ -503,6 +519,56 @@ describe("FollowUpActionsBlock", () => {
       ]);
     });
 
+    /** @scenario "The average score line follows the judge's range until it is typed" */
+    it("starts the line inside the judge's range and moves it until it is typed", async () => {
+      const { setScoreRange } = renderBlock({ scoreRange: { min: 1, max: 5 } });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "score");
+      const line = () => screen.getByRole("textbox", { name: "Average score line" });
+      expect(line()).toHaveValue("3");
+
+      setScoreRange({ min: 0, max: 10 });
+      expect(line()).toHaveValue("5");
+      await userEvent.clear(line());
+      await userEvent.type(line(), "7");
+      setScoreRange({ min: 1, max: 5 });
+      expect(line()).toHaveValue("7");
+    });
+
+    /** @scenario "The average score line follows the judge's range until it is typed" */
+    it("keeps a saved line when the judge's range changes", async () => {
+      reads.followUps = [
+        {
+          ...slackOnFail,
+          query: printScoreStatement(MONITOR),
+          notificationCadence: "immediate",
+          actionParams: {
+            slackIntegrationId: "slack-1",
+            ...buildScoreRule({ threshold: 2, windowMinutes: 1440 }),
+          },
+        },
+      ];
+      const { setScoreRange } = renderBlock({
+        monitorId: MONITOR,
+        scoreRange: { min: 1, max: 5 },
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      const line = () => screen.getByRole("textbox", { name: "Average score line" });
+      expect(line()).toHaveValue("2");
+
+      setScoreRange({ min: 0, max: 10 });
+      expect(line()).toHaveValue("2");
+    });
+
+    /** @scenario "The average score line starts inside the judge's range" */
+    it("starts a batch's average score line inside the judge's range", async () => {
+      renderBlock({ monitorId: MONITOR, isBatch: true, scoreRange: { min: 1, max: 5 } });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      const when = screen.getByRole("combobox", { name: "When a batch settles and" });
+      await userEvent.selectOptions(when, "average_score");
+      expect(screen.getByDisplayValue("3")).toBeInTheDocument();
+    });
+
     /** @scenario "Clearing every tick of a held draft saves nothing and forgets the draft" */
     it("opens with nothing ticked once the held draft was saved with every tick cleared", async () => {
       reads.slack = [];
@@ -706,11 +772,14 @@ describe("FollowUpActionsBlock", () => {
 
   describe("given a batch-level evaluation", () => {
     /** @scenario "At batch level the alert offers the batch conditions and saves a batch alert" */
-    it("offers only the alert on the batch results and saves its batch rule", async () => {
+    it("sets up only the alert on the batch results and saves its batch rule", async () => {
       reads.slack = [];
       const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
-      expect(screen.queryByRole("checkbox", { name: "Add to dataset" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("checkbox", { name: "Add a label" })).not.toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Add to dataset" })).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Add a label" })).toBeDisabled();
+      expect(screen.getByTestId("follow-up-batch-reason")).toHaveTextContent(
+        "they work at trace and conversation level",
+      );
       await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
       await userEvent.type(
         screen.getByRole("textbox", { name: "Email addresses" }),

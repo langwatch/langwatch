@@ -338,6 +338,79 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
   });
 });
 
+const WEEKS_TENANT = `${randomUUID()}-stored-error-weeks`;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("given a leaked run stored in two weeks", () => {
+  let client: ClickHouseClient;
+
+  const errors = async (scenarioRunId: string) => {
+    const result = await client.query({
+      query: `
+        SELECT Error FROM simulation_runs FINAL
+        WHERE TenantId = {tenantId:String} AND ScenarioRunId = {scenarioRunId:String}
+        ORDER BY StartedAt
+        SETTINGS do_not_merge_across_partitions_select_final = 1
+      `,
+      query_params: { tenantId: WEEKS_TENANT, scenarioRunId },
+      format: "JSONEachRow",
+    });
+    return ((await result.json()) as { Error: string }[]).map((row) => row.Error);
+  };
+
+  beforeAll(async () => {
+    client = await startMigratedClickHouse();
+  }, 300_000);
+
+  afterAll(async () => {
+    if (!client) return;
+    await client.command({
+      query: "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: WEEKS_TENANT },
+    });
+    await client.close();
+  });
+
+  /** @scenario "The stored-error cleanup redacts a run's newest version in each week it is stored in" */
+  it("redacts both weeks, and keeps a copy that would tie with the other week's version", async () => {
+    const stored = (scenarioRunId: string, daysAgo: number, updatedMs: number) => ({
+      ...run(scenarioRunId, {
+        Error: LEAKED,
+        StartedAt: time(-daysAgo * DAY_MS),
+        UpdatedAt: time(updatedMs),
+      }),
+      TenantId: WEEKS_TENANT,
+    });
+    await client.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [
+        stored("run_two_weeks", 21, 0),
+        stored("run_two_weeks", 0, 5000),
+        stored("run_tied", 21, 0),
+        stored("run_tied", 0, 1),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    const report = await SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: client, indexes: [] }),
+      }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(await errors("run_two_weeks")).toEqual([REDACTED, REDACTED]);
+    expect(await errors("run_tied")).toEqual([LEAKED, REDACTED]);
+    expect(report.keptRows).toEqual([{ tenantId: WEEKS_TENANT, key: "run_tied" }]);
+  });
+});
+
 const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");
 const PRIVATE_TENANT = `${randomUUID()}-stored-error-private`;
 const SHARED_TENANT = `${randomUUID()}-stored-error-shared`;

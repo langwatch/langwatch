@@ -1210,6 +1210,7 @@ describe("NurturingOrganizationUsageService given an organization that traced to
         return memory.claim(key, ttlSeconds);
       },
       exists: (key) => memory.exists(key),
+      confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
       release: (key) => memory.release(key),
     };
     const { service, sent } = await tracedOrganization({ claims });
@@ -1259,6 +1260,7 @@ describe("NurturingOrganizationUsageService given an organization that traced to
         return claimed;
       },
       exists: (key) => memory.exists(key),
+      confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
       release: (key) => memory.release(key),
     };
     const { service, sent } = await tracedOrganization({ claims });

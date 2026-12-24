@@ -94,6 +94,7 @@ export class NurturingStagedSendService {
         return taken;
       },
       exists: (key) => claims.exists(key),
+      confirm: (key, ttlSeconds) => claims.confirm(key, ttlSeconds),
       release: async (key) => void this.#releases.push(key),
     };
   }

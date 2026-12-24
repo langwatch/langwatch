@@ -69,6 +69,7 @@ function nurturing({
     claim: async (key: string) => !seen.has(key) && Boolean(seen.add(key)),
     exists: async (key: string) => seen.has(key),
     release: async (key: string) => void seen.delete(key),
+    confirm: async () => undefined,
   };
   const channel = HttpCustomerIoChannel.create({
     config: { customerIoApiKey: "key", customerIoRegion: "us" },
@@ -596,12 +597,13 @@ describe("given a claimed signal about a held person", () => {
         claim: async (key) => !taken.has(key) && Boolean(taken.add(key)),
         exists: async (key) => taken.has(key),
         release: async (key) => void taken.delete(key),
+        confirm: async () => undefined,
       },
       customerIo,
-      windowSeconds: 60,
     });
     const delivery = {
       deliveredClaim: "nurturing:variant",
+      windowSeconds: 60,
       signal: {
         kind: "onboarding_variant_assigned" as const,
         sourceEventId: "org-1",

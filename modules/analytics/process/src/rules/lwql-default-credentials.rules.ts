@@ -22,13 +22,22 @@ export const LWQL_CREDENTIAL_SECRETS = [
   "LWQL_CLICKHOUSE_PASSWORD",
   "LWQL_POSTGRES_READER_PASSWORD",
   ...KEY_PEPPER_SOURCES,
+  // The app identities the task provisions, as the api and worker read them (ADR-272).
+  "CLICKHOUSE_READER_URL",
+  "CLICKHOUSE_WRITER_URL",
+  "CLICKHOUSE_ENFORCING_READER_URL",
 ] as const;
 
 /** `LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>`, split as the route family is. */
 export const LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX = "LWQL_PRIVATE_READER_PASSWORD__";
 
 /** The secret families a runner overlays as it does each single secret, every name under one. */
-const LWQL_CREDENTIAL_SECRET_FAMILIES = [LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX] as const;
+const LWQL_CREDENTIAL_SECRET_FAMILIES = [
+  LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX,
+  // process-stores' READER_ROUTE_ENV_PREFIX and WRITER_ROUTE_ENV_PREFIX; rules/ cannot import it.
+  "CLICKHOUSE_READER_URL__",
+  "CLICKHOUSE_WRITER_URL__",
+] as const;
 
 export interface LwqlCredentialInputs {
   readonly clickHousePassword: string | undefined;

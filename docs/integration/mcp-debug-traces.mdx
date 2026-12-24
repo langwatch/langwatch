@@ -27,7 +27,7 @@ claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 
 Then run `/mcp`, pick `langwatch` and choose **Authenticate**. A browser window opens: sign in to LangWatch and approve the project the assistant may read.
 
-In Cursor, Copilot, ChatGPT and other clients you add a remote MCP server with the same URL and sign in the same way. [LangWatch MCP setup](/integration/mcp#setup) has the steps for each client, the personal API key option for clients that can't sign in, and a local version that runs with `npx`.
+In Cursor, Copilot, ChatGPT and other clients you add a remote MCP server with the same URL and sign in the same way. [LangWatch MCP setup](/integration/mcp#setup) has the steps for each client, and a local version that runs with `npx` and an API key, for clients that can't sign in.
 
 Your app needs to send traces to LangWatch first. If it doesn't yet, ask the assistant to "instrument this project with LangWatch": the server gives it the integration docs for your framework.
 
@@ -85,7 +85,7 @@ When you have found a failure, keep it from coming back in the same chat:
 
 With the sign-in, the assistant reads only the project you approve, with your permissions, and only what your redaction settings kept. What it does read, inputs and outputs included, goes to the assistant's model provider as part of the chat. The limits in detail:
 
-- **Only the approved project.** The sign-in approves one project, and the assistant reads only that project's traces. A [personal API key](/platform/api-keys#create-a-personal-key) instead reaches every project its scope covers, which can be more than one.
+- **Only the approved project.** The sign-in approves one project, and the assistant reads only that project's traces. With the local version, a [personal API key](/platform/api-keys#create-a-personal-key) reaches every project its scope covers, which can be more than one.
 - **Your redaction applies.** The server returns traces as LangWatch stored them, so anything your [data privacy settings](/platform/data-privacy) redacted or dropped is not there to read.
 - **Your access applies.** The assistant acts as you, so it can't read or change anything your LangWatch role can't.
 

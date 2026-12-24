@@ -965,7 +965,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
 
   @unit
   Scenario: AC170 Scope: a new board starts at Project and My dashboard at Only me
-    When a member creates a board, duplicates one or adds one from a template
+    When a member creates a board or adds one from a template
     Then its scope is Project, and the project it was made in owns it
     And a member's My dashboard is made with the scope Only me
     And a board made with a project credential has the scope Project

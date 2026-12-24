@@ -18,7 +18,6 @@ import {
   DEFAULT_FOLLOW_UP_CADENCE,
   DEFAULT_RATE_THRESHOLD_PERCENT,
   DEFAULT_RATE_WINDOW_MINUTES,
-  DEFAULT_SCORE_THRESHOLD,
   RATE_WINDOWS_MINUTES,
   type FollowUpWhen,
 } from "../../model/follow-up-statement.ts";
@@ -251,12 +250,21 @@ const BATCH_METRICS = [
 
 type BatchWhen = Extract<FollowUpWhen, { kind: "batch" }>;
 
+/** A batch metric as picked; the average score starts inside the judge's own range. */
+function batchWhenOf({ metric, scoreLine }: { metric: BatchWhen["metric"]; scoreLine: number }) {
+  return metric === "average_score"
+    ? { kind: "batch" as const, metric, threshold: scoreLine, isStartingLine: true }
+    : { kind: "batch" as const, metric, threshold: BATCH_METRIC_DEFAULTS[metric] };
+}
+
 /** When a batch alert fires: its metric, and the line for all but an early stop. */
 function BatchWhenFields({
   when,
+  scoreLine,
   onChange,
 }: {
   when: BatchWhen;
+  scoreLine: number;
   onChange: (when: FollowUpWhen) => void;
 }) {
   const isRate = when.metric === "pass_rate";
@@ -268,7 +276,7 @@ function BatchWhenFields({
         options={BATCH_METRICS}
         onChange={(picked) => {
           const metric = BATCH_METRICS.find((option) => option.value === picked)?.value;
-          if (metric) onChange({ kind: "batch", metric, threshold: BATCH_METRIC_DEFAULTS[metric] });
+          if (metric) onChange(batchWhenOf({ metric, scoreLine }));
         }}
       />
       {when.metric !== "stopped" && (
@@ -278,7 +286,7 @@ function BatchWhenFields({
             width="64px"
             value={when.threshold}
             normalise={(typed) => (isRate ? Math.min(100, Math.max(0, typed)) : typed)}
-            onChange={(threshold) => onChange({ ...when, threshold })}
+            onChange={(threshold) => onChange({ kind: "batch", metric: when.metric, threshold })}
           />
           {isRate && (
             <Text as="span" textStyle="xs" color="fg.muted">
@@ -300,7 +308,7 @@ const WHEN_KINDS = [
   { value: "score", label: "the average score drops" },
 ] as const;
 
-function whenOfKind(kind: string): FollowUpWhen {
+function whenOfKind({ kind, scoreLine }: { kind: string; scoreLine: number }): FollowUpWhen {
   if (kind === "rate") {
     return {
       kind: "rate",
@@ -311,8 +319,9 @@ function whenOfKind(kind: string): FollowUpWhen {
   if (kind === "score") {
     return {
       kind: "score",
-      threshold: DEFAULT_SCORE_THRESHOLD,
+      threshold: scoreLine,
       windowMinutes: DEFAULT_RATE_WINDOW_MINUTES,
+      isStartingLine: true,
     };
   }
   return { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE };
@@ -332,7 +341,9 @@ function LineField({
         label="Average score line"
         width="56px"
         value={when.threshold}
-        onChange={(threshold) => onChange({ ...when, threshold })}
+        onChange={(threshold) =>
+          onChange({ kind: "score", threshold, windowMinutes: when.windowMinutes })
+        }
       />
     );
   }
@@ -382,19 +393,24 @@ function WindowedWhenFields({
 /** When the alert fires, and for every fail how its messages are grouped. */
 export function FollowUpWhenFields({
   when,
+  scoreLine,
   onChange,
 }: {
   when: FollowUpWhen;
+  /** Where an average score alert starts, inside the scores this evaluation answers with. */
+  scoreLine: number;
   onChange: (when: FollowUpWhen) => void;
 }) {
-  if (when.kind === "batch") return <BatchWhenFields when={when} onChange={onChange} />;
+  if (when.kind === "batch") {
+    return <BatchWhenFields when={when} scoreLine={scoreLine} onChange={onChange} />;
+  }
   return (
     <>
       <InlinePicker
         label="When"
         value={when.kind}
         options={WHEN_KINDS}
-        onChange={(kind) => onChange(whenOfKind(kind))}
+        onChange={(kind) => onChange(whenOfKind({ kind, scoreLine }))}
       />
       {when.kind === "every_fail" ? (
         <InlinePicker

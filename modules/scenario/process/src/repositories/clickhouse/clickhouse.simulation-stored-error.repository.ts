@@ -4,6 +4,7 @@ import {
 } from "@langwatch/clickhouse-client";
 import {
   SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorPage,
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
@@ -14,6 +15,15 @@ import {
 } from "../simulation-stored-error.repository.ts";
 
 const TABLE_NAME = "simulation_runs" as const;
+
+/**
+ * One week's rows: the table's partition key, so a read opens that partition alone. The cold-scan
+ * check does not know the expression as a time bound, so these reads skip it.
+ */
+const IN_WEEK = "toYearWeek(StartedAt) = {week:UInt32}";
+
+/** A second thread would read ahead past the page's last key. */
+const IN_ORDER_SETTINGS = { optimize_read_in_order: 1, max_threads: 1 };
 
 const CANDIDATE = `(
   match(ifNull(Error, ''), {pattern:String})
@@ -108,15 +118,43 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
     return rows.map((row) => row.tenantId);
   }
 
+  /** Reads the partition column alone, once per tenant: the pages then open one week each. */
+  async findWeeks({
+    tenantId,
+    afterWeek,
+  }: {
+    tenantId: string;
+    afterWeek: number;
+  }): Promise<number[]> {
+    const { rows } = await this.client.query<{ week: number }>({
+      tenantId,
+      sql: `
+        SELECT DISTINCT toYearWeek(StartedAt) AS week
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND toYearWeek(StartedAt) > {afterWeek:UInt32}
+        ORDER BY week
+      `,
+      params: { tenantId, afterWeek },
+      // It lists the weeks a sweep of every week walks: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.week);
+  }
+
   async findRowsWithSecretShapedErrors({
     tenantId,
+    week,
     afterKey,
     limit,
   }: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<SimulationStoredErrorRow[]> {
+  }): Promise<StoredErrorPage<SimulationStoredErrorRow>> {
+    const keys = await this.findCandidateKeys({ tenantId, week, afterKey, limit });
+    if (keys.length === 0) return { rows: [], nextKey: null };
     const { rows } = await this.client.query<SimulationStoredErrorRow>({
       tenantId,
       sql: `
@@ -131,54 +169,93 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
           \`Evaluations.Details\` AS evaluationDetails
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
+          AND ScenarioRunId IN {keys:Array(String)}
           AND (ScenarioRunId, UpdatedAt) IN (
             SELECT ScenarioRunId, max(UpdatedAt)
             FROM ${TABLE_NAME}
             WHERE TenantId = {tenantId:String}
-              AND ScenarioRunId IN (
-                SELECT DISTINCT ScenarioRunId
-                FROM ${TABLE_NAME}
-                WHERE TenantId = {tenantId:String}
-                  AND ScenarioRunId > {afterKey:String}
-                  AND ${CANDIDATE}
-                ORDER BY ScenarioRunId
-                LIMIT {limit:UInt32}
-              )
+              AND ${IN_WEEK}
+              AND ScenarioRunId IN {keys:Array(String)}
             GROUP BY ScenarioRunId
           )
         ORDER BY key
         LIMIT 1 BY key
       `,
-      params: { tenantId, afterKey, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
-      // A run of any week may hold a stored error, so the sweep has no time bound.
+      params: { tenantId, week, keys: [...new Set(keys)] },
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return rows;
+    return { rows, nextKey: keys.length < limit ? null : keys.at(-1)! };
   }
 
+  /**
+   * The next keys with a version that may hold a key-shaped text, a key once per such version.
+   * Read in the table's sort order on one thread, so it stops at the `limit`th.
+   */
+  private async findCandidateKeys({
+    tenantId,
+    week,
+    afterKey,
+    limit,
+  }: {
+    tenantId: string;
+    week: number;
+    afterKey: string;
+    limit: number;
+  }): Promise<string[]> {
+    const { rows } = await this.client.query<{ key: string }>({
+      tenantId,
+      sql: `
+        SELECT ScenarioRunId AS key
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
+          AND ScenarioRunId > {afterKey:String}
+          AND ${CANDIDATE}
+        ORDER BY ScenarioRunId
+        LIMIT {limit:UInt32}
+      `,
+      params: { tenantId, week, afterKey, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
+      settings: IN_ORDER_SETTINGS,
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.key);
+  }
+
+  /**
+   * The new version is 1 ms later in the row's own week. A row another week holds at that very
+   * version is left as it is: the two would tie, and a reader could take the older one.
+   */
   async rewriteErrorTexts({
     tenantId,
+    week,
     row,
     signal,
   }: {
     tenantId: string;
+    week: number;
     row: SimulationStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
-    const { rows: latest } = await this.client.query<{ version: string }>({
+    const { rows: latest } = await this.client.query<{ version: string; tied: number }>({
       tenantId,
       signal,
       sql: `
-        SELECT toString(toUnixTimestamp64Milli(max(UpdatedAt))) AS version
+        SELECT
+          toString(toUnixTimestamp64Milli(maxIf(UpdatedAt, ${IN_WEEK}))) AS version,
+          countIf(
+            NOT ${IN_WEEK} AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64} + 1
+          ) > 0 AS tied
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND ScenarioRunId = {key:String}
       `,
-      params: { tenantId, key: row.key },
-      // One key's versions: no time bound applies.
+      params: { tenantId, week, key: row.key, version: row.version },
+      // One key's versions, in every week it is stored in: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
     if (latest[0]?.version !== row.version) return "replaced";
+    if (latest[0]?.tied !== 0) return "kept";
     signal.throwIfAborted();
     // The copy goes as an insert body: an error text can outgrow a statement's URL parameters.
     const { rows: copies } = await this.client.query<Record<string, unknown>>({
@@ -190,18 +267,18 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
           SELECT *
           FROM ${TABLE_NAME}
           WHERE TenantId = {tenantId:String}
+            AND ${IN_WEEK}
             AND ScenarioRunId = {key:String}
             AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
           LIMIT 1
         )
       `,
-      params: { tenantId, key: row.key, version: row.version },
+      params: { tenantId, week, key: row.key, version: row.version },
       // 64-bit integers and decimals as strings: a JavaScript number would round them.
       settings: {
         output_format_json_quote_64bit_integers: 1,
         output_format_json_quote_decimals: 1,
       },
-      // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
     const copy = copies[0];
@@ -233,16 +310,17 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
           \`Evaluations.Details\` AS evaluationDetails
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
           AND ScenarioRunId = {key:String}
           AND UpdatedAt = (
             SELECT max(UpdatedAt)
             FROM ${TABLE_NAME}
             WHERE TenantId = {tenantId:String}
+              AND ${IN_WEEK}
               AND ScenarioRunId = {key:String}
           )
       `,
-      params: { tenantId, key: row.key },
-      // One key's versions: no time bound applies.
+      params: { tenantId, week, key: row.key },
       SKIP_COLD_SCAN_CHECK: true,
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.

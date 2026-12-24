@@ -266,20 +266,21 @@ func (a askedTool) liftResponses(resp *bfschemas.BifrostResponsesResponse) {
 	}
 	var output []bfschemas.ResponsesMessage
 	calls, answered := 0, false
-	for _, item := range resp.Output {
+	for i := range resp.Output {
+		item := &resp.Output[i]
 		switch {
-		case a.isCall(&item):
+		case a.isCall(item):
 			if !answered {
 				output = append(output, *messageItem("msg_"+rand.Text(), "completed", outputTextPart(*argumentsOrObject(item.Arguments))))
 			}
 			answered = true
 			continue
-		case isItem(&item, bfschemas.ResponsesMessageTypeMessage):
+		case isItem(item, bfschemas.ResponsesMessageTypeMessage):
 			continue
-		case isItem(&item, bfschemas.ResponsesMessageTypeFunctionCall):
+		case isItem(item, bfschemas.ResponsesMessageTypeFunctionCall):
 			calls++
 		}
-		output = append(output, item)
+		output = append(output, *item)
 	}
 	if !answered {
 		return

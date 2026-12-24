@@ -99,6 +99,7 @@ const COUNTED = {
   window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
   traces: { perDay: 700, isAtLeast: false },
   matched: { perDay: 200, isAtLeast: false },
+  matchedUnit: "trace",
   calls: { perDay: 100, isAtLeast: false },
   costPerCallUsd: 0.001,
   costPerDayUsd: 0.1,
@@ -473,12 +474,45 @@ describe("checkMonitorQueryCommand()", () => {
   });
 
   /** @scenario Check a batch over conversations */
-  it("names the unit the platform counted, or the level's from an older one", async () => {
+  it("names the unit the platform counted", async () => {
     const batch = await printedCheckOf({ matchedUnit: "conversation" }, { level: "batch" });
-    const older = await printedCheckOf({}, { level: "conversation" });
 
     expect(batch).toContain("Conversations matched:");
-    expect(older).toContain("Conversations matched:");
+  });
+
+  /** @scenario Check a query on a platform that does not name what it counted */
+  it.each(["trace", "conversation", "batch"])("leaves the unit out at level %s", async (level) => {
+    const { matchedUnit: _unit, ...older } = COUNTED;
+    const text = await printedCheckOf({ matchedUnit: undefined }, { level });
+    platform({ "POST /api/v1/monitors/estimate": () => ({ body: older }) });
+    const result = await checkMonitorQueryCommand({ level });
+
+    expect(text).toMatch(/^ {2}\S*Matched:\S* about 200 a day/m);
+    expect(text).not.toMatch(/(Traces|Conversations) matched/);
+    expect(dataOf(result).estimate).not.toHaveProperty("matchedUnit");
+  });
+
+  /** @scenario Check a query with an evaluator that calls no model */
+  it.each(["code", "query"])("names no model calls for a %s evaluator", async (kind) => {
+    const routes: Routes = {
+      "GET /api/v1/monitors/defaults": (request) => {
+        const { body } = defaultsOf()(request);
+        const { evaluator, ...rest } = body as { evaluator: object };
+        return { body: { ...rest, evaluator: { ...evaluator, engine: { kind } } } };
+      },
+      "POST /api/v1/monitors/estimate": () => ({
+        body: { ...COUNTED, costPerCallUsd: 0, costPerDayUsd: 0 },
+      }),
+    };
+    platform(routes);
+    const result = await checkMonitorQueryCommand({ evaluatorId: "evaluator_1" });
+    if (result) result.table();
+    const text = vi.mocked(console.log).mock.calls.flat().join("\n");
+
+    expect(dataOf(result).estimate).not.toHaveProperty("calls");
+    expect(dataOf(result).estimate).toHaveProperty("costPerDayUsd", 0);
+    expect(text).not.toContain("Model calls");
+    expect(text).toMatch(/Cost:\S*\s+about 0\.00 USD a day/);
   });
 
   it("answers no calls or cost without an evaluator to price", async () => {
@@ -623,6 +657,42 @@ describe("updateMonitorCommand()", () => {
 
     expect(api.patched()).toEqual({ query: OWN_QUERY, ...added });
   });
+
+  /** @scenario A whole end rule needs no default */
+  it("reads no defaults when the flags give every part of the end rule", async () => {
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor({ level: "conversation" }) }),
+      "GET /api/v1/monitors/defaults": () => ({ status: 500, body: { code: "internal" } }),
+    });
+
+    await updateMonitorCommand("monitor_1", {
+      query: OWN_QUERY,
+      endedAttribute: false,
+      endsWhen: "Model = 'x'",
+      quietMinutes: "5",
+    });
+
+    expect(api.patched()).toEqual({
+      query: OWN_QUERY,
+      endRule: { onEndedAttribute: false, alsoEndsWhen: "Model = 'x'", quietMinutes: 5 },
+    });
+  });
+
+  /** @scenario Updating the query with a key that may not view evaluations is refused */
+  it.each([{ code: "permission_denied", message: "No access" }, {}])(
+    "names evaluations:view when the monitor cannot be read: %j",
+    async (body) => {
+      const api = platform({
+        "GET /api/v1/monitors/monitor_1": () => ({ status: 403, body }),
+      });
+
+      const error = await failureOf(() => updateMonitorCommand("monitor_1", { query: OWN_QUERY }));
+
+      expect(error.code).toBe("permission_denied");
+      expect(error.message).toContain("evaluations:view");
+      expect(api.patched()).toBeUndefined();
+    },
+  );
 
   /** @scenario Update to an evaluator whose check type cannot be read is refused */
   it("refuses another evaluator without a check type, and takes --check-type", async () => {
