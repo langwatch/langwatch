@@ -127,7 +127,8 @@ describe.skipIf(!liveStoresConfigured)("the live updates the api serves", () => 
     await api?.close();
     await removeSignedUpRows({ prisma, userIds, organizationIds });
     await database?.close();
-    expect(stopped.filter(({ status }) => status === "rejected")).toEqual([]);
+    const failures = stopped.flatMap((step) => (step.status === "rejected" ? [step.reason] : []));
+    if (failures.length > 0) throw new AggregateError(failures, "the live update cleanup failed");
   }, 60_000);
 
   it("are read from every module that declares one", () => {
