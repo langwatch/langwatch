@@ -78,6 +78,7 @@ import { useLangyPanelNotifications } from "../../behavior/panel/use-langy-panel
 import {
   useLangyDraftRestore,
   useLangyPanelSend,
+  useLangyRetryWithClicks,
 } from "../../behavior/panel/use-langy-panel-send.ts";
 import { useLangyPanelStop } from "../../behavior/panel/use-langy-panel-stop.ts";
 import {
@@ -438,13 +439,18 @@ function LangyPanel({
   });
 
   const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef: refs.lastSentRef });
+  const retryEngineTurn = useLangyRetryWithClicks({
+    messages: engine.messages,
+    lastSentRef: refs.lastSentRef,
+    retryEngineTurn: engine.retryTurn,
+  });
   const failure = useLangyTurnFailure({
     error: engine.error,
     isBusy,
     turnActive,
     durableLastError: history.lastError,
     messages: engine.messages,
-    retryEngineTurn: engine.retryTurn,
+    retryEngineTurn,
     restoreDraftOnFailure,
   });
   useReleaseTurnOfLostConversation({

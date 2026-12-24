@@ -22,6 +22,7 @@ import {
   type LangyUnsentMessage,
   useLangyDraftRestore,
   useLangyPanelSend,
+  useLangyRetryWithClicks,
 } from "../panel/use-langy-panel-send.ts";
 import { holdQueueForStop, useLangyQueuedFollowUp } from "../panel/use-langy-queued-follow-up.ts";
 
@@ -55,6 +56,7 @@ function renderPanel({
   const sendMessage = sendFails
     ? vi.fn().mockRejectedValue(new Error("network down"))
     : vi.fn().mockResolvedValue(undefined);
+  const retryEngineTurn = vi.fn();
   const hook = renderHook(
     ({ isBusy, failed, holdsFirstMessage }: Turn) => {
       const lastSentRef = useRef<LangyUnsentMessage | null>(null);
@@ -77,7 +79,15 @@ function renderPanel({
         recovering: false,
         send,
       });
-      return { send, queue, restoreDraftOnFailure };
+      const retry = useLangyRetryWithClicks({
+        messages: sendMessage.mock.calls.map(([message], index) => ({
+          id: `m${index}`,
+          ...message,
+        })),
+        lastSentRef,
+        retryEngineTurn,
+      });
+      return { send, queue, restoreDraftOnFailure, retry };
     },
     {
       initialProps,
@@ -93,7 +103,7 @@ function renderPanel({
     useLangyStore.setState({ turnPhase: "idle" });
     await act(async () => hook.rerender({ isBusy: false, failed, holdsFirstMessage: false }));
   };
-  return { hook, sendMessage, endTurn };
+  return { hook, sendMessage, endTurn, retryEngineTurn };
 }
 
 const sentTexts = (sendMessage: ReturnType<typeof vi.fn>) =>
@@ -315,6 +325,21 @@ describe("given Langy is working on a turn", () => {
       act(() => hook.result.current.restoreDraftOnFailure());
       expect(useLangyMessageQueue.getState().messages).toEqual([click]);
       expect(hook.result.current.queue.paused).toBe(true);
+    });
+
+    /** @scenario "Trying a failed turn again takes its click out of the queue" */
+    it("leaves the queue with the retry, and comes back when that fails too", async () => {
+      const { hook, endTurn, retryEngineTurn } = renderPanel({ sendFails: true });
+      useLangyMessageQueue.getState().enqueue(click);
+      await endTurn();
+      expect(useLangyMessageQueue.getState().messages).toEqual([click]);
+
+      act(() => hook.result.current.retry());
+      expect(retryEngineTurn).toHaveBeenCalledTimes(1);
+      expect(useLangyMessageQueue.getState()).toMatchObject({ messages: [], held: {} });
+
+      act(() => hook.result.current.restoreDraftOnFailure());
+      expect(useLangyMessageQueue.getState().messages).toEqual([click]);
     });
 
     /** @scenario A click whose follow-up is refused waits for Send now */

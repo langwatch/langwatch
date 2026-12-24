@@ -4,6 +4,7 @@ import {
   LANGY_CHOICE_SELECTION_PART_TYPE,
   type LangyAskSurface,
   type LangyChoiceSelection,
+  langyChoiceSelectionPartSchema,
   langyQuestionAsked,
 } from "@langwatch/langy-contract";
 import type { UIMessage } from "ai";
@@ -89,6 +90,45 @@ function holdClicks(clicks: readonly LangyQueuedMessage[]): void {
     queue.enqueue(click);
     queue.hold(click.conversationId);
   }
+}
+
+/**
+ * The engine's retry sends the failed message again, clicks included, so the ones its failure
+ * gave back leave the queue with it. They count as sent again, for a retry that fails too.
+ */
+export function useLangyRetryWithClicks({
+  messages,
+  lastSentRef,
+  retryEngineTurn,
+}: {
+  messages: readonly UIMessage[];
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
+  retryEngineTurn: () => void;
+}): () => void {
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  return useCallback(() => {
+    const clicks = takeResentClicks(messagesRef.current.findLast(({ role }) => role === "user"));
+    if (clicks.length > 0) lastSentRef.current = { words: null, clicks };
+    retryEngineTurn();
+  }, [lastSentRef, retryEngineTurn]);
+}
+
+/** Takes the message's own clicks out of its conversation's queue, and the hold with the last. */
+function takeResentClicks(message: UIMessage | undefined): readonly LangyQueuedMessage[] {
+  const cards = new Set(
+    (message?.parts ?? []).flatMap((part) => {
+      const selection = langyChoiceSelectionPartSchema.safeParse(part);
+      return selection.success ? [selection.data.blockId] : [];
+    }),
+  );
+  const conversationId = useLangyStore.getState().activeConversationId;
+  const queue = useLangyMessageQueue.getState();
+  const waiting = queue.messages.filter((each) => each.conversationId === conversationId);
+  const clicks = waiting.filter(({ selection }) => selection && cards.has(selection.blockId));
+  for (const { id } of clicks) queue.takeOne(id);
+  if (clicks.length > 0 && clicks.length === waiting.length) queue.release(conversationId);
+  return clicks;
 }
 
 /** The cards the queued messages answer, in the order they were clicked. */

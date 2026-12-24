@@ -98,6 +98,13 @@ Feature: Messages sent while Langy is working wait their turn
     But while the panel retries the send itself, the click stays with the retry
     And a message I send before that retry goes carries the click with it
 
+  @regression @integration
+  Scenario: Trying a failed turn again takes its click out of the queue
+    Given a click is back in the queue after its send failed
+    When I press Try again on the failed turn
+    Then the click goes with that turn and leaves the queue
+    But it comes back to the queue when that turn fails too
+
   @unit
   Scenario: A message sent while a stop settles waits for Send now
     Given I pressed Stop with nothing queued
