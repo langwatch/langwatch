@@ -3,6 +3,7 @@
  * tenant or explicit organisation belongs on, whether or not it skipped the
  * tenant check. Statements naming neither route to the shared instance.
  */
+import { type AbortSignalLike, AcquireAbortedError } from "@langwatch/limiter";
 import { nowInstant } from "@langwatch/time";
 
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
@@ -224,10 +225,28 @@ function targetTagged<Client extends RoutableStatementClient>(
     : new PrivateTargetSchemaError({ privateTarget, cause: error });
 }
 
+/** The answer, or, once cancelled, the refusal a statement gets that is cancelled in the queue. */
+function unlessAborted<Answer>({
+  answer,
+  signal,
+}: {
+  answer: Promise<Answer>;
+  signal: AbortSignalLike | undefined;
+}): Promise<Answer> {
+  if (signal === undefined) return answer;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new AcquireAbortedError());
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /**
  * Lowers a statement's `max_threads` to what its organisation's own server allows, read from that
  * server once and only for a statement naming it. The shared server's statements go unread and
- * unchanged. A failed read leaves its statement as it is, and the next statement reads again.
+ * unchanged. A failed read leaves its statement as it is, and the next statement reads again. A
+ * cancelled statement stops waiting; the read goes on for the others.
  */
 function threadCapped<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
@@ -252,7 +271,8 @@ function threadCapped<Client extends RoutableStatementClient>(
     if (connection.privateTargetOf(vendor) === undefined) return request;
     const cap = caps.get(vendor) ?? readCap(vendor);
     caps.set(vendor, cap);
-    return { ...request, settings: withinThreadCap({ settings, cap: await cap }) };
+    const known = await unlessAborted({ answer: cap, signal: request.signal });
+    return { ...request, settings: withinThreadCap({ settings, cap: known }) };
   };
 }
 

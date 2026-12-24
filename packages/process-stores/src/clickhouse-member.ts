@@ -16,8 +16,14 @@ import {
   ClickHouseShutdownService,
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
+  DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
+  DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
   MANAGED_SERVER_ANSWER_SETTINGS,
+  MANAGED_SERVER_STARTING_STATEMENTS,
+  managedStatementShare,
+  QUERY_LIMIT_QUERY,
+  queryLimitOf,
   RetryPolicy,
   routingDriver,
   setIdIndexMissLogger,
@@ -323,6 +329,40 @@ function warnOfPrivateRoutesOnTheSharedServer({
   }
 }
 
+/** How long a failed read of a managed server's limit waits before it is tried again. */
+const QUERY_LIMIT_RETRY_MS = 30_000;
+
+/**
+ * Reads how many statements a managed server runs at once and raises the organisation's bound to
+ * this process's share. Until it answers the bound stays small, so no statement waits for it.
+ * Returns what ends the retries.
+ */
+function raiseToManagedLimit({
+  readLimit,
+  raise,
+}: {
+  readLimit: () => Promise<number | undefined>;
+  raise: (limit: number | undefined) => void;
+}): () => void {
+  let isClosed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = async (): Promise<void> => {
+    try {
+      const limit = await readLimit();
+      if (!isClosed) raise(limit);
+    } catch {
+      if (isClosed) return;
+      timer = setTimeout(() => void attempt(), QUERY_LIMIT_RETRY_MS);
+      timer.unref();
+    }
+  };
+  void attempt();
+  return () => {
+    isClosed = true;
+    clearTimeout(timer);
+  };
+}
+
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
@@ -376,10 +416,22 @@ export function buildClickHouse(options: {
   const telemetry = new StatementBoundTelemetry();
   const boundInstances: string[] = [];
   // Each private organisation gets a bound of its own: one that hangs never fills the shared one.
-  const statementBound = ({ instance }: { instance: string }) => {
+  const configuredStatements = config.maxConcurrentStatements ?? configuration.poolSizing.size;
+  const statementBound = ({
+    instance,
+    maxConcurrent = configuredStatements,
+  }: {
+    instance: string;
+    maxConcurrent?: number;
+  }) => {
     const admission = new ClickHouseStatementAdmission({
       instance,
-      maxConcurrent: config.maxConcurrentStatements ?? configuration.poolSizing.size,
+      maxConcurrent,
+      // A bound that starts small queues as many as the configured one does.
+      minimumStatementQueueDepth: Math.max(
+        DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
+        configuredStatements * DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
+      ),
       telemetry,
       overloadErrorFactory: new OverloadedRefusal(),
       logger: createLogger("langwatch:clickhouse:statement-limit"),
@@ -394,6 +446,38 @@ export function buildClickHouse(options: {
     return admission;
   };
   const admission = statementBound({ instance: STATEMENT_BOUND_INSTANCE });
+
+  const limitReads: (() => void)[] = [];
+  const privateStatementBound = ({ target }: { target: string }) => {
+    if (!isManagedServer({ config, instance: target })) return statementBound({ instance: target });
+    const bound = statementBound({
+      instance: target,
+      maxConcurrent: Math.min(MANAGED_SERVER_STARTING_STATEMENTS, configuredStatements),
+    });
+    limitReads.push(
+      raiseToManagedLimit({
+        readLimit: async () => {
+          const answer = await connection
+            .resolveOrganization(target)
+            .query({ query: QUERY_LIMIT_QUERY, format: "JSONEachRow" });
+          return queryLimitOf(await answer.json());
+        },
+        raise: (limit) => {
+          const maxConcurrent = managedStatementShare({
+            configured: configuredStatements,
+            limit,
+            fleet: config.poolSizing,
+          });
+          bound.raiseTo(maxConcurrent);
+          createLogger("langwatch:clickhouse:statement-limit").info(
+            { instance: target, serverLimit: limit, maxConcurrent },
+            "ClickHouse statement concurrency set from the managed server's limit",
+          );
+        },
+      }),
+    );
+    return bound;
+  };
 
   const client = new ClickHouseQueryClient({
     driver: routingDriver(connection),
@@ -412,7 +496,7 @@ export function buildClickHouse(options: {
     }),
     reporter,
     limiter: admission,
-    privateTargetLimiter: ({ target }) => statementBound({ instance: target }),
+    privateTargetLimiter: privateStatementBound,
     unavailableErrorFactory: new UnavailableRefusal(),
     overloadErrorFactory: new OverloadedRefusal(),
     privateRoutes: new Map(
@@ -438,6 +522,7 @@ export function buildClickHouse(options: {
   return {
     value: client,
     close: () => {
+      for (const endRead of limitReads) endRead();
       for (const instance of boundInstances) telemetry.unregisterLimiter(instance);
       return ClickHouseShutdownService.create().shutdown(connection);
     },

@@ -63,6 +63,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And a statement that names 1 thread is sent with 1
 
   @unit
+  Scenario: A cancelled statement does not wait for the thread cap
+    Given the server of "org_1" has not answered its thread cap yet
+    When a statement that waits for it is cancelled
+    Then it is refused at once and never sent
+    And a statement that still waits is sent when the cap arrives
+
+  @unit
   Scenario: The shared server is sent the threads a statement names
     Given a statement that names 4 threads
     When it is routed to the shared server
@@ -74,6 +81,30 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When LangWatchQL is provisioned there and on a self-run server
     Then the managed server's profile allows 2 threads
     And the self-run server's profile keeps the shipped number, with no cap read
+
+  # ---------------------------------------------------------------------------
+  # Statements at once: a managed plan refuses the next one instead of queueing it (Code 202)
+  # ---------------------------------------------------------------------------
+
+  @unit @integration
+  Scenario: A process sends a managed server no more statements than its share of the limit
+    Given the managed server of "org_1" says how many statements it runs at once
+    When more statements than that are sent at once
+    Then the process sends 70% of the limit divided by CLICKHOUSE_CLIENT_REPLICAS, and queues the rest
+    And it sends at least two, one read and one insert, and never more than the deployment configured
+    And the limit was read once
+
+  @integration
+  Scenario: A managed server whose limit cannot be read is sent few statements at once
+    Given the managed server of "org_1" does not answer its limit
+    When statements are sent
+    Then each is answered, one read and one insert at a time, and the limit is read again later
+
+  @integration
+  Scenario: A self-run private server keeps the configured bound
+    Given the server of "org_1" is self-run
+    When statements are sent
+    Then as many as the deployment configured run at once and no limit is read
 
   # ---------------------------------------------------------------------------
   # Answers: a managed service may quote 64-bit integers, so a count arrives as text

@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see specs/private-dataplane/clickhouse-managed-server.feature
  */
+import { AcquireAbortedError } from "@langwatch/limiter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ClickHouseConfigService } from "../config.ts";
@@ -21,7 +22,7 @@ const PRIVATE_URL = "http://private.invalid:8123";
 const open: ClickHouseConnection<ReturnType<typeof server>>[] = [];
 
 /** A server that answers its thread cap and records everything sent to it. */
-function server({ readCap }: { readCap: () => string | null }) {
+function server({ readCap }: { readCap: () => string | null | Promise<string> }) {
   const sent: Sent[] = [];
   const answer = (rows: unknown[]) => ({
     json: async () => rows,
@@ -31,7 +32,7 @@ function server({ readCap }: { readCap: () => string | null }) {
     sent,
     query: vi.fn(async (params: Sent) => {
       sent.push(params);
-      return answer(params.query === THREAD_CAP_QUERY ? [{ cap: readCap() }] : []);
+      return answer(params.query === THREAD_CAP_QUERY ? [{ cap: await readCap() }] : []);
     }),
     insert: vi.fn(async (params: Sent) => {
       sent.push(params);
@@ -43,7 +44,7 @@ function server({ readCap }: { readCap: () => string | null }) {
   };
 }
 
-function routed({ readCap = () => "2" }: { readCap?: () => string | null } = {}) {
+function routed({ readCap = () => "2" }: { readCap?: () => string | null | Promise<string> } = {}) {
   const servers = { shared: server({ readCap }), private: server({ readCap }) };
   const connection = ClickHouseConnection.create({
     configuration: ClickHouseConfigService.create().resolve({
@@ -129,6 +130,30 @@ describe("routingDriver thread cap", () => {
       await flaky.driver.execute(read({ max_threads: 4 }, "org_1"));
       await flaky.driver.execute(read({ max_threads: 4 }, "org_1"));
       expect(threadsOf(flaky.private.sent)).toEqual([4, 2]);
+    });
+  });
+
+  describe("given an organisation's own server that has not answered its cap yet", () => {
+    /** @scenario "A cancelled statement does not wait for the thread cap" */
+    it("refuses the cancelled statement at once and sends the one that waits", async () => {
+      let answerCap: (cap: string) => void = () => undefined;
+      const { driver, private: own } = routed({
+        readCap: () => new Promise<string>((resolve) => (answerCap = resolve)),
+      });
+      const cancelled = new AbortController();
+      const waiting = driver.execute(read({ max_threads: 4 }, "org_1"));
+      const refused = driver.execute({
+        ...read({ max_threads: 4 }, "org_1"),
+        signal: cancelled.signal,
+      });
+
+      cancelled.abort();
+
+      await expect(refused).rejects.toBeInstanceOf(AcquireAbortedError);
+      expect(threadsOf(own.sent)).toEqual([]);
+      answerCap("2");
+      await waiting;
+      expect(threadsOf(own.sent)).toEqual([2]);
     });
   });
 

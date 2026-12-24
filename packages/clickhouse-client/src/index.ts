@@ -214,6 +214,12 @@ export {
   serverKindOf,
 } from "./serverKind.ts";
 export type { ClickHouseServerKind, ServerKinds } from "./serverKind.ts";
+export {
+  MANAGED_SERVER_STARTING_STATEMENTS,
+  managedStatementShare,
+  QUERY_LIMIT_QUERY,
+  queryLimitOf,
+} from "./queryLimit.ts";
 export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
 
 /** Every time-partitioned table's prunable columns — the one map the cold-scan
