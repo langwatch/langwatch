@@ -10,7 +10,13 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { OtlpInstrumentationScope, OtlpSpan } from "@langwatch/otlp/trace-request";
 
-import { isToolContentKey, isToolSpan } from "../rules/tool-span-content.rules.ts";
+import {
+  flatToolMessages,
+  isFlatToolContentKey,
+  isMessageEventContentKey,
+  isToolContentKey,
+  isToolSpan,
+} from "../rules/tool-span-content.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 
@@ -120,7 +126,7 @@ export class OtlpSpanContentDropService {
         ? this.stripToolContent(kept, { onToolSpan, eventName }, tally)
         : kept;
 
-      return this.stripRoles(withoutTools, roleStrip, tally);
+      return this.stripRoles(withoutTools, { ...roleStrip, eventName }, tally);
     };
 
     span.attributes = pass(span.attributes);
@@ -169,7 +175,11 @@ export class OtlpSpanContentDropService {
     context: { onToolSpan: boolean; eventName: string },
     tally: DropTally,
   ): OtlpSpan["attributes"] {
-    const kept = attributes.filter((attr) => !isToolContentKey({ key: attr.key, ...context }));
+    const toolMessages = flatToolMessages(attributes);
+    const kept = attributes.filter(
+      ({ key }) =>
+        !isToolContentKey({ key, ...context }) && !isFlatToolContentKey({ key, toolMessages }),
+    );
     tally.droppedCount += attributes.length - kept.length;
 
     return kept;
@@ -178,7 +188,7 @@ export class OtlpSpanContentDropService {
   /** Remove dropped message roles from every surviving conversation. */
   private stripRoles(
     attributes: OtlpSpan["attributes"],
-    roleStrip: { roles: Set<string>; stripToolCalls: boolean },
+    roleStrip: { roles: Set<string>; stripToolCalls: boolean; eventName: string },
     tally: DropTally,
   ): OtlpSpan["attributes"] {
     if (roleStrip.roles.size === 0 && !roleStrip.stripToolCalls) {
@@ -187,7 +197,10 @@ export class OtlpSpanContentDropService {
 
     return attributes.map((attr) => {
       const stringValue = attr.value?.stringValue;
-      if (!this.policies.isChatArrayKey(attr.key) || typeof stringValue !== "string") {
+      const isConversation =
+        this.policies.isChatArrayKey(attr.key) ||
+        isMessageEventContentKey({ key: attr.key, eventName: roleStrip.eventName });
+      if (!isConversation || typeof stringValue !== "string") {
         return attr;
       }
 

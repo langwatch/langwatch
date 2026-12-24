@@ -1,8 +1,12 @@
-function isChatMessage(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+/** Which turns to remove, and whether tool calls and results go with them. */
+type StripRule = Readonly<{ roles: ReadonlySet<string>; stripToolCalls: boolean }>;
 
-/** Tool parts and blocks: OTel GenAI and Pydantic AI, Vercel AI SDK, then Anthropic. */
+/** What is left of one list entry or block: nothing, or its stripped form. */
+type Stripped = { kept: unknown[]; removed: number };
+
+type StrippedRecord = { next: Record<string, unknown>; removed: number };
+
+/** Tool parts and blocks: OTel GenAI and Pydantic AI, Vercel AI SDK, Anthropic, OpenAI Responses. */
 const TOOL_PART_TYPES: ReadonlySet<unknown> = new Set([
   "tool_call",
   "tool_call_response",
@@ -11,103 +15,211 @@ const TOOL_PART_TYPES: ReadonlySet<unknown> = new Set([
   "tool-error",
   "tool_use",
   "tool_result",
+  "function_call",
+  "function_call_output",
 ]);
 
+/** Bedrock blocks carry no `type`: the key names the block, and these fields identify it. */
+const BEDROCK_TOOL_KEYS: ReadonlySet<string> = new Set(["toolUse", "toolResult"]);
+const BEDROCK_TOOL_FIELDS = ["toolUseId", "input", "content"] as const;
+
 /** The message fields that hold parts or blocks. */
-const PART_LIST_FIELDS = ["parts", "content"] as const;
+const PART_LIST_FIELDS: ReadonlySet<string> = new Set(["parts", "content"]);
+
+/** The Vercel AI SDK's lists on a response object. */
+const VERCEL_TOOL_LISTS: ReadonlySet<string> = new Set(["toolCalls", "toolResults"]);
 
 /** The object fields that wrap a conversation: the LangWatch wrapper and `ai.prompt`. */
-const WRAPPER_FIELDS = ["value", "messages"] as const;
+const CONVERSATION_FIELDS = ["value", "messages"] as const;
 
-function isToolPart(value: unknown): boolean {
-  return isChatMessage(value) && TOOL_PART_TYPES.has(value.type);
+/** Fields that describe a turn; a turn left with only these holds no content. */
+const TURN_METADATA_FIELDS: ReadonlySet<string> = new Set([
+  "role",
+  "id",
+  "name",
+  "type",
+  "status",
+  "finish_reason",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** `kept` is empty when the turn held nothing but tool parts. */
-function stripToolParts(message: unknown): { kept: unknown[]; removed: number } {
-  if (!isChatMessage(message)) return { kept: [message], removed: 0 };
-  const next = { ...message };
-  let removed = 0;
-  let emptied = false;
-  for (const field of PART_LIST_FIELDS) {
-    const parts = message[field];
-    if (!Array.isArray(parts)) continue;
+function isFilled(value: unknown): boolean {
+  if (value == null || value === "") return false;
 
-    const rest = parts.filter((part) => !isToolPart(part));
-    if (rest.length === parts.length) continue;
-
-    removed += parts.length - rest.length;
-    emptied = rest.length === 0;
-    next[field] = rest;
-  }
-
-  if (removed === 0) return { kept: [message], removed };
-
-  return { kept: emptied ? [] : [next], removed };
+  return typeof value !== "object" || Object.keys(value).length > 0;
 }
 
-function stripToolCallsKey(message: unknown): { kept: unknown[]; removed: number } {
-  if (!isChatMessage(message) || message.tool_calls == null) {
-    return { kept: [message], removed: 0 };
-  }
-
-  const { tool_calls: _dropped, ...rest } = message;
-
-  return { kept: [rest], removed: 1 };
-}
-
-function stripMessages({
-  messages,
-  roles,
-  stripToolCalls,
+/** Whether a message field holds tool calls or results; without a role its shape decides. */
+function isToolField({
+  field,
+  value,
+  hasRole,
 }: {
-  messages: unknown[];
-  roles: ReadonlySet<string>;
-  stripToolCalls: boolean;
-}): { next: unknown[]; removed: number } {
+  field: string;
+  value: unknown;
+  hasRole: boolean;
+}): boolean {
+  const isCallList = Array.isArray(value) && value.some(isRecord);
+  if (field === "tool_calls") return hasRole ? isFilled(value) : isCallList;
+  if (VERCEL_TOOL_LISTS.has(field)) return isCallList;
+  if (field !== "function_call" || !isRecord(value)) return false;
+
+  return "name" in value || "arguments" in value;
+}
+
+/** Whether a nested or lone object is a chat message, rather than JSON that shares a key name. */
+function isChatMessage(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const hasRole = typeof value.role === "string";
+  if (hasRole && ("content" in value || "parts" in value)) return true;
+
+  return Object.entries(value).some(([field, held]) =>
+    isToolField({ field, value: held, hasRole }),
+  );
+}
+
+function isBedrockToolEntry([key, value]: [string, unknown]): boolean {
+  if (!BEDROCK_TOOL_KEYS.has(key) || !isRecord(value)) return false;
+
+  return BEDROCK_TOOL_FIELDS.some((field) => field in value);
+}
+
+/** Removes a tool block; a Bedrock block that also carries something else keeps the rest. */
+function stripBlock(block: unknown): Stripped {
+  if (!isRecord(block)) return { kept: [block], removed: 0 };
+  if (TOOL_PART_TYPES.has(block.type)) return { kept: [], removed: 1 };
+  if (typeof block.type === "string") return { kept: [block], removed: 0 };
+
+  const entries = Object.entries(block);
+  const rest = entries.filter((entry) => !isBedrockToolEntry(entry));
+  if (rest.length === entries.length) return { kept: [block], removed: 0 };
+
+  return { kept: rest.length === 0 ? [] : [Object.fromEntries(rest)], removed: 1 };
+}
+
+function stripEach(items: unknown[], strip: (item: unknown) => Stripped): Stripped {
+  const results = items.map(strip);
+
+  return {
+    kept: results.flatMap((result) => result.kept),
+    removed: results.reduce((total, result) => total + result.removed, 0),
+  };
+}
+
+/** Removes the tool fields of one message, and the tool blocks among its parts. */
+function stripMessageTools(message: Record<string, unknown>): StrippedRecord {
+  const hasRole = typeof message.role === "string";
   let removed = 0;
-  const next: unknown[] = [];
-  for (const message of messages) {
-    const role = isChatMessage(message) ? message.role : undefined;
-    if (typeof role === "string" && roles.has(role)) {
+  const entries: [string, unknown][] = [];
+  for (const [field, value] of Object.entries(message)) {
+    if (isToolField({ field, value, hasRole })) {
       removed++;
       continue;
     }
 
-    if (!stripToolCalls) {
-      next.push(message);
+    if (!PART_LIST_FIELDS.has(field) || !Array.isArray(value)) {
+      entries.push([field, value]);
       continue;
     }
 
-    const calls = stripToolCallsKey(message);
-    const parts = stripToolParts(calls.kept[0]);
-    removed += calls.removed + parts.removed;
-    next.push(...parts.kept);
+    const parts = stripEach(value, stripBlock);
+    removed += parts.removed;
+    entries.push([field, parts.kept]);
   }
-  return { next, removed };
+
+  return removed === 0
+    ? { next: message, removed }
+    : { next: Object.fromEntries(entries), removed };
 }
 
-type Conversation =
-  | { kind: "conversation"; messages: unknown[]; rewrap: (next: unknown[]) => unknown }
-  | { kind: "other" };
+/** An unknown field counts as content, so a turn is only deleted when nothing is lost. */
+function hasContent(message: Record<string, unknown>): boolean {
+  return Object.entries(message).some(
+    ([field, value]) => !TURN_METADATA_FIELDS.has(field) && isFilled(value),
+  );
+}
 
-function readConversation(parsed: unknown): Conversation {
+/** One `{ message: {...} }` entry; the wrapper's own fields outlive a removed message. */
+function stripWrappedMessage(entry: Record<string, unknown>, rule: StripRule): Stripped {
+  const inner = stripTurn(entry.message, rule);
+  if (inner.removed === 0) return { kept: [entry], removed: 0 };
+  if (inner.kept.length > 0) {
+    return { kept: [{ ...entry, message: inner.kept[0] }], removed: inner.removed };
+  }
+
+  const { message: _removed, ...rest } = entry;
+
+  return { kept: Object.keys(rest).length === 0 ? [] : [rest], removed: inner.removed };
+}
+
+/** One entry of a conversation: a message, a wrapped message, or a bare block. */
+function stripTurn(entry: unknown, rule: StripRule): Stripped {
+  if (!isRecord(entry)) return { kept: [entry], removed: 0 };
+
+  const hasRole = typeof entry.role === "string";
+  if (hasDroppedRole(entry, rule)) return { kept: [], removed: 1 };
+  if (!hasRole && isChatMessage(entry.message)) return stripWrappedMessage(entry, rule);
+  if (!rule.stripToolCalls) return { kept: [entry], removed: 0 };
+
+  const block = hasRole ? { kept: [entry], removed: 0 } : stripBlock(entry);
+  if (block.removed > 0) return block;
+
+  const { next, removed } = stripMessageTools(entry);
+
+  return { kept: removed > 0 && !hasContent(next) ? [] : [next], removed };
+}
+
+function hasDroppedRole(message: Record<string, unknown>, { roles }: StripRule): boolean {
+  return typeof message.role === "string" && roles.has(message.role);
+}
+
+/** A choice is only a chat turn when it wraps a message; `choices` is also an everyday key. */
+function stripChoice(choice: unknown, rule: StripRule): Stripped {
+  return isRecord(choice) && isChatMessage(choice.message)
+    ? stripWrappedMessage(choice, rule)
+    : { kept: [choice], removed: 0 };
+}
+
+/** An object around a conversation, or a lone message. A lone dropped turn leaves `[]`. */
+function stripObject(
+  parsed: Record<string, unknown>,
+  rule: StripRule,
+): { next: unknown; removed: number } {
+  let next = parsed;
+  let removed = 0;
+  const walk = (field: string, strip: (item: unknown, rule: StripRule) => Stripped): boolean => {
+    const items = parsed[field];
+    if (!Array.isArray(items)) return false;
+
+    const result = stripEach(items, (item) => strip(item, rule));
+    next = { ...next, [field]: result.kept };
+    removed += result.removed;
+
+    return true;
+  };
+
+  const wrapped = CONVERSATION_FIELDS.map((field) => walk(field, stripTurn));
+  const isWrapper = [...wrapped, walk("choices", stripChoice)].includes(true);
+  const isDroppedTurn = !isWrapper && isChatMessage(parsed) && hasDroppedRole(parsed, rule);
+  if (isDroppedTurn) return { next: [], removed: 1 };
+  if (!rule.stripToolCalls) return { next, removed };
+
+  const own = stripMessageTools(next);
+
+  return { next: own.next, removed: removed + own.removed };
+}
+
+function stripConversation(parsed: unknown, rule: StripRule): { next: unknown; removed: number } {
   if (Array.isArray(parsed)) {
-    return { kind: "conversation", messages: parsed, rewrap: (next) => next };
+    const { kept, removed } = stripEach(parsed, (entry) => stripTurn(entry, rule));
+
+    return { next: kept, removed };
   }
 
-  if (!isChatMessage(parsed)) return { kind: "other" };
-
-  for (const field of WRAPPER_FIELDS) {
-    const messages = parsed[field];
-    if (Array.isArray(messages)) {
-      const rewrap = (next: unknown[]) => ({ ...parsed, [field]: next });
-
-      return { kind: "conversation", messages, rewrap };
-    }
-  }
-
-  return { kind: "other" };
+  return isRecord(parsed) ? stripObject(parsed, rule) : { next: parsed, removed: 0 };
 }
 
 /**
@@ -135,16 +247,10 @@ export function stripRolesFromChatArrayJson(
     return { kind: "unchanged" };
   }
 
-  const conversation = readConversation(parsed);
-  if (conversation.kind === "other") {
-    return { kind: "unchanged" };
-  }
-
-  const { messages, rewrap } = conversation;
-  const { next, removed } = stripMessages({ messages, roles, stripToolCalls });
+  const { next, removed } = stripConversation(parsed, { roles, stripToolCalls });
   if (removed === 0) {
     return { kind: "unchanged" };
   }
 
-  return { kind: "stripped", json: JSON.stringify(rewrap(next)), removed };
+  return { kind: "stripped", json: JSON.stringify(next), removed };
 }

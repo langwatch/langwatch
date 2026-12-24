@@ -78,6 +78,43 @@ Feature: Dropping span content a project asked never to store
     And a turn left with nothing is removed, while text, reasoning and other parts are kept
 
   @unit
+  Scenario: A turn keeps its text when its tool parts are removed
+    Given a policy dropping tool calls
+    When a turn holds text in one field and only tool parts in another
+    Then the tool parts are removed and the turn keeps its text
+
+  @unit
+  Scenario: A dropped tools category strips tool content from every known message shape
+    Given a policy dropping tool calls
+    When tool content arrives in Bedrock blocks, a lone message, response choices, wrapped messages, a bare list of blocks, a Vercel AI SDK response, OpenAI Responses items or a legacy function call
+    Then the tool's arguments and results are removed and the text beside them is kept
+
+  @unit
+  Scenario: Ordinary JSON that shares a key name with a message is left alone
+    Given a policy dropping tool calls
+    When a captured value is JSON that is not a chat message
+    Then the value is left exactly as it arrived
+
+  @unit
+  Scenario: A dropped tools category strips flattened tool calls and tool messages
+    Given a policy dropping tool calls
+    When a model step carries its messages as flattened attributes
+    Then the tool calls and the content of tool messages are removed
+    And the role of each message and the content of the other messages are kept
+
+  @unit
+  Scenario: A dropped tools category strips tool blocks from message events
+    Given a policy dropping tool calls
+    When a model step's message event carries tool blocks beside text
+    Then the tool blocks are removed and the text is kept
+
+  @unit
+  Scenario: A dropped system category strips system turns from Pydantic AI history
+    Given a policy dropping only system instructions
+    When an agent step carries its Pydantic AI message history
+    Then the system turns are removed and every other turn is kept, tool parts included
+
+  @unit
   Scenario: A conversation with no tool part is stored byte for byte
     Given a policy dropping tool calls
     When a conversation carries no tool turn, tool call or tool part

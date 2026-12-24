@@ -67,6 +67,18 @@ const MESSAGE_CONTENT_KEYS: ReadonlySet<string> = new Set([
   "text",
 ]);
 
+/** One message flattened into attributes: OpenInference's keys, then Traceloop's. */
+const FLAT_MESSAGE_KEY =
+  /^(llm\.(?:input|output)_messages\.\d+\.message|gen_ai\.(?:prompt|completion)\.\d+)\.(.+)$/;
+
+/** The fields of a flattened message that hold its tool calls. */
+const FLAT_TOOL_CALL_FIELD =
+  /^(?:tool_calls|function_call|function_call_name|function_call_arguments_json)(?:\.|$)/;
+
+const FLAT_CONTENT_FIELD = /^contents?(?:\.|$)/;
+
+const TOOL_ROLES: ReadonlySet<string> = new Set(["tool", "function"]);
+
 /** Claude Code's record of a tool run, sent on the tool span or on its untyped execution child. */
 const TOOL_OUTPUT_EVENT = "tool.output";
 
@@ -206,6 +218,49 @@ export function isToolContentKey({
   if (!MESSAGE_CONTENT_KEYS.has(key)) return false;
 
   return eventName === TOOL_MESSAGE_EVENT || (onToolSpan && MESSAGE_EVENTS.has(eventName));
+}
+
+/** Whether an attribute holds the content of a model's message event. */
+export function isMessageEventContentKey({
+  key,
+  eventName,
+}: {
+  key: string;
+  eventName: string;
+}): boolean {
+  return MESSAGE_EVENTS.has(eventName) && MESSAGE_CONTENT_KEYS.has(key);
+}
+
+/** The flattened messages of an attribute list whose role says they hold a tool's result. */
+export function flatToolMessages(attributes: OtlpSpan["attributes"]): ReadonlySet<string> {
+  return new Set(
+    attributes
+      .filter((attr) => TOOL_ROLES.has(attr.value?.stringValue ?? ""))
+      .map((attr) => readFlatMessageKey(attr.key))
+      .filter(({ field }) => field === "role")
+      .map(({ message }) => message),
+  );
+}
+
+/** Whether a flattened message attribute holds a tool call, or the content of a tool message. */
+export function isFlatToolContentKey({
+  key,
+  toolMessages,
+}: {
+  key: string;
+  toolMessages: ReadonlySet<string>;
+}): boolean {
+  const { message, field } = readFlatMessageKey(key);
+  if (FLAT_TOOL_CALL_FIELD.test(field)) return true;
+
+  return toolMessages.has(message) && FLAT_CONTENT_FIELD.test(field);
+}
+
+/** Splits a flattened key into its message and field, both "" for any other key. */
+function readFlatMessageKey(key: string): { message: string; field: string } {
+  const [, message = "", field = ""] = FLAT_MESSAGE_KEY.exec(key) ?? [];
+
+  return { message, field };
 }
 
 function matchesRule(key: string, rule: KeyRule): boolean {
