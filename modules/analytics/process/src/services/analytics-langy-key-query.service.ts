@@ -1,6 +1,7 @@
 import type { LangWatchQLKeyReach } from "@langwatch/analytics-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger, type Logger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
 
 import type { AnalyticsLangyKeyQueryRepository } from "../repositories/analytics-langy-key-query.repository.ts";
 
@@ -14,21 +15,26 @@ const defaultLogger = createLogger("langwatch:analytics:langy-key-queries");
  */
 export class AnalyticsLangyKeyQueryService {
   private constructor(
-    private readonly repository: AnalyticsLangyKeyQueryRepository,
-    private readonly logger: Pick<Logger, "warn">,
-    private readonly waitMs: number,
+    private readonly settings: Readonly<{
+      repository: AnalyticsLangyKeyQueryRepository;
+      logger: Pick<Logger, "warn">;
+      waitMs: number;
+      now: () => number;
+    }>,
   ) {}
 
   static create({
     repository,
     logger = defaultLogger,
     waitMs = STORE_WAIT_MS,
+    now = () => nowInstant().epochMilliseconds,
   }: {
     repository: AnalyticsLangyKeyQueryRepository;
     logger?: Pick<Logger, "warn">;
     waitMs?: number;
+    now?: () => number;
   }): AnalyticsLangyKeyQueryService {
-    return new AnalyticsLangyKeyQueryService(repository, logger, waitMs);
+    return new AnalyticsLangyKeyQueryService({ repository, logger, waitMs, now });
   }
 
   /** Runs `run`; for a Langy session key, records its start and, unless aborted, its end. */
@@ -48,9 +54,11 @@ export class AnalyticsLangyKeyQueryService {
     const fault = (error: string) => {
       if (isLogged) return;
       isLogged = true;
-      this.logger.warn({ apiKeyId, error }, "Langy key query record not written");
+      this.settings.logger.warn({ apiKeyId, error }, "Langy key query record not written");
     };
-    await this.#within({ write: this.repository.recordStart({ apiKeyId, queryId }), fault });
+    const startedAt = this.settings.now();
+    const start = this.settings.repository.recordStart({ apiKeyId, queryId, startedAt });
+    const isStarted = await this.#within({ write: start, fault });
     let state: "ok" | "failed" = "failed";
     try {
       const answer = await run();
@@ -58,10 +66,11 @@ export class AnalyticsLangyKeyQueryService {
       return answer;
     } finally {
       if (!signal?.aborted) {
-        await this.#within({
-          write: this.repository.recordEnd({ apiKeyId, queryId, state }),
-          fault,
-        });
+        const entry = { state, startedAt, endedAt: this.settings.now() };
+        const end = this.settings.repository.recordEnd({ apiKeyId, queryId, entry });
+        // One wait per query at most: after a start that took it, the end is sent unawaited.
+        if (isStarted) await this.#within({ write: end, fault });
+        else end.catch((error: unknown) => fault(faultName(error)));
       }
     }
   }
@@ -72,19 +81,25 @@ export class AnalyticsLangyKeyQueryService {
   }: {
     write: Promise<void>;
     fault: (error: string) => void;
-  }): Promise<void> {
+  }): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
-      timer = setTimeout(() => resolve("late"), this.waitMs);
+      timer = setTimeout(() => resolve("late"), this.settings.waitMs);
     });
     try {
       const outcome = await Promise.race([write.then(() => "written" as const), late]);
       if (outcome === "late") fault("timeout");
+      return outcome === "written";
     } catch (error) {
-      // Only its name: a store's message may quote what was sent to it.
-      fault(error instanceof Error ? error.name : "unknown");
+      fault(faultName(error));
+      return false;
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+/** Only its name: a store's message may quote what was sent to it. */
+function faultName(error: unknown): string {
+  return error instanceof Error ? error.name : "unknown";
 }

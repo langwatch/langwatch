@@ -1,13 +1,19 @@
 Feature: The queries a Langy session key runs are recorded
   Each query a Langy session key runs at the query door or the timeseries route is recorded by the
-  authenticated key's id: once as it starts and once as it ends. A turn can then be asked which
-  keys it minted. The record never changes a query's answer or its error.
+  authenticated key's id: once as it starts and once as it ends, with both times. A turn can then
+  be asked which keys it minted. The record never changes a query's answer or its error.
 
   @unit
   Scenario: A Langy key's query is recorded as it starts and as it ends
     Given a Langy session key
     When it runs a query that answers
     Then the record holds the query as started while it runs, and as ok once it answered
+
+  @unit
+  Scenario: A Langy key's query is recorded with its start and end times
+    Given a Langy session key
+    When it runs a query that answers
+    Then the record holds the start time while it runs, and the start and end times once it ended
 
   @unit
   Scenario: A Langy key's query that fails is recorded as failed
@@ -17,7 +23,7 @@ Feature: The queries a Langy session key runs are recorded
 
   @unit
   Scenario: An aborted query is never marked as ended
-    Given a Langy session key whose request is aborted while its query runs
+    Given a Langy session key whose request or run is aborted while its query runs
     When the query settles
     Then the record still holds the query as started
 
@@ -36,8 +42,8 @@ Feature: The queries a Langy session key runs are recorded
   @unit
   Scenario: A start that arrives after its end leaves the end standing
     Given a query already recorded as ok
-    When its start is written late
-    Then the record still holds the query as ok
+    When its start is written late, or never
+    Then the record still holds the query as ok, with its start and end times
 
   @unit
   Scenario: A store that fails or is slow never changes the query
@@ -45,6 +51,12 @@ Feature: The queries a Langy session key runs are recorded
     When a Langy session key runs a query
     Then the caller gets the same answer or error as without the record
     And one warning holds the key id and the kind of fault, and nothing from the query
+
+  @unit
+  Scenario: A store that fails or is slow adds at most one wait to a query
+    Given the record's store never answers
+    When a Langy session key runs a query
+    Then the query waits for the start write only, and its end is still sent
 
   @unit
   Scenario: Any other key's query is not recorded
@@ -65,6 +77,12 @@ Feature: The queries a Langy session key runs are recorded
     Then the record holds exactly one query for each
 
   @unit
+  Scenario: The timeseries route reads the key from the request's authenticated credential
+    Given an API process with the analytics module installed
+    When the project door resolved a Langy session key, or a project key
+    Then the timeseries route's key reach is that API key, or none
+
+  @unit
   Scenario: A request refused before it runs is not recorded
     Given a Langy session key
     When it sends a body the route refuses as malformed
@@ -79,5 +97,5 @@ Feature: The queries a Langy session key runs are recorded
   @unit
   Scenario: A turn lists the Langy keys minted for it, a recovered key included
     Given two keys bound to one turn, one of them recovered and bound again
-    Then the turn lists both keys, once each
+    Then the turn lists both keys, once each, through the Langy application too
     And another project, conversation or turn lists none of them

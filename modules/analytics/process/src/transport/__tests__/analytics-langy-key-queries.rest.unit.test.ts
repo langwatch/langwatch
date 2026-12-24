@@ -58,11 +58,15 @@ const LANGY_KEY: LangWatchQLKeyReach = {
 const answered: AnalyticsTimeseriesResult = { previousPeriod: [], currentPeriod: [] };
 
 class RecordingRepository extends AnalyticsRepository {
+  /** Runs inside each timeseries read, before it answers. */
+  during: () => void = () => {};
+
   tableFor(_input: AnalyticsTimeseriesInput): AnalyticsTable {
     return "trace_summaries";
   }
 
   runTimeseries(_query: AnalyticsTimeseriesQuery): Promise<AnalyticsTimeseriesResult> {
+    this.during();
     return Promise.resolve(answered);
   }
 
@@ -81,6 +85,7 @@ class RecordingRepository extends AnalyticsRepository {
 
 async function doors() {
   const record = MemoryAnalyticsLangyKeyQueryRepository.create();
+  const analytics = new RecordingRepository();
   const app = await AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -102,7 +107,7 @@ async function doors() {
     channels: { judge: createApiFixture<InstantEvalApi>() },
     repositories: {
       ...MemoryAnalyticsRepositories.create(),
-      analytics: new RecordingRepository(),
+      analytics,
       langyKeyQueries: record,
     },
     config: {
@@ -164,20 +169,28 @@ async function doors() {
     }),
   };
 
-  const post = async (door: keyof typeof mounted, path: string, body: unknown) => {
+  const post = async (
+    door: keyof typeof mounted,
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ) => {
     const response = await mounted[door].fetch(
       new Request(`http://api.test${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
+        ...(signal ? { signal } : {}),
       }),
     );
     return response.status;
   };
   const recorded = async () =>
-    (await record.statesOf({ apiKeyIds: ["key-langy"] })).get("key-langy") ?? [];
+    ((await record.entriesOf({ apiKeyIds: ["key-langy"] })).get("key-langy") ?? []).map(
+      ({ state }) => state,
+    );
 
-  return { app, post, recorded };
+  return { app, analytics, post, recorded };
 }
 
 const timeseries: Omit<AnalyticsTimeseriesInput, "projectId"> = {
@@ -200,6 +213,21 @@ describe("given a Langy session key", () => {
       // The query door runs over no ClickHouse here, so its one query ends failed.
       await post("query", "/api/v1/query", { sql: "SELECT 1" });
       expect((await recorded()).toSorted()).toEqual(["failed", "ok"]);
+    });
+  });
+
+  describe("when its timeseries request is aborted while the read runs", () => {
+    /** @scenario "An aborted query is never marked as ended" */
+    it("leaves the query recorded as started", async () => {
+      const { analytics, post, recorded } = await doors();
+      const abort = new AbortController();
+      analytics.during = () => abort.abort();
+
+      await post("timeseries", "/api/analytics/timeseries", timeseries, abort.signal).catch(
+        () => 0,
+      );
+
+      expect(await recorded()).toEqual(["started"]);
     });
   });
 

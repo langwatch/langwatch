@@ -4,13 +4,16 @@
  * memory repositories, reading no process member and naming no repository class here.
  */
 import { AnalyticsApi, type AnalyticsEvaluationRow } from "@langwatch/analytics-contract";
+import type { TransportPeers } from "@langwatch/api";
+import { recordProjectCredential } from "@langwatch/api/rest";
+import type { RestResolvedProjectCredential } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
-import { bootInstalledProcess } from "@langwatch/process";
+import { bootInstalledProcess, type ExposedSurface } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -61,9 +64,17 @@ const resolver = SecretsResolver.over(
 );
 
 /** Every peer, and the judge analytics' channel binds, stand in for their uninstalled owners. */
-function boot(role: "api" | "worker") {
+function boot(role: "api" | "worker", surface?: (peers: TransportPeers) => void) {
   return bootInstalledProcess({
     role,
+    ...(surface
+      ? {
+          surface: (peers: TransportPeers) => {
+            surface(peers);
+            return { hosts: {}, serve: () => undefined } as ExposedSurface<unknown, unknown>;
+          },
+        }
+      : {}),
     modules: [analyticsProcessModule],
     config: {
       analytics: {
@@ -143,5 +154,56 @@ describe("analytics app installation", () => {
         await runtime.stop();
       }
     });
+  });
+});
+
+describe("given an API process with the analytics module installed", () => {
+  /** @scenario "The timeseries route reads the key from the request's authenticated credential" */
+  it("binds the timeseries route's key reach from the API key the project door resolved", async () => {
+    let peers: TransportPeers | undefined;
+    const runtime = await boot("api", (built) => {
+      peers = built;
+    });
+    try {
+      const bindings = peers?.middlewareBindings.find(({ feature }) => feature === "analytics");
+      const caller = bindings?.middlewareBindings.find(
+        (binding) =>
+          (binding as { middlewareContext?: string }).middlewareContext ===
+          "analyticsTimeseriesCaller",
+      ) as { resolve: (request: Request) => unknown } | undefined;
+      const project = {
+        id: "project-1",
+        teamId: "team-1",
+      } as RestResolvedProjectCredential["project"];
+      const credentialed = (credential: RestResolvedProjectCredential) => {
+        const request = new Request("http://api.test/api/analytics/timeseries");
+        recordProjectCredential(request, credential);
+        return caller?.resolve(request);
+      };
+      const apiKey = {
+        type: "apiKey",
+        apiKeyId: "key-langy",
+        userId: "user-1",
+        organizationId: "organization-1",
+        ingestSourceType: null,
+        ingestionTemplateId: null,
+        project,
+        isLangySessionKey: true,
+      } as RestResolvedProjectCredential;
+
+      expect(credentialed(apiKey)).toEqual({
+        keyReach: {
+          kind: "apiKey",
+          apiKeyId: "key-langy",
+          userId: "user-1",
+          organizationId: "organization-1",
+          resolvedProject: { id: "project-1", teamId: "team-1" },
+          isLangySessionKey: true,
+        },
+      });
+      expect(credentialed({ type: "legacyProjectKey", project })).toEqual({});
+    } finally {
+      await runtime.stop();
+    }
   });
 });

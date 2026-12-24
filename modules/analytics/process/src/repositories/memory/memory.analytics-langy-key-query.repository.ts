@@ -2,7 +2,8 @@ import { nowInstant } from "@langwatch/time";
 
 import {
   AnalyticsLangyKeyQueryRepository,
-  type LangyKeyQueryState,
+  type LangyKeyQueryEnd,
+  type LangyKeyQueryEntry,
 } from "../analytics-langy-key-query.repository.ts";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -12,7 +13,7 @@ export class MemoryAnalyticsLangyKeyQueryRepository extends AnalyticsLangyKeyQue
   readonly #now: () => number;
   readonly #keys = new Map<
     string,
-    { states: Map<string, LangyKeyQueryState>; expiresAt: number }
+    { entries: Map<string, LangyKeyQueryEntry>; expiresAt: number }
   >();
 
   private constructor(now: () => number) {
@@ -26,39 +27,41 @@ export class MemoryAnalyticsLangyKeyQueryRepository extends AnalyticsLangyKeyQue
     return new MemoryAnalyticsLangyKeyQueryRepository(now);
   }
 
-  async recordStart({ apiKeyId, queryId }: { apiKeyId: string; queryId: string }): Promise<void> {
-    const states = this.#touch(apiKeyId);
-    if (!states.has(queryId)) states.set(queryId, "started");
-  }
-
-  async recordEnd({
-    apiKeyId,
-    queryId,
-    state,
-  }: {
+  async recordStart(input: {
     apiKeyId: string;
     queryId: string;
-    state: Exclude<LangyKeyQueryState, "started">;
+    startedAt: number;
   }): Promise<void> {
-    this.#touch(apiKeyId).set(queryId, state);
+    const entries = this.#touch(input.apiKeyId);
+    if (!entries.has(input.queryId)) {
+      entries.set(input.queryId, { state: "started", startedAt: input.startedAt });
+    }
   }
 
-  async statesOf({
+  async recordEnd(input: {
+    apiKeyId: string;
+    queryId: string;
+    entry: LangyKeyQueryEnd;
+  }): Promise<void> {
+    this.#touch(input.apiKeyId).set(input.queryId, { ...input.entry });
+  }
+
+  async entriesOf({
     apiKeyIds,
   }: {
     apiKeyIds: readonly string[];
-  }): Promise<Map<string, LangyKeyQueryState[]>> {
+  }): Promise<Map<string, LangyKeyQueryEntry[]>> {
     return new Map(apiKeyIds.map((apiKeyId) => [apiKeyId, [...this.#live(apiKeyId).values()]]));
   }
 
-  #touch(apiKeyId: string): Map<string, LangyKeyQueryState> {
-    const states = this.#live(apiKeyId);
-    this.#keys.set(apiKeyId, { states, expiresAt: this.#now() + TTL_MS });
-    return states;
+  #touch(apiKeyId: string): Map<string, LangyKeyQueryEntry> {
+    const entries = this.#live(apiKeyId);
+    this.#keys.set(apiKeyId, { entries, expiresAt: this.#now() + TTL_MS });
+    return entries;
   }
 
-  #live(apiKeyId: string): Map<string, LangyKeyQueryState> {
+  #live(apiKeyId: string): Map<string, LangyKeyQueryEntry> {
     const held = this.#keys.get(apiKeyId);
-    return held && held.expiresAt > this.#now() ? held.states : new Map();
+    return held && held.expiresAt > this.#now() ? held.entries : new Map();
   }
 }

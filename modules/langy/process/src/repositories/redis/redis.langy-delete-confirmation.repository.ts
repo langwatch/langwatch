@@ -20,7 +20,7 @@ import type { LocalRecordLookup } from "../langy-local-call.repository.ts";
 /** The Redis surface the confirmation records need. */
 export type LangyDeleteConfirmationRedis = Pick<
   Redis,
-  "get" | "set" | "del" | "exists" | "eval" | "sadd" | "expire" | "smembers"
+  "get" | "set" | "del" | "exists" | "eval" | "multi" | "smembers"
 >;
 
 /**
@@ -65,8 +65,13 @@ export class LangyDeleteConfirmationRedisRepository extends LangyDeleteConfirmat
     await this.redis.set(confirmKeyBindingKey(apiKeyId), JSON.stringify(binding), "EX", ttlSeconds);
     if (binding.turnId === undefined) return;
     const turnKeys = turnKeyIdsKey({ ...binding, turnId: binding.turnId });
-    await this.redis.sadd(turnKeys, apiKeyId);
-    await this.redis.expire(turnKeys, ttlSeconds);
+    const results = await this.redis
+      .multi()
+      .sadd(turnKeys, apiKeyId)
+      .expire(turnKeys, ttlSeconds)
+      .exec();
+    const refused = results?.find(([error]) => error)?.[0];
+    if (refused) throw refused;
   }
 
   findTurnKeyIds(turn: LangyTurnRef): Promise<string[]> {

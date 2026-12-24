@@ -20,16 +20,19 @@ const LANGY_KEY: LangWatchQLKeyReach = {
 
 function recorder(
   repository: AnalyticsLangyKeyQueryRepository = MemoryAnalyticsLangyKeyQueryRepository.create(),
+  now: () => number = () => 0,
 ) {
   const warn = vi.fn();
   const service = AnalyticsLangyKeyQueryService.create({
     repository,
     logger: { warn },
     waitMs: 20,
+    now,
   });
-  const states = async () =>
-    (await repository.statesOf({ apiKeyIds: ["key-langy"] })).get("key-langy");
-  return { service, warn, states };
+  const entries = async () =>
+    (await repository.entriesOf({ apiKeyIds: ["key-langy"] })).get("key-langy");
+  const states = async () => (await entries())?.map(({ state }) => state);
+  return { service, warn, states, entries };
 }
 
 /** A store that fails every call, or never answers. */
@@ -44,7 +47,7 @@ class BrokenRepository extends AnalyticsLangyKeyQueryRepository {
   recordEnd(): Promise<void> {
     return this.#fail();
   }
-  statesOf(): Promise<Map<string, never[]>> {
+  entriesOf(): Promise<Map<string, never[]>> {
     return Promise.resolve(new Map());
   }
   #fail(): Promise<void> {
@@ -73,6 +76,24 @@ describe("AnalyticsLangyKeyQueryService", () => {
       expect(answer).toBe(42);
       expect(during).toEqual(["started"]);
       expect(await states()).toEqual(["ok"]);
+    });
+
+    /** @scenario "A Langy key's query is recorded with its start and end times" */
+    it("keeps the start time while it runs, and the start and end times once it ended", async () => {
+      let now = 1_000;
+      const { service, entries } = recorder(undefined, () => now);
+      let during: unknown;
+
+      await service.track({
+        reach: LANGY_KEY,
+        run: async () => {
+          during = await entries();
+          now = 1_500;
+        },
+      });
+
+      expect(during).toEqual([{ state: "started", startedAt: 1_000 }]);
+      expect(await entries()).toEqual([{ state: "ok", startedAt: 1_000, endedAt: 1_500 }]);
     });
 
     /** @scenario "A Langy key's query that fails is recorded as failed" */
@@ -135,19 +156,15 @@ describe("AnalyticsLangyKeyQueryService", () => {
         },
       });
       const settled = Promise.allSettled([first, second]);
-      const states = () => repository.statesOf({ apiKeyIds: ["key-langy", "key-other"] });
-      await vi.waitFor(async () =>
-        expect([...(await states()).values()]).toEqual([["started"], ["started"]]),
-      );
+      const states = async () =>
+        [...(await repository.entriesOf({ apiKeyIds: ["key-langy", "key-other"] })).values()].map(
+          (entries) => entries.map(({ state }) => state),
+        );
+      await vi.waitFor(async () => expect(await states()).toEqual([["started"], ["started"]]));
       release();
       await settled;
 
-      expect(await states()).toEqual(
-        new Map([
-          ["key-langy", ["ok"]],
-          ["key-other", ["failed"]],
-        ]),
-      );
+      expect(await states()).toEqual([["ok"], ["failed"]]);
     });
   });
 
@@ -169,6 +186,26 @@ describe("AnalyticsLangyKeyQueryService", () => {
         });
       },
     );
+
+    /** @scenario "A store that fails or is slow adds at most one wait to a query" */
+    it("waits for the start only, and still sends the end, when the store is slow", async () => {
+      vi.useFakeTimers();
+      try {
+        const repository = new BrokenRepository("slow");
+        const { service } = recorder(repository);
+        let isAnswered = false;
+
+        void service.track({ reach: LANGY_KEY, run: async () => "rows" }).then(() => {
+          isAnswered = true;
+        });
+        await vi.advanceTimersByTimeAsync(20);
+
+        expect(isAnswered).toBe(true);
+        expect(repository.calls).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
 
     it("passes the run's own error through when the store is down", async () => {
       const { service } = recorder(new BrokenRepository("down"));
