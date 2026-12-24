@@ -36,10 +36,7 @@ func applyResponsesPolicy(call translatedResponses, bfReq *bfschemas.BifrostResp
 	var result paramPolicyResult
 	for _, field := range responsesPolicyFields(call.req.Body, lane) {
 		rc.value, rc.shownAs = field.value, field.name
-		verdict := classifyParam(rc, field.param)
-		if verdict.refusal == nil && !verdict.drop && !responsesMappedParams[field.param] {
-			verdict = lostOnResponses(rc)
-		}
+		verdict := responsesVerdict(rc, field.param)
 		if verdict.refusal != nil {
 			return nil, verdict.refusal
 		}
@@ -125,6 +122,16 @@ func responsesPolicyFields(body []byte, lane policyLane) []responsesPolicyField 
 var responsesMappedParams = map[string]bool{
 	"temperature": true, "top_p": true, "tools": true, "tool_choice": true,
 	"response_format": true, "reasoning_effort": true, "service_tier": true,
+}
+
+// responsesVerdict is chat's verdict on a parameter, unless chat would carry it
+// and the conversion does not.
+func responsesVerdict(rc ruleCtx, param string) paramVerdict {
+	verdict := classifyParam(rc, param)
+	if verdict.refusal == nil && !verdict.drop && !responsesMappedParams[param] {
+		return lostOnResponses(rc)
+	}
+	return verdict
 }
 
 // lostOnResponses is the verdict on a chat field the conversion leaves out.
