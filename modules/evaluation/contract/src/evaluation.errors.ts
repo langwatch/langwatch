@@ -1,4 +1,4 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
 
 export class EvaluationRestExperimentNotFoundError extends HandledError {
   declare readonly code: "not_found";
@@ -61,6 +61,32 @@ export class EvaluationReportUnavailableError extends HandledError {
   }
 }
 
+/**
+ * A plain JSON evaluate call whose judge did not answer before the edge proxy would cut it.
+ * `customer` because the fix is the caller's (an event stream), and so the copy is not masked.
+ */
+export class EvaluationResponseTimeoutError extends HandledError {
+  declare readonly code: "evaluation_response_timeout";
+
+  constructor({ waitedMs }: { waitedMs: number }) {
+    super(
+      "evaluation_response_timeout",
+      `The judge did not finish within ${Math.round(waitedMs / 1000)} seconds, the longest a plain JSON request can stay open. ` +
+        "The judge keeps going, and its result may still be recorded. To wait for the grade, send the header " +
+        "`Accept: text/event-stream` (the LangWatch SDKs send it from Python langwatch 2.3.0 and TypeScript langwatch 3.3.0), " +
+        "or grade the traces you already send with online evaluations.",
+      {
+        httpStatus: 504,
+        fault: "customer",
+        retryable: false,
+        meta: { waitedMs },
+        ...remediation("evaluation_response_timeout"),
+      },
+    );
+    this.name = "EvaluationResponseTimeoutError";
+  }
+}
+
 /** The online evaluations list or Results tab read while the editor flag is off (ADR-245). */
 export class OnlineEvaluationsEditorNotEnabledError extends HandledError {
   declare readonly code: "online_evaluations_editor_not_enabled";
@@ -86,5 +112,46 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
       { httpStatus: 403, fault: "customer" },
     );
     this.name = "OnlineEvaluationTestUnavailableError";
+  }
+}
+
+/** A backtest names a dataset the project does not have, or one that was archived. */
+export class OnlineEvaluationBacktestDatasetNotFoundError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_dataset_not_found";
+
+  constructor() {
+    super("online_evaluation_backtest_dataset_not_found", "The dataset was not found.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBacktestDatasetNotFoundError";
+  }
+}
+
+/** A backtest points a variable or the expected answer at a column the dataset does not have. */
+export class OnlineEvaluationBacktestColumnMissingError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_column_missing";
+
+  constructor(columns: readonly string[]) {
+    super(
+      "online_evaluation_backtest_column_missing",
+      `The dataset has no column named ${columns.join(", ")}.`,
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestColumnMissingError";
+  }
+}
+
+/** Topic clustering finds topics over a window: no verdict per past trace or dataset row. */
+export class OnlineEvaluationBacktestTopicsUnsupportedError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_topics_unsupported";
+
+  constructor() {
+    super(
+      "online_evaluation_backtest_topics_unsupported",
+      "Topic clustering finds topics over a whole window, so it cannot be run on past traces or dataset rows one by one.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestTopicsUnsupportedError";
   }
 }

@@ -581,16 +581,12 @@ export class GatewayOrganizationNotFoundError extends HandledError {
   }
 }
 
-/** A hosted model offered on the gateway is priced in tiers, which the gateway cannot read yet. */
-export class GatewayHostedPriceTiersUnsupportedError extends HandledError {
-  declare readonly code: "service_unavailable";
+/** The LangWatch Models read of an organization the Models product is not released to. */
+export class GatewayLangWatchModelsNotFoundError extends HandledError {
+  declare readonly code: "not_found";
 
-  constructor(modelId: string) {
-    super("service_unavailable", "The gateway cannot list a tiered price yet", {
-      httpStatus: 500,
-      fault: "platform",
-      meta: { modelId },
-    });
-    this.name = "GatewayHostedPriceTiersUnsupportedError";
+  constructor() {
+    super("not_found", "not found", { httpStatus: 404, fault: "customer" });
+    this.name = "GatewayLangWatchModelsNotFoundError";
   }
 }

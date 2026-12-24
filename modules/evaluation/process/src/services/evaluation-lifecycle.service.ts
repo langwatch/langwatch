@@ -1,6 +1,8 @@
 import type {
+  EvaluationBatchWindowSettledEventData,
   EvaluationMonitorErrorRateExceededEventData,
   EvaluationOnlineEvaluationCappedEventData,
+  EvaluationOnlineEvaluationResumedEventData,
   EvaluationRunData,
 } from "@langwatch/evaluation-contract";
 import type { EventingCommands, RetentionPolicyResolver } from "@langwatch/eventing";
@@ -105,7 +107,7 @@ export class EvaluationLifecycleService {
     });
   }
 
-  /** Throws to be retried: the daily cap calls it once per monitor, UTC day and cap. */
+  /** Throws to be retried: the budget check sends it once per stop; the key absorbs a resend. */
   async onlineEvaluationCapped(
     input: Omit<EvaluationOnlineEvaluationCappedEventData, "tenantId">,
   ): Promise<void> {
@@ -113,6 +115,23 @@ export class EvaluationLifecycleService {
       ...input,
       tenantId: input.projectId,
     });
+  }
+
+  /** Throws to be retried: the next run let through sends it again. */
+  async onlineEvaluationResumed(
+    input: Omit<EvaluationOnlineEvaluationResumedEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordOnlineEvaluationResumed.send({
+      ...input,
+      tenantId: input.projectId,
+    });
+  }
+
+  /** Throws to be retried: the batch clock sends it once per window; the key absorbs a resend. */
+  async batchWindowSettled(
+    input: Omit<EvaluationBatchWindowSettledEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordBatchWindowSettled.send({ ...input, tenantId: input.projectId });
   }
 
   #senders(): EventingCommands<EvaluationLifecyclePipeline> {

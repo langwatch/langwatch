@@ -1,0 +1,190 @@
+Feature: Conversation level in the online evaluation editor
+  Behind release_online_evaluations_editor the editor's level settings offer Conversation next to
+  Trace, and Batch (online-evaluation-editor-batch-level.feature). A conversation-level evaluation reads FROM conversations,
+  outputs TraceId and ConversationId, and is judged once when the conversation ends: on the
+  reserved langwatch.conversation.ended attribute, on an "Also ends when" condition over its
+  traces, or after quiet minutes. The end rule lives in the level settings, never in the WHERE.
+  ADR-260.
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+
+  @unit
+  Scenario: A conversation-level statement reads the conversations view and outputs the conversation
+    When the parts are printed at conversation level
+    Then the statement selects TraceId and ConversationId before the variables
+    And it reads FROM conversations
+
+  @unit
+  Scenario: Conditions on a conversation print back into words
+    When a condition on the traces in it, its user, its customer, a label or an error is printed
+    Then it reads back into the same words
+
+  @unit
+  Scenario: Each level offers only the conditions its view can answer
+    When the condition form lists its fields at trace level, at conversation level and for an end condition
+    Then trace level offers no conversation field
+    And conversation level offers no field on the trace's metadata, input, output or spans
+    And an end condition offers neither the conversation ended attribute nor another evaluation
+
+  @unit
+  Scenario: Changing the level keeps what the new level can read
+    When a statement written in words changes level
+    Then the conditions and variables the new level offers stay
+    And a statement left with no variable reads the new level's default
+
+  @unit
+  Scenario: An end rule that never ends cannot be saved
+    When the attribute, the condition and the quiet minutes are all off
+    Then the end rule says to pick at least one way for a conversation to end
+    And quiet minutes outside 1 to 10,080 are refused on their own field
+
+  @unit
+  Scenario: A stored end rule reads back into the controls
+    When a saved end rule is read into the controls and written again
+    Then the same end rule is written
+    And a missing end rule reads as the attribute or 30 quiet minutes
+
+  @unit
+  Scenario: A conversation-level evaluation with a query is edited in the editor
+    When a member edits a conversation-level evaluation with a query
+    Then the editor accepts it
+    And one without a query stays in the drawer
+
+  @unit
+  Scenario: A conversation's untouched prompt follows a new result type
+    Given a conversation-level judge whose prompt is the conversation default for pass or fail
+    When the member changes the result type to Score
+    Then the prompt is the conversation default for Score
+    And a prompt the member wrote stays as written
+
+  @unit @integration
+  Scenario: Changing the level rewrites the judge question's variables
+    Given a judge question that reads {{conversation}}
+    When the member switches the level from Conversation to Trace
+    Then the question reads {{input}} and {{output}} instead, the variables the sentence now names
+    And switching back to Conversation reads {{conversation}} again
+    And a default question becomes the new level's default question
+
+  @unit
+  Scenario: Changing the level rewrites the judge's messages too
+    Given a judge written as messages that read {{input}} and {{output}}
+    When the member switches the level from Trace to Conversation
+    Then every message reads {{conversation}} instead
+    And switching back with nothing edited gives the messages their own words back
+
+  @unit @integration
+  Scenario: A question goes back to its own words when its level is picked again
+    Given a trace-level judge question "Question: {{input}} / Answer: {{output}}"
+    When the member switches to Conversation and back to Trace without editing it
+    Then the question reads exactly as it was written
+    And one edited at Conversation keeps the edit, reading the trace variables at Trace
+
+  @unit
+  Scenario: Code at conversation level starts from code that reads the conversation
+    Given What to evaluate reads only the conversation
+    When the member picks Code
+    Then the code takes conversation and its body reads conversation, never output
+    And code the member edited only has its entry line rewritten
+
+  @unit
+  Scenario: Starter code reads only a variable the query gives
+    Given What to evaluate reads only the conversation with tools, as thread
+    When the member picks Code
+    Then the code takes thread and its body reads thread, never output
+
+  @integration
+  Scenario: An end rule issue shows beside the closed level token
+    Given a conversation-level evaluation with 0 quiet minutes
+    When the member closes the level settings and presses Save
+    Then the level token is marked and the quiet minutes issue shows beside it
+    And opening the level settings shows the issue on the quiet minutes field
+
+  @integration
+  Scenario: The level settings offer Conversation
+    When the member opens the level token in Plain words
+    Then Trace and Conversation can be picked
+    And picking Conversation shows when it ends
+
+  @integration
+  Scenario: The end settings say they are all about when a conversation ends
+    When the member picks Conversation in the level token
+    Then the settings are titled "When a conversation ends"
+    And they say each conversation is judged once, when it ends, at the first of the ways below
+    And each way to end is one bordered row with its words left and its control right
+    And the ways that can be turned off have a switch, the condition has its own button
+    And clicking the words of a row turns its switch on or off
+
+  @integration
+  Scenario: Picking Conversation rewrites the statement over conversations
+    When the member picks Conversation
+    Then Plain words reads "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation."
+    And the Query tab reads FROM conversations and selects TraceId and ConversationId
+    And picking Trace again brings back the statement it had
+
+  @integration
+  Scenario: A new conversation-level evaluation ends on the attribute or after 30 quiet minutes
+    When the member picks Conversation
+    Then the Variables tab shows an Ends when row
+    And the attribute and 30 quiet minutes are on, with no Also ends when condition
+
+  @integration
+  Scenario: Unticking every way to end shows an issue and Save writes nothing
+    Given a conversation-level evaluation
+    When the member turns off the attribute and the quiet minutes
+    Then the end rule says to pick at least one way for a conversation to end
+    And Save writes nothing
+
+  @integration
+  Scenario: An Also ends when condition the server refuses shows on that control
+    Given a conversation-level evaluation
+    When the member adds an Also ends when condition the server cannot read
+    Then the server's message shows under the Also ends when control
+
+  @integration
+  Scenario: Saving a conversation-level evaluation sends the level, the statement and the end rule
+    Given a conversation-level evaluation with an Also ends when condition
+    When the member saves it
+    Then the online evaluation is written with level conversation, the statement over conversations and the end rule
+
+  @integration
+  Scenario: A saved conversation-level evaluation opens with its level and end rule
+    Given a saved conversation-level evaluation with a query and an end rule
+    When the member opens its edit address
+    Then the level settings show Conversation and its end rule
+    And saving it again sends the same end rule
+
+  @integration
+  Scenario: A statement over traces at conversation level shows the server's refusal
+    Given a saved conversation-level evaluation whose query reads FROM traces
+    When the member opens its edit address
+    Then the Query tab shows that a conversation-level online evaluation reads FROM conversations
+
+  @integration
+  Scenario: Test it previews recent conversations at conversation level
+    When the member picks Conversation
+    Then Test it previews the statement over conversations at conversation level
+    And Run is not blocked by the level
+
+  @integration
+  Scenario: A Test it row at conversation level reads its turns and last user message
+    Given Test it lists a conversation whose transcript has 3 turns
+    When the member picks Conversation
+    Then the trace row says "3 turns" and shows the last user message as its input
+    And the row opens the conversation
+    And the transcript's markdown shows nowhere on it
+
+  @integration
+  Scenario: Test it judges a listed conversation that has not ended yet
+    Given an evaluation whose conversations end after 45 quiet minutes
+    And Test it lists a conversation whose last trace is a minute old
+    When the member presses Test it
+    Then that conversation is judged, since the test sends no end rule
+    And its verdict shows on its row
+
+  @integration
+  Scenario: A judged Test it row keeps its conversation after a whole run
+    Given Test it lists a conversation whose transcript has 3 turns
+    When the member runs every listed row and the test answers
+    Then the judged row still says "3 turns" and opens that conversation
+    And the conversation is the one the run answered, even when the list has moved on to other traces

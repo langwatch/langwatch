@@ -91,6 +91,16 @@ Feature: Nurturing sends the signals its owners record
     Then the track is not sent
     And an OrThrow caller is rejected with the failure, while a fire-and-forget caller resolves and reports it
 
+  # Customer.io's Pipelines API answers 200 for a key it does not accept and drops the call,
+  # unless the call asks for strict mode; a wrong key went unnoticed in December 2026.
+  @unit
+  Scenario: A Customer.io key that Customer.io refuses fails the call instead of looking delivered
+    Given Customer.io does not accept nurturing's key
+    When nurturing sends a call to Customer.io's Pipelines API
+    Then the call asks for strict mode, so Customer.io answers 401
+    And an OrThrow caller is rejected with the refusal
+    And a fire-and-forget call is logged, but not sent again
+
   @unit
   Scenario: A Customer.io outage is logged and the delivery completes
     Given Customer.io answers every call with a server error
@@ -154,6 +164,18 @@ Feature: Nurturing sends the signals its owners record
     Given an evaluation_completed signal with no organization
     When the signal is delivered
     Then Customer.io receives no group call for it
+
+  @unit
+  Scenario: A reported evaluation is counted as a settled evaluation of its project
+    Given evaluation reports a batch of a project's evaluations
+    When nurturing's reported lane handles the batch
+    Then the evaluations are counted in one call, each under the event's tenant as its project
+    And the same evaluation reaching the settled lane is counted under the same project and evaluation, so its claim holds
+
+  @unit
+  Scenario: A failed evaluation attempt is not counted
+    Given nurturing's pipeline
+    Then no lane counts evaluation's attempt-failed fact
 
   @unit
   Scenario: A redelivered settled evaluation is counted once

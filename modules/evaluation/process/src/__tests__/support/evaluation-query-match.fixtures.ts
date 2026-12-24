@@ -5,21 +5,20 @@ import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monito
 import type { TraceApi, TraceQuerySpanRow, TraceSummaryData } from "@langwatch/trace-contract";
 import { expect, vi } from "vitest";
 
+import type { EvaluationConversationMarkService } from "../../features/execution/services/evaluation-conversation-mark.service.ts";
 import {
   EvaluationExecutionIntentService,
   type ExecuteEvaluationCommandDeps,
 } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationQueryMatchService } from "../../features/execution/services/evaluation-query-match.service.ts";
-import {
-  EvaluationMicrobatchFlagService,
-  ONLINE_EVALUATIONS_MICROBATCH_FLAG,
-} from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
+import { EvaluationMicrobatchFlagService } from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchQueueService } from "../../features/microbatch/services/evaluation-microbatch-queue.service.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
   buildMonitor,
+  type EvaluationExecutionFixtureOptions,
 } from "./evaluation-execution.fixtures.ts";
 
 export const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
@@ -73,19 +72,26 @@ export const REFUSING_PRECONDITIONS = [{ field: "input", rule: "contains", value
 export function queryMonitor(input: {
   plan: MonitorMatchPlan;
   level?: "trace" | "thread";
+  endRule?: Record<string, unknown> | null;
   sample?: number;
   query?: string | null;
   dailyCapUsd?: number;
   /** The evaluator version the monitor runs; absent, none. */
   evaluator?: Record<string, unknown>;
+  /** Absent, the empty list every editor save writes. */
+  preconditions?: unknown;
+  /** Whether a match answers to the preconditions; absent, as the move and the editor write. */
+  preconditionsAfterQuery?: boolean;
 }) {
   return buildMonitor({
     ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
     query: input.query === undefined ? "FROM traces WHERE ..." : input.query,
     matchPlan: input.plan,
     level: input.level ?? "trace",
+    ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
     sample: input.sample ?? 1,
-    preconditions: REFUSING_PRECONDITIONS,
+    preconditions: input.preconditions ?? [],
+    preconditionsAfterQuery: input.preconditionsAfterQuery ?? true,
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
 }
@@ -143,8 +149,10 @@ export function matchHarness(
     /** False when the span read hit its row cap. */
     spansComplete?: boolean;
     matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
-    /** The micro-batch flag; absent, the query match composes no micro-batch (ADR-239). */
-    microbatchFlag?: boolean;
+    /** Composes the micro-batch, which follows the editor flag; absent, there is none (ADR-239). */
+    withMicrobatch?: boolean;
+    /** The judged mark of conversation ends (ADR-260); absent, ends are judged without one. */
+    conversationMarks?: Pick<EvaluationConversationMarkService, "claim">;
   } = {},
 ) {
   const traces = {
@@ -161,8 +169,7 @@ export function matchHarness(
   };
   const flag = input.flag ?? true;
   const flags = {
-    isEnabled: vi.fn(async (name: string) => {
-      if (name === ONLINE_EVALUATIONS_MICROBATCH_FLAG) return input.microbatchFlag ?? false;
+    isEnabled: vi.fn(async () => {
       if (flag instanceof Error) throw flag;
       return flag;
     }),
@@ -173,7 +180,7 @@ export function matchHarness(
     flags,
     projects,
     traces,
-    ...(input.microbatchFlag === undefined
+    ...(!input.withMicrobatch
       ? {}
       : {
           microbatch: {
@@ -181,8 +188,9 @@ export function matchHarness(
             queue: EvaluationMicrobatchQueueService.create({ queue }),
           },
         }),
+    ...(input.conversationMarks ? { conversationMarks: input.conversationMarks } : {}),
   });
-  return { traces, queryMatch, queue };
+  return { traces, queryMatch, queue, flags };
 }
 
 export async function prepare(input: {
@@ -191,14 +199,22 @@ export async function prepare(input: {
   attempt?: number;
   traceId?: string;
   overrides?: Partial<ExecuteEvaluationCommandData>;
-  dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
+  budgets?: ExecuteEvaluationCommandDeps["budgets"];
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
+  evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
+  monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
+  evaluators?: ExecuteEvaluationCommandDeps["evaluators"];
 }) {
   const deps = {
-    ...buildExecutionDeps({ monitor: input.monitor }),
+    ...buildExecutionDeps({
+      monitor: input.monitor,
+      ...(input.evaluatorVersions ? { evaluatorVersions: input.evaluatorVersions } : {}),
+    }),
     queryMatch: input.harness.queryMatch,
-    ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
+    ...(input.budgets ? { budgets: input.budgets } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
+    ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
+    ...(input.evaluators ? { evaluators: input.evaluators } : {}),
   };
   const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({

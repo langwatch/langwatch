@@ -401,6 +401,22 @@ Feature: The upgrade command
     And any other ClickHouse error still fails the read
 
   @unit
+  Scenario: The upgrade's ClickHouse reads wait out a server with every query slot taken
+    Given ClickHouse refuses a read with code 202 because every query slot is taken
+    When the upgrade reads goose's history
+    Then it asks again after a growing pause until ClickHouse answers
+    And a shared server still busy after a minute fails the read with code 202
+    And a private target is asked again for five seconds at most
+
+  @integration
+  Scenario: A run that loses its lease while a busy ClickHouse is waited for seeds nothing
+    Given ClickHouse is too busy to answer the shared read of goose's history
+    And the upgrade lease is lost while that read waits
+    When the upgrade runs, on an empty ledger or on one already seeded
+    Then it ends "lease_lost" without asking ClickHouse again
+    And no step and no upgrade run is written, and the schema applier is never called
+
+  @unit
   Scenario: A private ClickHouse route with no database in its URL reads as unreadable
     Given a route "private:org_1" whose URL names no database
     When the upgrade reads each ClickHouse target's goose history
@@ -489,6 +505,16 @@ Feature: The upgrade command
     When its reconcilers run
     Then it runs "pnpm task upgrade lwql-provision", which takes no lease of its own
     And a provisioning that exits non-zero fails the reconciler "langwatchql"
+
+  @integration
+  Scenario: The session view upgrade step triggers LangWatchQL reconciliation on worker startup
+    Given the ledger is current for the previous worker image
+    And the new image adds only the blocking session view refresh step
+    When the new worker asks to serve
+    Then it runs the in-process upgrade and becomes eligible to serve once the step is done
+    And that run invokes LangWatchQL provisioning once through the tasks app
+    And a provisioning failure is recorded on the run without reopening the step
+    And a worker on the current ledger does not retry reconciliation just by asking to serve again
 
   @integration
   Scenario: Running an older image marks completed background steps pending again

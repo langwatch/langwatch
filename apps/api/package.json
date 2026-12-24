@@ -1,6 +1,6 @@
 {
   "name": "@langwatch/platform-api",
-  "version": "3.35.0",
+  "version": "3.37.0",
   "private": true,
   "description": "LangWatch interactive API process composition.",
   "files": [
@@ -24,6 +24,8 @@
     "pretest": "FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm -w exec nx run @langwatch/mail:build --outputStyle=static",
     "test": "vitest run",
     "pretest:unit": "FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm -w exec nx run @langwatch/mail:build --outputStyle=static",
+    "pretest:integration": "FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm -w exec nx run @langwatch/mail:build --outputStyle=static",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "openapi:generate": "node --experimental-transform-types --no-warnings src/openapi-document.ts"
   },
   "dependencies": {
@@ -126,6 +128,7 @@
     "@langwatch/eventing": "workspace:*",
     "@langwatch/gateway-contract": "workspace:*",
     "@langwatch/identity-contract": "workspace:*",
+    "@langwatch/insight-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",

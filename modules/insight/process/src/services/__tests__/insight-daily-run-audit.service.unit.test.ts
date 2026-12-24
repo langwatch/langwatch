@@ -71,6 +71,15 @@ describe("given a run's recorded outcome", () => {
     ]);
   });
 
+  /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+  it("holds no count when the outcome's is unknown", async () => {
+    const { written, record } = harness();
+
+    await record({ filedCount: 1, isFiledCountUnknown: true });
+
+    expect(written).toMatchObject([{ metadata: { filedCount: null, renewedCount: 1 } }]);
+  });
+
   describe("when the audit subscriber is handed it twice", () => {
     /** @scenario "An outcome delivered twice writes one audit line" */
     it("carries the same audit key both times, stamped with the run's slot", async () => {

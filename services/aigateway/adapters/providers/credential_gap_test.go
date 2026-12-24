@@ -253,7 +253,7 @@ func TestClassifyBifrostError_ConfigProblemsAreToldApart(t *testing.T) {
 			berr: &bfschemas.BifrostError{
 				Error: &bfschemas.ErrorField{Message: "deployments not set"},
 				ExtraFields: bfschemas.BifrostErrorExtraFields{
-					Provider: bfschemas.Azure, OriginalModelRequested: "gpt-5.6-terra",
+					RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Azure, Model: "gpt-5.6-terra"},
 				},
 			},
 			want:        domain.ConfigProblemDeploymentMissing,
@@ -263,7 +263,7 @@ func TestClassifyBifrostError_ConfigProblemsAreToldApart(t *testing.T) {
 			name: "no endpoint",
 			berr: &bfschemas.BifrostError{
 				Error:       &bfschemas.ErrorField{Message: "endpoint not set"},
-				ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Azure},
+				ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Azure}},
 			},
 			want:        domain.ConfigProblemEndpointMissing,
 			wantMessage: "no endpoint URL saved",
@@ -284,7 +284,7 @@ func TestClassifyBifrostError_ConfigProblemsAreToldApart(t *testing.T) {
 			berr: &bfschemas.BifrostError{
 				Error: &bfschemas.ErrorField{Message: "no keys found that support model: gpt-5.6-terra"},
 				ExtraFields: bfschemas.BifrostErrorExtraFields{
-					Provider: bfschemas.OpenAI, OriginalModelRequested: "gpt-5.6-terra",
+					RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI, Model: "gpt-5.6-terra"},
 				},
 			},
 			want:        domain.ConfigProblemModelNotServed,
@@ -310,4 +310,43 @@ func TestClassifyBifrostError_OtherCodesCarryNoProblem(t *testing.T) {
 	require.ErrorAs(t, err, &e)
 	assert.Equal(t, domain.ErrProviderCredentialInvalid, e.Code)
 	assert.NotContains(t, e.Meta, "problem")
+}
+
+// An Azure credential needs its own key, as a Bedrock one needs its key pair.
+// @scenario "An Azure provider with no API key is refused"
+func TestDispatch_AzureWithNoKeyIsRefused(t *testing.T) {
+	upstream := newRecordedUpstream(t, http.StatusOK, `{}`)
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{
+		Logger:               zap.NewNop(),
+		AllowedEndpointHosts: []string{"127.0.0.1"},
+	})
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+
+	for name, key := range map[string]string{"absent": "", "blank": "   "} {
+		t.Run(name, func(t *testing.T) {
+			cred := azureCredNoDeploymentMap(upstream.server.URL)
+			cred.APIKey = key
+
+			_, syncErr := router.Dispatch(context.Background(), azureChatRequest(false), cred)
+			e := requireConfigProblem(t, syncErr, domain.ConfigProblemAPIKeyMissing)
+			assert.Equal(t, "azure", e.Meta["provider"])
+
+			_, streamErr := router.DispatchStream(context.Background(), azureChatRequest(true), cred)
+			requireConfigProblem(t, streamErr, domain.ConfigProblemAPIKeyMissing)
+
+			for audio, req := range map[string]*domain.Request{
+				"speech":        speechRequest(`{"model":"gpt-4o-mini-tts","input":"hi","stream_format":"sse"}`),
+				"transcription": transcriptionRequest(wavFile(1)),
+			} {
+				t.Run(audio, func(t *testing.T) {
+					_, audioErr := router.DispatchStream(context.Background(), req, cred)
+					requireConfigProblem(t, audioErr, domain.ConfigProblemAPIKeyMissing)
+				})
+			}
+		})
+	}
+
+	_, _, _, hits := upstream.snapshot()
+	assert.Zero(t, hits, "no request leaves the gateway for an Azure provider with no key")
 }

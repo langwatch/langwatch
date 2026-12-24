@@ -115,15 +115,18 @@ describe.skipIf(!DB_URL)("raceOnOneRow (real DB)", () => {
     it("rejects when fewer writes park than it waits for", async () => {
       await prisma.user.update({ where: { id: userId }, data: { userHashKey: null } });
 
+      let parkedWrite: Promise<number> | undefined;
       const race = raceOnOneRow<number>({
         prisma,
         table: "User",
         parked: 3,
         first: (tx) => storeKeyIfMissing(tx, "first"),
-        second: () => keyIfMissingOutsideTheRace("only"),
+        second: () => (parkedWrite = keyIfMissingOutsideTheRace("only")),
       });
 
       await expect(race).rejects.toThrow("3 UPDATEs of User to park on the row lock");
+      // The one parked write still lands after the race gives up; let it settle here, not later.
+      await parkedWrite?.catch(() => 0);
       // The harness polls for 10 s before it gives up; the race must end inside the test.
     }, 30_000);
   });

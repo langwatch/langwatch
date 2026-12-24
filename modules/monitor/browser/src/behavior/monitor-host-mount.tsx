@@ -99,10 +99,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
     return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
   }
 
-  isMicrobatchEnabled(): boolean | undefined {
-    return this.flags.flag(FrontendFlags.release_online_evaluations_microbatch);
-  }
-
   openOverlay(request: MonitorOverlayRequest): void {
     const next: Record<string, string | undefined> = {};
     for (const [key, value] of Object.entries(this.uiRoute.reading().query)) {
@@ -134,7 +130,11 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const flags = useUiFlags();
 
   const hostScope = useMemo<MonitorScope>(
-    () => ({ projectId: scopeHost?.project()?.id, projectSlug: scopeHost?.project()?.slug }),
+    () => ({
+      projectId: scopeHost?.project()?.id,
+      projectSlug: scopeHost?.project()?.slug,
+      organizationId: scopeHost?.organization()?.id,
+    }),
     [scopeHost],
   );
 

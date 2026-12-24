@@ -236,6 +236,12 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     hasOrganization: z.boolean(),
   }),
   z.object({
+    /** A member used a session auth renewed: their use of the app, kept as last_active_at. */
+    kind: z.literal("session_renewed"),
+    ...signalSource,
+    userId: id,
+  }),
+  z.object({
     kind: z.literal("integration_method_chosen"),
     ...signalSource,
     userId: id,
@@ -331,6 +337,18 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     spentUsd: z.number().nonnegative(),
     /** When it runs again: the next 00:00 UTC, in epoch milliseconds. */
     resumesAt: z.number().int().nonnegative(),
+  }),
+  z.object({
+    /** A prepaid credits purchase was paid (ADR-250); once per purchase. */
+    kind: z.literal("credits_purchased"),
+    ...signalSource,
+    organizationId: id,
+    purchaseId: id,
+    amountUsdCents: z.number().int().positive(),
+    chargedAmountMinor: z.number().int().positive(),
+    chargedCurrency: id,
+    /** The member who bought them; absent when no signed-in member did. */
+    userId: id.optional(),
   }),
   z.object({
     kind: z.literal("checkout_completed"),

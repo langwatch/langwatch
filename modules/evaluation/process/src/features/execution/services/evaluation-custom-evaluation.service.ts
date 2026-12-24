@@ -1,5 +1,6 @@
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { getCodeEvaluatorId, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -12,7 +13,7 @@ import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.
 export const CODE_ENGINE_TIMEOUT_MS = 30_000;
 
 type EvaluationCustomEvaluationDeps = Readonly<{
-  evaluators: Pick<EvaluatorApi, "executeCode">;
+  evaluators: Pick<EvaluatorApi, "executeCode" | "resolveWorkflowVersion">;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Reads release_online_evaluations_editor, which turns on the code engine's checks. */
   editorFlag?: Pick<EvaluationEditorFlagService, "isOn"> | undefined;
@@ -24,12 +25,16 @@ type CustomEvaluationParams = {
   data: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
-  /** The version a code evaluator runs; absent, its latest. */
+  /** The evaluator a workflow run belongs to; its version names the workflow version. */
+  evaluatorId?: string | null;
+  /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
   /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
   monitor?: EvaluationMonitorReference | undefined;
+  /** The online evaluation the run's spend rows name (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
@@ -63,6 +68,7 @@ export class EvaluationCustomEvaluationService {
         parentCausalityDepth,
         parentTrace: extractParentTraceForNlpgo(trace),
         ...(signal === undefined ? {} : { signal }),
+        ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
     }
 
@@ -94,8 +100,12 @@ export class EvaluationCustomEvaluationService {
     data,
     trace,
     workflowId,
+    evaluatorId,
+    evaluatorVersion,
     parentCausalityDepth,
     signal,
+    monitor,
+    onlineEvaluation,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
     const resolvedWorkflowId = workflowId ?? evaluatorType.split("/")[1];
 
@@ -114,14 +124,25 @@ export class EvaluationCustomEvaluationService {
     // sub-tree (not a separate orphan trace, which is the 2026-05-14
     // bug rchaves caught in prod).
     const parentTrace = extractParentTraceForNlpgo(trace);
+    // The workflow version the evaluator recorded, so a later publish does not change the run.
+    const pinned = await this.deps.evaluators.resolveWorkflowVersion({
+      projectId,
+      workflowId: resolvedWorkflowId,
+      ...(evaluatorId ? { evaluatorId } : {}),
+      ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
+    });
 
     const response = await this.deps.workflowExecutor.run({
       workflowId: resolvedWorkflowId,
+      ...(pinned.kind === "pinned" ? { versionId: pinned.workflowVersionId } : {}),
       projectId,
       inputs: requestBody as Record<string, string>,
       causalityDepth: parentCausalityDepth,
       ...(parentTrace === undefined ? {} : { parentTrace }),
       ...(signal === undefined ? {} : { signal }),
+      // A queued run's own retry waits out a pending run key, never a wait inside the run too.
+      ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
 
     if (response.status !== "success") {

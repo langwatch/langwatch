@@ -122,6 +122,7 @@ async function cloudCustomer({
       isSaas: true,
       langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
+      modelDataResidency: "any" as const,
     },
     channels: async () => ({
       presidio: presidio.channel,
@@ -183,7 +184,7 @@ describe("given the Cloud price of the PII redaction model", () => {
         texts: 1,
         priceNanoUsd: 3_950_000,
         rateVersion: "pii_redaction@500nano_per_char",
-        model: "pii-redaction-model",
+        model: "langwatch/pii-redaction-1",
       });
       expect(simpleFact).toMatchObject({
         characters: 50,

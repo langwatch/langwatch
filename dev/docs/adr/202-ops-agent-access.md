@@ -20,7 +20,7 @@ We will give an operator's coding agent access only through the public REST API 
   The requester key can create approval requests, poll their status, redeem them and end its own
   sessions, and nothing else. Revoking the agent ends its live sessions and undecided requests.
 - The agent asks for scopes, at most one organization and a reason, binding a PKCE S256
-  challenge. A request lasts 10 minutes; a requester may make 5 an hour.
+  challenge. A request lasts 10 minutes; a requester may make 15 an hour.
 - Only the requester's owner can open the approval page. The page shows organization, scopes,
   reason, machine and IP. The WebAuthn challenge is the SHA-256 of exactly those fields plus the
   spend tick and expiry, verified with user verification required. `org:content` and
@@ -399,3 +399,52 @@ their own organization. Every ops function read, and the only test path, `POST
   side; what it may change is decided by the owning module's operation.
 - Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
   scope (ADR-222), not with a write function.
+
+## Amendment 2026-12-23: a failure's wording from a closed list
+
+**Status:** Accepted
+
+### Context
+
+`upgrade.step_failures` answers an error code and never the text. The ledger stores only an
+error's message, so most database failures read as `other`, and finding the cause took the
+Upgrades page or the database. The text cannot leave as stored: a database error can quote a
+statement or a row.
+
+### Decision
+
+- **`upgrade.steps`** answers every step of the upgrade ledger, through ops' own `*Api`, with
+  `ops:read`: its state, attempts, times, checkpoint counts, error, failed schema targets, and the
+  tenants it held, parked or skipped.
+- **The message is rebuilt from a closed list of words**, not masked: the words our steps and the
+  databases use to explain a failure, our registered error codes and classes, tenant ids at the
+  exact length we mint, and counts next to a unit. Any other word reads as an ellipsis and is
+  counted in `withheldWords`.
+- **Reading stops at the first quoted value, statement or row**, and all after it is withheld. Where
+  a value's own quotes end cannot be told, so none is parsed; only a quoted tenant id, a
+  database's own name, or Prisma's own call and code is read past. The statement goose prints is
+  skipped, since goose escapes the quotes in it, and so are Prisma's lines that name the database and
+  the migration. At most the first 20,000 characters are read.
+- **Two other numbers are kept**: a database's code as it is printed (`Code: 241.` at the start or
+  before `DB::Exception`, `code: 241, message:`, Prisma's `Database error code: 42P07`), and a
+  three-digit status after `HTTP`, `HTTP status` or `status code`.
+- **The error code is a registered one**, `targets_failed` or `step_not_declared`, else `other`, in
+  `upgrade.step_failures` too.
+- **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
+  `postgres_40001`.
+- **The registry declares it.** No function output may name a message; `upgrade.steps` is the one
+  function declared `cleanedErrors`, which allows the field `error.message` and nothing else.
+- **A checkpoint is answered as numbers.** A report's top-level whole numbers and the lengths of its
+  lists leave; row keys, cursors and nested values do not.
+
+### Consequences
+
+- A step whose error uses a word outside the list answers a message with a gap. Adding the word is a
+  one-line change to `staff-access-upgrade-text.rules.ts`.
+- Table and column names are withheld, since a step's id already says what it works on.
+- A cause written after a quoted value is not answered; the database code before it still is. Five
+  endings Postgres writes after a name are answered: `does not exist`, `already exists`,
+  `contains null values`, `violates not-null constraint` and `No space left on device`.
+- A code is answered only when the stored text holds it. The TypeScript ClickHouse client and the
+  Postgres driver keep theirs out of the error's message, so a step that fails through them answers
+  its wording and no code.

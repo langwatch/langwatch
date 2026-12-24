@@ -33,13 +33,16 @@ const decisionsRequest = `{"model":"openai/gpt-6-luna","input":"Release the key 
 const decisionsAnswer = `{"answers":[{"type":"choice","name":"release","choice":"allow",` +
 	`"probabilities":[{"value":"allow","probability":0.9},{"value":"deny","probability":0.1}],"confidence":0.9},` +
 	`{"type":"predicate","name":"requester_backs_it","probability":0.8}],` +
-	`"usage":{"input_tokens":1234,"input_tokens_details":{"cached_tokens":1000},"output_tokens":7}}`
+	`"usage":{"input_tokens":1234,"input_tokens_details":{"cached_tokens":1000,"cache_write_tokens":200},"output_tokens":7}}`
 
 // decisionsVendor stands in for OpenAI and records what reached it.
 type decisionsVendor struct {
 	mu     sync.Mutex
 	path   string
 	auth   string
+	goog   string
+	azure  string
+	query  string
 	body   string
 	hits   int
 	server *httptest.Server
@@ -52,6 +55,8 @@ func newDecisionsVendor(t *testing.T, status int, answer string) *decisionsVendo
 		body, _ := io.ReadAll(r.Body)
 		v.mu.Lock()
 		v.path, v.auth, v.body = r.URL.Path, r.Header.Get("Authorization"), string(body)
+		v.goog = r.Header.Get("x-goog-api-key")
+		v.azure, v.query = r.Header.Get("api-key"), r.URL.RawQuery
 		v.hits++
 		v.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -60,6 +65,18 @@ func newDecisionsVendor(t *testing.T, status int, answer string) *decisionsVendo
 	}))
 	t.Cleanup(v.server.Close)
 	return v
+}
+
+func (v *decisionsVendor) azureCall() (apiKey, query string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.azure, v.query
+}
+
+func (v *decisionsVendor) googKey() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.goog
 }
 
 func (v *decisionsVendor) snapshot() (path, auth, body string, hits int) {
@@ -118,7 +135,12 @@ func newDecisionsGateway(t *testing.T, setup decisionsSetup) *decisionsGateway {
 
 func (g *decisionsGateway) post(t *testing.T, body string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/decisions", strings.NewReader(body))
+	return g.postTo(t, "/v1/decisions", body, headers...)
+}
+
+func (g *decisionsGateway) postTo(t *testing.T, path, body string, headers ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer vk-lw-test")
 	req.Header.Set("Content-Type", "application/json")
 	for i := 0; i+1 < len(headers); i += 2 {
@@ -155,6 +177,7 @@ func TestDecisions_RelayedAndMetered(t *testing.T) {
 	assert.Equal(t, 1234, confirms[0].Usage.PromptTokens)
 	assert.Equal(t, 7, confirms[0].Usage.CompletionTokens)
 	assert.Equal(t, 1000, confirms[0].Usage.CacheReadTokens)
+	assert.Equal(t, 200, confirms[0].Usage.CacheCreationTokens)
 	assert.Equal(t, "gpt-6-luna", confirms[0].Model)
 }
 
@@ -237,7 +260,7 @@ func TestDecisions_ProviderErrorKeepsItsStatus(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "Unknown question type: ranking")
 }
 
-// @scenario "A decisions call on a key without an OpenAI provider is refused"
+// @scenario "A decisions call on a key without an OpenAI or Azure OpenAI provider is refused"
 func TestDecisions_NonOpenAIKeyIsRefused(t *testing.T) {
 	vendor := newDecisionsVendor(t, http.StatusOK, decisionsAnswer)
 	gw := newDecisionsGateway(t, decisionsSetup{
@@ -254,6 +277,7 @@ func TestDecisions_NonOpenAIKeyIsRefused(t *testing.T) {
 	assert.Less(t, rec.Code, 500, rec.Body.String())
 	assert.Equal(t, string(domain.ErrProviderNotBound), gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
 	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"openai"`)
+	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"azure"`)
 	_, _, _, hits := vendor.snapshot()
 	assert.Equal(t, 0, hits)
 }

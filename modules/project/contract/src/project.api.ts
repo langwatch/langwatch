@@ -130,6 +130,11 @@ export interface ProjectApi {
   findOrganizationId(projectId: string): Promise<string | undefined>;
   /** Each of `projectIds` that exists, archived included, with its organisation. */
   findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
+  /**
+   * Whether scheduled work may run for the project now, asked as it fires: false while nobody in
+   * its organisation stands (ADR-209, ADR-210) and for an unknown project. Throws when unreadable.
+   */
+  mayRunScheduledWork(input: { projectId: string }): Promise<boolean>;
   isPresenceEnabled(input: { projectId: string }): Promise<boolean>;
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null>;
   searchByQuery(input: {

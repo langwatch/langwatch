@@ -9,6 +9,7 @@ import {
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorModelCount,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -38,6 +39,7 @@ import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorNativeService } from "./evaluator-native.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
+import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
 type EvaluatorServiceOptions = {
   repository: EvaluatorRepository;
@@ -117,6 +119,7 @@ export class EvaluatorService {
   private readonly code: EvaluatorCodeService;
   private readonly native = EvaluatorNativeService.create();
   private readonly execution: EvaluatorExecutionService;
+  private readonly workflowVersions: EvaluatorWorkflowVersionService;
 
   static create(options: EvaluatorServiceOptions): EvaluatorService {
     return new EvaluatorService(options);
@@ -125,6 +128,7 @@ export class EvaluatorService {
   private constructor(private readonly options: EvaluatorServiceOptions) {
     this.code = EvaluatorCodeService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
+    this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
@@ -164,9 +168,7 @@ export class EvaluatorService {
   }
 
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
-    const parsed = evaluatorIdOrSlugInputSchema.parse(input);
-
-    return this.execution.resolve(parsed);
+    return this.execution.resolve(evaluatorIdOrSlugInputSchema.parse(input));
   }
 
   async findBySlug(input: { slug: string; projectId: string }): Promise<Evaluator[]> {
@@ -188,6 +190,10 @@ export class EvaluatorService {
     const evaluator = await this.options.repository.findByWorkflow(input);
 
     return evaluator ? [evaluator] : [];
+  }
+
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.options.repository.countByModel(input);
   }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
@@ -284,6 +290,7 @@ export class EvaluatorService {
         projectId: input.projectId,
       });
     }
+    const pin = this.workflowVersions.pinOnUpdate({ existing, data: input.data });
 
     const { failOn, decisionAsks } = input;
     const engine =
@@ -306,6 +313,7 @@ export class EvaluatorService {
       data: input.data,
       commitMessage: input.commitMessage,
       author: evaluatorWriteAuthorOf(input.caller),
+      ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
       ...engine,
     });
   }
@@ -318,9 +326,10 @@ export class EvaluatorService {
 
   async enrichWithFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
     if (evaluator.type === "workflow" && evaluator.workflowId) {
-      const workflow = await this.options.workflows.getFields({
+      const workflow = await this.workflowVersions.fieldsAt({
         workflowId: evaluator.workflowId,
         projectId: evaluator.projectId,
+        versionId: evaluator.workflowVersionId ?? null,
       });
 
       return {
@@ -331,6 +340,8 @@ export class EvaluatorService {
           : [...standardEvaluatorOutputFields],
         ...(workflow.workflowName ? { workflowName: workflow.workflowName } : {}),
         ...(workflow.workflowIcon ? { workflowIcon: workflow.workflowIcon } : {}),
+        ...(workflow.version ? { workflowVersion: workflow.version } : {}),
+        publishedWorkflowVersion: workflow.published ?? null,
       };
     }
 
@@ -358,9 +369,10 @@ export class EvaluatorService {
       };
     }
 
-    const workflow = await this.options.workflows.getFields({
+    const workflow = await this.workflowVersions.fieldsAt({
       workflowId: evaluator.workflowId,
       projectId: input.projectId,
+      versionId: evaluator.workflowVersionId ?? null,
     });
 
     return {

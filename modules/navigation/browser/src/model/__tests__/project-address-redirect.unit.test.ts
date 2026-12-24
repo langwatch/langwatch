@@ -3,13 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   projectAddressRedirect,
   projectRedirectSubPath,
+  refusedProjectSlug,
   type ProjectAddressInput,
 } from "../project-address-redirect.ts";
-
-const organization = {
-  primaryIntent: null,
-  teams: [{ id: "team_1", name: "Core", projects: [{ id: "p1", name: "Mine", slug: "mine" }] }],
-};
 
 /** A settled workspace that resolved the address to the project "mine". */
 function address(overrides: Partial<ProjectAddressInput>): ProjectAddressInput {
@@ -17,8 +13,6 @@ function address(overrides: Partial<ProjectAddressInput>): ProjectAddressInput {
     projectParam: "mine",
     projectSlugFromAddress: "mine",
     project: { slug: "mine" },
-    organization,
-    organizations: [organization],
     isLoading: false,
     demoProjectSlug: void 0,
     pathname: "/mine/traces",
@@ -27,35 +21,31 @@ function address(overrides: Partial<ProjectAddressInput>): ProjectAddressInput {
   };
 }
 
-describe("projectAddressRedirect", () => {
-  describe("given an address naming a project the reader does not have", () => {
-    /** @scenario "An address naming a project I do not have opens the same page in mine" */
-    it("keeps the rest of the address and its query", () => {
-      const destination = projectAddressRedirect(
-        address({
-          projectParam: "bad-slug",
-          projectSlugFromAddress: "bad-slug",
-          pathname: "/bad-slug/traces/abc",
-          search: "?view=table",
-        }),
-      );
+const elsewhere = { projectParam: "billing-bot", projectSlugFromAddress: "billing-bot" };
 
-      expect(destination).toBe("/mine/traces/abc?view=table");
+describe("projectAddressRedirect", () => {
+  describe("given an address naming a project the reader cannot open", () => {
+    /** @scenario "An address naming a project I cannot open is refused, not swapped for mine" */
+    it("stays, so the shell can refuse it", () => {
+      expect(
+        projectAddressRedirect(address({ ...elsewhere, pathname: "/billing-bot/traces/abc" })),
+      ).toBeNull();
     });
   });
 
   describe("given the @project placeholder a mail or a doc link carries", () => {
     /** @scenario "An @project address opens the same page in my project" */
-    it("puts the current project in its place", () => {
+    it("puts the current project in its place, keeping the rest and the query", () => {
       const destination = projectAddressRedirect(
         address({
           projectParam: "@project",
           projectSlugFromAddress: "@project",
-          pathname: "/@project/traces",
+          pathname: "/@project/traces/abc",
+          search: "?view=table",
         }),
       );
 
-      expect(destination).toBe("/mine/traces");
+      expect(destination).toBe("/mine/traces/abc?view=table");
     });
   });
 
@@ -78,61 +68,59 @@ describe("projectAddressRedirect", () => {
     /** @scenario "An address naming my project stays where it is" */
     it("stays", () => {
       expect(projectAddressRedirect(address({}))).toBeNull();
+      expect(refusedProjectSlug(address({}))).toBeUndefined();
     });
   });
 
   describe("given a workspace that has not settled", () => {
     /** @scenario "Nothing is redirected while the workspace is still resolving" */
-    it("waits rather than redirecting to a project that may not be the answer", () => {
-      expect(
-        projectAddressRedirect(
-          address({
-            projectParam: "bad-slug",
-            projectSlugFromAddress: "bad-slug",
-            isLoading: true,
-          }),
-        ),
-      ).toBeNull();
-    });
-  });
-
-  describe("given an organization that declared what it is for", () => {
-    /** @scenario "An organization that declared its intent is not sent to a project" */
-    it("stays, as main's onboarded-organization rule does", () => {
-      const intentSet = { ...organization, primaryIntent: "governance" };
-
-      expect(
-        projectAddressRedirect(
-          address({
-            projectParam: "bad-slug",
-            projectSlugFromAddress: "bad-slug",
-            organization: intentSet,
-            organizations: [intentSet],
-          }),
-        ),
-      ).toBeNull();
+    it("neither redirects nor refuses before it has the answer", () => {
+      const resolving = address({ ...elsewhere, isLoading: true });
+      expect(projectAddressRedirect({ ...resolving, projectParam: "@project" })).toBeNull();
+      expect(refusedProjectSlug(resolving)).toBeUndefined();
     });
   });
 
   describe("given the deployment's shared demo project", () => {
     /** @scenario "The demo project address stays where it is" */
-    it("stays on the demo slug", () => {
+    it("stays on the demo slug and is never refused", () => {
+      const demo = address({
+        projectParam: "demo",
+        projectSlugFromAddress: "demo",
+        demoProjectSlug: "demo",
+      });
+      expect(projectAddressRedirect(demo)).toBeNull();
+      expect(refusedProjectSlug(demo)).toBeUndefined();
+    });
+  });
+});
+
+describe("refusedProjectSlug", () => {
+  describe("given an address naming a project the reader cannot open", () => {
+    /** @scenario "An address naming a project I cannot open is refused, not swapped for mine" */
+    it("names that project, whether the reader has another or none", () => {
+      expect(refusedProjectSlug(address(elsewhere))).toBe("billing-bot");
+      expect(refusedProjectSlug(address({ ...elsewhere, project: void 0 }))).toBe("billing-bot");
+    });
+  });
+
+  describe("given a page name or the placeholder", () => {
+    it("refuses neither", () => {
       expect(
-        projectAddressRedirect(
-          address({
-            projectParam: "demo",
-            projectSlugFromAddress: "demo",
-            demoProjectSlug: "demo",
-          }),
+        refusedProjectSlug(address({ projectParam: "analytics", projectSlugFromAddress: void 0 })),
+      ).toBeUndefined();
+      expect(
+        refusedProjectSlug(
+          address({ projectParam: "@project", projectSlugFromAddress: "@project" }),
         ),
-      ).toBeNull();
+      ).toBeUndefined();
     });
   });
 });
 
 describe("projectRedirectSubPath", () => {
   describe("given a project segment the router decoded", () => {
-    /** @scenario "An address naming a project I do not have opens the same page in mine" */
+    /** @scenario "An @project address opens the same page in my project" */
     it("matches the encoded form the address keeps", () => {
       expect(projectRedirectSubPath({ pathname: "/a%20b/traces", oldProject: "a b" })).toBe(
         "/traces",
@@ -141,7 +129,6 @@ describe("projectRedirectSubPath", () => {
   });
 
   describe("given a path that only starts with the same letters", () => {
-    /** @scenario "An address naming a project I do not have opens the same page in mine" */
     it("keeps nothing rather than a torn segment", () => {
       expect(projectRedirectSubPath({ pathname: "/badger/traces", oldProject: "bad" })).toBe("");
     });

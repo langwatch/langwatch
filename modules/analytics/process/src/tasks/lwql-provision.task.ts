@@ -4,12 +4,20 @@
  * @see specs/lwql/api.feature
  */
 
+import { createHash } from "node:crypto";
+
 import {
+  APP_READER_ENFORCING_NAMES,
+  APP_READER_NAMES,
+  APP_WRITER_NAMES,
+  type AppWriterInput,
   parseConnectionUrl,
+  renderAppReaderDdl,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
-import { privateRouteNameOf } from "@langwatch/process-stores";
+import { clickhouseRoutesOf, privateRouteNameOf } from "@langwatch/process-stores";
 import { PROJECT_ID_PAGE_LIMIT, type ProjectApi } from "@langwatch/project-contract";
 import { Task } from "@langwatch/task";
 
@@ -69,6 +77,7 @@ import {
   type LwqlSecretLookup,
   resolveLwqlSource,
   withChainedSecrets,
+  withLwqlDefaultCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
 import {
   type LwqlKeyMapMode,
@@ -1067,6 +1076,496 @@ export async function findLwqlAppOwnedDrift({
   return { clickHouse: clickHouse.objects, postgres, isKeyMapMissing: clickHouse.isKeyMapMissing };
 }
 
+/** The stores' route families: the system's, the reader's and the writer's. */
+const SYSTEM_ROUTE_PREFIX = "CLICKHOUSE_URL__";
+const READER_ROUTE_PREFIX = "CLICKHOUSE_READER_URL__";
+const WRITER_ROUTE_PREFIX = "CLICKHOUSE_WRITER_URL__";
+/** The enforce switch (ADR-272 Rollout 4): the shared server's, and each route's by its suffix. */
+const TENANCY_ENFORCE_VARIABLE = "CLICKHOUSE_TENANCY_ENFORCE";
+const TENANCY_ENFORCE_ROUTE_PREFIX = `${TENANCY_ENFORCE_VARIABLE}__`;
+export const SHARED_APP_READER_TARGET = "shared";
+
+/** The app identities a config store may already define, for the statements to yield to. */
+const APP_READER_IDENTITY_NAMES = [
+  APP_READER_NAMES,
+  APP_READER_ENFORCING_NAMES,
+  APP_WRITER_NAMES,
+].map((names) => ({ restrictedUser: names.user, settingsProfile: names.settingsProfile }));
+
+/** One server the app reader is provisioned on (ADR-272 Decided 6). */
+export interface AppReaderTarget {
+  /** `shared`, or the organization a private route serves. */
+  readonly target: string;
+  readonly adminUrl: string;
+  readonly readerPassword: string;
+  /** The shadow sampler's reader: the shared server only. */
+  readonly enforcingPassword?: string;
+  /** The api's insert-only writer (ADR-272 Decided 12), provisioned beside the reader. */
+  readonly writerPassword?: string;
+  /** Its enforce switch; off keeps the reader in shadow (ADR-272 Decided 4). */
+  readonly enforce: boolean;
+  /** The shared server follows `LWQL_ACCESS_MODEL_MODE`; a private route is always `sql`. */
+  readonly mode: LwqlAccessModelMode;
+}
+
+/** Why a server is left out, so the log says what really happens there. */
+type UnprovisionedReason = "reader-missing" | "writer-missing" | "switch-unreadable" | "conflict";
+
+interface UnprovisionedAppReader {
+  readonly target: string;
+  readonly variable: string;
+  readonly reason: UnprovisionedReason;
+}
+
+export interface AppReaderWalk {
+  readonly targets: readonly AppReaderTarget[];
+  /** A server the walk cannot provision, by the variable that would let it. */
+  readonly unprovisioned: readonly UnprovisionedAppReader[];
+}
+
+interface AppReaderCandidate {
+  readonly target: AppReaderTarget;
+  readonly variable: string;
+  /** The admin URL's variable, which names the server and the database. */
+  readonly serverVariable: string;
+  readonly enforceVariable: string;
+  readonly writerVariable: string;
+}
+
+type TenancySwitch = "enforce" | "shadow" | "unreadable";
+
+/** `true` or `1` enforces; `false`, `0` or unset keeps shadow; anything else is unreadable. */
+function tenancySwitchOf(value: string | undefined): TenancySwitch {
+  const normalised = (value ?? "").trim().toLowerCase();
+  if (normalised === "true" || normalised === "1") return "enforce";
+  if (normalised === "" || normalised === "false" || normalised === "0") return "shadow";
+  return "unreadable";
+}
+
+/** The organization a route variable names: the suffix after its last `__`, as the router reads. */
+function routeOrganizationOf({ prefix, variable }: { prefix: string; variable: string }): string {
+  const suffix = variable.slice(prefix.length);
+  const separator = suffix.lastIndexOf("__");
+  return separator >= 0 ? suffix.slice(separator + 2) : suffix;
+}
+
+/** Each route's `CLICKHOUSE_TENANCY_ENFORCE__<label>__<orgId>`: the enforced and the unreadable. */
+function routeEnforceOf({ source }: { source: Readonly<Record<string, string | undefined>> }): {
+  enforced: ReadonlySet<string>;
+  unreadable: ReadonlyMap<string, string>;
+} {
+  const enforced = new Set<string>();
+  const unreadable = new Map<string, string>();
+  for (const [variable, value] of Object.entries(source)) {
+    if (!variable.startsWith(TENANCY_ENFORCE_ROUTE_PREFIX)) continue;
+    const organizationId = routeOrganizationOf({ prefix: TENANCY_ENFORCE_ROUTE_PREFIX, variable });
+    const tenancySwitch = tenancySwitchOf(value);
+    if (tenancySwitch === "unreadable") unreadable.set(organizationId, variable);
+    else if (tenancySwitch === "enforce") enforced.add(organizationId);
+  }
+  return { enforced, unreadable };
+}
+
+function passwordOf(url: string | undefined): string {
+  try {
+    return url ? decodeURIComponent(new URL(url).password) : "";
+  } catch {
+    return "";
+  }
+}
+
+/** One family's routes by organization, parsed by the stores' own parser under its prefix. */
+function routesOf({
+  source,
+  prefix,
+}: {
+  source: Readonly<Record<string, string | undefined>>;
+  prefix: string;
+}): ReadonlyMap<string, { readonly url: string; readonly label?: string }> {
+  const family = new Map(
+    Object.entries(source).flatMap(([name, value]): [string, string][] =>
+      name.startsWith(prefix) && value
+        ? [[`${SYSTEM_ROUTE_PREFIX}${name.slice(prefix.length)}`, value]]
+        : [],
+    ),
+  );
+  return new Map(clickhouseRoutesOf(family).map((route) => [route.organizationId, route]));
+}
+
+function variableOf({
+  prefix,
+  organizationId,
+  label,
+}: {
+  prefix: string;
+  organizationId: string;
+  label: string | undefined;
+}): string {
+  return `${prefix}${label ?? "<label>"}__${organizationId}`;
+}
+
+/** The writer's password where a writer variable is set; one set but unreadable is named. */
+function writerOf({
+  url,
+  variable,
+  target,
+}: {
+  url: string | undefined;
+  variable: string;
+  target: string;
+}): { writerPassword?: string; unprovisioned: UnprovisionedAppReader[] } {
+  if (!url) return { unprovisioned: [] };
+  const writerPassword = passwordOf(url);
+  return writerPassword
+    ? { writerPassword, unprovisioned: [] }
+    : { unprovisioned: [{ target, variable, reason: "writer-missing" }] };
+}
+
+function sharedReader({ source }: { source: Readonly<Record<string, string | undefined>> }): {
+  candidates: AppReaderCandidate[];
+  unprovisioned: UnprovisionedAppReader[];
+} {
+  if (!source.CLICKHOUSE_READER_URL) {
+    // The writer is provisioned beside the reader, never alone (ADR-272 Decided 12, 14).
+    const unprovisioned = source.CLICKHOUSE_WRITER_URL
+      ? [
+          {
+            target: SHARED_APP_READER_TARGET,
+            variable: "CLICKHOUSE_READER_URL",
+            reason: "reader-missing" as const,
+          },
+        ]
+      : [];
+    return { candidates: [], unprovisioned };
+  }
+  const readerPassword = passwordOf(source.CLICKHOUSE_READER_URL);
+  if (!source.CLICKHOUSE_URL || !readerPassword) {
+    const variable = source.CLICKHOUSE_URL ? "CLICKHOUSE_READER_URL" : "CLICKHOUSE_URL";
+    return {
+      candidates: [],
+      unprovisioned: [{ target: SHARED_APP_READER_TARGET, variable, reason: "reader-missing" }],
+    };
+  }
+  const tenancySwitch = tenancySwitchOf(source[TENANCY_ENFORCE_VARIABLE]);
+  if (tenancySwitch === "unreadable") {
+    return {
+      candidates: [],
+      unprovisioned: [
+        {
+          target: SHARED_APP_READER_TARGET,
+          variable: TENANCY_ENFORCE_VARIABLE,
+          reason: "switch-unreadable",
+        },
+      ],
+    };
+  }
+  const enforcingPassword = passwordOf(source.CLICKHOUSE_ENFORCING_READER_URL);
+  const writerVariable = "CLICKHOUSE_WRITER_URL";
+  const writer = writerOf({
+    url: source.CLICKHOUSE_WRITER_URL,
+    variable: writerVariable,
+    target: SHARED_APP_READER_TARGET,
+  });
+  const target: AppReaderTarget = {
+    target: SHARED_APP_READER_TARGET,
+    adminUrl: source.CLICKHOUSE_URL,
+    readerPassword,
+    ...(enforcingPassword ? { enforcingPassword } : {}),
+    ...(writer.writerPassword ? { writerPassword: writer.writerPassword } : {}),
+    enforce: tenancySwitch === "enforce",
+    // As the LangWatchQL converge resolves it: a derived install provisions in sql mode.
+    mode: selfProvisioning.accessModelMode({ source: withLwqlDefaultCredentials(source) }),
+  };
+  const variable = "CLICKHOUSE_READER_URL";
+  return {
+    candidates: [
+      {
+        target,
+        variable,
+        serverVariable: "CLICKHOUSE_URL",
+        enforceVariable: TENANCY_ENFORCE_VARIABLE,
+        writerVariable,
+      },
+    ],
+    unprovisioned: writer.unprovisioned,
+  };
+}
+
+function routedReaders({
+  system,
+  reader,
+  writer,
+  writerHeld,
+  enforce,
+}: {
+  system: ReturnType<typeof routesOf>;
+  reader: ReturnType<typeof routesOf>;
+  writer: ReturnType<typeof routesOf>;
+  /** A writer variable is set, so every routed server needs the writer too. */
+  writerHeld: boolean;
+  enforce: ReturnType<typeof routeEnforceOf>;
+}): { candidates: AppReaderCandidate[]; unprovisioned: UnprovisionedAppReader[] } {
+  const candidates: AppReaderCandidate[] = [];
+  const unprovisioned: UnprovisionedAppReader[] = [];
+  for (const [organizationId, { url, label }] of system) {
+    const variable = variableOf({ prefix: READER_ROUTE_PREFIX, organizationId, label });
+    const readerPassword = passwordOf(reader.get(organizationId)?.url);
+    const unreadable = enforce.unreadable.get(organizationId);
+    if (!readerPassword) {
+      unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
+    } else if (unreadable) {
+      unprovisioned.push({
+        target: organizationId,
+        variable: unreadable,
+        reason: "switch-unreadable",
+      });
+    } else {
+      const writerVariable = variableOf({ prefix: WRITER_ROUTE_PREFIX, organizationId, label });
+      const writerPassword = passwordOf(writer.get(organizationId)?.url);
+      if (writerHeld && !writerPassword) {
+        unprovisioned.push({
+          target: organizationId,
+          variable: writerVariable,
+          reason: "writer-missing",
+        });
+      }
+      const target: AppReaderTarget = {
+        target: organizationId,
+        adminUrl: url,
+        readerPassword,
+        ...(writerPassword ? { writerPassword } : {}),
+        enforce: enforce.enforced.has(organizationId),
+        mode: "sql",
+      };
+      const enforceVariable = variableOf({
+        prefix: TENANCY_ENFORCE_ROUTE_PREFIX,
+        organizationId,
+        label,
+      });
+      const serverVariable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
+      candidates.push({ target, variable, serverVariable, enforceVariable, writerVariable });
+    }
+  }
+  for (const [organizationId, { label }] of new Map([...writer, ...reader])) {
+    if (system.has(organizationId)) continue;
+    const variable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
+    unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
+  }
+  return { candidates, unprovisioned };
+}
+
+/** The server an admin URL reaches (protocol, host and port) and the database it names. */
+function serverOf(adminUrl: string): { server: string; database: string } {
+  try {
+    const url = new URL(adminUrl);
+    return { server: `${url.protocol}//${url.host}`, database: url.pathname.replace(/^\//, "") };
+  } catch {
+    return { server: adminUrl, database: "" };
+  }
+}
+
+/** The variables on which a second route differs from the one holding its server's reader. */
+function differingVariables({
+  held,
+  candidate,
+}: {
+  held: AppReaderTarget;
+  candidate: AppReaderCandidate;
+}): string[] {
+  const { target } = candidate;
+  return [
+    [
+      serverOf(held.adminUrl).database !== serverOf(target.adminUrl).database,
+      candidate.serverVariable,
+    ] as const,
+    [held.readerPassword !== target.readerPassword, candidate.variable] as const,
+    [held.enforce !== target.enforce, candidate.enforceVariable] as const,
+    [held.writerPassword !== target.writerPassword, candidate.writerVariable] as const,
+  ].flatMap(([differs, variable]) => (differs ? [variable] : []));
+}
+
+/**
+ * One server holds one reader and one profile, and its grant replaces every earlier one: a
+ * second database, password or switch on that server would take the first one's away.
+ */
+function onePerServer(candidates: readonly AppReaderCandidate[]): AppReaderWalk {
+  const targets: AppReaderTarget[] = [];
+  const unprovisioned: UnprovisionedAppReader[] = [];
+  for (const candidate of candidates) {
+    const { server } = serverOf(candidate.target.adminUrl);
+    const held = targets.find((other) => serverOf(other.adminUrl).server === server);
+    if (!held) {
+      targets.push(candidate.target);
+      continue;
+    }
+    const [variable] = differingVariables({ held, candidate });
+    if (variable !== undefined) {
+      unprovisioned.push({ target: candidate.target.target, variable, reason: "conflict" });
+    }
+  }
+  return { targets, unprovisioned };
+}
+
+/**
+ * Every server the router knows, as goose walks them: the shared one and each private route,
+ * once per server, the writer beside each reader. A process holding neither a reader nor a
+ * writer walks none, so its upgrade is unchanged.
+ */
+export function planAppReaderWalk({
+  source,
+}: {
+  source: Readonly<Record<string, string | undefined>>;
+}): AppReaderWalk {
+  const reader = routesOf({ source, prefix: READER_ROUTE_PREFIX });
+  const writer = routesOf({ source, prefix: WRITER_ROUTE_PREFIX });
+  const writerHeld = Boolean(source.CLICKHOUSE_WRITER_URL) || writer.size > 0;
+  if (!source.CLICKHOUSE_READER_URL && reader.size === 0 && !writerHeld) {
+    return { targets: [], unprovisioned: [] };
+  }
+  const shared = sharedReader({ source });
+  const routed = routedReaders({
+    system: routesOf({ source, prefix: SYSTEM_ROUTE_PREFIX }),
+    reader,
+    writer,
+    writerHeld,
+    enforce: routeEnforceOf({ source }),
+  });
+  const walk = onePerServer([...shared.candidates, ...routed.candidates]);
+  return {
+    targets: walk.targets,
+    unprovisioned: [...shared.unprovisioned, ...routed.unprovisioned, ...walk.unprovisioned],
+  };
+}
+
+function sha256Hex(password: string): string {
+  return createHash("sha256").update(password).digest("hex");
+}
+
+/** The definition service's reader input for one target: the hashes and the enforce switch. */
+export function appReaderInputOf(target: AppReaderTarget): {
+  passwordSha256Hex: string;
+  enforce: boolean;
+  enforcing?: { passwordSha256Hex: string };
+} {
+  return {
+    passwordSha256Hex: sha256Hex(target.readerPassword),
+    enforce: target.enforce,
+    ...(target.enforcingPassword
+      ? { enforcing: { passwordSha256Hex: sha256Hex(target.enforcingPassword) } }
+      : {}),
+  };
+}
+
+/** The definition service's writer input for one target: its hash, where it holds a writer. */
+export function appWriterInputOf(target: AppReaderTarget): { appWriter?: AppWriterInput } {
+  return target.writerPassword
+    ? { appWriter: { passwordSha256Hex: sha256Hex(target.writerPassword) } }
+    : {};
+}
+
+/** The reader's DDL on one server, in shadow unless its switch is on (ADR-272 Decided 4). */
+async function convergeAppReaderTarget({
+  target,
+  source,
+  open,
+}: {
+  target: AppReaderTarget;
+  source: Readonly<Record<string, string | undefined>>;
+  open: (url: string) => LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  if (target.mode === "rendered") {
+    logger.info({ target: target.target }, "app reader is delivered by the rendered access config");
+    return;
+  }
+  const shared = target.target === SHARED_APP_READER_TARGET;
+  const { database: sourceDatabase } = parseConnectionUrl({
+    connectionUrl: target.adminUrl,
+    clusterName: shared ? source.CLICKHOUSE_CLUSTER : undefined,
+  });
+  const statements = renderAppReaderDdl({
+    sourceDatabase,
+    appReader: appReaderInputOf(target),
+    ...appWriterInputOf(target),
+  });
+  await withProvisioningRepository({
+    open: () => open(target.adminUrl),
+    fn: async (repository) => {
+      // The single-node bypass is the shared server's; a private route is judged by its topology.
+      await clusterGuard.assertSafe({
+        query: (sql) => repository.queryRows(sql),
+        source: shared ? { ...source } : {},
+      });
+      const configStoreEntities = (
+        await Promise.all(
+          APP_READER_IDENTITY_NAMES.map((names) => repository.inventoryConfigStore({ names })),
+        )
+      ).flat();
+      await repository.runStatements({ configStoreEntities, failureLevel: "error", statements });
+    },
+  });
+  logger.info(
+    {
+      target: target.target,
+      sourceDatabase,
+      enforce: target.enforce,
+      writer: target.writerPassword !== undefined,
+    },
+    target.enforce ? "app reader provisioned, enforcing" : "app reader provisioned in shadow",
+  );
+}
+
+const UNPROVISIONED_MESSAGES: Record<Exclude<UnprovisionedReason, "switch-unreadable">, string> = {
+  "reader-missing":
+    "app reader not provisioned on this server; its reader reads are refused by name until the variable is set and the upgrade runs again",
+  "writer-missing":
+    "app writer not provisioned on this server; its reader is provisioned and reads work, but the api's inserts there are refused by name until the variable is set and the upgrade runs again",
+  conflict:
+    "app reader on this server already belongs to another route, which differs in the named variable; this route is not provisioned, so its reader reads fail or follow the other route's reader until the variable matches",
+};
+
+function logUnprovisioned(entry: UnprovisionedAppReader): void {
+  if (entry.reason === "switch-unreadable") {
+    logger.error(
+      entry,
+      "enforce switch is neither true nor false; nothing is provisioned on this server, a reader provisioned earlier keeps its old switch, and the upgrade fails until the variable is fixed",
+    );
+    return;
+  }
+  logger.warn(entry, UNPROVISIONED_MESSAGES[entry.reason]);
+}
+
+/**
+ * Provisions the app reader on every server the walk finds and never throws; returns the servers
+ * it failed on, an unreadable enforce switch included. A server it cannot reach by configuration
+ * is named with the variable to set and why (clickhouse-identities.ts refuses by the same name).
+ */
+export async function convergeAppReaders({
+  source,
+  open = (url) => ClickHouseLangWatchQLProvisioningRepository.open({ url }),
+}: {
+  source: Readonly<Record<string, string | undefined>>;
+  open?: (url: string) => LangWatchQLProvisioningRepository;
+}): Promise<readonly string[]> {
+  const walk = planAppReaderWalk({ source });
+  const failed: string[] = [];
+  for (const { target, variable, reason } of walk.unprovisioned) {
+    if (reason === "switch-unreadable") failed.push(target);
+    logUnprovisioned({ target, variable, reason });
+  }
+  for (const target of walk.targets) {
+    try {
+      await convergeAppReaderTarget({ target, source, open });
+    } catch (error) {
+      failed.push(target.target);
+      logger.error(
+        { target: target.target, error: clickHouseErrorSummary(error) },
+        "app reader provisioning failed on this server; its reader reads fail closed until a later upgrade converges",
+      );
+    }
+  }
+  return failed;
+}
+
 /** The pool size `DATABASE_URL` names, as plan fields: empty where it names none. */
 function connectionLimitFields(databaseUrl: string | undefined): { connectionLimit?: number } {
   try {
@@ -1077,24 +1576,49 @@ function connectionLimitFields(databaseUrl: string | undefined): { connectionLim
   }
 }
 
-/** The private routes, or none: a malformed route variable warns and never fails the upgrade. */
-function privateEndpointsOf({
+/**
+ * The private and staged routes, or none: a malformed route variable warns and never fails the
+ * upgrade. A staged server is provisioned before cut-over, so its first routed query finds it
+ * ready.
+ */
+export function lwqlProvisioningEndpointsOf({
   source,
 }: {
   source: Record<string, string | undefined>;
 }): readonly LwqlPrivateEndpoint[] {
+  return [
+    ...endpointsOrNone({
+      read: () => resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints,
+      family: "private",
+    }),
+    ...endpointsOrNone({
+      read: () => resolveStagedClickHouseEndpoints({ ...source }),
+      family: "staged",
+    }),
+  ];
+}
+
+/** One route family, or none: a broken staged family never drops the live private routes. */
+function endpointsOrNone({
+  read,
+  family,
+}: {
+  read: () => readonly LwqlPrivateEndpoint[];
+  family: "private" | "staged";
+}): readonly LwqlPrivateEndpoint[] {
   try {
-    return resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints;
+    return read();
   } catch (error) {
     // The error name only: a route's text can carry its credentials.
     logger.warn(
-      { error: error instanceof Error ? error.name : typeof error },
-      "LangWatchQL private provisioning skipped: the ClickHouse route variables could not be read",
+      { error: error instanceof Error ? error.name : typeof error, family },
+      "LangWatchQL provisioning skipped a route family: its ClickHouse route variables could not be read",
     );
     return [];
   }
 }
 
+/** The app reader on every server, then LangWatchQL; a reader failure fails the upgrade too. */
 async function runLwqlProvisioningTask({
   database,
   source: environment,
@@ -1109,9 +1633,25 @@ async function runLwqlProvisioningTask({
   lookup: LwqlSecretLookup | undefined;
   lookupFamily: LwqlSecretFamilyLookup | undefined;
 }): Promise<void> {
-  const { source, isDerived } = resolveLwqlSource(
-    await withChainedSecrets({ environment, lookup, lookupFamily }),
-  );
+  const chained = await withChainedSecrets({ environment, lookup, lookupFamily });
+  const readersFailed = await convergeAppReaders({ source: chained });
+  await runLangWatchQLProvisioning({ database, source: chained, failOnError });
+  if (failOnError && readersFailed.length > 0) {
+    throw new Error(`app reader provisioning failed on: ${readersFailed.join(", ")}`);
+  }
+}
+
+async function runLangWatchQLProvisioning({
+  database,
+  source: chained,
+  failOnError,
+}: {
+  database: LwqlProvisioningDatabase;
+  failOnError: boolean;
+  /** The launching environment with the runner's secrets chained in. */
+  source: Record<string, string | undefined>;
+}): Promise<void> {
+  const { source, isDerived } = resolveLwqlSource(chained);
   const selfProvision = selfProvisioning.request({ source });
   if (!selfProvision.requested) {
     logger.info("LWQL not configured, skipping");
@@ -1145,7 +1685,7 @@ async function runLwqlProvisioningTask({
     return;
   }
   await provisionLwqlPrivateTargets({
-    endpoints: privateEndpointsOf({ source }),
+    endpoints: lwqlProvisioningEndpointsOf({ source }),
     sharedUrl: source.CLICKHOUSE_URL,
     keyPepper: findKeyPeppers(source)[0],
     readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),

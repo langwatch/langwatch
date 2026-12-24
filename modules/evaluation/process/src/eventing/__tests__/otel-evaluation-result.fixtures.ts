@@ -7,6 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
@@ -137,11 +138,13 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
       upsertEvaluationAnalytics: async () => undefined,
       upsertEvaluationAnalyticsBatch: async () => undefined,
       appendEvaluationAnalyticsRollup: async () => undefined,
+      appendEvaluationAnalyticsRollupBatch: async () => undefined,
     }),
-    project: createApiFixture<ProjectApi>(),
+    project: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     organization: createApiFixture<OrganizationApi>(),
     notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),
+    entitlement: createApiFixture<EntitlementApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,
       getResolvedForProject: async () => ({ traces: 30, scenarios: 30, experiments: 30 }),
@@ -153,7 +156,10 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
  * Evaluation under fake time, starting when the results were accepted. Every delivery is a new
  * event, as a re-sent export's is, so only the evaluation id keeps a result from doubling.
  */
-export async function installedEvaluation() {
+export async function installedEvaluation(
+  /** Peers a test plays a part with, in place of the ones above. */
+  overrides: Partial<ReturnType<typeof peers>> = {},
+) {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: OCCURRED_AT });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -181,7 +187,7 @@ export async function installedEvaluation() {
     .withConfig({ evaluation: EVALUATION_TEST_CONFIG })
     .withStores(memoryStores())
     .withEventing(eventing)
-    .provide(peers({ erasedTraces }))
+    .provide({ ...peers({ erasedTraces }), ...overrides })
     .boot();
   onTestFinished(() => runtime.stop());
 

@@ -270,6 +270,58 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
+  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+
+    The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
+    judge outage does not block the caller's traffic. A PII check that did not run has not read the
+    text, so letting it through would leak exactly what the guardrail is there to stop.
+
+    @integration
+    Scenario: A PII guardrail on a deployment without the model does not pass
+      Given a self-hosted deployment that names no PII model
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say the deployment has no PII model configured
+
+    @integration
+    Scenario: A PII guardrail refused for its plan does not pass
+      Given a self-hosted organization without an Enterprise licence
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say PII detection needs an Enterprise licence
+
+    @integration
+    Scenario: Another evaluator's guardrail that errors still passes
+      Given an exact match guardrail whose evaluator errors
+      When the guardrails API runs it
+      Then the answer has the error status and passed is true
+
+    @unit
+    Scenario: A PII guardrail whose request fails does not pass in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs presidio/pii_detection as a guardrail
+      Then the result has the error status and passed is false
+
+    @unit
+    Scenario: Another guardrail whose request fails still passes in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs another evaluator as a guardrail
+      Then the result has the error status and passed is true
+
+    @unit
+    Scenario: A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the TypeScript SDK runs presidio/pii_detection as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed false
+
+    @unit
+    Scenario: Another guardrail whose request fails is still recorded as passed by the TypeScript SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the TypeScript SDK runs another evaluator as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed true
+
   Rule: A check over 1,000 characters is cut into pieces that run at the same time
 
     The model's time grows with the length of a call, so a check is sent in pieces of at most 1,000
@@ -483,9 +535,22 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the model found a phone number and an email address in the evaluated input and output
       When the evaluation runs
       Then the result is processed, failed, with a score of 2
-      And its details name each finding with its likelihood
+      And its details name each finding as its typed marker, such as [PHONE_NUMBER], with its likelihood
       And its raw response carries the findings and the anonymized text
       And langevals is not called
+
+    @unit
+    Scenario: A PII evaluation's cost is what the PII model meter bills for it
+      Given a paid organization, and an evaluation whose input and output are 45 characters
+      When the evaluation runs
+      Then its result carries a cost in USD of 45 characters at the PII model's rate per character
+      And on the free list or self-hosted its cost is 0, the price the meter records
+
+    @unit
+    Scenario: A PII charge the meter could not record is not reported as a cost
+      Given the model answered, but the priced fact for the check could not be recorded
+      When the evaluation result is made
+      Then the result carries no cost
 
     @unit
     Scenario: A clean model answer passes with a score of zero
@@ -511,6 +576,120 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       When the gateway or the API runs a PII guardrail check
       Then the model answers the check and the call is billed
+
+  Rule: A national ID proven by its check digit is found even when the model misses it
+
+    The model may not know an Indian Aadhaar number, a Brazilian CPF or another country's
+    national ID or tax number. The native recognizers default redaction runs find them by check
+    digit, so a check that asks for them finds them too, and the guardrail blocks on them. All
+    are on by default. Saved settings merge over the defaults, so a saved check that never named
+    one gains it. A check saved before the CPF switch existed holds Aadhaar off as that time's
+    default, not as a choice, so it reads as on.
+
+    @unit
+    Scenario: A check-digit-valid Aadhaar number and CPF the model missed are findings
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid Aadhaar number and a valid CPF, asking for both
+      Then each is a finding of score 1 at its place in the text
+      And the anonymized text masks each with its entity
+
+    @unit
+    Scenario: A national ID the check did not ask for is not added
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid CPF, asking only for email addresses
+      Then the answer holds only the model's findings
+
+    @unit
+    Scenario: A check on default settings flags an Aadhaar number and a CPF
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid Aadhaar number and a valid CPF with default settings
+      Then the result fails, naming IN_AADHAAR and BR_CPF
+
+    @unit
+    Scenario: A check saved before the CPF switch existed finds Aadhaar numbers and CPFs
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it checks a text holding a valid Aadhaar number and a valid CPF
+      Then both are findings
+
+    @unit
+    Scenario: An API or guardrail call of a check saved before the CPF switch keeps Aadhaar on
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When the API or a guardrail runs it and its settings are parsed with their defaults
+      Then Aadhaar numbers, CPFs and the national ID numbers are all asked for
+
+    @integration
+    Scenario: The evaluator editor opens a check saved before the CPF switch as it runs
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened in the evaluator editor
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
+
+    @integration
+    Scenario: Saving a check saved before the CPF switch stores the switches the editor showed
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is saved again from the evaluator editor
+      Then the saved settings turn Aadhaar numbers and CPFs on
+
+    @integration
+    Scenario: The legacy check edit page opens a check saved before the CPF switch as it runs
+      Given a saved PII check whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened on the legacy check edit page
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
+
+    @integration
+    Scenario: The workflow studio opens a check saved before the CPF switch as it runs
+      Given a saved PII evaluator, or an unsaved studio draft of one, whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened in the workflow studio and saved
+      Then the editor gets and the saved settings hold Aadhaar numbers and CPFs on
+
+    @unit
+    Scenario: A check saved with the CPF switch keeps its own Aadhaar choice
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and CPF on
+      When it checks a text holding a valid Aadhaar number and a valid CPF
+      Then only the CPF is a finding
+
+    @unit
+    Scenario: A saved check finds national ID numbers it never named
+      Given a saved PII evaluator whose settings name neither CPF nor any other national ID
+      When it checks a text holding a valid Spanish DNI and a valid UK National Insurance number
+      Then both are findings
+
+    @unit
+    Scenario: A saved check that turned one national ID off keeps it off
+      Given a saved PII evaluator whose settings turn the Spanish DNI off
+      When it checks a text holding a valid Spanish DNI and a valid UK National Insurance number
+      Then only the National Insurance number is a finding
+
+    @unit
+    Scenario: The evaluator reports a national ID number the model missed
+      Given a Cloud organization on a paid plan
+      When the model misses a valid Spanish DNI in a text it rewrote
+      Then the DNI is a finding of score 1
+      And the rewritten text masks it with its entity
+
+    @unit
+    Scenario: A number that fails its check digit is not a national ID finding
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding an Aadhaar-shaped number with a wrong check digit
+      Then the answer holds only the model's findings
+
+    @unit
+    Scenario: A number inside a longer grouped number is not a national ID finding
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks "Aadhaar 2345 6789 0124 5678"
+      Then the answer adds no national ID finding
+
+    @unit
+    Scenario: A found number the model only partly covered is masked whole
+      Given a Cloud organization on a paid plan
+      When the model reports part of a valid CPF under another entity
+      Then the CPF is added as a finding over the whole number
+      And the anonymized text shows none of its digits
+
+    @unit
+    Scenario: Found numbers stay masked however the model rewrote the text
+      Given a Cloud organization on a paid plan
+      When the model's anonymized text writes two side-by-side CPFs or regroups an Aadhaar number
+      Then each found number is masked in the anonymized text
 
   Rule: Every Presidio PII call that remains is logged at error and counted
 

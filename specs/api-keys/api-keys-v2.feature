@@ -74,6 +74,14 @@ Feature: API keys v2 - the secret is shown once, and a project key is minted, ne
       And the same key naming another project is refused
 
     @unit
+    Scenario: A key whose project was deleted is refused as an invalid credential
+      Given a legacy key or an API key with no owner, for project "alpha"
+      And project "alpha" has since been deleted
+      When a trace search is sent with that key
+      Then the answer is 401 "invalid_credentials"
+      And nothing is read
+
+    @unit
     Scenario: A run nobody started is refused a trace read cleanly
       Given the key of a run that names neither a person nor a starting key, for project "alpha"
       When a trace search is sent with that key

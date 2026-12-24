@@ -1,0 +1,151 @@
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import {
+  matchesTriggerEvaluationRow,
+  TRIGGER_EVALUATION_ORIGIN_GUARD,
+  type TriggerMatchPlan,
+  type TriggerSummary,
+} from "@langwatch/automation-contract";
+import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
+import { DispatchError } from "@langwatch/eventing";
+
+import { TRIGGER_MICROBATCH_WINDOW_LEAD_MS } from "../../../rules/automation-microbatch.rules.ts";
+import {
+  assignRowEvaluationIds,
+  datasetCellsOf,
+  deriveRowEvaluationId,
+  selectedRowsOfTrace,
+  type TriggerDatasetCell,
+  withEvaluationVariables,
+} from "../../../rules/trigger-dataset-row.rules.ts";
+import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
+import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
+
+type QueryRowsAnalytics = Pick<
+  AnalyticsApi,
+  | "resolveApiKeyRunCaller"
+  | "resolveProjectProtections"
+  | "assertLangWatchQLWithinBounds"
+  | "validateLangWatchQL"
+  | "hydrateLangWatchQLTextPage"
+>;
+type QueryRowsEvaluations = Pick<EvaluationApi, "resolveRunInputs" | "findRunsByTraceId">;
+
+/**
+ * The dataset rows a rows statement gives one matched trace: the statement read as the project for
+ * that trace alone, an evaluation's variables from its inputs. Spec: trigger-dataset-rows.feature.
+ */
+export class TriggerQueryRowsService {
+  private constructor(
+    private readonly deps: Readonly<{
+      analytics: QueryRowsAnalytics;
+      evaluations: QueryRowsEvaluations;
+    }>,
+  ) {}
+
+  static create(deps: {
+    analytics: QueryRowsAnalytics;
+    evaluations: QueryRowsEvaluations;
+  }): TriggerQueryRowsService {
+    return new TriggerQueryRowsService(deps);
+  }
+
+  async findSelectedRows(input: {
+    trigger: Pick<TriggerSummary, "query" | "matchPlan">;
+    tenantId: string;
+    traceId: string;
+    occurredAtMs: number;
+  }): Promise<Record<string, TriggerDatasetCell>[]> {
+    const plan = input.trigger.matchPlan;
+    const query = input.trigger.query ?? "";
+    // Backfill and audit results never become rows, as on the micro-batch page pass.
+    const sql =
+      plan?.subject === "evaluations"
+        ? withAddedConditions({ sql: query, plan, extra: [TRIGGER_EVALUATION_ORIGIN_GUARD] })
+        : query;
+    const rows = selectedRowsOfTrace({ rows: await this.readPage({ ...input, sql }), ...input });
+    if (plan?.subject !== "evaluations") return rows.map(datasetCellsOf);
+    const unselected = rows.some((row) => deriveRowEvaluationId(row) === undefined);
+    const candidates = unselected ? await this.findMatchedRuns({ ...input, plan }) : [];
+    const evaluationIds = assignRowEvaluationIds({ rows, candidates });
+
+    return Promise.all(
+      rows.map(async (row, index) => {
+        const evaluationId = evaluationIds[index];
+        const cells = datasetCellsOf(row);
+        if (evaluationId === undefined) return cells;
+        const inputs = await this.deps.evaluations.resolveRunInputs({
+          tenantId: input.tenantId,
+          evaluationId,
+        });
+
+        return withEvaluationVariables({ cells, inputs });
+      }),
+    );
+  }
+
+  /** The stored results on the trace the plan matches, latest first, for rows with no id. */
+  private async findMatchedRuns(input: {
+    plan: TriggerMatchPlan;
+    tenantId: string;
+    traceId: string;
+  }): Promise<EvaluationRunData[]> {
+    const runs = await this.deps.evaluations.findRunsByTraceId({
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+    });
+    return runs
+      .filter((run) =>
+        matchesTriggerEvaluationRow({ plan: input.plan, row: triggerEvaluationRowOfRun(run) }),
+      )
+      .toSorted((a, b) => b.createdAt - a.createdAt);
+  }
+
+  private async readPage(input: {
+    sql: string;
+    tenantId: string;
+    traceId: string;
+    occurredAtMs: number;
+  }): Promise<readonly Record<string, unknown>[]> {
+    const { analytics } = this.deps;
+    const [project, protections] = await Promise.all([
+      analytics.resolveApiKeyRunCaller({ projectId: input.tenantId }),
+      analytics.resolveProjectProtections({ projectId: input.tenantId }),
+    ]);
+    try {
+      await analytics.assertLangWatchQLWithinBounds({ projectId: project.id });
+    } catch (error) {
+      throw new DispatchError({
+        message: `the project's LangWatchQL limit holds back the dataset row for trace ${input.traceId}`,
+        retryable: true,
+        cause: error,
+      });
+    }
+    const calls = analytics.validateLangWatchQL({
+      projectId: project.id,
+      protections,
+      sql: input.sql,
+      isInstantEvalsEnabled: false,
+    }).appFunctions;
+    const page = await analytics.hydrateLangWatchQLTextPage({
+      project,
+      protections,
+      sql: input.sql,
+      calls,
+      traceIds: [input.traceId],
+      window: { fromMs: input.occurredAtMs - TRIGGER_MICROBATCH_WINDOW_LEAD_MS },
+      isInstantEvalsEnabled: false,
+    });
+    // A truncated page would land as success with rows missing; the same read truncates again.
+    if (!page.isComplete) {
+      throw new DispatchError({
+        message: `the dataset rows of trace ${input.traceId} pass the read's byte ceiling`,
+        retryable: false,
+        customerMessage:
+          "The rows this query selects for one trace are too large to add to the dataset. " +
+          "Select fewer or smaller columns.",
+      });
+    }
+
+    return page.rows;
+  }
+}

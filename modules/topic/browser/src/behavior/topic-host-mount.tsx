@@ -20,12 +20,18 @@ import {
 } from "../model/topic-host.ts";
 
 class HostServiceTopicHost extends TopicHostApi {
-  constructor(private readonly deps: { projectId: string | undefined; feedback: UiFeedback }) {
+  constructor(
+    private readonly deps: {
+      projectId: string | undefined;
+      projectSlug: string | undefined;
+      feedback: UiFeedback;
+    },
+  ) {
     super();
   }
 
   project(): TopicHostProject | undefined {
-    return this.deps.projectId ? { id: this.deps.projectId } : void 0;
+    return this.deps.projectId ? { id: this.deps.projectId, slug: this.deps.projectSlug } : void 0;
   }
 
   succeeded(notice: TopicSuccessNotice): void {
@@ -52,10 +58,12 @@ class HostServiceTopicHost extends TopicHostApi {
  */
 export default function TopicHostMount({ children }: { children?: ReactNode }) {
   const { feedback } = useUiHostServices();
-  const { projectId } = useUiScope().activeScope();
+  const scope = useUiScope();
+  const { projectId } = scope.activeScope();
+  const projectSlug = scope.scopeHost()?.project()?.slug;
   const host = useMemo(
-    () => new HostServiceTopicHost({ projectId: projectId ?? void 0, feedback }),
-    [projectId, feedback],
+    () => new HostServiceTopicHost({ projectId: projectId ?? void 0, projectSlug, feedback }),
+    [projectId, projectSlug, feedback],
   );
   return <TopicHostProvider value={host}>{children}</TopicHostProvider>;
 }

@@ -529,16 +529,16 @@ index 3b34604d09a334495d55cc25ad5bb137137a36bf..bc750006f7d33407a1940ca52656f2ae
  					};
  					if (isWindows && "externalize" in result)
 diff --git a/vitest.mjs b/vitest.mjs
-index 02dd4714b90340442ab2b2b72a704a99c9b5e4b8..7aa46c1f8d6b79550d27098684a53561b13db2ab 100755
+index 02dd4714b90340442ab2b2b72a704a99c9b5e4b8..c57df97bec264c1c967d6d99d35467225a6bc3be 100755
 --- a/vitest.mjs
 +++ b/vitest.mjs
-@@ -1,2 +1,117 @@
+@@ -1,2 +1,148 @@
  #!/usr/bin/env node
 -import './dist/cli.js'
 +import { accessSync, constants, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 +import { homedir } from 'node:os'
-+import { delimiter, join } from 'node:path'
-+import { fileURLToPath } from 'node:url'
++import { delimiter, dirname, join } from 'node:path'
++import { fileURLToPath, pathToFileURL } from 'node:url'
 +import { isAgent, isCI } from 'std-env'
 +
 +// LangWatch: a run takes a `test` slot of haven's machine budget for its whole life
@@ -574,18 +574,48 @@ index 02dd4714b90340442ab2b2b72a704a99c9b5e4b8..7aa46c1f8d6b79550d27098684a53561
 +  try { return statSync(join(root, 'gate', 'bin', program)).isFile() } catch { return false }
 +}
 +
++// LangWatch: a run whose inputs have not changed since it passed reuses that pass and takes
++// no slot; any other run is recorded by the module `recorder` loads into it (ADR-150).
++function findReuse() {
++  for (let dir = process.cwd(); dir !== dirname(dir); dir = dirname(dir)) {
++    const script = join(dir, 'dev', 'nx', 'test-results.mjs')
++    try { if (statSync(script).isFile()) return script } catch {}
++  }
++}
++
++let recorder
++const reuse = exempt || watching || isCI ? undefined : findReuse()
++if (reuse) {
++  try {
++    const { planReuse, reusedMessage } = await import(pathToFileURL(reuse).href)
++    const { passed, run } = planReuse({ args, env: process.env })
++    if (passed) {
++      process.stdout.write(reusedMessage({ passed }))
++      process.exit(0)
++    }
++    if (run) {
++      process.env.LANGWATCH_TEST_RESULT = JSON.stringify(run)
++      recorder = pathToFileURL(join(dirname(reuse), 'test-results-record.mjs')).href
++    }
++  }
++  catch (error) {
++    process.stderr.write(`vitest: could not look for an earlier pass, running the tests: ${error.message}\n`)
++  }
++}
++const nodeArgs = recorder ? [...process.execArgv, '--import', recorder] : process.execArgv
++
 +if (!exempt && !watching && !held && process.platform !== 'win32' && typeof process.execve === 'function') {
 +  const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url))
 +  const rush = rushOwns('vitest') ? findBin('rush', process.env.RUSH_BIN) : undefined
 +  try {
-+    if (rush) process.execve(rush, [rush, 'gate', 'run', '--name', 'vitest', '--dir', process.cwd(), '--', process.execPath, ...process.execArgv, cli, ...args], { ...process.env, VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS ?? '2' })
++    if (rush) process.execve(rush, [rush, 'gate', 'run', '--name', 'vitest', '--dir', process.cwd(), '--', process.execPath, ...nodeArgs, cli, ...args], { ...process.env, VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS ?? '2' })
 +  }
 +  catch {
 +    // execve refused: haven's slot below
 +  }
 +  const haven = findBin('haven', process.env.HAVEN_BIN)
 +  try {
-+    if (haven) process.execve(haven, [haven, 'machine', 'slot', 'run', '--class', 'test', '--label', 'vitest', '--', process.execPath, ...process.execArgv, cli, ...args])
++    if (haven) process.execve(haven, [haven, 'machine', 'slot', 'run', '--class', 'test', '--label', 'vitest', '--', process.execPath, ...nodeArgs, cli, ...args])
 +  }
 +  catch {
 +    // execve refused: fall back to the lock folder below
@@ -650,4 +680,5 @@ index 02dd4714b90340442ab2b2b72a704a99c9b5e4b8..7aa46c1f8d6b79550d27098684a53561
 +  process.on('exit', () => rmSync(lock, { recursive: true, force: true }))
 +}
 +
++if (recorder) await import(recorder)
 +await import('./dist/cli.js')

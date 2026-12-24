@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:177`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:197`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -26,6 +26,14 @@ executeComponent(input: ExecuteWorkflowComponentInput): Promise<ExecutionState>;
 
 ```typescript
 list(input: { projectId: string }): Promise<Workflow[]>;
+```
+
+#### `hasStandaloneWorkflows`
+
+Whether a live workflow exists that is not only the graph of an agent or an evaluator.
+
+```typescript
+hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean>;
 ```
 
 #### `findEvaluatorWorkflows`
@@ -151,23 +159,23 @@ prepareStudioEvent(input: { event: StudioClientEvent; projectId: string; /** Who
 A peer's inbound Studio event, prepared the same way before it re-enters the graph.
 
 ```typescript
-enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principal?: WorkflowRunPrincipal | undefined; }): Promise<StudioClientEvent>;
+enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principal?: WorkflowRunPrincipal | undefined; /** False where the caller retries a pending run key itself, so the waits never stack. */ waitForPendingGrant?: boolean; }): Promise<StudioClientEvent>;
 ```
 
 #### `executeStudioEventSync`
 
-One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`; the run's own failure is in the answer's `error`.
+One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`, an engine past `timeoutMs` (a default when absent) `WorkflowExecutionTimedOutError`; the run's own failure is in the answer's `error`.
 
 ```typescript
-executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; }): Promise<WorkflowRunAnswer>;
+executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; timeoutMs?: number; signal?: AbortSignal; }): Promise<WorkflowRunAnswer>;
 ```
 
 #### `getFields`
 
-The evaluator-fields shape a peer's guard and run read off this workflow.
+The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of the current version. Always says which version the workflow publishes.
 
 ```typescript
-getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields>;
+getFields(input: { workflowId: string; projectId: string; versionId?: string | null; }): Promise<WorkflowEvaluatorFields>;
 ```
 
 #### `prepareStudioDsl`
@@ -380,6 +388,14 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
+```
+
+#### `countByModel`
+
+Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models.
+
+```typescript
+countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; }): Promise<WorkflowModelCount[]>;
 ```
 
 #### `listRunningRunners`
@@ -687,7 +703,7 @@ type Output = z.infer<typeof processAnswerSchema>; // ../contract/src/workflow-o
 
 ### `workflow`
 
-Contract `../contract/src/workflow.trpc.ts:47`, router `src/transport/workflow.trpc.ts:39`.
+Contract `../contract/src/workflow.trpc.ts:57`, router `src/transport/workflow.trpc.ts:39`.
 
 | Procedure                        | Kind     | Gate                            | Input                                         | Output                          |
 | -------------------------------- | -------- | ------------------------------- | --------------------------------------------- | ------------------------------- |
@@ -695,6 +711,7 @@ Contract `../contract/src/workflow.trpc.ts:47`, router `src/transport/workflow.t
 | `workflow.create`                | mutation | Permission `workflows:create`   | `workflowApiCreateInputSchema`                | `workflowWithNewVersionSchema`  |
 | `workflow.copy`                  | mutation | Permission `workflows:create`   | `workflowApiCopyInputSchema`                  | `workflowWithNewVersionSchema`  |
 | `workflow.getAll`                | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
+| `workflow.hasStandalone`         | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
 | `workflow.getCopies`             | query    | Permission `workflows:view`     | `workflowApiWorkflowInputSchema`              | inline                          |
 | `workflow.getById`               | query    | Permission `workflows:view`     | `workflowApiGetByIdInputSchema`               | `workflowWithVersionSchema`     |
 | `workflow.getVersions`           | query    | Permission `workflows:view`     | `workflowApiGetVersionsInputSchema`           | inline                          |
@@ -742,7 +759,12 @@ type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/w
 interface Input {
   projectId: string;
 }
-// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:66)
+// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:76)
+
+// workflow.hasStandalone
+type Input = z.infer<typeof workflowApiProjectInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:27
+// Output: inline, ../contract/src/workflow.trpc.ts:89
+type Output = boolean;
 
 // workflow.getCopies
 // Input: workflowApiWorkflowInputSchema, ../contract/src/workflow.trpc-schemas.ts:38
@@ -750,7 +772,7 @@ interface Input {
   projectId: string;
   workflowId: string;
 }
-// Output: inline, ../contract/src/workflow.trpc.ts:70
+// Output: inline, ../contract/src/workflow.trpc.ts:93
 type Output = {
   id: string;
   name: string;
@@ -777,7 +799,7 @@ interface Input {
   workflowId: string;
   returnDSL?: boolean | "previousVersion";
 }
-// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:78)
+// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:101)
 
 // workflow.restoreVersion
 // Input: workflowApiRestoreVersionInputSchema, ../contract/src/workflow.trpc-schemas.ts:90
@@ -810,7 +832,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.syncFromSource
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
-// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:45
+// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:55
 type Output = unknown;
 
 // workflow.pushToCopies
@@ -847,7 +869,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.generateCommitMessage
 type Input = z.infer<typeof workflowApiGenerateCommitMessageInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:159
-// Output: inline, ../contract/src/workflow.trpc.ts:122
+// Output: inline, ../contract/src/workflow.trpc.ts:145
 type Output = string;
 
 // workflow.copyAgent
@@ -883,13 +905,14 @@ Declared at `src/eventing/workflow-agent-archive-cascade.pipeline.ts:29`.
 
 ### Pipeline `workflow_lifecycle` (aggregate `workflow`)
 
-Declared at `src/eventing/workflow-lifecycle.pipeline.ts:37`. Events: `workflowCreatedEventSchema`, `workflowVersionSavedEventSchema`, `workflowArchivedEventSchema`.
+Declared at `src/eventing/workflow-lifecycle.pipeline.ts:41`. Events: `workflowCreatedEventSchema`, `workflowVersionSavedEventSchema`, `workflowArchivedEventSchema`, `workflowChangedEventSchema`.
 
 | Kind    | Name                         | Handles | Declared at                                      |
 | ------- | ---------------------------- | ------- | ------------------------------------------------ |
-| command | `recordWorkflowCreated`      | –       | `src/eventing/workflow-lifecycle.pipeline.ts:46` |
-| command | `recordWorkflowVersionSaved` | –       | `src/eventing/workflow-lifecycle.pipeline.ts:47` |
-| command | `recordWorkflowArchived`     | –       | `src/eventing/workflow-lifecycle.pipeline.ts:48` |
+| command | `recordWorkflowCreated`      | –       | `src/eventing/workflow-lifecycle.pipeline.ts:51` |
+| command | `recordWorkflowVersionSaved` | –       | `src/eventing/workflow-lifecycle.pipeline.ts:52` |
+| command | `recordWorkflowArchived`     | –       | `src/eventing/workflow-lifecycle.pipeline.ts:53` |
+| command | `recordWorkflowChanged`      | –       | `src/eventing/workflow-lifecycle.pipeline.ts:54` |
 
 ### Pipeline `workflow_nlp_lambda_cleanup` (aggregate `global`)
 
@@ -920,9 +943,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:531`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:532`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:533`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:536`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:537`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:538`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |

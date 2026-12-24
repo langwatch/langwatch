@@ -39,6 +39,21 @@ describe("given two versions of an LLM judge", () => {
     ]);
   });
 
+  /** @scenario "A version that only moves a message to another role shows in the prompt's changes" */
+  it("reads a message moved to another role as a changed prompt, beside a changed model", () => {
+    const versionOf = ({ model, role }: { model: string; role: string }) =>
+      judge({ model, prompt: "Be fair.", messages: [{ role, content: "Is {{output}} polite?" }] });
+    const changes = evaluatorVersionChanges({
+      before: versionOf({ model: "openai/gpt-5-mini", role: "user" }),
+      after: versionOf({ model: "openai/gpt-5", role: "assistant" }),
+    });
+    expect(changes.map((change) => change.key)).toEqual(["model", "prompt"]);
+    expect(changes[1]).toMatchObject({
+      before: "User:\nIs {{output}} polite?",
+      after: "Assistant:\nIs {{output}} polite?",
+    });
+  });
+
   it("finds nothing when a version repeats the one before it", () => {
     const version = judge({ model: "openai/gpt-5", prompt: "Same" });
     expect(evaluatorVersionChanges({ before: version, after: version })).toEqual([]);
@@ -142,5 +157,44 @@ describe("given two versions of a judge the editor cannot read", () => {
     expect(changes[0]).toMatchObject({ key: "settings", label: "Settings", kind: "text" });
     expect(changes[0]?.before).toContain("Is {{output}} polite?");
     expect(changes[0]?.after).toContain("Is {{output}} polite and short?");
+  });
+});
+
+describe("given two versions of a PII judge that differ only in a kept setting", () => {
+  /** @scenario "Compare shows a change in a setting the editor keeps but does not show" */
+  it("compares their stored settings instead of finding nothing", () => {
+    const pii = (language: string) => ({
+      id: "version",
+      type: "evaluator",
+      config: {
+        evaluatorType: "presidio/pii_detection",
+        settings: { entities: { person: true }, min_threshold: 0.5, language },
+      },
+      engine: { kind: "specialised", evaluatorType: "presidio/pii_detection" },
+    });
+
+    const changes = evaluatorVersionChanges({ before: pii("en"), after: pii("nl") });
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ key: "piiKept", label: "Other settings", kind: "text" });
+    expect(changes[0]?.before).toContain('"language": "en"');
+    expect(changes[0]?.after).toContain('"language": "nl"');
+  });
+
+  /** @scenario "Compare shows a change in a setting the editor keeps but does not show" */
+  it("shows the kept setting beside a confidence that changed with it", () => {
+    const pii = (language: string, min_threshold: number) => ({
+      id: "version",
+      type: "evaluator",
+      config: {
+        evaluatorType: "presidio/pii_detection",
+        settings: { entities: { person: true }, min_threshold, language },
+      },
+      engine: { kind: "specialised", evaluatorType: "presidio/pii_detection" },
+    });
+
+    const changes = evaluatorVersionChanges({ before: pii("en", 0.5), after: pii("nl", 0.7) });
+
+    expect(changes.map((change) => change.key)).toEqual(["piiConfidence", "piiKept"]);
   });
 });

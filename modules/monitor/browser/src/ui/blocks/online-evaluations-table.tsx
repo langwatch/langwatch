@@ -9,6 +9,7 @@ import { Badge, Box, HStack, IconButton, Text, VStack } from "@langwatch/design-
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { OnlineEvaluationPerformance } from "@langwatch/evaluation-contract";
 import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
+import type { SavedModelNotice } from "@langwatch/model-provider-contract";
 import {
   LuChartNoAxesCombined,
   LuCopy,
@@ -19,6 +20,8 @@ import {
   LuTrash,
 } from "react-icons/lu";
 
+import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
 
@@ -29,9 +32,12 @@ export type OnlineEvaluationRow = {
   enabled: boolean;
   /** Why the monitor paused itself, while it stays paused. */
   autoPausedReason?: string | null;
+  autoPausedCause?: string | null;
   executionMode: string;
   /** Who created the monitor; null for monitors created before creators were recorded. */
   createdByName?: string | null;
+  /** What to say when its model shut down, or shuts down within 30 days. */
+  modelNotice?: SavedModelNotice | undefined;
   performance?: OnlineEvaluationPerformance;
   hasPerformanceError?: boolean;
 };
@@ -41,20 +47,60 @@ export type OnlineEvaluationsTableProps = {
   rows: readonly OnlineEvaluationRow[];
   canManage: boolean;
   canViewAnalytics: boolean;
+  /** The organization's plan, which words a pause stored with the free words. */
+  plan: AutoPausedPlan;
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
   onDelete: (monitorId: string) => void;
 };
 
+/** A paused row's badge, with why it paused in its tooltip. */
+function AutoPausedBadge({
+  reason,
+  cause,
+  plan,
+}: {
+  reason: string;
+  cause: string | null | undefined;
+  plan: AutoPausedPlan;
+}) {
+  const words = autoPausedWordsOf({ reason, cause, plan });
+  return (
+    <Tooltip content={`${words.badge}: ${words.reason}`} showArrow>
+      <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
+        {words.badge}
+      </Badge>
+    </Tooltip>
+  );
+}
+
 export const analyticsHref = (projectSlug: string, monitorId: string) =>
   `/${projectSlug}/analytics/evaluations?evaluationId=${encodeURIComponent(monitorId)}`;
+
+/** The evaluation's name, what it checks with, and its model's shutdown when that is near. */
+function NameAndModel({ row }: { row: OnlineEvaluationRow }) {
+  const [definition] = findEvaluatorDefinitions(row.checkType);
+
+  return (
+    <VStack align="start" gap={0.5}>
+      <Text fontWeight="medium">{row.name}</Text>
+      <Text textStyle="xs" color="fg.muted">
+        {[definition?.name ?? row.checkType, row.createdByName && `Created by ${row.createdByName}`]
+          .filter(Boolean)
+          .join(" • ")}
+      </Text>
+      <ModelNotice notice={row.modelNotice} />
+    </VStack>
+  );
+}
 
 export const OnlineEvaluationsTable = ({
   projectSlug,
   rows,
   canManage,
   canViewAnalytics,
+  plan,
   onEdit,
   onReplicate,
   onToggle,
@@ -72,23 +118,12 @@ export const OnlineEvaluationsTable = ({
     </ListTable.Header>
     <ListTable.Body>
       {rows.map((row) => {
-        const [definition] = findEvaluatorDefinitions(row.checkType);
         const href = analyticsHref(projectSlug, row.id);
 
         return (
           <ListTable.Row key={row.id} data-testid={`monitor-row-${row.id}`}>
             <ListTable.Cell>
-              <VStack align="start" gap={0.5}>
-                <Text fontWeight="medium">{row.name}</Text>
-                <Text textStyle="xs" color="fg.muted">
-                  {[
-                    definition?.name ?? row.checkType,
-                    row.createdByName && `Created by ${row.createdByName}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" • ")}
-                </Text>
-              </VStack>
+              <NameAndModel row={row} />
             </ListTable.Cell>
             <ListTable.Cell>
               <Badge
@@ -100,11 +135,11 @@ export const OnlineEvaluationsTable = ({
             </ListTable.Cell>
             <ListTable.Cell>
               {row.autoPausedReason ? (
-                <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
-                  <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-                    Paused automatically
-                  </Badge>
-                </Tooltip>
+                <AutoPausedBadge
+                  reason={row.autoPausedReason}
+                  cause={row.autoPausedCause}
+                  plan={plan}
+                />
               ) : (
                 <HStack gap={2}>
                   <Box

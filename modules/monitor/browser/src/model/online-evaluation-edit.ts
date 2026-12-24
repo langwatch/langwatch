@@ -23,11 +23,15 @@ export type SavedMonitor = Pick<
   | "name"
   | "checkType"
   | "query"
+  | "endRule"
+  | "schedule"
   | "level"
   | "executionMode"
   | "evaluatorId"
   | "preconditions"
+  | "preconditionsAfterQuery"
   | "mappings"
+  | "matchPlan"
   | "sample"
   | "dailyCapUsd"
   | "evaluatorLabel"
@@ -74,9 +78,6 @@ export function editReadingOf(monitor: SavedMonitor): EditReading {
       reason: "It was set up before online evaluations had a query. Edit it in the drawer.",
     };
   }
-  if (monitor.level !== "trace") {
-    return { kind: "not_here", reason: "It judges threads; the editor writes trace evaluations." };
-  }
   if (monitor.executionMode !== "ON_MESSAGE") {
     return { kind: "not_here", reason: "It is a guardrail. Edit it in the drawer." };
   }
@@ -110,6 +111,12 @@ export function editReadingOf(monitor: SavedMonitor): EditReading {
       judgeReadOnlyReason: reading.kind === "read_only" ? reading.reason : undefined,
     },
   };
+}
+
+/** Whether the editor writes this evaluation in full; the rest open in the drawer. */
+export function isEditableInEditor(monitor: SavedMonitor): boolean {
+  const reading = editReadingOf(monitor);
+  return reading.kind === "editable" && !reading.edit.origin.isJudgeReadOnly;
 }
 
 function recordOf(value: unknown): Record<string, unknown> {

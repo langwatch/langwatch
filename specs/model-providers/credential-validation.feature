@@ -588,6 +588,30 @@ Feature: Credential Validation
     And it runs the cheapest chat model the provider lists
     And it runs against the credential on the row I asked about, not another row of the same provider
 
+  # A music or image model answers a one-token generation with no text, which
+  # would read as a refusal of a credential that works.
+  @unit
+  Scenario: The connection test never pings a model that answers in audio or images
+    Given I have a configured chat provider whose cheapest chat model answers in audio
+    When I test the connection
+    Then the generation runs on the cheapest model that answers in text
+
+  @unit
+  Scenario: A model the provider retired does not fail the connection test
+    Given I have a configured chat provider that answers its cheapest chat model is not found
+    When I test the connection
+    Then the next cheapest chat model is pinged
+    And I am told the connection works when that one answers
+
+  # A few tries are allowed when a model is not found, so a run of retired models
+  # at the cheap end would use them all and fail a key that works.
+  @unit
+  Scenario: The connection test never pings a model its provider shut down
+    Given I have a configured chat provider whose cheapest chat models were shut down
+    When the models to ping are picked
+    Then none of them was shut down
+    And none of them is a batch-priced tier
+
   @unit
   Scenario: An account with no credit left is reported as out of credit
     Given I have a configured chat provider whose account has no credit

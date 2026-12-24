@@ -30,13 +30,13 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { type OrganizationApi } from "@langwatch/organization-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 
-import { CliDeviceSessionService } from "../features/cli-device/services/cli-device-session.service.ts";
 import {
   asked,
   extractApiKeyRequestCredentials,
   type ApiKeyRequestCredentials,
 } from "../rules/api-credential-request.rules.ts";
 import { isUndelegatedForLangy } from "../rules/langy-key-delegation.rules.ts";
+import { ApiCliAccessCredentialService } from "./api-cli-access-credential.service.ts";
 import { ApiCredentialRefusalService } from "./api-credential-refusal.service.ts";
 import { ApiKeyBindingReachService } from "./api-key-binding-reach.service.ts";
 import { ApiKeyHoldsService } from "./api-key-holds.service.ts";
@@ -87,6 +87,7 @@ export type ApiRestCredentialPeers = Readonly<{
     | "hasProjectPermission"
     | "listApiKeyBindings"
     | "getScope"
+    | "findClosedPersonalProjects"
   >;
   /** Reads the person and project behind a CLI access bearer; refuses one bound to none. */
   cliProjects: Readonly<{
@@ -116,7 +117,7 @@ export class ApiRestCredentialsService {
   private readonly apiKeys: ApiRestCredentialPeers["apiKeys"];
   private readonly authz: ApiRestCredentialPeers["authz"];
   private readonly organizations: ApiRestCredentialPeers["organizations"];
-  private readonly cliProjects: ApiRestCredentialPeers["cliProjects"];
+  private readonly cliCredentials: ApiCliAccessCredentialService;
   private readonly logger: Pick<Logger, "error" | "warn">;
   private readonly refusals: ApiCredentialRefusalService;
   private readonly keyHolds: ApiKeyHoldsService;
@@ -129,6 +130,7 @@ export class ApiRestCredentialsService {
       Pick<ApiRestCredentialPeers, "legacyKeyLogger">,
   ) {
     this.legacyKeys = LegacyProjectKeyScopeService.create({
+      authz: peers.authz,
       featureFlags: peers.featureFlags,
       now: peers.now,
       ...(peers.legacyKeyLogger ? { logger: peers.legacyKeyLogger } : {}),
@@ -139,7 +141,7 @@ export class ApiRestCredentialsService {
     this.apiKeys = peers.apiKeys;
     this.authz = peers.authz;
     this.organizations = peers.organizations;
-    this.cliProjects = peers.cliProjects;
+    this.cliCredentials = ApiCliAccessCredentialService.create({ cliProjects: peers.cliProjects });
     this.logger = peers.logger;
     this.refusals = ApiCredentialRefusalService.create({ logger: peers.logger, now: peers.now });
   }
@@ -152,6 +154,8 @@ export class ApiRestCredentialsService {
     keyKinds?: readonly RestKeyKind[];
     /** The flags that open the route to a legacy project key (`withPermission`'s `legacyKey`). */
     legacyKeyScopes?: readonly string[];
+    /** An open socket asks again, which records no look (ADR-272). */
+    recheck?: boolean;
   }): Promise<ApiProjectCredential> {
     const credential = await this.#resolveProjectCredential({
       request: input.request,
@@ -168,9 +172,14 @@ export class ApiRestCredentialsService {
     }
 
     for (const permission of asked(input.permissions)) {
-      const routeScopes = input.legacyKeyScopes;
+      const { legacyKeyScopes: routeScopes, recheck } = input;
       const route = routeTemplateOf(input.request);
-      if (!(await this.#projectHolds({ credential, permission, route, routeScopes }))) {
+      if (!credential.actsAsPerson && credential.resolved.type === "legacyProjectKey") {
+        const { project } = credential.resolved;
+        await this.legacyKeys.assertHolds({ project, permission, route, routeScopes });
+        continue;
+      }
+      if (!(await this.#projectHolds({ credential, permission, route, recheck }))) {
         // The runtime trails a staff key's refusal and needs the key it refused (ADR-202).
         if (credential.resolved.type === "apiKey" && credential.resolved.isStaffAccessKey) {
           recordProjectCredential(input.request, credential.resolved);
@@ -204,9 +213,9 @@ export class ApiRestCredentialsService {
     credential: ApiProjectCredential;
     permission: AuthzPermission;
     route: string;
-    routeScopes?: readonly string[];
+    recheck?: boolean | undefined;
   }): Promise<boolean> {
-    const { credential, permission, route, routeScopes } = input;
+    const { credential, permission, route, recheck } = input;
     if (credential.actsAsPerson) {
       return this.authz.hasProjectPermission({
         userId: credential.actsAsPerson.userId,
@@ -216,16 +225,11 @@ export class ApiRestCredentialsService {
     }
     const { resolved } = credential;
     if (resolved.type === "legacyProjectKey") {
-      return this.legacyKeys.holds({
-        project: resolved.project,
-        permission,
-        route,
-        ...(routeScopes ? { routeScopes } : {}),
-      });
+      return this.legacyKeys.holds({ project: resolved.project, permission, route });
     }
     if (resolved.type !== "apiKey") return Promise.resolve(true);
 
-    return this.isWithinCeiling({ resolved, permission });
+    return this.isWithinCeiling({ resolved, permission, recheck });
   }
 
   /** The caller with nothing asked of it; a legacy key passes on full access or report-only. */
@@ -246,7 +250,7 @@ export class ApiRestCredentialsService {
     /** What the route asks, so a key naming no project is told the ones it may name. */
     permissions?: readonly AuthzPermission[];
   }): Promise<ApiProjectCredential> {
-    const person = await this.#cliAccessCredential(input.request);
+    const person = await this.cliCredentials.findCredential({ request: input.request });
     if (person) return person;
 
     const credentials = extractApiKeyRequestCredentials(input.request);
@@ -287,7 +291,7 @@ export class ApiRestCredentialsService {
   }
 
   async #resolveKeyCredential(input: { request: Request }): Promise<ApiKeyDoorCredential> {
-    const person = await this.#cliAccessCredential(input.request);
+    const person = await this.cliCredentials.findCredential({ request: input.request });
     if (person) {
       return {
         principal: {
@@ -396,30 +400,10 @@ export class ApiRestCredentialsService {
     return this.organizationCredentials.authorizeOrganizationTeamRoute(input);
   }
 
-  /** A project-bound access token (`lw_at_`, header or bearer) as its person. */
-  async #cliAccessCredential(
-    request: Request,
-  ): Promise<(ApiProjectCredential & Readonly<{ actsAsPerson: { userId: string } }>) | null> {
-    const xAuthToken = request.headers.get("x-auth-token")?.trim();
-    const presented = xAuthToken?.startsWith("lw_at_")
-      ? `Bearer ${xAuthToken}`
-      : request.headers.get("authorization");
-    const token = CliDeviceSessionService.extractBearerCliAccessToken(presented);
-    if (!token) return null;
-
-    const held = await this.cliProjects.getCliAccessProject({ authorization: `Bearer ${token}` });
-
-    return {
-      project: held.project,
-      resolved: {
-        type: "cliAccessToken",
-        userId: held.userId,
-        organizationId: held.organizationId,
-        project: held.project,
-      },
-      markUsed: () => {},
-      actsAsPerson: { userId: held.userId },
-    };
+  authorizeOrganizationScopeRoute(
+    input: Parameters<ApiOrganizationCredentialsService["authorizeOrganizationScopeRoute"]>[0],
+  ): Promise<PermissionDecision> {
+    return this.organizationCredentials.authorizeOrganizationScopeRoute(input);
   }
 
   /**
@@ -485,14 +469,16 @@ export class ApiRestCredentialsService {
   private isWithinCeiling(input: {
     resolved: Extract<RestResolvedProjectCredential, { type: "apiKey" }>;
     permission: AuthzPermission;
+    recheck?: boolean | undefined;
   }): Promise<boolean> {
-    const { resolved, permission } = input;
+    const { resolved, permission, recheck } = input;
     return this.authz.hasApiKeyPermission({
       apiKeyId: resolved.apiKeyId,
       userId: resolved.userId ?? null,
       organizationId: resolved.organizationId,
       scope: { type: "project", id: resolved.project.id, teamId: resolved.project.teamId },
       permission,
+      ...(recheck ? { recordsLook: false } : {}),
     });
   }
 }

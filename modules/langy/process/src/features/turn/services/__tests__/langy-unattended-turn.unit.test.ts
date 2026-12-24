@@ -170,6 +170,7 @@ function makeFixture({
   );
   const render = vi.fn<LangyTurnServiceDependencies["context"]["render"]>(() => null);
   const warm = vi.fn<LangyWorker["warm"]>(async () => undefined);
+  const probe = vi.fn<LangyWorker["probe"]>(async () => workerRunning);
 
   const deps = langyTurnDeps({
     conversations: {
@@ -195,7 +196,7 @@ function makeFixture({
     },
     models: { resolve: vi.fn(async () => ({ modelId: "openai/gpt-5-mini" })) },
     worker: {
-      probe: vi.fn(async () => workerRunning),
+      probe,
       dispatch,
       cancel: vi.fn(async () => undefined),
       warm,
@@ -241,7 +242,7 @@ function makeFixture({
       session: { user: { id: "user-1" } },
       requestedConversationId: conversationId,
     });
-  return { start, warmUp, dispatch, acceptTurn, mint, revoke, stash, abort, render, warm };
+  return { start, warmUp, dispatch, acceptTurn, mint, revoke, stash, abort, render, warm, probe };
 }
 
 /** A conversation a module started for the person: its row reads the origin `run`. */
@@ -748,6 +749,88 @@ describe("a CI follow-up turn", () => {
         prNumber: 12,
         headSha: "abc123",
       });
+    });
+  });
+});
+
+describe("what a turn's session key names as its parent", () => {
+  const keyTurn = { ...chatTurn, startedByApiKeyId: "starting-key" };
+
+  describe("given a turn an API key started", () => {
+    /** @scenario "A turn's session key names the API key that started the turn" */
+    it("mints under that key, and keeps it on the handoff and the recorded message", async () => {
+      const fixture = makeFixture();
+
+      await fixture.start(keyTurn);
+
+      expect(fixture.mint).toHaveBeenCalledWith(
+        expect.objectContaining({ requestingApiKeyId: "starting-key" }),
+      );
+      expect(fixture.stash.mock.calls[0]![0].credentials).toMatchObject({
+        startedByApiKeyId: "starting-key",
+      });
+      expect(fixture.acceptTurn.mock.calls[0]![0].userMessage).toMatchObject({
+        startedByApiKeyId: "starting-key",
+      });
+    });
+
+    it("mints under that key when it continues a conversation started in the app", async () => {
+      const fixture = makeFixture({ existing: { origin: "interactive" } });
+
+      await fixture.start({
+        ...replyIn("conversation-1"),
+        startedByApiKeyId: "starting-key",
+      });
+
+      expect(fixture.mint).toHaveBeenCalledWith(
+        expect.objectContaining({ requestingApiKeyId: "starting-key" }),
+      );
+    });
+
+    /** @scenario "A running worker serves only turns with the same starter" */
+    it("asks for a worker started for that key", async () => {
+      const fixture = makeFixture();
+
+      await fixture.start(keyTurn);
+
+      expect(fixture.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ startedByApiKeyId: "starting-key" }),
+      );
+    });
+  });
+
+  describe("given a turn started in the app", () => {
+    /** @scenario "A turn started in the app has a session key with no parent" */
+    it("names no key on the mint, the probe, the handoff or the recorded message", async () => {
+      const fixture = makeFixture();
+
+      await fixture.start(chatTurn);
+
+      expect(fixture.mint.mock.calls[0]![0]).not.toHaveProperty("requestingApiKeyId");
+      expect(fixture.probe.mock.calls[0]![0]).not.toHaveProperty("startedByApiKeyId");
+      expect(fixture.stash.mock.calls[0]![0].credentials).not.toHaveProperty("startedByApiKeyId");
+      expect(fixture.acceptTurn.mock.calls[0]![0].userMessage).not.toHaveProperty(
+        "startedByApiKeyId",
+      );
+    });
+  });
+
+  describe("given one unattended run started by the app and by two API keys", () => {
+    /** @scenario "A held session key serves one starter" */
+    it("holds a key of its own for each", async () => {
+      const keys = sessionKeysHolding([...LANGY_CANDIDATE_PERMISSIONS]);
+      const fixture = makeFixture({ sessionKeys: keys.service });
+
+      await fixture.start(unattendedTurn);
+      await fixture.start({ ...unattendedTurn, startedByApiKeyId: "key-a" });
+      await fixture.start({ ...unattendedTurn, startedByApiKeyId: "key-b" });
+
+      expect(new Set(keys.holds.map((hold) => hold.holdKey)).size).toBe(3);
+      expect(keys.holds.map((hold) => hold.key.requestingApiKeyId)).toEqual([
+        undefined,
+        "key-a",
+        "key-b",
+      ]);
     });
   });
 });

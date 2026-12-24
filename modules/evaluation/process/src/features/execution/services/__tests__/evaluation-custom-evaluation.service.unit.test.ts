@@ -2,7 +2,11 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/evaluator-version-on-run.feature
  */
-import type { CodeEvaluatorExecutionInput, EvaluatorApi } from "@langwatch/evaluator-contract";
+import type {
+  CodeEvaluatorExecutionInput,
+  EvaluatorApi,
+  EvaluatorWorkflowRun,
+} from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -47,6 +51,105 @@ describe("given a code evaluator run", () => {
       await service.run({ projectId: "project-1", evaluatorType: "code/evaluator-1", data: {} });
 
       expect(asked[0]).not.toHaveProperty("version");
+    });
+  });
+});
+
+/** evaluator-1's version 1 recorded workflow version 1; the workflow has since published 2. */
+function serviceRecordingWorkflowRuns() {
+  const ran: Parameters<WorkflowEvaluationService["run"]>[0][] = [];
+  const service = EvaluationCustomEvaluationService.create({
+    evaluators: createApiFixture<EvaluatorApi>({
+      resolveWorkflowVersion: async ({ evaluatorId, version }): Promise<EvaluatorWorkflowRun> =>
+        version === 1 && evaluatorId === "evaluator-1"
+          ? { kind: "pinned", workflowVersionId: "workflow_1_v1" }
+          : { kind: "published" },
+    }),
+    workflowExecutor: createApiFixture<Pick<WorkflowEvaluationService, "run">>({
+      run: async (input) => {
+        ran.push(input);
+        return { status: "success", result: { status: "processed", score: 1 } };
+      },
+    }),
+  });
+  return { service, ran };
+}
+
+describe("given a workflow evaluator run", () => {
+  describe("when its evaluator version recorded a workflow version and a newer one is published", () => {
+    /** @scenario A workflow evaluator runs the workflow version its evaluator version records */
+    it("runs the workflow at the recorded version", async () => {
+      const { service, ran } = serviceRecordingWorkflowRuns();
+
+      await service.run({
+        projectId: "project-1",
+        evaluatorType: "custom/workflow_1",
+        data: { question: "hi" },
+        evaluatorId: "evaluator-1",
+        evaluatorVersion: 1,
+      });
+
+      expect(ran[0]).toMatchObject({ workflowId: "workflow_1", versionId: "workflow_1_v1" });
+    });
+  });
+
+  describe("when no evaluator records a workflow version", () => {
+    it("runs the published workflow version", async () => {
+      const { service, ran } = serviceRecordingWorkflowRuns();
+
+      await service.run({ projectId: "project-1", evaluatorType: "custom/workflow_1", data: {} });
+
+      expect(ran[0]).not.toHaveProperty("versionId");
+    });
+  });
+});
+
+describe("given a code or workflow evaluator run whose run key may still be pending", () => {
+  const queued = { id: "monitor-1", isGuardrail: false, queued: true, isThreadLevel: false };
+
+  describe("when the run is a queued online run", () => {
+    /** @scenario "A queued online run waits for its run key in one place only" */
+    it("asks the evaluator not to wait for a pending key, since the queue retries", async () => {
+      const code = serviceRecordingCode();
+      const workflow = serviceRecordingWorkflowRuns();
+
+      await code.service.run({
+        projectId: "project-1",
+        evaluatorType: "code/evaluator-1",
+        data: {},
+        monitor: queued,
+      });
+      await workflow.service.run({
+        projectId: "project-1",
+        evaluatorType: "custom/workflow_1",
+        data: {},
+        monitor: queued,
+      });
+
+      expect(code.asked[0]).toMatchObject({ waitForPendingGrant: false });
+      expect(workflow.ran[0]).toMatchObject({ waitForPendingGrant: false });
+    });
+  });
+
+  describe("when the run is outside the queue", () => {
+    /** @scenario "A run outside the queue waits for its run key inside the run, then ends as an error" */
+    it("leaves the wait to the workflow module", async () => {
+      const code = serviceRecordingCode();
+      const workflow = serviceRecordingWorkflowRuns();
+
+      await code.service.run({
+        projectId: "project-1",
+        evaluatorType: "code/evaluator-1",
+        data: {},
+      });
+      await workflow.service.run({
+        projectId: "project-1",
+        evaluatorType: "custom/workflow_1",
+        data: {},
+      });
+
+      expect(code.asked[0]).not.toHaveProperty("waitForPendingGrant");
+      expect(workflow.ran[0]).not.toHaveProperty("waitForPendingGrant");
     });
   });
 });

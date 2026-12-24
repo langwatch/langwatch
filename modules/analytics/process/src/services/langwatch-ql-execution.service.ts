@@ -108,7 +108,6 @@ export class LangWatchQLExecutionService {
     telemetry,
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
-    const { views } = this.deps;
     const { database, validation, granularity, memberWindows, keyedFloor = false } = run;
     const execution = await this.runRestricted({ ...run, projects, keyedFloor }).catch(
       (error: unknown) => {
@@ -137,7 +136,7 @@ export class LangWatchQLExecutionService {
     const diagnostics = this.diagnostics.diagnose({
       validation,
       database,
-      views,
+      views: this.deps.views,
       columns: answer.columns,
       rows: answer.rows,
       now: this.deps.now(),
@@ -150,6 +149,7 @@ export class LangWatchQLExecutionService {
 
     const outcome = this.deps.runTelemetry.recordAnswered({
       telemetry,
+      target: run.executor.target,
       rowsReturned: answer.rows.length,
       rowsRead: execution.statistics.rowsRead,
       elapsedMs,
@@ -234,6 +234,7 @@ export class LangWatchQLExecutionService {
       request,
       database,
       views,
+      blocks: validation.blocks,
       keyedFloor,
     });
     // Refused rather than cut: a body that looks whole but is missing its tail is the worse

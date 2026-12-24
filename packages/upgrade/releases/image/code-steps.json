@@ -23,6 +23,69 @@
     "description": "Fills LangWatchQL's key map with every project's key that it lacks."
   },
   {
+    "id": "analytics:reprovision-lwql-session-interval-views",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler replaces the coding session event views with the interval definitions."
+  },
+  {
+    "id": "analytics:reprovision-lwql-metric-points-final",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler replaces metric_points and its floored twin with their FINAL definitions."
+  },
+  {
+    "id": "analytics:reprovision-lwql-evaluations-ids-twin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it."
+  },
+  {
+    "id": "analytics:reprovision-lwql-conversations-view",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them."
+  },
+  {
+    "id": "analytics:reprovision-lwql-evaluator-template-columns",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view."
+  },
+  {
+    "id": "analytics:reprovision-lwql-batch-evaluation-nullable-results",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
+  },
+  {
+    "id": "analytics:reprovision-lwql-conversations-origin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler adds Origin to the conversations view and its floored twin."
+  },
+  {
+    "id": "analytics:reprovision-lwql-session-events-unjoined-twin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the coding_session_events__unjoined twin and grants it."
+  },
+  {
+    "id": "analytics:reprovision-lwql-traces-window-twin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the traces__window twin and grants it."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -90,6 +153,14 @@
     "mode": "background",
     "owner": "automation",
     "description": "Rewrites automation filters and action settings an earlier release saved as quoted JSON text into JSON objects; text that is not a JSON object is left as it is.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "automation:triggers-to-queries",
+    "kind": "data",
+    "mode": "background",
+    "owner": "automation",
+    "description": "Gives each trace automation a statement equal to its filter, only where the two are proven to match the same traces; the rest stay on their filter and are listed in the report with the reason.",
     "needsOldWritersGone": true
   },
   {
@@ -186,6 +257,22 @@
     "needsOldWritersGone": false
   },
   {
+    "id": "evaluation:redact-stored-evaluator-errors",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluation",
+    "description": "Replaces API keys and tokens quoted in stored evaluation run errors with [redacted].",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "evaluation:store-run-sizes",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluation",
+    "description": "Stores the size of evaluation runs written before sizes were recorded, so storage is metered exactly.",
+    "needsOldWritersGone": false
+  },
+  {
     "id": "evaluation:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -207,6 +294,36 @@
     "mode": "background",
     "owner": "evaluator",
     "description": "Records version 1 of every evaluator written before versions existed, with its creator from the audit log.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "evaluator:pin-workflow-versions",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Retired: workflow evaluators follow the latest published workflow version, so nothing is pinned."
+  },
+  {
+    "id": "evaluator:unpin-automatic-workflow-versions",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Lets workflow evaluators follow the latest published workflow version again, keeping the ones someone pinned in the editor.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "evaluator:move-to-engines",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Moves LLM judges and PII detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it."
+  },
+  {
+    "id": "experiment:redact-stored-evaluator-errors",
+    "kind": "data",
+    "mode": "background",
+    "owner": "experiment",
+    "description": "Replaces API keys and tokens quoted in stored experiment result errors with [redacted].",
     "needsOldWritersGone": true
   },
   {
@@ -330,6 +447,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "instant-eval:fill-eval-results-by-question",
+    "kind": "data",
+    "mode": "background",
+    "owner": "instant-eval",
+    "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "instant-eval:copy-judge-spend",
     "kind": "data",
     "mode": "background",
@@ -351,6 +476,14 @@
     "mode": "background",
     "owner": "model-provider",
     "description": "Encrypts model provider API keys still stored in plaintext.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "monitor:move-to-queries",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "monitor",
+    "description": "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match and kept on or off as it was.",
     "needsOldWritersGone": true
   },
   {
@@ -383,6 +516,14 @@
     "mode": "background",
     "owner": "nurturing",
     "description": "Fills nurturing's evaluation days from evaluation's log since 2026-10-19.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "nurturing:replay-evaluation-reported-days",
+    "kind": "data",
+    "mode": "background",
+    "owner": "nurturing",
+    "description": "Fills nurturing's evaluation days from evaluation's reported results since 2026-10-19.",
     "needsOldWritersGone": true
   },
   {
@@ -613,6 +754,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "scenario:redact-stored-evaluator-errors",
+    "kind": "data",
+    "mode": "background",
+    "owner": "scenario",
+    "description": "Replaces API keys and tokens quoted in stored scenario run and judge errors with [redacted].",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "scenario:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -675,6 +824,13 @@
     "owner": "topic",
     "description": "Schedules daily topic clustering for every eligible project that has none yet.",
     "needsOldWritersGone": true
+  },
+  {
+    "id": "topic:move-daily-to-evaluation",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "topic",
+    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history."
   },
   {
     "id": "trace:link-unowned-trace-media",

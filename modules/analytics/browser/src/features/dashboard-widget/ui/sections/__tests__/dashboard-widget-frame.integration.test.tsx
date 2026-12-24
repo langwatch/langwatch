@@ -1126,6 +1126,28 @@ describe("given an empty widget on a board", () => {
       ).toBeTruthy();
     });
   });
+
+  describe("when its evaluations query needs the model no evaluation carries", () => {
+    /** @scenario "AC217 Needs model" */
+    it("names the model and says to choose one in the evaluator's settings", async () => {
+      const run = frameRuns(() =>
+        Promise.resolve(
+          resultWith(
+            report({
+              state: "missing",
+              unit: "evaluations",
+              fields: [{ field: "Model", label: "model", present: 0 }],
+            }),
+          ),
+        ),
+      );
+      render(boardWidget({}));
+      await run();
+
+      expect(screen.getByText("Needs model")).toBeTruthy();
+      expect(screen.getByText("Choose a model in the evaluator's settings.")).toBeTruthy();
+    });
+  });
 });
 
 describe("given a widget whose card wants to know when it is empty", () => {
@@ -1157,6 +1179,19 @@ describe("given a widget whose card wants to know when it is empty", () => {
     const onEmptyChange = vi.fn();
     frameRuns(() => new Promise(() => undefined));
     render(boardWidget({ onEmptyChange }));
+    expect(onEmptyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  /** @scenario "The frame tells its card when the widget shows no data" */
+  it("says not empty once an empty widget's frame leaves its card", async () => {
+    const onEmptyChange = vi.fn();
+    const run = frameRuns(() => Promise.resolve(resultWith(report({}))));
+    const { unmount } = render(boardWidget({ onEmptyChange }));
+    await run();
+    expect(onEmptyChange).toHaveBeenLastCalledWith(true);
+
+    unmount();
+
     expect(onEmptyChange).toHaveBeenLastCalledWith(false);
   });
 });

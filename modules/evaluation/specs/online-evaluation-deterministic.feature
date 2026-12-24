@@ -2,11 +2,11 @@ Feature: A deterministic online evaluation reads its result from a column of its
   An evaluator version on the query engine names a column the online evaluation's query selects,
   and reads it as Matched or No match, or as a score. Its runs always go through the one-minute
   micro-batch, take the column from the variables the page pass selected, call no model, record a
-  cost of zero and hold none of the daily cap. ADR-247
+  cost of zero and ask no budget. ADR-247
   (dev/docs/adr/247-online-deterministic-engine.md), on the runner of ADR-246.
 
   Background:
-    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given a project with release_online_evaluations_editor on
     And a trace-level online evaluation whose query selects TraceId and "max_tool_repeats(TraceId) >= 5 AS matched"
     And its evaluator runs the query engine on the column "matched", where a match fails
 
@@ -50,13 +50,6 @@ Feature: A deterministic online evaluation reads its result from a column of its
     When a trace settles and its evaluation is prepared
     Then the trace is queued for the micro-batch
     And no run and no result are recorded for it yet
-
-  @unit
-  Scenario: Without the micro-batch flag a deterministic evaluation judges nothing
-    Given release_online_evaluations_microbatch is off for the project
-    When a trace settles and its evaluation is prepared
-    Then nothing is queued
-    And the run is dropped because the query engine runs only in the micro-batch
 
   @unit
   Scenario: A deterministic evaluation without a query judges nothing
@@ -129,11 +122,11 @@ Feature: A deterministic online evaluation reads its result from a column of its
   # Cost
 
   @unit
-  Scenario: A deterministic run calls no model, holds no cap and costs zero
+  Scenario: A deterministic run calls no model, asks no budget and costs zero
     Given the evaluation has a daily cap of 1 USD that is already spent
     When the micro-batch hands the run "matched" as 1
     Then no judge is called and no cost row is written
-    And the daily cap is not held
+    And no budget is asked
     And the reported result records the engine query and a cost of 0 USD
 
   @integration

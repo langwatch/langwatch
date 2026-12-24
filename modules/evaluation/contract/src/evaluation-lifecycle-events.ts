@@ -64,6 +64,8 @@ const evaluationMonitorErrorRateExceededEventDataSchemaDefinition = z.object({
   errors: z.number().int().nonnegative(),
   /** The most common error message, shortened and with secrets redacted. */
   topError: z.string().nullable(),
+  /** That message's cause; absent when none was stored with it. */
+  topCause: z.string().nullish(),
 });
 export interface EvaluationMonitorErrorRateExceededEventDataSchema extends Named<
   typeof evaluationMonitorErrorRateExceededEventDataSchemaDefinition
@@ -78,8 +80,9 @@ export const EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE =
   "lw.evaluation.online_evaluation_capped" as const;
 
 /**
- * An online evaluation refused a run because it reached its daily cap; recorded once per monitor,
- * UTC day, cap and monitor revision (ADR-241). It runs again at `resumesAt`, the next 00:00 UTC.
+ * An online evaluation stopped because its daily cap or a budget over it is spent (ADR-275).
+ * Recorded once per monitor, UTC day, limit and monitor revision; it is asked again at `resumesAt`,
+ * the next 00:00 UTC at the latest.
  */
 const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   tenantId: z.string().min(1),
@@ -88,7 +91,10 @@ const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   monitorId: z.string().min(1),
   /** The UTC day the cap was reached, as YYYY-MM-DD. */
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  capUsd: z.number().positive(),
+  /** The limit that was reached: the daily cap, or the named budget's. */
+  capUsd: z.number().nonnegative(),
+  /** The spent budget; absent when it was the evaluation's own daily cap. */
+  budget: z.object({ id: z.string().min(1), name: z.string() }).optional(),
   /** The monitor's updatedAt, in epoch milliseconds, when the cap refused the run. */
   monitorRevision: z.number().int().nonnegative(),
   spentUsd: z.number().nonnegative(),
@@ -101,4 +107,70 @@ export const evaluationOnlineEvaluationCappedEventDataSchema: EvaluationOnlineEv
   evaluationOnlineEvaluationCappedEventDataSchemaDefinition;
 export type EvaluationOnlineEvaluationCappedEventData = z.infer<
   typeof evaluationOnlineEvaluationCappedEventDataSchema
+>;
+
+export const EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE =
+  "lw.evaluation.online_evaluation_resumed" as const;
+
+/** A stopped online evaluation runs again before its mark ends, as when a budget is raised. */
+const evaluationOnlineEvaluationResumedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  projectId: z.string().min(1),
+  monitorId: z.string().min(1),
+  /** The monitor's updatedAt, in epoch milliseconds, when it was let through. */
+  monitorRevision: z.number().int().nonnegative(),
+  /** The mark the monitor carried then; a later stop's mark is left alone. */
+  cappedUntil: z.number().int().nonnegative(),
+});
+export interface EvaluationOnlineEvaluationResumedEventDataSchema extends Named<
+  typeof evaluationOnlineEvaluationResumedEventDataSchemaDefinition
+> {}
+export const evaluationOnlineEvaluationResumedEventDataSchema: EvaluationOnlineEvaluationResumedEventDataSchema =
+  evaluationOnlineEvaluationResumedEventDataSchemaDefinition;
+export type EvaluationOnlineEvaluationResumedEventData = z.infer<
+  typeof evaluationOnlineEvaluationResumedEventDataSchema
+>;
+
+export const EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE =
+  "lw.evaluation.batch_window_settled" as const;
+
+/** How a batch window ended (ADR-261): all matches judged, or stopped by cap, limit or error. */
+export const BATCH_WINDOW_SETTLED_STATUSES = ["judged", "capped", "limited", "failed"] as const;
+
+/**
+ * A batch-level online evaluation's window finished and its results settled: every sent item has
+ * a result, or 15 minutes passed since it finished. Recorded once per evaluation and window end,
+ * with the counts its results read, so a peer never reads them back (ADR-263).
+ */
+const evaluationBatchWindowSettledEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  projectId: z.string().min(1),
+  monitorId: z.string().min(1),
+  periodStartMs: z.number().int().nonnegative(),
+  periodEndMs: z.number().int().nonnegative(),
+  status: z.enum(BATCH_WINDOW_SETTLED_STATUSES),
+  /** Why a failed window stopped, as the Results tab shows it; null otherwise. */
+  error: z.string().nullable(),
+  matched: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative(),
+  judged: z.number().int().nonnegative(),
+  capped: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  /** Judged items that passed, and judged items with a pass or fail at all. */
+  passed: z.number().int().nonnegative(),
+  withVerdict: z.number().int().nonnegative(),
+  /** Judged items with a score, and their average; null when none scored. */
+  scored: z.number().int().nonnegative(),
+  averageScore: z.number().nullable(),
+});
+export interface EvaluationBatchWindowSettledEventDataSchema extends Named<
+  typeof evaluationBatchWindowSettledEventDataSchemaDefinition
+> {}
+export const evaluationBatchWindowSettledEventDataSchema: EvaluationBatchWindowSettledEventDataSchema =
+  evaluationBatchWindowSettledEventDataSchemaDefinition;
+export type EvaluationBatchWindowSettledEventData = z.infer<
+  typeof evaluationBatchWindowSettledEventDataSchema
 >;

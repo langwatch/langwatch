@@ -74,9 +74,9 @@ export function isJudgeRoutedModelId(id: string): boolean {
 }
 
 /**
- * The id an LLM judge's picker shows for a stored one. A hosted id reads as the written id the
- * picker offers (LangWatch Evals where the router flag is on, else LangWatch Instant), except
- * LangWatch Instant itself where the flag is on: it is never routed, so it keeps its own name.
+ * The id an LLM judge's picker shows for a stored one. A hosted id reads as the id the picker
+ * offers (LangWatch Evals where the router flag is on, else LangWatch Instant), except LangWatch
+ * Instant itself, which is never sent the llm_judge route and so keeps its own name.
  */
 export function judgeShownModelIdOf({
   id,
@@ -313,8 +313,7 @@ export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
     ...JUDGE_PREVIEW,
     aliases: [],
     job: "judge",
-    // Not until a public call can reach the scenario judge.
-    offeredOnGateway: false,
+    offeredOnGateway: true,
     listedPrice: JUDGE_LISTED_PRICE,
   },
   {
@@ -388,6 +387,8 @@ export type DecisionModelEntry = Readonly<{
    * call (ADR-223 v19): the registry has no decision models, so it would rate them at zero.
    */
   gatewayPrice?: Readonly<{ usdPerMillionInputTokens: number; usdPerMillionOutputTokens: number }>;
+  /** Not offered for a new pick: pickers leave it out, a judge already holding it still runs. */
+  retired?: true;
 }>;
 
 const CLOUDFLARE_ACCOUNT = {
@@ -396,6 +397,11 @@ const CLOUDFLARE_ACCOUNT = {
 const AZURE_RESOURCE = {
   resource: { field: "AZURE_OPENAI_ENDPOINT", read: "azure_resource" },
 } as const;
+/** Google's paid tier: $0.10 per 1M input tokens, no output charge. */
+const GEMINI_DECISION_GATEWAY_PRICE = {
+  usdPerMillionInputTokens: 0.1,
+  usdPerMillionOutputTokens: 0,
+};
 /** OpenRouter's Decisions route takes the System One body; it is still under `/api/alpha`. */
 const OPENROUTER_DECISIONS = "https://openrouter.ai/api/alpha/decisions";
 
@@ -478,6 +484,8 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     providerModel: "jev-1.14.0",
     endpoint: "https://api.typesafe.ai/v1/systemone",
     gatewayPrice: { usdPerMillionInputTokens: 0.042, usdPerMillionOutputTokens: 0 },
+
+    retired: true,
   },
   {
     id: "azure/decisions:gpt-6-luna",
@@ -512,6 +520,8 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     wire: "jev",
     providerModel: "typesafe/jev-1.14",
     endpoint: OPENROUTER_DECISIONS,
+
+    retired: true,
   },
   {
     id: "openrouter/decisions:microsoft/microsoft-decision-1",
@@ -540,6 +550,18 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     providerModel: "gemini-decision-1",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
     authHeader: "goog_api_key",
+    gatewayPrice: GEMINI_DECISION_GATEWAY_PRICE,
+  },
+  {
+    id: "gemini/decisions:gemini-decision-2",
+    provider: "gemini",
+    label: "Gemini Decision 2",
+    description: "Google's Gemini Decisions API, on your AI Studio key.",
+    wire: "gemini_decisions",
+    providerModel: "gemini-decision-2",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    authHeader: "goog_api_key",
+    gatewayPrice: GEMINI_DECISION_GATEWAY_PRICE,
   },
   {
     id: "fireworks/decisions:rune",
@@ -577,6 +599,11 @@ export function findDecisionModel(id: string): DecisionModelEntry | undefined {
 /** A decision model's title in a picker row or chip, beside its provider icon. */
 export function decisionModelPickerTitle(entry: DecisionModelEntry): string {
   return entry.pickerLabel ?? entry.label;
+}
+
+/** Whether a picker may offer this own-key decision model for a new pick. */
+export function isOfferedDecisionModel(entry: DecisionModelEntry): boolean {
+  return entry.retired !== true;
 }
 
 export function isDecisionModelId(id: string): boolean {

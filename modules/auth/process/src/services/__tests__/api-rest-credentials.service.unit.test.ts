@@ -85,6 +85,7 @@ function doorOver(store: KeyStore): ApiRestCredentialsService {
       // A key with no project bindings listed is never mistaken for an archived project's key.
       listApiKeyBindings: () => Promise.resolve([]),
       getScope: () => Promise.reject(new Error("the key door reads no scope")),
+      findClosedPersonalProjects: async () => new Set(),
     },
     featureFlags: KEEPS_FULL_ACCESS,
     cliProjects: {
@@ -402,6 +403,7 @@ describe("the project door", () => {
         listApiKeyBindings: () =>
           Promise.resolve([{ scopeType: "ORGANIZATION", scopeId: "org-2" }] as never),
         getScope: () => Promise.reject(new Error("no scope is read")),
+        findClosedPersonalProjects: async () => new Set(),
       },
       featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {
@@ -468,6 +470,7 @@ describe("the project door", () => {
           hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
           listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
           getScope: () => Promise.reject(new Error("no scope is read")),
+          findClosedPersonalProjects: async () => new Set(),
         },
         featureFlags: KEEPS_FULL_ACCESS,
         cliProjects: {
@@ -622,6 +625,7 @@ describe("a project-bound CLI access token", () => {
         getApiKeyProjectDecision: () => Promise.reject(new Error("an access token asks no key")),
         listApiKeyBindings: () => Promise.reject(new Error("an access token lists no grants")),
         getScope: () => Promise.reject(new Error("an access token reads no scope")),
+        findClosedPersonalProjects: async () => new Set(),
         hasProjectPermission: (input) => {
           asked.push(input);
           return Promise.resolve(holds);
@@ -777,6 +781,7 @@ describe("given an API key whose ceiling does not hold the route's permission", 
         hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
         listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
         getScope: () => Promise.reject(new Error("no scope is read")),
+        findClosedPersonalProjects: async () => new Set(),
       },
       featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {

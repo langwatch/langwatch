@@ -667,6 +667,16 @@ export class PrismaProcessStore implements ProcessStore {
     return rows.map(toLeasedMessage);
   }
 
+  async probe(): Promise<void> {
+    await this.#prisma.$queryRaw(Prisma.sql`
+        ${skipTenantCheck({
+          // Reads no row: the pressure gate only times the round trip.
+          SKIP_TENANT_CHECK: true,
+        })}
+        SELECT 1
+    `);
+  }
+
   async markDispatched(params: {
     identity: OutboxMessageIdentity;
     leaseToken: string;
@@ -716,11 +726,14 @@ export class PrismaProcessStore implements ProcessStore {
     now: number;
     nextAttemptAt: number;
     dead: boolean;
+    refundAttempt?: boolean;
   }): Promise<{ applied: boolean }> {
     const status = params.dead ? "dead" : "pending";
+    const refund = params.refundAttempt ? 1 : 0;
     const updated = await this.#prisma.$executeRaw`
       UPDATE "ProcessManagerOutbox"
          SET "status" = ${status}::"ProcessManagerOutboxStatus",
+             "attempts" = GREATEST("attempts" - ${refund}, 0),
              "nextAttemptAt" = ${asDate(params.nextAttemptAt)},
              "leasedUntil" = NULL,
              "leaseToken" = NULL,

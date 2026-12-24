@@ -19,9 +19,14 @@ import {
 } from "../payment-recovery-email.channel.ts";
 import { UsageLimitEmailChannel } from "../usage-limit-email.channel.ts";
 import { MemoryConnectedInvoicingChannel } from "./memory.connected-invoicing.channel.ts";
+import { MemoryCreditPaymentFailedEmailChannel } from "./memory.credit-payment-failed-email.channel.ts";
+import { MemoryCreditsAutoTopUpEmailChannel } from "./memory.credits-auto-top-up-email.channel.ts";
+import { MemoryCreditsRanOutEmailChannel } from "./memory.credits-ran-out-email.channel.ts";
+import { MemoryReleaseFlagsChannel } from "./memory.release-flags.channel.ts";
 import { MemoryStripeCustomersChannel } from "./memory.stripe-customers.channel.ts";
 import { MemoryStripeInvoicesChannel } from "./memory.stripe-invoices.channel.ts";
 import { MemoryStripeMetersChannel } from "./memory.stripe-meters.channel.ts";
+import { MemoryStripePaymentsChannel } from "./memory.stripe-payments.channel.ts";
 import { MemoryStripePricesChannel } from "./memory.stripe-prices.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "./memory.stripe-subscriptions.channel.ts";
 import { MemoryStripeWebhooksChannel } from "./memory.stripe-webhooks.channel.ts";
@@ -43,6 +48,7 @@ export class MemoryBillingChannels {
             invoices: MemoryStripeInvoicesChannel.create(),
             prices: MemoryStripePricesChannel.create(),
             meters: MemoryStripeMetersChannel.create(),
+            payments: MemoryStripePaymentsChannel.create(),
             connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
           }
         : void 0,
@@ -51,11 +57,15 @@ export class MemoryBillingChannels {
       stripe,
       alerts: MemoryBillingAlertChannel.create(),
       billingFixedEmail: MemoryBillingFixedEmailChannel.create(),
+      creditsAutoTopUpEmail: MemoryCreditsAutoTopUpEmailChannel.create(),
+      creditPaymentFailedEmail: MemoryCreditPaymentFailedEmailChannel.create(),
+      creditsRanOutEmail: MemoryCreditsRanOutEmailChannel.create(),
       hubspotForms: MemoryHubspotFormChannel.create(),
       licenseEmail: MemoryLicenseEmailChannel.create(),
       paymentRecoveryEmail: MemoryPaymentRecoveryEmailChannel.create(),
       statementMail: MemoryConnectedStatementMailChannel.create(),
       usageLimitEmail: MemoryUsageLimitEmailChannel.create(),
+      flags: MemoryReleaseFlagsChannel.create(),
     };
   }
 }

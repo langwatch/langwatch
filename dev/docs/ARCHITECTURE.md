@@ -2212,6 +2212,8 @@ its table dropped a release after its code (Alex, 2026-09-26).
 Periodic work is a scheduled process manager (`.schedule({ everyMs }).onWake`) on its owner's pipeline;
 there are no cron routes. A route under `/api/cron` is refused by
 `packages/architecture-enforcer/tests/no-cron-routes.unit.test.ts` (Alex, 2026-09-29).
+A schedule that does a project's or an organisation's own work asks, in the intent, whether anybody there
+stands: `ProjectApi.mayRunScheduledWork`, or `AuthzApi.getStanding` where it holds the organisation (ADR-209).
 The system-migration re-drive and an operator's "run a pass now" are one scheduled process manager
 on ops' `ops_system_migrations` (Alex, 2026-09-28): the hourly wake asks for a pass only when the
 stored state holds a tenant a pass could still move, and the kick is a command whose event asks
@@ -2376,8 +2378,10 @@ over 30 minutes it spends attempts; still undeclared once spent, it exhausts on 
 with a reason naming the type; a job with no type is still refused (`packages/eventing/specs/undeclared-event-drain.feature`).
 
 **A spent trace job dead-letters instead of blocking its group** (Alex, 2026-09-30): order within
-a trace is not load-bearing, so trace registrations set `onExhausted: "dead-letter"`; every other
-registration blocks. A queued job no registration or alias routes is dead-lettered once its
+a trace is not load-bearing, so trace registrations set `onExhausted: "dead-letter"`; a subscriber
+in any module grouped per trace whose handler is order-free may set it too, with one line saying
+why (Sergio, 2026-12-15); every other registration blocks.
+A queued job no registration or alias routes is dead-lettered once its
 attempts run out (Alex, 2026-10-10). A worker with no handler for a job hands it back without
 using an attempt or counting a group failure; handed back for over 30 minutes it spends attempts
 and surfaces at error (Alex, 2026-10-12, G1-F1). The group queue owns and writes the dead-letter layout; ops lists, redrives

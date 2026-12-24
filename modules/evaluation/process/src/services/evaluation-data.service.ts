@@ -4,7 +4,7 @@
  */
 
 import {
-  defaultEvaluatorMappings,
+  effectiveEvaluatorMappings,
   hasMappingEntries,
   mapTraceToDatasetEntry,
   type MappingState,
@@ -14,6 +14,7 @@ import {
   type TRACE_MAPPINGS,
 } from "@langwatch/dataset-contract";
 import {
+  EvaluatorMissingFieldError,
   EvaluatorNotFoundError,
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
@@ -34,6 +35,7 @@ import {
   canonicalMappingsOf,
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
+import { EVALUATION_THREAD_READ_MAX_BYTES } from "../rules/evaluation-render-budget.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -55,6 +57,43 @@ const INTERNAL_PROTECTIONS: ReadProtections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
 };
+
+/**
+ * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
+ * or a dependent run's upstream result. Only the LLM judge reads them (ADR-254).
+ */
+function placeholdersOf(values: Record<string, unknown> | undefined) {
+  return values ? { placeholders: values } : {};
+}
+
+/** Fields that hold a list; a mapping serialises an empty one as the text `[]`. */
+const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts", "conversation"]);
+
+/**
+ * Whether a field has no value. A mapping serialises a null source as the text `null`, so that
+ * reads empty; other JSON text in a text field such as output is a value.
+ */
+function isEmptyValue({ field, value }: { field: string; value: unknown }): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text === "" || text === "null" || (LIST_FIELDS.has(field) && text === "[]");
+  }
+  return Array.isArray(value) && value.length === 0;
+}
+
+/** The required or mapped fields this trace has no value for. */
+function emptyReadFieldsOf({
+  required,
+  mapped,
+  data,
+}: {
+  required: readonly string[];
+  mapped: readonly string[];
+  data: Record<string, unknown>;
+}): string[] {
+  return [...required, ...mapped].filter((field) => isEmptyValue({ field, value: data[field] }));
+}
 
 export class EvaluationDataService {
   static create(deps: EvaluationExecutionDeps): EvaluationDataService {
@@ -97,6 +136,8 @@ export class EvaluationDataService {
     mappings: MappingState | null;
     /** The variables an online evaluation's statement selected; they replace the mappings. */
     variables?: Record<string, unknown>;
+    /** A dependent run's upstream result, added under the data the mappings build (ADR-254). */
+    upstream?: Record<string, unknown>;
     isThreadLevel: boolean;
     projectId: string;
     /** The reader's redactions over the thread's other traces; full access when none is named. */
@@ -113,10 +154,16 @@ export class EvaluationDataService {
       renderBudgetTokens,
     } = params;
     if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
-    const mappings = effectiveMappings({
+    assertCustomInputsMapped({
       evaluatorType,
       mappings: params.mappings,
+      upstream: params.upstream,
+    });
+    const mappings = effectiveEvaluatorMappings({
+      mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
+      isBuiltIn: evaluatorType in AVAILABLE_EVALUATORS,
+      readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
     });
 
     const data = isThreadLevel
@@ -129,7 +176,9 @@ export class EvaluationDataService {
         })
       : await this.buildTraceData({ projectId, trace, mappings, protections, renderBudgetTokens });
 
-    if (passesEvaluatorDataThrough(evaluatorType)) return { type: "custom", data };
+    if (passesEvaluatorDataThrough(evaluatorType)) {
+      return { type: "custom", data: { ...params.upstream, ...data } };
+    }
 
     const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
     if (!evaluator) {
@@ -140,8 +189,25 @@ export class EvaluationDataService {
 
     const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
+    // A required field nothing maps fails every trace alike: a setup error the user can see.
+    const mapped = Object.keys(mappings.mapping);
+    const unmapped = evaluator.requiredFields.find((field) => !mapped.includes(field));
+    if (unmapped) {
+      throw new EvaluatorConfigError(
+        `${unmapped} is required for ${evaluator.name} evaluator, map it in the online evaluation`,
+        { meta: { evaluatorType, field: unmapped } },
+      );
+    }
+    // A mapped field empty on this trace is skipped: a verdict on half the data reads as bad
+    // quality. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+    const [empty] = emptyReadFieldsOf({
+      required: evaluator.requiredFields,
+      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) => fields.includes(field)),
+      data: filtered,
+    });
+    if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
 
-    return { type: "default", data: filtered };
+    return { type: "default", data: filtered, ...placeholdersOf(params.upstream) };
   }
 
   /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
@@ -153,7 +219,8 @@ export class EvaluationDataService {
     variables: Record<string, unknown>;
   }): DataForEvaluation {
     if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
-    return evaluatorDataOfVariables({ evaluatorType, variables });
+    const built = evaluatorDataOfVariables({ evaluatorType, variables });
+    return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
   }
 
   /**
@@ -212,6 +279,7 @@ export class EvaluationDataService {
             projectId,
             threadIds: [threadId],
             protections,
+            maxBytesPerThread: EVALUATION_THREAD_READ_MAX_BYTES,
           }),
       });
     }
@@ -234,13 +302,14 @@ export class EvaluationDataService {
   }): Promise<Record<string, unknown>> {
     const threadId = trace.metadata?.thread_id;
     if (!threadId) {
-      throw new EvaluatorConfigError("Trace does not have a thread_id for thread-based evaluation");
+      throw new EvaluatorMissingFieldError("thread_id", "conversation-level", { onTrace: true });
     }
 
     const threadTraces = await this.deps.traces.readThreadsTraces({
       projectId,
       threadIds: [threadId],
       protections,
+      maxBytesPerThread: EVALUATION_THREAD_READ_MAX_BYTES,
     });
 
     const result: Record<string, unknown> = {};
@@ -340,23 +409,25 @@ function digestBudget({ judgeBudget, mapping }: { judgeBudget: number; mapping: 
 }
 
 /**
- * The mappings an evaluation runs with. A built-in evaluator with no saved
- * mapping (null, or the `{}` a create with no mappings stores) gets its
- * defaults, so an LLM judge reads the whole trace instead of empty fields.
- * @see specs/evaluators/judges-read-tool-evidence.feature
+ * A workflow or code evaluator reads its inputs by its own names, which no default fills. An
+ * empty stored mapping would hand it nothing and store a zero score, so the run is refused.
+ * Spec: modules/monitor/specs/monitor-custom-evaluator-inputs.feature
  */
-function effectiveMappings({
+function assertCustomInputsMapped({
   evaluatorType,
   mappings,
-  level,
+  upstream,
 }: {
   evaluatorType: string;
   mappings: MappingState | null;
-  level: "trace" | "thread";
-}): MappingState {
-  if (hasMappingEntries(mappings)) return mappings;
-  if (mappings !== null && !(evaluatorType in AVAILABLE_EVALUATORS)) return mappings;
-  return defaultEvaluatorMappings({ level, readsWholeTrace: isLlmJudgeEvaluator(evaluatorType) });
+  upstream: Record<string, unknown> | undefined;
+}): void {
+  if (mappings === null || upstream || !passesEvaluatorDataThrough(evaluatorType)) return;
+  if (hasMappingEntries(mappings)) return;
+  throw new EvaluatorConfigError(
+    "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation.",
+    { meta: { evaluatorType, reason: "inputs_unmapped" } },
+  );
 }
 
 type SourcedMapping = Extract<MappingState["mapping"][string], { source: unknown }>;

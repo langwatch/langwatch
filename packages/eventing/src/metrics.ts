@@ -2,6 +2,7 @@ import { performance } from "node:perf_hooks";
 
 import {
   counter as facadeCounter,
+  gauge as facadeGauge,
   histogram as facadeHistogram,
 } from "@langwatch/observability/metrics";
 import type { Attributes } from "@opentelemetry/api";
@@ -210,6 +211,20 @@ const processOutboxStuckDrains = counter(
   "Abandoned process-manager outbox drains",
   ["process_name"],
 );
+const processOutboxPressureLimit = facadeGauge({
+  name: "es_process_outbox_pressure_limit",
+  description: "Outbox intents one process may run at once under database pressure; 0 is paused",
+});
+const processOutboxPressurePausedSeconds = counter(
+  "es_process_outbox_pressure_paused_seconds_total",
+  "Seconds outbox work spent paused for database pressure",
+  ["mode"],
+);
+const processOutboxPressureHeld = counter(
+  "es_process_outbox_pressure_held_total",
+  "Outbox drains and intents held back for database pressure",
+  ["mode", "held"],
+);
 const processOutboxDuration = histogram({
   name: "es_process_outbox_duration_milliseconds",
   help: "Process-manager outbox attempt duration",
@@ -258,10 +273,12 @@ export const observeEsProjectionDuration = ({
   projectionName: string;
   durationMs: number;
 }) => projectionDuration.labels(pipelineName, projectionKind, projectionName).observe(durationMs);
+/** `waiting`: the handler waits on work still running elsewhere and the queue re-runs it. */
+export type CommandOutcome = "completed" | "failed" | "waiting";
 export const incrementEsCommandTotal = (
   pipelineName: string,
   commandType: string,
-  status: "completed" | "failed",
+  status: CommandOutcome,
 ) => commandTotal.labels(pipelineName, commandType, status).inc();
 export const observeEsCommandDuration = (
   pipelineName: string,
@@ -392,7 +409,7 @@ export const incrementEsHandoffTotal = ({
   outcome,
 }: {
   pipelineName: string;
-  laneKind: HandoffLaneKind;
+  laneKind: HandoffLaneKind | "command";
   outcome: "recorded" | "unrecorded" | "redriven";
 }) => handoffTotal.labels(pipelineName, laneKind, outcome).inc();
 export const incrementEsSubscriberEnqueueTotal = ({
@@ -499,6 +516,28 @@ export const incrementEsProcessOutboxTotal = ({
   intentType: string;
   status: "dispatched" | "retried" | "dead" | "fenced" | "released";
 }) => processOutboxTotal.labels(processName, intentType, status).inc();
+export const setEsProcessOutboxPressureLimit = ({
+  mode,
+  limit,
+}: {
+  mode: "observe" | "enforce";
+  limit: number;
+}) => processOutboxPressureLimit.set(limit, { mode });
+export const addEsProcessOutboxPressurePausedSeconds = ({
+  mode,
+  seconds,
+}: {
+  mode: "observe" | "enforce";
+  seconds: number;
+}) => processOutboxPressurePausedSeconds.labels(mode).inc(seconds);
+/** In observe mode an estimate of what enforce would hold. A held drain may have had no message. */
+export const incrementEsProcessOutboxPressureHeld = ({
+  mode,
+  held,
+}: {
+  mode: "observe" | "enforce";
+  held: "drain" | "intent";
+}) => processOutboxPressureHeld.labels(mode, held).inc();
 export const incrementEsProcessOutboxStuckDrains = ({ processName }: { processName: string }) =>
   processOutboxStuckDrains.labels(processName).inc();
 export const observeEsProcessOutboxDuration = ({

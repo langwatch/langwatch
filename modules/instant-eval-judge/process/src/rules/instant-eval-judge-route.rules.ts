@@ -11,6 +11,7 @@ import {
   INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT,
   INSTANT_EVAL_JUDGE_MODES,
   instantEvalJudgeEnabledFallbacksOf,
+  isInstantEvalJudgeLlmBackend,
   instantEvalJudgeEntryBackends,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeInputView,
@@ -258,7 +259,7 @@ function isArithmeticCall({
 }
 
 /** The requested mode's entry, else the next cheaper mode's; instant always answers. */
-function usableEntryOf({
+export function usableEntryOf({
   slot,
   requested,
   table,
@@ -490,4 +491,33 @@ export function instantEvalJudgeScenarioDecisionBackendsOf(
 /** A leg's own timeout or the stop it caused, as the channels and the limiter throw it. */
 export function isInstantEvalJudgeLegStop(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+/**
+ * The LLM backends that write a caller's schema: those the `llm_judge` route plan for this text
+ * reaches (escalation first, then primary and pair), then their enabled fallbacks (ADR-004 d3).
+ */
+export function instantEvalJudgeCompletionWritersOf({
+  table,
+  text,
+}: {
+  table: InstantEvalJudgeRouteTable;
+  text: string;
+}): string[] {
+  const plan = instantEvalJudgeRoutePlanOf({
+    route: { job: "llm_judge" },
+    text,
+    questions: [{ id: "answer", kind: "boolean", instructions: "" }],
+    table,
+  });
+  const isUsable = (name: string) =>
+    table.backends[name]?.enabled === true &&
+    isInstantEvalJudgeLlmBackend({ backend: name, table });
+  const planned = [plan.escalateTo, plan.primary, plan.pairWith].filter(
+    (name): name is string => name !== undefined,
+  );
+  const fallbacks = planned.flatMap((name) =>
+    instantEvalJudgeEnabledFallbacksOf({ backend: name, table }),
+  );
+  return [...new Set([...planned, ...fallbacks])].filter(isUsable);
 }

@@ -1,29 +1,53 @@
 /**
- * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
- * editor does not write yet, and Deterministic where the micro-batch does not run, say "Soon".
+ * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
+ * says on hover or focus what its engine is good for, or why it cannot be picked here.
+ * Specialised model opens a drawer.
  */
-import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
-import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
+import { Box, Button, Grid } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
+import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
+import type { FocusEvent } from "react";
 
-import { ENGINE_CHOICES, type JudgeEngineKind } from "../../model/online-evaluation-judge.ts";
+import {
+  ENGINE_CHOICES,
+  engineHintOf,
+  isEngineOffered,
+  type JudgeEngineKind,
+} from "../../model/online-evaluation-judge.ts";
 
 type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
 /** Each engine's icon, its chip fill and its icon colour. */
 const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: string }>> = {
-  llm_judge: { icon: Brain, fill: "blue.solid/25", ink: "blue.fg" },
-  decision: { icon: Zap, fill: "teal.solid/25", ink: "teal.fg" },
-  agent: { icon: Bot, fill: "purple.solid/25", ink: "purple.fg" },
-  code: { icon: Code, fill: "gray.solid", ink: "gray.fg" },
-  query: { icon: Sigma, fill: "orange.solid/25", ink: "orange.fg" },
-  specialised: { icon: Shield, fill: "yellow.solid/40", ink: "yellow.fg" },
+  llm_judge: { icon: Brain, fill: "blue.muted", ink: "blue.fg" },
+  decision: { icon: Zap, fill: "teal.muted", ink: "teal.fg" },
+  code: { icon: Code, fill: "gray.muted", ink: "gray.fg" },
+  query: { icon: Sigma, fill: "orange.muted", ink: "orange.fg" },
+  pii: { icon: ScanFace, fill: "pink.muted", ink: "pink.fg" },
+  topics: { icon: Shapes, fill: "purple.muted", ink: "purple.fg" },
+  specialised: { icon: Shield, fill: "yellow.muted", ink: "yellow.fg" },
 };
 
+/** Equal tiles, except where a label's longest word needs more ("Deterministic"). */
+const TILE_COLUMNS = {
+  base: "repeat(4, minmax(min-content, 1fr))",
+  md: "repeat(7, minmax(min-content, 1fr))",
+} as const;
+
 /** The rounded square an engine's icon sits in, in that engine's colour. */
-function EngineIcon({ kind, size = 28 }: { kind: EngineKind; size?: number }) {
+function EngineIcon({
+  kind,
+  size = 24,
+  dimmed = false,
+}: {
+  kind: EngineKind;
+  size?: number;
+  dimmed?: boolean;
+}) {
   const { icon: Icon, fill, ink } = LOOKS[kind];
   return (
     <Box
+      opacity={dimmed ? 0.45 : 1}
       as="span"
       display="grid"
       placeItems="center"
@@ -40,21 +64,37 @@ function EngineIcon({ kind, size = 28 }: { kind: EngineKind; size?: number }) {
   );
 }
 
+/**
+ * Focus moving from tile to tile: the next tile's tooltip closes this one's as it opens. Were this
+ * one to close on its own blur, its close would also reach the tooltip just opened.
+ */
+function keepHintOnTileChange(event: FocusEvent<HTMLElement>): void {
+  if (event.currentTarget.closest("fieldset")?.contains(event.relatedTarget)) {
+    event.preventDefault();
+  }
+}
+
 export function EnginePicker({
   value,
   onChange,
   disabled,
   isMicrobatchEnabled = false,
+  isBatch = false,
+  onOpenDrawer,
 }: {
+  /** Whether the evaluation runs at batch level, which Topic clustering needs. */
+  isBatch?: boolean;
   value: JudgeEngineKind | null;
   onChange: (engine: JudgeEngineKind) => void;
+  /** Opens the drawer for the engines this editor does not write (Specialised model). */
+  onOpenDrawer: () => void;
   disabled?: boolean;
   /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
   isMicrobatchEnabled?: boolean;
 }) {
   return (
-    <SimpleGrid
-      columns={{ base: 3, md: 6 }}
+    <Grid
+      templateColumns={TILE_COLUMNS}
       gap={1.5}
       as="fieldset"
       border="none"
@@ -66,21 +106,26 @@ export function EnginePicker({
     >
       {ENGINE_CHOICES.map((choice) => {
         const isPicked = value === choice.kind;
-        const isSoon = choice.soon || (choice.needsMicrobatch && !isMicrobatchEnabled);
-        return (
+        const isOffered = isEngineOffered({
+          needs: choice.needs,
+          isMicrobatchEnabled,
+          isBatch,
+        });
+        const hint = engineHintOf({ kind: choice.kind, isMicrobatchEnabled, isBatch });
+        const tile = (
           <Button
-            key={choice.kind}
             variant="outline"
-            height="auto"
-            minHeight="78px"
+            height="full"
+            width="full"
             paddingX={1}
-            paddingTop={2.5}
-            paddingBottom={2}
+            minHeight="66px"
+            paddingY={1.5}
             flexDirection="column"
-            justifyContent="flex-start"
-            gap={1.5}
+            alignItems="center"
+            justifyContent="center"
+            gap={1}
             whiteSpace="normal"
-            borderRadius="lg"
+            borderRadius="md"
             bg="bg.panel"
             borderColor={isPicked ? "orange.solid" : "border"}
             borderStyle={value === null ? "dashed" : "solid"}
@@ -89,33 +134,47 @@ export function EnginePicker({
             color={isPicked ? "fg" : "fg.muted"}
             fontWeight={isPicked ? "medium" : "normal"}
             textStyle="xs"
-            lineHeight="1.2"
+            lineHeight="14px"
             textAlign="center"
             _hover={{ bg: "bg.subtle", color: "fg" }}
             _disabled={{
               opacity: 1,
-              color: "fg.subtle",
-              cursor: "not-allowed",
-              _hover: { bg: "bg.panel" },
+              pointerEvents: "none",
+              _hover: { bg: "bg.panel", color: "fg.muted" },
             }}
-            aria-pressed={isPicked}
-            title={isSoon ? `${choice.label} is coming soon` : undefined}
-            disabled={disabled || isSoon}
+            aria-pressed={choice.opensDrawer ? undefined : isPicked}
+            disabled={disabled || !isOffered}
             onClick={() => {
-              if (!isSoon) onChange(choice.kind as JudgeEngineKind);
+              if (!isOffered) return;
+              if (choice.opensDrawer) onOpenDrawer();
+              else onChange(choice.kind);
             }}
             data-testid={`engine-${choice.kind}`}
           >
-            <EngineIcon kind={choice.kind} />
+            <EngineIcon kind={choice.kind} dimmed={!isOffered} />
             {choice.label}
-            {isSoon && (
-              <Box as="span" textStyle="2xs" color="fg.subtle" lineHeight="1">
-                Soon
-              </Box>
-            )}
           </Button>
         );
+        const isOff = disabled || !isOffered;
+        return (
+          <Tooltip key={choice.kind} content={hint} showArrow positioning={{ placement: "top" }}>
+            <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
+              <Box
+                height="full"
+                borderRadius="md"
+                cursor={isOff ? "not-allowed" : undefined}
+                onBlur={keepHintOnTileChange}
+                // A disabled button takes no focus or hover, so its wrapper does.
+                {...(isOff
+                  ? { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` }
+                  : {})}
+              >
+                {tile}
+              </Box>
+            </Box>
+          </Tooltip>
+        );
       })}
-    </SimpleGrid>
+    </Grid>
   );
 }

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * The filter vocabulary and the match plan derived from described conditions.
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 import type { LangWatchQLCondition, LangWatchQLExpression } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
@@ -95,6 +96,23 @@ describe("the online evaluation match plan", () => {
       expect(derived.conditions[1]).toMatchObject({ kind: "custom", runsOn: "trace_microbatch" });
       expect(derived.conditions[0]).toMatchObject({ runsOn: "arriving_trace" });
     });
+    /** @scenario "A condition outside the vocabulary moves the plan to a micro-batch" */
+    it("keeps a subquery that cuts its own rows with a LIMIT or HAVING as custom", () => {
+      const named = condition(
+        "SpanName = 'search'",
+        call("equals", column("SpanName"), literal("search")),
+      );
+      const limited: LangWatchQLExpression = call("in", column("TraceId"), {
+        kind: "subquery",
+        view: "spans",
+        columns: ["TraceId"],
+        conditions: [named],
+        narrowed: true,
+      });
+
+      expect(recogniseMonitorCondition(limited).kind).toBe("custom");
+      expect(recogniseMonitorCondition(traceIdIn("spans", named)).kind).toBe("span");
+    });
   });
 
   describe("when a condition reads another evaluation's result", () => {
@@ -117,6 +135,83 @@ describe("the online evaluation match plan", () => {
       expect(derived.conditions[0]).toMatchObject({ kind: "evaluation", dependsOn: "monitor-a" });
       expect(derived.reads).toEqual(["evaluations"]);
       expect(derived.dependsOn).toEqual(["monitor-a"]);
+    });
+
+    describe("and the plan decides whether it runs after that evaluation", () => {
+      const onMonitorA = (...inner: LangWatchQLCondition[]) => [
+        condition(
+          "EvaluatorId = 'monitor-a'",
+          call("equals", column("EvaluatorId"), literal("monitor-a")),
+        ),
+        ...inner,
+      ];
+      const statusIs = (name: string, value: string | string[]) =>
+        condition("Status", call(name, column("Status"), { kind: "literal", value }));
+      const derive = (expression: LangWatchQLExpression, level: "trace" | "conversation") =>
+        deriveMonitorMatchPlan({
+          level,
+          conditions: [condition("on monitor-a", expression)],
+          selections: [],
+          endRule: null,
+          endConditions: [],
+        });
+
+      /** @scenario "Only a positive IN on results another evaluation reports makes a query run after it" */
+      it.each([
+        ["a positive IN", traceIdIn("evaluations", ...onMonitorA()), ["monitor-a"]],
+        [
+          "a positive IN cut by a LIMIT",
+          call("in", column("TraceId"), {
+            kind: "subquery",
+            view: "evaluations",
+            columns: ["TraceId"],
+            conditions: onMonitorA(),
+            narrowed: true,
+          }),
+          ["monitor-a"],
+        ],
+        [
+          "a status a result is reported with",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("equals", "error"))),
+          ["monitor-a"],
+        ],
+        [
+          "a list of reported statuses",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("in", ["error", "skipped"]))),
+          ["monitor-a"],
+        ],
+        [
+          "a NOT IN",
+          call("notIn", column("TraceId"), {
+            kind: "subquery",
+            view: "evaluations",
+            columns: ["TraceId"],
+            conditions: onMonitorA(),
+          }),
+          [],
+        ],
+        [
+          "a status no result is reported with",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("equals", "in_progress"))),
+          [],
+        ],
+        [
+          "a status it must not have",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("notEquals", "error"))),
+          [],
+        ],
+      ] as const)("decides for %s", (_, expression, runsAfter) => {
+        const derived = derive(expression, "trace");
+
+        expect(derived.runsAfter).toEqual(runsAfter);
+        expect(derived.dependsOn).toEqual(["monitor-a"]);
+      });
+
+      it("runs after nothing at conversation level", () => {
+        expect(derive(traceIdIn("evaluations", ...onMonitorA()), "conversation").runsAfter).toEqual(
+          [],
+        );
+      });
     });
 
     it("leaves an evaluation subquery naming no evaluator as custom", () => {
@@ -154,6 +249,53 @@ describe("the online evaluation match plan", () => {
         dependsOn: null,
       });
       expect(recogniseMonitorCondition(content).reads).toEqual(["spans", "span_content"]);
+    });
+  });
+
+  describe("when a condition keeps traces that called a tool or ended their conversation", () => {
+    /** @scenario "A Tool called or Conversation ended condition is judged on the micro-batch" */
+    it("reads spans and runs on the micro-batch, since no streaming filter can say it", () => {
+      const spanType = call(
+        "arrayElement",
+        column("SpanAttributes"),
+        literal("langwatch.span.type"),
+      );
+      const ended = call(
+        "arrayElement",
+        column("SpanAttributes"),
+        literal("langwatch.conversation.ended"),
+      );
+      const toolCalled = condition(
+        "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+        traceIdIn(
+          "spans",
+          condition(
+            "SpanAttributes['langwatch.span.type'] = 'tool'",
+            call("equals", spanType, literal("tool")),
+          ),
+          condition(
+            "SpanName = 'issue_refund'",
+            call("equals", column("SpanName"), literal("issue_refund")),
+          ),
+        ),
+      );
+      const conversationEnded = condition(
+        "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+        traceIdIn(
+          "spans",
+          condition(
+            "SpanAttributes['langwatch.conversation.ended'] = 'true'",
+            call("equals", ended, literal("true")),
+          ),
+        ),
+      );
+
+      const derived = plan({ conditions: [toolCalled, conversationEnded] });
+
+      expect(derived.conditions.map(({ kind, runsOn }) => ({ kind, runsOn }))).toEqual([
+        { kind: "span", runsOn: "trace_microbatch" },
+        { kind: "span", runsOn: "trace_microbatch" },
+      ]);
     });
   });
 

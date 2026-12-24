@@ -63,6 +63,14 @@ Feature: A laptop install only pays for what it uses
     # Rather than the generic "internal error" a missing evaluator route
     # produces, which tells the person nothing they can act on.
 
+  @unit
+  Scenario: Running language detection where it is not installed fails with the explanation
+    Given an install with language detection turned off
+    When an evaluation, an experiment or the evaluate API runs language detection
+    Then the failure says language detection is not installed on this server
+    And says how to turn it on
+    And the evaluator service is not called, so no bare "Not Found" reaches the caller
+
   # ===========================================================================
   # Asking for it gets it
   # ===========================================================================

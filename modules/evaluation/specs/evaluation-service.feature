@@ -132,6 +132,163 @@ Feature: Evaluation service boundary
     Then the answer is 503, marked retryable
     And the caller is not told the evaluation succeeded
 
+  # A judge whose provider key had expired answered with the provider's own exception,
+  # which can quote part of the key, and a guardrail caller saw it verbatim.
+  @integration
+  Scenario: A guardrail call whose judge key is rejected names the failure and echoes no key
+    Given an evaluator whose judge provider rejects its API key
+    When it is called through an evaluate or guardrail door, as an error result or a thrown error
+    Then the answer is 200 with status "error" and kind "evaluator_credential_invalid"
+    And it carries a hint pointing at the model provider settings
+    And neither the answer nor the recorded evaluation holds any part of the key
+    And a guardrail call still answers passed true, as the guardrail door documents
+
+  @unit
+  Scenario: An evaluator failure message never carries key text
+    Given an evaluator error message that quotes a provider key, a bearer token or a labelled secret
+    When it is made safe for a caller
+    Then every key-shaped string is replaced with "[redacted]"
+    And the message reads as one named kind: credential invalid, timeout, rate limited, content filtered, provider unavailable or evaluator error
+    And a result returned to "Try it out", a skip's reason, a traceback and an error written to the logs hold none of the key either
+
+  @unit
+  Scenario: An online evaluation error is stored with its hint and no key text
+    Given an online evaluation whose judge provider rejects its API key
+    When the run's result is reported, a failed attempt is recorded, or a stored run is folded
+    Then the stored error, details and traceback hold no part of the key
+    And the error our judge reports starts with the hint pointing at the model provider settings
+    And an error folded from a stored or SDK-reported event keeps its own words, with no key text
+    And every reader of the run shows that same text: the trace drawer, monitor auto-pause and triggers
+
+  @integration
+  Scenario: Stored evaluator errors written before the fix are redacted by a background step
+    Given stored evaluation runs whose error quotes part of a provider key
+    And a run whose judge explanation mentions a token count
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then each leaked run gets a newer version whose error texts read "[redacted]" in place of the key
+    And its other columns, retention included, are copied unchanged
+    And the judge explanation of a run that did not error is left as it is
+    And a dry run writes nothing, and a second run rewrites nothing
+
+  @integration
+  Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
+    Given a leaked evaluation run on the shared instance
+    And a leaked evaluation run of an organization routed to its own private instance
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then both runs read "[redacted]" in place of the key, each on its own instance
+
+  @integration
+  Scenario: The stored-error cleanup passes a tenant whose project is gone
+    Given a leaked evaluation run of a tenant whose project no longer exists, so no ClickHouse route reaches it
+    And a leaked evaluation run of a tenant that still exists
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the step finishes, counting and naming the unreachable tenant as skipped
+    And the reachable tenant's run reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: A page of the stored-error cleanup reads one week from where the last page stopped
+    Given a project with evaluation runs in several weeks, each week far larger than a page
+    When the background step "evaluation:redact-stored-evaluator-errors" reads the page after a key in the middle of a week
+    Then ClickHouse reads a small part of that week, and nothing of the other weeks
+    And page after page, every evaluation run of every week is read once
+
+  @integration
+  Scenario: The stored-error cleanup redacts a run's newest version in each week it is stored in
+    Given a leaked evaluation run stored in two weeks, a newer version in the later one
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the newest version of each week reads "[redacted]" in place of the key
+    And a version whose copy would tie with another week's version is left as it is and counted as kept
+
+  @unit
+  Scenario: The stored-error cleanup resumes in the week it stopped in
+    Given a checkpoint naming a tenant, a week and the last key swept in it
+    When the step runs again from its checkpoint
+    Then it sweeps the rest of that week and the tenant's later weeks, and nothing before them
+
+  @unit
+  Scenario: A cleanup half done by an older release sweeps its current tenant again
+    Given a checkpoint of an older release, naming a tenant and a key but no week
+    When the step runs again from its checkpoint
+    Then that tenant is swept from its first week, and rows already redacted are not rewritten
+    And the tenants finished before it are not swept again
+
+  @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked evaluation run with every column filled
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
+  Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
+    Given a leaked evaluation run whose error text is over a megabyte long
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run gets a newer version with "[redacted]" in place of the key and the rest of the text unchanged
+
+  @integration
+  Scenario: A run erased while the cleanup rewrites it stays erased
+    Given a leaked evaluation run of a trace
+    And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the cleanup finds the trace erased once the page is written, and deletes the run
+    And no row of that run is left
+
+  @unit
+  Scenario: A cleanup run that fails while writing a page still checks that page for erased traces
+    Given a page of leaked runs, one of a trace erased while the cleanup writes it
+    And the run fails after writing that run's newer version
+    When the step runs again from its checkpoint
+    Then the cleanup finds the trace erased and deletes the run
+
+  @unit
+  Scenario: A cleanup run that fails partway through a page counts the rows it wrote, on retry
+    Given a page of leaked runs whose second rewrite fails after the first was written
+    When the step runs again from its checkpoint
+    Then the report counts both runs as rewritten
+
+  @unit
+  Scenario: The stored-error cleanup keeps the erasure check of a tenant it passes
+    Given a page written for a tenant whose erasure check is pending
+    And no ClickHouse route reaches that tenant any more
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the tenant is counted and named as skipped, and its erasure check is kept
+    And the step fails with "stored_error_erasure_checks_owed" so it stays retryable
+    And a later run whose route reaches the tenant again runs the check and finishes
+
+  @unit
+  Scenario: The Test button shows an evaluator error with its hint and no key text
+    Given an unsaved online evaluation whose judge provider rejects its API key
+    When the Test button judges a trace
+    Then the trace's row shows the hint and no part of the key
+
+  @integration
+  Scenario: A cost that cannot be recorded is the platform's failure, not the provider's
+    Given an evaluate call whose evaluator ran and reported a cost
+    And the cost cannot be written
+    When the call is answered
+    Then the error result has kind "evaluator_error", never a provider hint
+    And the cause is logged at error
+
+  @integration
+  Scenario: An evaluator error with no details still answers its error result
+    Given an evaluator that answers status "error" with no details
+    When an evaluate door runs it
+    Then the answer is 200 with the error result and kind "evaluator_error"
+    And the evaluator ran once, not retried as a timeout
+
+  @integration
+  Scenario: An evaluator that throws a plain object answers its message, not Internal error
+    Given an evaluator that throws an object carrying a message
+    When an evaluate door runs it
+    Then the error result carries that message and the failure kind it reads as
+
+  @integration
+  Scenario: Settings the evaluator refuses answer 400 and log a warning, not an error
+    Given an evaluate call whose settings the evaluator's schema refuses
+    When an evaluate door receives it
+    Then it answers 400 naming the settings
+    And the refusal is logged as a warning, raising no production alert
+    And the evaluator is not run
+
   @unit
   Scenario: An evaluate call outside a trace still records its cost
     Given an evaluate call from an experiment workbench, which names no trace
@@ -152,6 +309,12 @@ Feature: Evaluation service boundary
     When an evaluate call names that monitor by slug
     Then the engine, settings and version number of that version come back, not the monitor row's
     And a monitor with no saved evaluator answers its own check type and settings
+
+  @integration
+  Scenario: A guardrail call by monitor slug still runs after the monitor is switched off and on
+    Given a guardrail call that names a monitor by the slug its creation gave it
+    When the monitor is disabled and enabled again
+    Then the same call still runs that monitor's evaluator
 
   @unit
   Scenario: An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read
@@ -365,6 +528,26 @@ Feature: Evaluation service boundary
     Then executeEvaluation is delayed and deduplicated per thread and evaluator for that idle window
 
   @unit
+  Scenario: A thread-level evaluation's commands share one queue group per thread and evaluator
+    Given a monitor with a thread idle timeout and no conversation query
+    When two traces of one thread queue an evaluation
+    Then both commands sit in one queue group named by the thread and the evaluator
+    And a retry, a conversation check, a micro-batch match and a trace-level command keep a group of their own evaluation
+
+  @integration
+  Scenario: A thread-level evaluation runs once, the idle window after the thread's last trace
+    Given a monitor with a thread idle timeout
+    When a thread's first trace queues an evaluation and a second trace queues one before the window ends
+    Then the evaluation runs once, on the second trace, the idle window after the second trace
+    And not the idle window after the first trace
+
+  @integration
+  Scenario: A thread that resumes after it was judged is judged again on its new last trace
+    Given a thread judged after its idle window
+    When a new trace of the thread queues an evaluation
+    Then the evaluation runs again on the new trace, the idle window after it
+
+  @unit
   Scenario: A trace evaluation queued before the pipeline is connected is refused by name
     Given an installed evaluation module whose evaluation_processing senders are not connected
     When trace queues an evaluation
@@ -411,6 +594,40 @@ Feature: Evaluation service boundary
     When their lifecycle facts are recorded
     Then each fact is keyed by its own evaluation, so neither waits for the other
 
+  # Queue jobs per result (2026-12-18): digest and nurturing read lw.evaluation.reported
+  # themselves, so a settled evaluation no longer sends its own lifecycle fact.
+  @unit
+  Scenario: A settled evaluation queues no lifecycle job
+    Given an evaluation in a project settles
+    When its completed or reported event is appended
+    Then no job is queued to record its lifecycle fact
+
+  @unit
+  Scenario: A lifecycle job the previous release queued is still recorded
+    Given the previous release queued a settled evaluation's lifecycle job
+    When a worker of this release takes it
+    Then the fact is recorded from the evaluation's folded run, as before
+
+  @unit
+  Scenario: A queued lifecycle job whose run is not folded yet is delivered again
+    Given the previous release queued a settled evaluation's lifecycle job
+    And the evaluation's run does not read back yet
+    When a worker of this release takes it
+    Then nothing is recorded and the job is delivered again
+
+  @unit
+  Scenario: A queued lifecycle job whose run was erased with its trace is acknowledged
+    Given the previous release queued a settled evaluation's lifecycle job
+    And the evaluation's trace was deleted forever, so its run no longer reads back
+    When a worker of this release takes it
+    Then nothing is recorded and the job is not delivered again
+
+  @unit
+  Scenario: A lifecycle fact sent before this release is still recorded
+    Given a lifecycle command the previous release queued
+    When the lifecycle pipeline takes it
+    Then its fact is appended as before
+
   @unit
   Scenario: A hand-run evaluation's fact is keyed by the run, not its project
     Given two people in the same project each run an evaluation by hand
@@ -423,7 +640,7 @@ Feature: Evaluation service boundary
     Given a project API key that may manage evaluations
     When an evaluate door receives a JSON body that omits the data the evaluator scores
     Then it answers 400 with the validation sentence under error
-    And the refusal is logged with the zod issues
+    And the refusal is logged as a warning with the zod issues
     And the evaluator is not run
 
   @unit
@@ -439,6 +656,35 @@ Feature: Evaluation service boundary
     When an evaluation calls an evaluator
     Then the failure is retryable, answers 503 and keeps the code evaluator_execution_error
     And a queued evaluation sends its next attempt, delayed, instead of being recorded as an error
+
+  @unit
+  Scenario: An online run whose run key is still waiting for its access is retried, not recorded as an error
+    Given a monitor runs a saved code or workflow evaluator
+    And the run key minted for the run waits on grants the access projection has not landed yet
+    When the evaluation runs
+    Then the refusal is not turned into an error result
+    And a queued evaluation sends its next attempt, delayed at least as long as the refusal asked
+    And once the retry window ends it is recorded as an error, like an evaluator service that stays down
+
+  @unit
+  Scenario: A queued online run waits for its run key in one place only
+    Given a queued online run of a saved code or workflow evaluator
+    When the evaluator mints the run key
+    Then the run asks the workflow module not to wait for a pending key itself
+    And the queue's retry is the only wait, so neither wait wraps the other
+
+  @unit
+  Scenario: A run outside the queue waits for its run key inside the run, then ends as an error
+    Given a code or workflow evaluator runs outside the online queue, as the evaluate API does
+    And its run key is still pending after the workflow module's own bounded wait
+    When the evaluation runs
+    Then the result is an error, with no second retry around that wait
+
+  @unit
+  Scenario: A run key refused for any other reason still ends as an error result
+    Given the run key's mint is refused and a retry would not help
+    When a code or workflow evaluator runs
+    Then the result is an error, with no retry
 
   @unit
   Scenario: An evaluator service that timed out is recorded as an error and not called again
@@ -472,11 +718,24 @@ Feature: Evaluation service boundary
 
   @unit
   Scenario: An evaluator service that stays down is recorded as an error once the retry window ends
-    Given the evaluator service has been unreachable since the evaluation was issued
+    Given the evaluator service has been unreachable since the evaluation was first tried
     And the retry window is two hours by default, a deployment setting
     When the evaluation fails retryably and its next attempt would start after the retry window
     Then it is recorded as an error, as before
     And no further attempt is sent
+
+  @unit
+  Scenario: The retry window is counted from the first attempt, not from when the trace ran
+    Given an evaluation of a trace that ran two days ago
+    When its first attempt fails because the evaluator service was not up
+    Then attempt 2 is sent and carries when attempt 1 ran
+    And no further attempt is sent once the retry window has passed since attempt 1
+
+  @unit
+  Scenario: A retry queued by the previous release keeps its old retry window
+    Given attempt 2 of an evaluation was queued before attempts named when the first one ran
+    When it fails after the retry window has passed since its trace event
+    Then it is recorded as an error, as the previous release would have
 
   @unit
   Scenario: A retried evaluation always ends with a result

@@ -154,6 +154,15 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         },
       ].map((row) => ({ TenantId: "project_1", CapturedOutput: "", ...row })),
     });
+    // The conversations view's columns the estimate reads, grouped over the same traces.
+    await client.command({
+      query:
+        `CREATE VIEW ${DATABASE}.conversations AS SELECT ` +
+        `Attributes['gen_ai.conversation.id'] AS ConversationId, ` +
+        `argMax(TraceId, OccurredAt) AS TraceId, count() AS TraceCount, ` +
+        `max(OccurredAt) AS LastTraceAt FROM ${DATABASE}.traces ` +
+        `WHERE Attributes['gen_ai.conversation.id'] != '' GROUP BY ConversationId`,
+    });
     // The statements name `traces` unqualified, as LangWatchQL's database resolves it.
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
   });
@@ -174,7 +183,9 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
       modelProviders: createApiFixture<ModelProviderApi>({
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
         listCosts: async () => [],
+        isManagedProvider: () => false,
       }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({
@@ -224,6 +235,25 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
 
     if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
     expect(estimate.matched.perDay).toBeCloseTo(1 / 7);
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts a batch over conversations on the view's own columns and sizes its turns", async () => {
+    const service = serviceOver(planOf(["TraceCount >= 2"]));
+
+    const estimate = await service.estimate(
+      {
+        projectId: "project_1",
+        level: "batch",
+        query: "SELECT TraceId, ConversationId FROM conversations WHERE TraceCount >= 2",
+        engine: { kind: "llm_judge", model: "openai/gpt-5" },
+      },
+      { id: "user_1" },
+    );
+
+    if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
+    expect(estimate.matched.perDay * estimate.window.days).toBeCloseTo(1);
+    expect(estimate.pricing.sizedFrom).toBe("sample");
   });
 
   /** @scenario "A conversation call is sized as every turn of the conversation" */

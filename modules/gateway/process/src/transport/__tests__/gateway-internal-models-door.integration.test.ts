@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
+import { modelCreditsNotReleased } from "../../services/__tests__/langwatch-models-payer.fixture.ts";
 import { LangwatchModelsDoorService } from "../../services/langwatch-models-door.service.ts";
 import {
   mountGatewayInternalRest,
@@ -72,6 +73,10 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        payer: modelCreditsNotReleased(),
+        isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
       const body = JSON.stringify({
@@ -124,6 +129,10 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        payer: modelCreditsNotReleased(),
+        isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
 
@@ -167,6 +176,10 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        payer: modelCreditsNotReleased(),
+        isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
 
@@ -213,6 +226,10 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        payer: modelCreditsNotReleased(),
+        isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor, authorization });
 
@@ -234,6 +251,10 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        payer: modelCreditsNotReleased(),
+        isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor, authorization });
 

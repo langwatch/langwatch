@@ -16,6 +16,7 @@ import {
   NoAddressToConfirmError,
   SignUpChallengeUnavailableError,
 } from "@langwatch/auth-contract";
+import { InviteNotFoundError } from "@langwatch/organization-contract";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +58,8 @@ const door: AuthApi = {
   getSignedInWith: () => unreached("getSignedInWith"),
   findDialableIdentityProviderOrigins: () => unreached("findDialableIdentityProviderOrigins"),
   findMountedSocialMethodIds: () => unreached("findMountedSocialMethodIds"),
+  findOfferedSocialMethodIds: () => unreached("findOfferedSocialMethodIds"),
+  findHeldBackSocialMethodIds: () => unreached("findHeldBackSocialMethodIds"),
   getImpersonation: () => unreached("getImpersonation"),
   findSessionUsersSince: () => unreached("findSessionUsersSince"),
   startImpersonation: () => unreached("startImpersonation"),
@@ -628,6 +631,26 @@ describe("the signed-out front door", () => {
         asked: true,
       });
       expect(requestFreshInvite).toHaveBeenCalledWith({ inviteCode: "code-1" });
+    });
+
+    /** @scenario "An invitation code holding a control character is refused before any read" */
+    it.each(["inviteLanding", "requestFreshInvite"] as const)(
+      "refuses a zero byte on %s as a bad request, reading nothing",
+      async (procedure) => {
+        await expect(visitor[procedure]({ inviteCode: "code\u0000" })).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+        });
+        expect(readInviteLanding).not.toHaveBeenCalled();
+        expect(requestFreshInvite).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers a well-formed code that names no invitation as not found", async () => {
+      readInviteLanding.mockRejectedValue(new InviteNotFoundError());
+
+      await expect(visitor.inviteLanding({ inviteCode: "invite_unknown" })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
     });
   });
 

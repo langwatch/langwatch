@@ -101,10 +101,12 @@ Feature: Langy asks how to reach the customer's code, once
 
       Examples:
         | history                                        | state    |
-        | is within its fifteen minutes                  | open     |
+        | is within its thirty minutes                  | open     |
         | was approved and the folder is connected       | approved |
-        | is past its fifteen minutes                    | expired  |
+        | is past its thirty minutes                    | expired  |
         | was declined in the terminal before it expired | declined |
+        | was declined in the terminal and is past its thirty minutes | declined |
+        | was approved and the folder is still on its way after its thirty minutes | open |
         | was approved and the share has ended           | ended    |
         | never existed                                  | none     |
 
@@ -113,21 +115,54 @@ Feature: Langy asks how to reach the customer's code, once
       Given I chose to share my local folder
       And the request expired while I was away
       When I reopen the conversation
-      Then the card says the request expired
+      Then the card says the request expired and how long a request lasts
       And the card shows no waiting line and no spinner
-      And the card offers to try again
+      And the card's main action gets a new command
+
+    # A customer report: the request ran out while the reader was busy, and the
+    # small "Try again" on the expired card was easy to miss. A card still on
+    # screen now renews on its own, so the command it shows always works.
+    @integration
+    Scenario: A waiting card renews its request when its time runs out
+      Given a card waiting for my approval in the terminal
+      When the request's thirty minutes run out while the card is on screen
+      Then a fresh request is recorded for the same conversation
+      And the card keeps showing the command, never the expired state
+      And no message is sent in my name
 
     @integration
-    Scenario: A waiting card turns expired when its time runs out
+    Scenario: A card on screen does not renew a request the terminal already answered
+      Given a card on screen still showing the countdown of my request
+      And I declined or approved the request in the terminal since the card last read it
+      When the request's time runs out and the card renews the request it saw
+      Then the platform records no fresh request
+      And the card shows the terminal's answer
+
+    @integration
+    Scenario: A renewed request that already ran out before the card read it offers a new command
+      Given a card on screen whose request was renewed
+      When the fresh request has already expired by the time the card reads it
+      Then the card stops saying it renews
+      And the card says the request expired and offers a new command
+
+    @integration
+    Scenario: A card left on screen stops renewing after eight renewals
+      Given a card on screen whose request was renewed eight times
+      When the latest request's time runs out
+      Then no fresh request is recorded
+      And the card says the request expired and offers a new command
+
+    @integration
+    Scenario: A renewal that fails says so and offers a new command
       Given a card waiting for my approval in the terminal
-      When the request's fifteen minutes run out
-      Then the card says the request expired and offers to try again
-      And the card reads the folder state again
+      When the request's time runs out and the fresh request cannot be recorded
+      Then the card says the request expired and why the new one failed
+      And the card offers a new command
 
     @integration
     Scenario: Trying again opens a fresh request on the same card
       Given a card that says the request expired
-      When I choose to try again
+      When I choose to get a new command
       Then a fresh request is recorded for the same conversation
       And the card shows the command and a new countdown
       And no message is sent in my name
@@ -138,7 +173,7 @@ Feature: Langy asks how to reach the customer's code, once
       And I declined the request in the terminal
       When the card reads the folder state
       Then the card says the request was declined in the terminal
-      And the card offers to try again
+      And the card offers a new command
 
     @integration
     Scenario: A share that ended offers to share again

@@ -35,6 +35,7 @@ import {
 } from "../../__tests__/testHelpers.ts";
 import { EventSourcingService } from "../../eventSourcingService.ts";
 import type { EventSourcingServiceOptions } from "../../eventSourcingService.types.ts";
+import { type JobRegistryEntry, readJobRouting } from "../../queues/jobLane.ts";
 import { HANDOFF_PROCESS_NAME, handoffLaneKindSchema } from "../failedHandoff.ts";
 
 const tenantId = createTestTenantId();
@@ -99,6 +100,54 @@ function handoffRows(store: InMemoryProcessStore) {
       processKey: `${pipelineName}:${aggregateId}`,
     },
   });
+}
+
+/**
+ * The shared queue as its worker runs it, one job at a time in send order: a job takes the
+ * waiting jobs of its own group, type and name with it, up to the cap its routing carries.
+ */
+function coalescingQueue() {
+  const jobs: Record<string, unknown>[] = [];
+  const registry = new Map<string, JobRegistryEntry>();
+  let isRefusing = false;
+  const sendBatch = async (payloads: Record<string, unknown>[]) => {
+    if (isRefusing) throw new Error("redis unreachable");
+    jobs.push(...payloads);
+  };
+  const globalQueue: EventSourcedQueueProcessor<Record<string, unknown>> = {
+    send: (payload) => sendBatch([payload]),
+    sendBatch,
+    close: async () => undefined,
+    waitUntilReady: async () => undefined,
+  };
+  const keyOf = (job: Record<string, unknown>) =>
+    `${String(job.__pipelineName)}:${String(job.__jobType)}:${String(job.__jobName)}`;
+  const bodyOf = (job: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(job).filter(([field]) => !field.startsWith("__")));
+  return {
+    globalQueue,
+    globalJobRegistry: registry,
+    refuse: (value: boolean) => {
+      isRefusing = value;
+    },
+    run: async () => {
+      for (let head = jobs.shift(); head; head = jobs.shift()) {
+        const routing = readJobRouting(head);
+        const entry = registry.get(keyOf(head));
+        if (!routing || !entry) throw new Error(`No handler for ${keyOf(head)}`);
+        const batch = [head];
+        const waiting = jobs.splice(0);
+        for (const job of waiting) {
+          const isSameJob =
+            keyOf(job) === keyOf(head) && readJobRouting(job)?.groupKey === routing.groupKey;
+          if (isSameJob && batch.length < routing.coalesceMaxBatch) batch.push(job);
+          else jobs.push(job);
+        }
+        if (batch.length === 1 || !entry.readBatch) await entry.read(bodyOf(head)).run();
+        else await entry.readBatch(batch.map(bodyOf)).run();
+      }
+    },
+  };
 }
 
 const appended = () => createTestEvent(aggregateId, aggregateType, tenantId);
@@ -244,6 +293,72 @@ describe("durable hand-off", () => {
       expect(report.dispatched).toHaveLength(1);
       expect(current()?.state).toEqual(fullReplay);
       expect(current()?.applied).toEqual(log.map((event) => event.id));
+    });
+  });
+
+  describe("given a backlog of events a queued fold missed on one long aggregate", () => {
+    /** @scenario "A backlog of missed events on one aggregate is rebuilt from one history read" */
+    it("reads the history once, folds every event and runs each one's subscriber", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const queue = coalescingQueue();
+      const { store, current } = foldStoreInMemory();
+      const fold = createMockFoldProjectionDefinition("counter", {
+        store,
+        init: () => ({ count: 0, seen: [], LastEventOccurredAt: 0 }),
+        apply: countEvent,
+      });
+      fold.options = { refoldOnOutOfOrder: false };
+      const handled: string[] = [];
+      const { service, eventStore, drain } = serviceWith({
+        handoffStore,
+        globalQueue: queue.globalQueue,
+        globalJobRegistry: queue.globalJobRegistry,
+        foldProjections: [sealFoldProjection(fold)],
+        foldSubscribers: [
+          {
+            foldName: "counter",
+            definition: {
+              name: "notify",
+              handle: async (event) => {
+                handled.push(event.id);
+              },
+            },
+          },
+        ],
+      });
+      const keyed = (count: number, from: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          ...appendedAt(from + i),
+          idempotencyKey: `key-${from + i}`,
+        }));
+      const missed = keyed(40, 2_000);
+
+      await service.storeEvents(keyed(10, 1_000), { tenantId });
+      queue.refuse(true);
+      await service.storeEvents(missed, { tenantId });
+      queue.refuse(false);
+      // More live events than an applied set holds, all newer than the missed ones.
+      await service.storeEvents(keyed(1_500, 10_000), { tenantId });
+      await queue.run();
+      expect(current()?.state.count).toBe(1_510);
+      handled.length = 0;
+      const readPage = vi.spyOn(fold, "eventLoaderUpToPaged");
+
+      let redriven = 0;
+      let leased: number;
+      do {
+        leased = (await drain(Date.now())).dispatched.length;
+        redriven += leased;
+      } while (leased > 0);
+      await queue.run();
+
+      expect(redriven).toBe(missed.length);
+      const historyReads = readPage.mock.calls.filter(([request]) => request.after === undefined);
+      expect(historyReads).toHaveLength(1);
+      const log = await eventStore.getEvents({ aggregateId, context: { tenantId }, aggregateType });
+      expect(current()?.state.count).toBe(log.length);
+      expect(current()?.state.seen.toSorted()).toEqual(log.map((event) => event.id).toSorted());
+      expect(handled.toSorted()).toEqual(missed.map((event) => event.id).toSorted());
     });
   });
 

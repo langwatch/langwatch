@@ -14,7 +14,7 @@ import {
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   findModelProviderDefinition,
-  ModelProviderCredentialsUnreadableError,
+  MASKED_KEY_PLACEHOLDER,
   ModelProviderNotFoundError,
   ModelDefaultNotFoundError,
 } from "@langwatch/model-provider-contract";
@@ -539,6 +539,9 @@ class Organizations {
   listGroups() {
     return this.notUsed();
   }
+  listGroupIdsForMember() {
+    return this.notUsed();
+  }
   listGroupsForMember() {
     return this.notUsed();
   }
@@ -582,6 +585,7 @@ function organizationApi(organizations = new Organizations()): OrganizationApi {
 function authorizationApi(authorization = new Authorization()): AuthzApi {
   return createApiFixture<AuthzApi>({
     getDecision: (input) => authorization.getDecision(input),
+    passesOwnerOnlyRule: async () => true,
     getStanding: async () => ({ person: true, organization: true }),
   });
 }
@@ -591,6 +595,9 @@ const noApiKeys = createApiFixture<ApiKeyApi>({ findById: async () => null });
 
 class Defaults implements ModelDefaultRepository {
   configs: ModelDefaultConfig[] = [];
+  countByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
   findForProject(): Promise<ModelDefaultConfig[]> {
     return Promise.resolve(this.configs);
   }
@@ -804,72 +811,15 @@ class CredentialPolicy extends ModelProviderCredentialPolicy {
   normalizeKeys(_provider: string, value: Record<string, unknown> | null) {
     return value;
   }
-  merge(input: {
-    incoming: Record<string, unknown> | null;
-    stored: Record<string, unknown> | null;
-  }) {
-    const edited = Object.fromEntries(
-      Object.entries(input.incoming ?? {}).map(([key, value]) => [
-        key,
-        value === "••••" ? input.stored?.[key] : value,
-      ]),
-    );
-    const preserved = Object.entries(input.stored ?? {}).filter(
-      ([key]) => key === "apiKey" && !(key in edited),
-    );
-
-    return { ...edited, ...Object.fromEntries(preserved) };
-  }
   toMaskedKeys(value: Record<string, unknown> | null) {
-    return value ? { ...value, apiKey: "••••" } : null;
-  }
-  hasUsableReplacement(value: Record<string, unknown> | null): boolean {
-    return Object.values(value ?? {}).some(
-      (field) => typeof field === "string" && field.length > 0 && field !== "••••",
-    );
+    return value ? { ...value, apiKey: MASKED_KEY_PLACEHOLDER } : null;
   }
   /** This suite's rows hold invented key names, so every provider here counts as keyed. */
   hasUsableCredentials(): boolean {
     return true;
   }
-  assertCredentialsCanBeSaved(input: {
-    storedCredentialsUnreadable: boolean;
-    incoming: Record<string, unknown> | null;
-  }): void {
-    if (input.storedCredentialsUnreadable && !this.hasUsableReplacement(input.incoming)) {
-      throw new ModelProviderCredentialsUnreadableError("openai");
-    }
-  }
-  endpointMoved(): boolean {
-    return false;
-  }
-  mergeHeaders(input: {
-    incoming: { key: string; value: string }[];
-    stored: { key: string; value: string }[];
-  }) {
-    return input.incoming.length > 0 ? input.incoming : input.stored;
-  }
   maskHeaders(value: { key: string; value: string }[]) {
-    return value.map(({ key }) => ({ key, value: "••••" }));
-  }
-}
-class HeaderCredentialPolicy extends CredentialPolicy {
-  mergeHeaders(input: {
-    incoming: { key: string; value: string }[];
-    stored: { key: string; value: string }[];
-  }): { key: string; value: string }[] {
-    const incomingKeys = new Set(input.incoming.map(({ key }) => key));
-    return input.incoming.flatMap((header, index) => {
-      if (header.value !== "••••") return [header];
-
-      const storedByKey = input.stored.find(({ key }) => key === header.key);
-      if (storedByKey) return [{ key: header.key, value: storedByKey.value }];
-
-      const storedAtPosition = input.stored[index];
-      const canReusePosition =
-        storedAtPosition !== undefined && !incomingKeys.has(storedAtPosition.key);
-      return canReusePosition ? [{ key: header.key, value: storedAtPosition.value }] : [];
-    });
+    return value.map(({ key }) => ({ key, value: MASKED_KEY_PLACEHOLDER }));
   }
 }
 function service(
@@ -1258,7 +1208,7 @@ describe("ModelProviderService", () => {
   /** @scenario "provider summaries never expose credentials" */
   it("masks credentials in frontend summaries", async () => {
     const result = await service().listForProject({ projectId: "project_1" });
-    expect(result[0]?.customKeys).toEqual({ apiKey: "••••" });
+    expect(result[0]?.customKeys).toEqual({ apiKey: MASKED_KEY_PLACEHOLDER });
   });
   /** @scenario "A stored provider reads disabledByDefault from its registry default" */
   it("marks a stored provider disabled by default when its registry default is off", async () => {
@@ -1286,7 +1236,7 @@ describe("ModelProviderService", () => {
     providers.rows = [provider({ langySkipPermissionsModels: ["^gpt-5"] })];
     const [row] = await service(providers).findAllAccessibleForProject({ projectId: "project_1" });
     expect(row?.langySkipPermissionsModels).toEqual(["^gpt-5"]);
-    expect(row?.customKeys).toEqual({ apiKey: "••••" });
+    expect(row?.customKeys).toEqual({ apiKey: MASKED_KEY_PLACEHOLDER });
   });
   /** @scenario "an unknown provider cannot be persisted" */
   it("rejects unknown providers before persistence", async () => {
@@ -1734,6 +1684,105 @@ describe("ModelProviderService", () => {
       use_azure_gateway: "true",
     });
   });
+  /** @scenario "A gateway URL saved on the provider is never paired with a deployment key" */
+  it("sends no deployment Azure key to a gateway URL the provider saved", async () => {
+    const providers = new Providers();
+    providers.rows = [
+      provider({
+        provider: "azure",
+        customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gateway.acme.test/azure" },
+        customModels: [{ id: "gpt-5.4", label: "GPT 5.4", type: "chat" }],
+      }),
+    ];
+    const catalog = new ExecutionCatalog({ AZURE_OPENAI_API_KEY: "deployment-azure-key" });
+
+    const parameters = await service(providers, catalog).prepareExecution({
+      projectId: "project_1",
+      model: "azure/gpt-5.4",
+    });
+
+    expect(parameters).toMatchObject({
+      api_base: "https://gateway.acme.test/azure",
+      use_azure_gateway: "true",
+    });
+    expect(parameters.api_key).toBeUndefined();
+  });
+  /** @scenario "A gateway provider's saved api-key header is its key" */
+  it.each(["api-key", "Api-Key", "API-KEY"])(
+    "uses the %s header a gateway provider saved as its key and still sends it",
+    async (header) => {
+      const providers = new Providers();
+      providers.rows = [
+        provider({
+          provider: "azure",
+          customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gateway.acme.test/azure" },
+          customModels: [{ id: "gpt-5.4", label: "GPT 5.4", type: "chat" }],
+          extraHeaders: [{ key: header, value: "header-azure-key" }],
+        }),
+      ];
+      const catalog = new ExecutionCatalog({ AZURE_OPENAI_API_KEY: "deployment-azure-key" });
+
+      const parameters = await service(providers, catalog).prepareExecution({
+        projectId: "project_1",
+        model: "azure/gpt-5.4",
+      });
+
+      expect(parameters).toMatchObject({
+        api_key: "header-azure-key",
+        api_base: "https://gateway.acme.test/azure",
+        use_azure_gateway: "true",
+      });
+      expect(JSON.parse(parameters.extra_headers ?? "{}")).toEqual({
+        [header]: "header-azure-key",
+      });
+    },
+  );
+  /** @scenario "A gateway provider's saved api-key header is its key" */
+  it.each([
+    [
+      [
+        { key: "api-key", value: "old-header-key" },
+        { key: "api-key", value: "new-header-key" },
+      ],
+      "new-header-key",
+    ],
+    [
+      [
+        { key: "api-key", value: "old-header-key" },
+        { key: "API-Key", value: "new-header-key" },
+      ],
+      "new-header-key",
+    ],
+    [
+      [
+        { key: "api-key", value: "old-header-key" },
+        { key: "api-key", value: "" },
+      ],
+      undefined,
+    ],
+  ])(
+    "keys the call and sends one api-key header from the last saved %j",
+    async (extraHeaders, key) => {
+      const providers = new Providers();
+      providers.rows = [
+        provider({
+          provider: "azure",
+          customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gateway.acme.test/azure" },
+          customModels: [{ id: "gpt-5.4", label: "GPT 5.4", type: "chat" }],
+          extraHeaders,
+        }),
+      ];
+
+      const parameters = await service(providers, new ExecutionCatalog()).prepareExecution({
+        projectId: "project_1",
+        model: "azure/gpt-5.4",
+      });
+
+      const sent = JSON.parse(parameters.extra_headers ?? "{}") as Record<string, string>;
+      expect(parameters.api_key).toBe(key);
+      expect(Object.values(sent)).toEqual([key ?? ""]);
+    },
+  );
   it("normalizes an mp-id model reference with the stored provider", async () => {
     const providers = new Providers();
     providers.rows = [
@@ -1943,7 +1992,7 @@ describe("ModelProviderService", () => {
       provider: "openai",
       enabled: true,
       name: "Renamed",
-      customKeys: { apiKey: "••••", publicBaseUrl: "https://example.test" },
+      customKeys: { apiKey: MASKED_KEY_PLACEHOLDER, publicBaseUrl: "https://example.test" },
     });
 
     expect(providers.rows[0]?.customKeys).toEqual({
@@ -2380,7 +2429,7 @@ describe("ModelProviderService", () => {
         projectId: "project_1",
         provider: "openai",
         enabled: true,
-        customKeys: { apiKey: "••••" },
+        customKeys: { apiKey: MASKED_KEY_PLACEHOLDER },
       }),
     ).rejects.toMatchObject({ code: "model_provider_credentials_unreadable" });
     expect(providers.rows[0]?.customKeys).toBeNull();
@@ -2554,107 +2603,6 @@ describe("ModelProviderService", () => {
         model: "text-embedding-3-small",
       }),
     ).resolves.toMatchObject({ id: "embedding-row" });
-  });
-
-  /** @scenario Preserve original extra header values when saving with masked placeholders */
-  it("restores each masked header by name through the canonical save path", async () => {
-    const providers = new Providers();
-    providers.rows = [
-      provider({
-        extraHeaders: [
-          { key: "Authorization", value: "Bearer stored" },
-          { key: "X-Tenant", value: "tenant-1" },
-        ],
-      }),
-    ];
-
-    await service(
-      providers,
-      new Catalog(),
-      new CodexRefresher(),
-      undefined,
-      new ConnectionRateLimiter(),
-      new HeaderCredentialPolicy(),
-    ).upsert({
-      id: "mp_1",
-      projectId: "project_1",
-      provider: "openai",
-      enabled: true,
-      extraHeaders: [
-        { key: "Authorization", value: "••••" },
-        { key: "X-Tenant", value: "••••" },
-      ],
-    });
-
-    expect(providers.rows[0]?.extraHeaders).toEqual([
-      { key: "Authorization", value: "Bearer stored" },
-      { key: "X-Tenant", value: "tenant-1" },
-    ]);
-  });
-
-  it("allows a renamed masked header to reuse only its unclaimed position", async () => {
-    const providers = new Providers();
-    providers.rows = [
-      provider({
-        extraHeaders: [
-          { key: "Authorization", value: "Bearer stored" },
-          { key: "X-Tenant", value: "tenant-1" },
-        ],
-      }),
-    ];
-
-    await service(
-      providers,
-      new Catalog(),
-      new CodexRefresher(),
-      undefined,
-      new ConnectionRateLimiter(),
-      new HeaderCredentialPolicy(),
-    ).upsert({
-      id: "mp_1",
-      projectId: "project_1",
-      provider: "openai",
-      enabled: true,
-      extraHeaders: [
-        { key: "X-Auth", value: "••••" },
-        { key: "X-Tenant", value: "••••" },
-      ],
-    });
-
-    expect(providers.rows[0]?.extraHeaders).toEqual([
-      { key: "X-Auth", value: "Bearer stored" },
-      { key: "X-Tenant", value: "tenant-1" },
-    ]);
-  });
-
-  /** @scenario Preserve original extra header values when saving with masked placeholders */
-  it("does not assign a claimed header secret to an unrelated masked header", async () => {
-    const providers = new Providers();
-    providers.rows = [
-      provider({ extraHeaders: [{ key: "Authorization", value: "Bearer stored" }] }),
-    ];
-
-    await service(
-      providers,
-      new Catalog(),
-      new CodexRefresher(),
-      undefined,
-      new ConnectionRateLimiter(),
-      new HeaderCredentialPolicy(),
-    ).upsert({
-      id: "mp_1",
-      projectId: "project_1",
-      provider: "openai",
-      enabled: true,
-      extraHeaders: [
-        { key: "X-New", value: "••••" },
-        { key: "Authorization", value: "••••" },
-      ],
-    });
-
-    expect(providers.rows[0]?.extraHeaders).toEqual([
-      { key: "Authorization", value: "Bearer stored" },
-    ]);
   });
 });
 

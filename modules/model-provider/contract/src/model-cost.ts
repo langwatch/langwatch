@@ -237,16 +237,49 @@ const findModelCost = (
   return undefined;
 };
 
-export const normalizeBedrockModelId = (model: string): string => {
+/** `[bedrock/]arn:<partition>:bedrock:<region>:<account>:<resource type>/<resource id>`. */
+const BEDROCK_ARN = /^(?:bedrock\/)?arn:aws[\w-]*:bedrock:[^:/]*:[^:/]*:([\w-]+)\/(.+)$/i;
+/** The ARN types whose resource id is a model id. Any other ARN names no model. */
+const MODEL_NAMING_ARN_TYPES = new Set(["foundation-model", "inference-profile"]);
+
+/**
+ * A model id with a Bedrock ARN read away: `bedrock/<model id>` for a foundation model or inference
+ * profile ARN, `undefined` for an ARN that names no model (an application inference profile, a
+ * provisioned or custom model), the id itself otherwise. specs/trace-processing/bedrock-*.feature
+ */
+export function normalizeBedrockArn(model: string): string | undefined {
+  if (!model.includes("arn:")) return model;
+  const [, type, id] = BEDROCK_ARN.exec(model) ?? [];
+  if (type === undefined || id === undefined) return model;
+  return MODEL_NAMING_ARN_TYPES.has(type.toLowerCase()) ? `bedrock/${id}` : undefined;
+}
+
+export const normalizeBedrockModelId = (model: string): string =>
+  unwrapBedrockModelId({ model, keepVersion: false });
+
+function unwrapBedrockModelId({ model, keepVersion }: { model: string; keepVersion: boolean }) {
   let normalized = model.replace(/^bedrock\//i, "");
   normalized = normalized.replace(/:[0-9a-z.]+$/i, "");
-  normalized = normalized.replace(/-v\d+$/i, "");
+  if (!keepVersion) normalized = normalized.replace(/-v\d+$/i, "");
   normalized = normalized.replace(/^[a-z]{2,}(?:-[a-z0-9]+)*\.(?=[a-z]+\.)/i, "");
   const firstDot = normalized.indexOf(".");
   if (firstDot > 0 && !normalized.slice(0, firstDot).includes("/")) {
     normalized = normalized.slice(0, firstDot) + "/" + normalized.slice(firstDot + 1);
   }
   return normalized;
+}
+
+/**
+ * The catalogue ids a Bedrock served id may stand for, best first: the normalized id, then without
+ * its release date, then keeping the model's own version suffix (Nova's `-v1`). Empty for others.
+ */
+export const bedrockCatalogueIdsOf = (servedId: string): string[] => {
+  const model = normalizeBedrockArn(servedId);
+  if (model === undefined || !/^bedrock\//i.test(model)) return [];
+  const normalized = normalizeBedrockModelId(model);
+  const versioned = unwrapBedrockModelId({ model, keepVersion: true });
+  const candidates = [normalized, normalized.replace(/-\d{8}$/, ""), versioned];
+  return [...new Set(candidates)];
 };
 
 /**
@@ -266,11 +299,7 @@ export const findMatchingModelCost = (
     matches.delete(model);
     matches.set(model, match);
   } else {
-    match =
-      findCandidateModelCost({ candidate: model, costs }) ??
-      findSubtypeStrippedModelCost({ model, costs }) ??
-      findBedrockModelCost({ model, costs }) ??
-      null;
+    match = findModelCostOfAnyId({ model, costs }) ?? null;
     if (model.length > REMEMBERED_MODEL_NAME_MAX_LENGTH) return match ? [match] : [];
     // Drop the least recently used name only, so a burst of new names never flushes busy ones.
     const oldest =
@@ -280,6 +309,39 @@ export const findMatchingModelCost = (
   }
   return match ? [match] : [];
 };
+
+/** An ARN is priced by a rule written for the full ARN, else as the model it names: no guess. */
+function findModelCostOfAnyId({
+  model,
+  costs,
+}: {
+  model: string;
+  costs: readonly ModelCostRate[];
+}): ModelCostRate | undefined {
+  const named = normalizeBedrockArn(model);
+  if (named === model) return findModelCostOfPlainId({ model, costs });
+  const arn = model.replace(/^bedrock\//i, "");
+  const ruleForTheArn = costs.find((cost) => {
+    const regex = buildSafeRegex(cost.regex);
+    return regex !== null && (regex.test(model) || regex.test(arn));
+  });
+  if (ruleForTheArn || named === undefined) return ruleForTheArn;
+  return findModelCostOfPlainId({ model: named, costs });
+}
+
+function findModelCostOfPlainId({
+  model,
+  costs,
+}: {
+  model: string;
+  costs: readonly ModelCostRate[];
+}): ModelCostRate | undefined {
+  return (
+    findCandidateModelCost({ candidate: model, costs }) ??
+    findSubtypeStrippedModelCost({ model, costs }) ??
+    findBedrockModelCost({ model, costs })
+  );
+}
 
 function findCandidateModelCost({
   candidate,
@@ -315,6 +377,10 @@ function findBedrockModelCost({
   model: string;
   costs: readonly ModelCostRate[];
 }): ModelCostRate | undefined {
+  for (const candidate of bedrockCatalogueIdsOf(model)) {
+    const found = findCandidateModelCost({ candidate, costs });
+    if (found) return found;
+  }
   const bedrock = normalizeBedrockModelId(model);
   return bedrock === model ? undefined : findCandidateModelCost({ candidate: bedrock, costs });
 }
@@ -551,12 +617,16 @@ export function customRateAttributesOf({
 export function cacheUsageAttributesOf({
   cacheReadTokens,
   cacheWriteTokens,
+  cacheWrite1hTokens = 0,
 }: {
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** The part of the writes kept for an hour, priced at the hour-long write rate. */
+  cacheWrite1hTokens?: number;
 }): Record<string, number> {
   return {
     ...(cacheReadTokens > 0 ? { [ATTR.cacheReadTokens]: cacheReadTokens } : {}),
     ...(cacheWriteTokens > 0 ? { [ATTR.cacheCreationTokens]: cacheWriteTokens } : {}),
+    ...(cacheWrite1hTokens > 0 ? { [ATTR.cacheCreation1hTokens]: cacheWrite1hTokens } : {}),
   };
 }

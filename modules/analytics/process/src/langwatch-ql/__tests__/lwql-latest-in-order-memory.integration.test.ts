@@ -16,14 +16,6 @@ import {
 import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
 import {
-  described,
-  expectAnswered,
-  median,
-  mib,
-  readQueryLogRun,
-  type Run,
-} from "./attribution-widgets-measurement.ts";
-import {
   type LangWatchQLClickHouseHarness,
   selectRows,
   startLangWatchQLClickHouse,
@@ -48,6 +40,14 @@ import {
   VIEWS,
   VIEWS_WITH_TRACES_AS_WRITTEN,
 } from "./lwql-latest-in-order-memory-seed.ts";
+import {
+  described,
+  expectAnswered,
+  median,
+  mib,
+  readQueryLogRun,
+  type Run,
+} from "./stock-widgets-measurement.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
 
@@ -329,15 +329,18 @@ describe("given a project with six months of traces and coding-agent events, eac
       facts: "migrated",
     });
     finalTwins = await provisionLongHistoryViews({ harness });
-    seedSeconds = await seedLongHistory({ harness });
     await mapLongHistoryTenant({ harness, tenant: DOUBLED });
-    doubledSeedSeconds = await seedLongHistory({
-      harness,
-      tenantId: DOUBLED.tenantId,
-      historyRows: 2 * HISTORY_ROWS,
-      historyDays: 2 * HISTORY_DAYS,
-      tables: ["trace_summaries"],
-    });
+    // The tenants' seeds write different rows, each insert its own parts, so they run side by side.
+    [seedSeconds, doubledSeedSeconds] = await Promise.all([
+      seedLongHistory({ harness }),
+      seedLongHistory({
+        harness,
+        tenantId: DOUBLED.tenantId,
+        historyRows: 2 * HISTORY_ROWS,
+        historyDays: 2 * HISTORY_DAYS,
+        tables: ["trace_summaries"],
+      }),
+    ]);
     executor = ClickHouseLangWatchQLExecutorRepository.create({
       connection: {
         ...harness.restrictedConnection(),

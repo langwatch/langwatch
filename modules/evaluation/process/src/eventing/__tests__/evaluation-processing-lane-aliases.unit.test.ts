@@ -3,7 +3,11 @@
  * Spec: modules/evaluation/specs/trace-evaluation-trigger.feature
  */
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
-import type { AppendStore, FoldProjectionStore } from "@langwatch/eventing";
+import type {
+  AppendStore,
+  EventSubscriberDefinition,
+  FoldProjectionStore,
+} from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { ORIGIN_RESOLVED_EVENT_TYPE, SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -80,9 +84,46 @@ describe("evaluation_processing's aliases of main's trace reactor lanes", () => 
   });
 
   describe("when no trace pipeline runs in the process", () => {
-    /** @scenario "A process with no trace reactions declares no alias" */
-    it("declares no alias", () => {
-      expect(build({}).laneAliases).toBeUndefined();
+    /** @scenario "A process with no trace reactions declares no alias of trace's lanes" */
+    it("declares no alias of a trace lane", () => {
+      const aliases = build({}).laneAliases ?? [];
+
+      expect(aliases.filter(({ from }) => from.startsWith("trace_processing:"))).toEqual([]);
+    });
+  });
+});
+
+describe("evaluation's trace triggers on a spent job", () => {
+  function lanes() {
+    const registered = new Map<string, EventSubscriberDefinition>();
+    for (const projection of build({ peerReactions }).globalProjections ?? []) {
+      projection.register(
+        createApiFixture<Parameters<typeof projection.register>[0]>({
+          registerEventSubscriber: (subscriber) => void registered.set(subscriber.name, subscriber),
+        }),
+      );
+    }
+    return registered;
+  }
+
+  describe("when the span trigger registers", () => {
+    /** @scenario "Each order-free trace subscriber declares that a spent job is dead-lettered" */
+    it("dead-letters a spent job instead of blocking the trace", () => {
+      expect(
+        lanes().get("evaluation_processing.traceEvaluationTrigger")?.options?.onExhausted,
+      ).toBe("dead-letter");
+    });
+  });
+
+  describe("when the origin trigger, built from the same settle window, registers", () => {
+    /**
+     * @scenario "Opting one lane in leaves the lanes built from the same settle helper as they were"
+     */
+    it("declares no outcome, so a spent job still blocks", () => {
+      const origin = lanes().get("evaluation_processing.traceOriginEvaluationTrigger");
+
+      expect(origin).toBeDefined();
+      expect(origin?.options?.onExhausted).toBeUndefined();
     });
   });
 });

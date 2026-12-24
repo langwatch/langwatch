@@ -184,7 +184,7 @@ function admission({
   drop?: AdmissionStep;
 }) {
   return EventingRecordSpanAdapter.create({
-    piiRedaction: { redact: async ({ span }) => redact(span) },
+    piiRedaction: { redact: async ({ spans }) => spans.forEach(({ span }) => redact(span)) },
     costEnrichment: { enrich: async (span) => enrich(span) },
     tokenEstimation: { estimate: async () => undefined },
     contentDrop: {

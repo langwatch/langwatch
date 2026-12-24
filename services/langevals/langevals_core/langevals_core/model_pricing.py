@@ -82,13 +82,19 @@ def to_litellm_cost_map(
             continue
         entry: Dict[str, Any] = {"litellm_provider": provider, "mode": mode}
         for ours, theirs in _PRICE_FIELDS.items():
-            if isinstance(pricing.get(ours), (int, float)):
+            if _is_rate(pricing.get(ours)):
                 entry[theirs] = pricing[ours]
         entry.update(_tier_keys(pricing.get("tiers")))
         if "input_cost_per_token" not in entry:
             continue
         cost_map[model_id] = entry
     return cost_map
+
+
+def _is_rate(value: Any) -> bool:
+    """A price LiteLLM may use. The catalog marks a router, which is priced by the
+    model it picks, with -1 per token; registered, that bills a routed call below zero."""
+    return isinstance(value, (int, float)) and value >= 0
 
 
 def _tier_keys(tiers: Any) -> Dict[str, float]:
@@ -99,7 +105,7 @@ def _tier_keys(tiers: Any) -> Dict[str, float]:
         if not isinstance(threshold, int) or threshold <= 0:
             continue
         for ours, theirs in _TIER_FIELDS.items():
-            if isinstance(tier.get(ours), (int, float)):
+            if _is_rate(tier.get(ours)):
                 keys[f"{theirs}_above_{threshold}_tokens"] = tier[ours]
     return keys
 

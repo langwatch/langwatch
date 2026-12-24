@@ -8,6 +8,8 @@ import {
   CADENCE_LABELS,
   isAutomationPauseReason,
   type NextFiring,
+  OWNER_HOLD_EXPLANATION,
+  OWNER_HOLD_REASON,
   RUNAWAY_PAUSE_EXPLANATION,
 } from "@langwatch/automation-contract";
 import { toEpochMs } from "@langwatch/time";
@@ -74,6 +76,18 @@ export function describeNextFiring(next: NextFiringWire): NextFiringPresentation
         at: undefined,
         caveat: `An automation waiting for data to stop arriving is also checked every ${formatDebounce(next.sweepIntervalMs)}.`,
       };
+    case "value":
+      return {
+        summary: `Checks its query every ${formatDebounce(next.checkIntervalMs)}`,
+        at: undefined,
+        caveat: "It notifies when the value crosses its condition, then waits out its cooldown.",
+      };
+    case "batch":
+      return {
+        summary: "Checks each time a batch of this evaluation settles",
+        at: undefined,
+        caveat: "It notifies at most once for each batch that crosses its condition.",
+      };
     default: {
       const exhaustive: never = next;
       return exhaustive;
@@ -84,6 +98,7 @@ export function describeNextFiring(next: NextFiringWire): NextFiringPresentation
 /** A platform pause has something to fix; a person's pause only needs resuming. */
 function pausedCaveat(next: Extract<NextFiringWire, { kind: "paused" }>): string {
   if (isAutomationPauseReason(next.pausedReason)) return RUNAWAY_PAUSE_EXPLANATION;
+  if (next.pausedReason === OWNER_HOLD_REASON) return OWNER_HOLD_EXPLANATION;
   if (next.subject === "schedule") return "Resume it to put it back on the calendar.";
   if (next.subject === "alert") return "Resume it to start checking the metric again.";
   return "Resume it to act on matching traces again.";

@@ -62,6 +62,10 @@ app:
   - "services/langevals/**"
   - "dev/scripts/**"
   - ".gitattributes"
+  - "sdks/python/Makefile"
+  - "sdks/python/openapi-templates/**"
+  - "sdks/python/scripts/**"
+  - "sdks/python/src/langwatch/generated/**"
   - ".github/workflows/pr.yml"
   - ".github/pr-filters.yml"
 e2e:
@@ -119,6 +123,7 @@ sdk-go:
   - ".github/pr-filters.yml"
 sdk-javascript:
   - "sdks/typescript/**"
+  - "dev/tests/sdk-docs-snippets/**"
   - "pnpm-lock.yaml"
   - "pnpm-workspace.yaml"
   - "package.json"

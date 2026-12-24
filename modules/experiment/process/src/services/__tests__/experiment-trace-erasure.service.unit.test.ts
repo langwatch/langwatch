@@ -31,6 +31,7 @@ import { ExperimentRunResultStorageMapProjection } from "../../eventing/experime
 import { ExperimentRunStateFoldProjection } from "../../eventing/experiment-run-state.projection.ts";
 import { ExperimentRunStateStore } from "../../eventing/experiment-run-state.store.ts";
 import type { ExperimentRunProgressState } from "../../repositories/experiment-run-fold.repository.ts";
+import { MemoryExperimentResultFeedbackRepository } from "../../repositories/memory/memory.experiment-result-feedback.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "../../repositories/memory/memory.experiment-run-fold.repository.ts";
 import { MemoryExperimentRunStateRepository } from "../../repositories/memory/memory.experiment-run-state.repository.ts";
 import { MemoryExperimentRunRepository } from "../../repositories/memory/memory.experiment-run.repository.ts";
@@ -205,7 +206,12 @@ class FailingFolds extends MemoryExperimentRunFoldRepository {
 async function ran({
   rows = MemoryExperimentRunRepository.create({ workflowVersions }),
   folds = MemoryExperimentRunFoldRepository.create(),
-}: { rows?: MemoryExperimentRunRepository; folds?: MemoryExperimentRunFoldRepository } = {}) {
+  feedback = MemoryExperimentResultFeedbackRepository.create(),
+}: {
+  rows?: MemoryExperimentRunRepository;
+  folds?: MemoryExperimentRunFoldRepository;
+  feedback?: MemoryExperimentResultFeedbackRepository;
+} = {}) {
   const eventing = MemoryEventing.create();
   const states = MemoryExperimentRunStateRepository.create();
   const processing = definePipeline({
@@ -238,7 +244,7 @@ async function ran({
     )
     .build();
   const pipeline = eventing.runtime.register(processing);
-  const service = ExperimentTraceErasureService.create({ rows });
+  const service = ExperimentTraceErasureService.create({ rows, feedback });
   service.bindRunEvents(eventing.ownEventStore(processing.metadata));
   service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));
   service.connect(eventing.runtime.register(service.pipeline).commands);
@@ -318,6 +324,61 @@ describe("ExperimentTraceErasureService", () => {
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
       expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
+    });
+
+    /** @scenario Erasing a trace deletes the verdicts given on it */
+    it("deletes the verdicts given on the erased traces and keeps the others", async () => {
+      const feedback = MemoryExperimentResultFeedbackRepository.create();
+      const verdictOn = (traceId: string) => ({
+        id: `fb-${traceId}`,
+        projectId: "project-1",
+        experimentId: "exp",
+        resultKey: `key-${traceId}`,
+        runId: "run",
+        rowIndex: 3,
+        targetId: "a",
+        traceId,
+        userId: "user-1",
+        verdict: "up" as const,
+        comment: null,
+      });
+      await feedback.upsert(verdictOn("trace-erased"));
+      await feedback.upsert(verdictOn("trace-of-b"));
+      const { service } = await ran({ feedback });
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(feedback.findEvery().map((row) => row.id)).toEqual(["fb-trace-of-b"]);
+    });
+
+    /** @scenario A verdict written while its trace is erased does not survive the erasure */
+    it("deletes a verdict that was written between its sweep and the removal of the rows", async () => {
+      const feedback = MemoryExperimentResultFeedbackRepository.create();
+      const racing = {
+        id: "fb-late",
+        projectId: "project-1",
+        experimentId: "exp",
+        resultKey: "key-late",
+        runId: "run",
+        rowIndex: 3,
+        targetId: "a",
+        traceId: "trace-erased",
+        userId: "user-1",
+        verdict: "up" as const,
+        comment: "quotes the output",
+      };
+      const sweep = feedback.deleteOfTraces.bind(feedback);
+      let sweeps = 0;
+      feedback.deleteOfTraces = async (input) => {
+        await sweep(input);
+        // A rating that read its cell before the erasure lands after the first sweep.
+        if ((sweeps += 1) === 1) await feedback.upsert(racing);
+      };
+      const { service } = await ran({ feedback });
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(feedback.findEvery()).toEqual([]);
     });
 
     it("changes nothing and records no second fact when the chunk is delivered again", async () => {
