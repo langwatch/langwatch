@@ -8,6 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { READ_AUDIT_WINDOW_MS } from "../../features/read-audit/services/authz-read-audit-window.service.ts";
 import type { AuthzAuditRow } from "../../repositories/authz-audit-trail.repository.ts";
+import { AuthzMemoryStore } from "../../repositories/memory/authz-memory.store.ts";
+import { MemoryAuthzLookRecordRepository } from "../../repositories/memory/memory.authz-look-record.repository.ts";
+import { MemoryAuthzReadRepository } from "../../repositories/memory/memory.authz-read.repository.ts";
 import {
   AuthzPersonalProjectLookService,
   type PersonalProjectLookTaken,
@@ -20,23 +23,30 @@ const MIAS = { type: "project", id: "project-mia", ownerUserId: "mia" } as const
 function recorder() {
   let nowMs = START;
   let failure: Error | null = null;
-  const rows: AuthzAuditRow[] = [];
+  let afterLookup = async () => {};
+  const memory = AuthzMemoryStore.create();
+  const rows: AuthzAuditRow[] = memory.auditLogs;
+  const records = MemoryAuthzLookRecordRepository.create({ memory });
+  const reads = MemoryAuthzReadRepository.create({ memory });
   const logger = { warn: vi.fn(), error: vi.fn() };
-  /** One process's own service, over the audit log they all write. */
-  const startProcess = () =>
+  /** One process's own service and clock, over the audit log they all write. */
+  const startProcess = ({ aheadMs = 0 }: { aheadMs?: number } = {}) =>
     AuthzPersonalProjectLookService.create({
-      auditTrail: {
-        insert: async (row) => {
+      records: {
+        insertOnce: async (look) => {
           if (failure) throw failure;
-          if (!rows.some(({ id }) => id === row.id)) rows.push(row);
+          return records.insertOnce(look);
         },
       },
       reads: {
         findApiKeyName: async () => null,
-        findNewestAuditRowAt: async ({ ids }) =>
-          rows.findLast(({ id }) => ids.includes(id))?.createdAt ?? null,
+        findNewestAuditRowAt: async (asked) => {
+          const newest = await reads.findNewestAuditRowAt(asked);
+          await afterLookup();
+          return newest;
+        },
       },
-      now: () => nowMs,
+      now: () => nowMs + aheadMs,
       logger,
     });
   const service = startProcess();
@@ -61,6 +71,19 @@ function recorder() {
     },
     fail: (error: Error | null) => {
       failure = error;
+    },
+    /** No look goes on until this many have looked for a row. */
+    meetAfterLookup: (count: number) => {
+      let arrived = 0;
+      let open = () => {};
+      const met = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      afterLookup = async () => {
+        arrived += 1;
+        if (arrived >= count) open();
+        await met;
+      };
     },
   };
 }
@@ -96,6 +119,29 @@ describe("given somebody has looked inside a personal project", () => {
     advance(1);
     await look({}, other);
     expect(rows).toHaveLength(2);
+  });
+
+  /** @scenario "PP18j Two processes recording one look at once write one row" */
+  it("writes one row for two processes that find none, on either side of a slot", async () => {
+    const { look, rows, advance, startProcess, meetAfterLookup } = recorder();
+    const next = startProcess({ aheadMs: 1 });
+    advance(READ_AUDIT_WINDOW_MS - 1);
+    meetAfterLookup(2);
+
+    await Promise.all([look(), look({}, next)]);
+
+    expect(rows).toHaveLength(1);
+  });
+
+  /** @scenario "PP18j Two processes recording one look at once write one row" */
+  it("finds the row of a process whose clock is already in the next slot", async () => {
+    const { look, rows, advance, startProcess } = recorder();
+    advance(READ_AUDIT_WINDOW_MS - 1);
+
+    await look({}, startProcess({ aheadMs: 1 }));
+    await look();
+
+    expect(rows).toHaveLength(1);
   });
 
   /** @scenario "PP18f Another reason, or our staff, is a look of its own" */

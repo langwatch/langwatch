@@ -386,15 +386,57 @@ describe("given the right to look inside personal projects", () => {
     });
 
     /** @scenario PP31 The role editor offers the right only where it can be given */
-    it("shows it on a role that already has it, so it can be taken out", async () => {
+    it("shows it on a role that already has it, and keeps it on a save", async () => {
       state.viewing = { isOpen: false };
-      renderDialog(holding(["traces:view", "personalProjects:view"]));
+      const permissions = ["traces:view", "personalProjects:view"];
+      renderDialog(holding(permissions));
 
-      await setLevel({ resource: "personalProjects", area: "Organization", level: "None" });
+      await openArea("Organization");
       expect(screen.getByTestId(LINE)).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Save role" }));
 
-      expect(state.updated).toEqual([expect.objectContaining({ permissions: ["traces:view"] })]);
+      expect(state.updated).toEqual([expect.objectContaining({ permissions })]);
+    });
+  });
+
+  describe("when a stored role that has it is edited", () => {
+    /** @scenario PP31b The role editor shows the right as fixed on a stored role */
+    it("shows the line at Read, disabled, and says in text why", async () => {
+      renderDialog(holding(["traces:view", "personalProjects:view"]));
+      await openArea("Organization");
+
+      await waitFor(() => expect(chosen()).toEqual(["read"]));
+      const line = screen.getByTestId(LINE);
+      for (const level of within(line).getAllByRole("radio")) expect(level).toBeDisabled();
+      expect(screen.getByText("Set when the role was created.")).toBeInTheDocument();
+      expect(line).toHaveAccessibleDescription("Set when the role was created.");
+      const projects = within(screen.getByTestId("access-level-project"));
+      for (const level of projects.getAllByRole("radio")) expect(level).toBeEnabled();
+    });
+
+    /** @scenario PP31b The role editor shows the right as fixed on a stored role */
+    it("keeps it when everything else is cleared", async () => {
+      renderDialog(holding(["traces:view", "personalProjects:view"]));
+
+      await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+      expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Save role" }));
+
+      expect(state.updated).toEqual([
+        expect.objectContaining({ permissions: ["personalProjects:view"] }),
+      ]);
+    });
+
+    /** @scenario PP31b The role editor shows the right as fixed on a stored role */
+    it("still sends it after another level is changed", async () => {
+      renderDialog(holding(["traces:view", "personalProjects:view"]));
+
+      await setLevel({ resource: "traces", area: "Data and analysis", level: "None" });
+      await userEvent.click(screen.getByRole("button", { name: "Save role" }));
+
+      expect(state.updated).toEqual([
+        expect.objectContaining({ permissions: ["personalProjects:view"] }),
+      ]);
     });
   });
 
@@ -408,9 +450,20 @@ describe("given the right to look inside personal projects", () => {
 
       await setLevel({ resource: "personalProjects", area: "Organization", level: "Read" });
       await waitFor(() => expect(chosen()).toEqual(["read"]));
+      expect(screen.queryByText("Set when the role was created.")).toBeNull();
 
       await setLevel({ resource: "personalProjects", area: "Organization", level: "None" });
       await waitFor(() => expect(chosen()).toEqual(["none"]));
+    });
+
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it("does not offer it on a role made without it", async () => {
+      state.viewing = { isOpen: true };
+      renderDialog(holding(["traces:view"]));
+
+      await openArea("Organization");
+      expect(screen.getByTestId("access-level-project")).toBeInTheDocument();
+      expect(screen.queryByTestId(LINE)).toBeNull();
     });
 
     /** @scenario PP31 The role editor offers the right only where it can be given */
