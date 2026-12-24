@@ -61,13 +61,18 @@ export function erasedTraceFoldStore<State>({
   const { storeBatch } = store;
   return {
     get: (aggregateId, context) => store.get(aggregateId, context),
-    store: (state, context) =>
-      erasedWrites.write({
+    store: async (state, context) => {
+      let stored: State | void = undefined;
+      await erasedWrites.write({
         tenantId: String(context.tenantId),
         records: [state],
         traceIdOf: () => String(context.aggregateId),
-        write: () => store.store(state, context),
-      }),
+        write: async () => {
+          stored = await store.store(state, context);
+        },
+      });
+      return stored;
+    },
     ...(storeBatch && {
       storeBatch: async (entries) => {
         const tenantIds = new Set(entries.map(({ context }) => String(context.tenantId)));
