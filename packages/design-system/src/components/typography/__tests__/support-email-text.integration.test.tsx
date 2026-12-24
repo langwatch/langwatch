@@ -30,10 +30,13 @@ describe("given a sentence shown through SupportEmailText", () => {
   });
 
   /** @scenario "Other addresses stay plain text" */
-  it("links no other address", () => {
-    renderWithDesignSystem(<SupportEmailText>Invited sam.jones@acme.io.</SupportEmailText>);
+  it.each(["sam.jones@acme.io", "ops-support@langwatch.ai", "support@langwatch.ai.example"])(
+    "does not link %s",
+    (address) => {
+      renderWithDesignSystem(<SupportEmailText>{`Invited ${address}.`}</SupportEmailText>);
 
-    expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.getByText("Invited sam.jones@acme.io.")).toBeInTheDocument();
-  });
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.getByText(`Invited ${address}.`)).toBeInTheDocument();
+    },
+  );
 });
