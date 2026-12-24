@@ -177,6 +177,63 @@ describe.each(BOARDS)("given $board", ({ stored }) => {
   });
 });
 
+const FAILED: Cell = { error: PLACEHOLDER, metadata: { domainError: FAILURE } };
+
+/** What is stored once each save has been made over the one before it. */
+const savedInTurn = ({ stored, saves }: { stored: PersistedResults; saves: PersistedResults[] }) =>
+  saves.reduce<PersistedResults[]>((held, sent) => {
+    const results = savedOver({ stored: held.at(-1) ?? stored, sent });
+    if (!results) throw new Error(`save ${held.length + 1} was refused`);
+    return [...held, results];
+  }, []);
+
+describe.each(BOARDS)("given $board saved while a run is still to answer", ({ stored }) => {
+  describe.each(READERS)("when the page holds $reader results", ({ read }) => {
+    /** @scenario "A failure in a cell saved empty waits for the run to write it" */
+    it("keeps the cell empty when it then fails", () => {
+      const page = read(stored);
+      const saves = [withCell(1, {})(page), withCell(1, FAILED)(page), withCell(1, FAILED)(page)];
+
+      const cleared = asJson(withCell(1, {})(stored));
+      expect(savedInTurn({ stored, saves })).toEqual([cleared, cleared, cleared]);
+    });
+
+    /** @scenario "A verdict saved as running waits for the run to write it" */
+    it("keeps the verdict running when the evaluator then answers", () => {
+      const page = read(stored);
+      const answer = withVerdict(1, { ...verdictOf(PLACEHOLDER), passed: false })(page);
+      const saves = [withVerdict(1, { status: "running" })(page), answer, answer];
+
+      const running = asJson(withVerdict(1, { status: "running" })(stored));
+      expect(savedInTurn({ stored, saves })).toEqual([running, running, running]);
+    });
+  });
+});
+
+describe("given a board run again and saved with one column answered", () => {
+  const nothing = { targetOutputs: {}, targetMetadata: {}, errors: {}, evaluatorResults: {} };
+  const answered = withCell(0, ANSWERED)(nothing);
+
+  /** @scenario "A failure in a cell saved empty waits for the run to write it" */
+  it("keeps the first cell of another column empty when it fails", () => {
+    const failed = {
+      ...answered,
+      errors: { ...answered.errors, other: [PLACEHOLDER] },
+      targetMetadata: { ...answered.targetMetadata, other: [{ domainError: FAILURE }] },
+    };
+
+    const [, second] = savedInTurn({ stored: IDENTIFIED, saves: [answered, failed] });
+
+    expect(second).toEqual(
+      asJson({
+        ...answered,
+        errors: { ...answered.errors, other: [null] },
+        targetMetadata: { ...answered.targetMetadata, other: [null] },
+      }),
+    );
+  });
+});
+
 describe("given a cell run again whose new result reaches the page without its text", () => {
   const written = withCell(1, ANSWERED)(IDENTIFIED);
 

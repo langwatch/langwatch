@@ -6,9 +6,10 @@ Feature: A board saved over a stored one keeps its complete results
 
   An incomplete copy of the stored cell keeps the stored cell. A placeholder in a newer result, one
   of another run or with a trace of its own, keeps the stored row whole until the run writes its
-  result. Any other placeholder refuses the save, and so does an incomplete row that is stored at
-  another place. Everything else is saved as sent. A refused save changes nothing: read the board
-  again and save from that copy.
+  result. So does a placeholder of the stored run where that run's cell is still empty, or its
+  verdict still running. Any other placeholder refuses the save, and so does an incomplete row that
+  is stored at another place. Everything else is saved as sent. A refused save changes nothing: read
+  the board again and save from that copy.
 
   Results stay at their places when dataset rows are added, deleted or reordered. A script that
   moves a run's incomplete results to other rows is refused each time.
@@ -76,6 +77,18 @@ Feature: A board saved over a stored one keeps its complete results
     Then the save is accepted and stores the same results
 
   @unit
+  Scenario: A failure in a cell saved empty waits for the run to write it
+    Given a cell that is run again, and a board saved with that cell empty for that run
+    When the cell fails and a save of that run holds "[REDACTED]" as its error, without a trace
+    Then the save is accepted and the cell stays empty until the run writes its result
+
+  @unit
+  Scenario: A verdict saved as running waits for the run to write it
+    Given an evaluator that is run again, and a board saved with that verdict running
+    When the evaluator answers and a save of that run holds "[REDACTED]" in the verdict
+    Then the save is accepted and the verdict stays running until the run writes its result
+
+  @unit
   Scenario: A run that answers with a placeholder ends with its own result
     Given a stored result whose cell is run again and answers "[REDACTED]"
     When the board is saved before the run writes its results, and again after
@@ -87,12 +100,14 @@ Feature: A board saved over a stored one keeps its complete results
     Given a stored board with results
     When a save holds "[REDACTED]" that is no copy of the stored cell
     And its trace is stored at another row, or it has no trace and the save names no other run
+    And it is no answer to an empty cell or a running verdict of the run the save names
     Then the save is refused, says to reload or read the board again, and changes nothing
 
   @unit
   Scenario: A placeholder that could be one of several rows refuses the save
     Given stored rows that differ and carry nothing that identifies them
     When a save holds a placeholder that fits two of them and one of the two is changed or gone
+    Or it holds one at an empty place, or in another column, that fits a row now gone
     Then the save is refused
 
   @unit

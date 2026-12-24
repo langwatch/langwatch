@@ -382,6 +382,7 @@ describe("given placeholder rows without metadata", () => {
     { name: "another row was emptied", sent: [hidden, {}, {}] },
     { name: "another row is no longer there", sent: [hidden] },
     { name: "another row changed", sent: [{ output: "New" }, hidden, {}] },
+    { name: "another row is gone and an empty one filled", sent: [{ output: "One" }, {}, hidden] },
   ])("refuses the save when $name", ({ sent }) => {
     expect(savedOver({ stored, sent })).toBeNull();
   });
@@ -396,6 +397,14 @@ describe("given placeholder rows without metadata", () => {
     },
   ])("keeps the stored rows when $name", ({ sent, kept }) => {
     expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(kept));
+  });
+
+  /** @scenario "A placeholder that could be one of several rows refuses the save" */
+  it("refuses the save when the column is stored under another name", () => {
+    const held = boardWith(resultsOf(stored));
+    const sent = { ...EMPTY, runId: "run-1", targetOutputs: { late: [PLACEHOLDER] } };
+
+    expect(acceptedBoard({ sent: boardWith(sent), stored: held })).toBeNull();
   });
 
   /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
@@ -488,6 +497,29 @@ describe("given a large board", () => {
       ].some(([own, held]) => !held || held.some((cell, row) => cell !== own?.[row])),
     );
     expect(replaced).toEqual([]);
+  });
+});
+
+describe("given a large column whose rows are alike and carry nothing that identifies them", () => {
+  const verdict = { status: "processed", passed: true, details: "Matches" };
+  const answered: Row = { output: "Yes", verdict };
+  const hidden: Row = { output: PLACEHOLDER, verdict: { ...verdict, details: PLACEHOLDER } };
+  const everyOther = (row: Row): Row[] =>
+    Array.from({ length: 1000 }, (_none, index) => (index % 2 === 0 ? row : {}));
+  const alike = Array.from({ length: 1000 }, () => answered);
+
+  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
+  it("keeps the stored rows when half of them are cleared", () => {
+    const result = savedOver({ stored: alike, sent: everyOther(hidden) });
+
+    expect(asStored(result)).toEqual(resultsOf(everyOther(answered)));
+  });
+
+  /** @scenario "A placeholder that could be one of several rows refuses the save" */
+  it("refuses the save when one of the cleared rows differs", () => {
+    const stored = [...alike.slice(0, -1), { ...answered, output: "No" }];
+
+    expect(savedOver({ stored, sent: everyOther(hidden) })).toBeNull();
   });
 });
 
