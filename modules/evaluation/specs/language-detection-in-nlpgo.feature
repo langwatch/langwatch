@@ -43,3 +43,18 @@ Feature: Language detection runs in the NLP service
       When nlpgo refuses the secret, times out, cannot be reached or a proxy answers 502
       Then the evaluation fails with the same error a langevals failure gives
       And langevals is not called
+
+  Rule: a server starts whether or not the internal secret is set
+
+    @unit
+    Scenario: Evaluation reaches the NLP service with the secrets it declares
+      Given an NLP service is configured
+      When evaluation builds its channels from its own declared secrets
+      Then language detection is posted with the internal secret when one is set
+      And without the header when none is set
+
+    @integration
+    Scenario: The worker starts with an NLP service, with and without the internal secret
+      Given an NLP service is configured
+      When the worker boots over live stores
+      Then it starts, whether or not the internal secret is set
