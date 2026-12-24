@@ -254,7 +254,11 @@ the folder.
   `node_modules/.bin` on the PATH is left out; a version or `which` of a program
   the folder provides asks, and so does the version of `pnpm`, `yarn` and
   `cargo`, which the folder chooses. A wildcard is followed
-  through the folder before it runs, and asks when a match leaves it. A read
+  through the folder before it runs, and asks when a match leaves it; a segment
+  that starts with a dot is also tried against `.` and `..`, which readdir never
+  lists and older shells match there (bash 3.2), and a git operand that is a
+  wildcard is followed the same way. An unquoted wildcard that could match a
+  secret name asks for git as for any other command. A read
   after a git step that changes the working tree on the same line asks, since the
   path was checked against the files before that step. Git asks when the top of
   the folder is itself laid out as a bare repository, whatever the git version.

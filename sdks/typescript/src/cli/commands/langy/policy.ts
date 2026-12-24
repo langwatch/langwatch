@@ -2906,6 +2906,9 @@ function folderEffectOf({
     if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
     if (comparesFolders({ words, isDirectory })) return "compares_folders";
     if (answersForAProgram({ name, args }).some(folder.providesProgram)) return "runs_program";
+    // A git operand that is a wildcard is followed like a path a read names.
+    const gitWildcards = name === "git" ? args.filter(isWildcard) : [];
+    if (gitWildcards.some(folder.wildcardLeaves)) return "follows_outside_link";
     const paths = readsFiles(name) ? pathTokensOf(part) : messageFilesOf(part);
     const isAfterChange = firstChange !== -1 && parts.indexOf(part) > firstChange;
     return effectOfReading({ paths, folder, isAfterChange });
@@ -3453,7 +3456,16 @@ export function secretFileRead(part: CommandPart): string | null {
       }
     }
   }
-  return null;
+  if (!ownVocabulary) return null;
+  // An unquoted wildcard is a file pattern to the shell, git included.
+  const pattern = part.tokens.find(
+    (token, index) =>
+      index > 0 &&
+      part.quoted[index] !== true &&
+      !token.startsWith("-") &&
+      globCouldMatchSecret(path.basename(token)),
+  );
+  return pattern === undefined ? null : path.basename(pattern);
 }
 
 /** The path this part would leave the folder through, or null. */
@@ -3476,7 +3488,6 @@ function boundaryEscape({
   }
   return null;
 }
-
 
 /**
  * What the CLI does with one call: run it, ask the user, or refuse with a

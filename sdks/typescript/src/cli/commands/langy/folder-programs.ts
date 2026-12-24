@@ -71,6 +71,14 @@ const entriesOf = (directory: string): string[] => {
   }
 };
 
+/**
+ * The names a wildcard segment is tried against. A segment that starts with a
+ * written dot also tries `.` and `..`, which readdir never lists and which older
+ * shells match there (bash 3.2 reads `.?` as `..`).
+ */
+const namesFor = ({ directory, segment }: { directory: string; segment: string }): string[] =>
+  segment.startsWith(".") ? [...entriesOf(directory), ".", ".."] : entriesOf(directory);
+
 /** Follows a wildcard through the folder, segment by segment, as the shell expands it. */
 function wildcardLeavesFolder({ pattern, root }: { pattern: string; root: string }): boolean {
   const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
@@ -81,7 +89,7 @@ function wildcardLeavesFolder({ pattern, root }: { pattern: string; root: string
     const matcher = segmentMatcher(segment);
     found = found.flatMap((directory) =>
       isWildcard
-        ? entriesOf(directory)
+        ? namesFor({ directory, segment })
             .filter((name) => name === segment || matcher.test(name))
             .map((name) => path.join(directory, name))
         : [path.join(directory, segment)],

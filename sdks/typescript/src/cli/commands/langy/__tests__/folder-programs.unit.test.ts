@@ -125,6 +125,33 @@ describe("given a shared folder on disk", () => {
       expect(answers.wildcardLeaves("none/*")).toBe(false);
       expect(answers.wildcardLeaves("s[a-z]c/[id]/page.tsx")).toBe(false);
     });
+
+    /** @scenario "A wildcard that can lead outside the folder asks" */
+    it("tries . and .. for a segment that starts with a dot, as older shells match them", () => {
+      const answers = folderAnswers(root);
+      for (const pattern of [
+        ".?/notes.txt",
+        ".[.]/notes.txt",
+        ".*/notes.txt",
+        ".?",
+        "./.[.]/notes.txt",
+      ]) {
+        expect(answers.wildcardLeaves(pattern), pattern).toBe(true);
+      }
+      for (const pattern of ["src/.?/app.ts", "src/.*", ".eslint*", "*.ts"]) {
+        expect(answers.wildcardLeaves(pattern), pattern).toBe(false);
+      }
+      expectAsk([
+        "cat .?/notes.txt",
+        "cat .[.]/notes.txt",
+        "head -5 .[.]/notes.txt",
+        "ls .?",
+        "git add .?/notes.txt",
+      ]);
+      expectRun(["cat src/.?/app.ts", "ls src"]);
+      expectAsk(["git add .en[v]", "git add .en?", "git stash push .en[v]"]);
+      expectRun(["git add src/*.ts", "git branch --list 'langy/*'"]);
+    });
   });
 
   describe("when git changes the files earlier on the line", () => {

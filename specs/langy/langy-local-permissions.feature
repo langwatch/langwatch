@@ -159,6 +159,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy reads files with a wildcard that matches the link
       Then the command asks for permission
       And a wildcard whose matches are all inside the folder runs at once
+      And a segment that starts with a dot is also tried against the current and the parent folder, for git operands too
 
     @unit
     Scenario: A file git may replace earlier on the line asks
