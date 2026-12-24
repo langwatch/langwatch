@@ -31,6 +31,11 @@ export function isCodingOrAppSignal(signal: NurturingSignal): signal is CodingOr
   return (CODING_AND_APP_KINDS as readonly string[]).includes(signal.kind);
 }
 
+/** Hashed to stay under Customer.io's 191 characters; a longer messageId drops the event. */
+function onceMessageId(subject: string): string {
+  return createHash("sha256").update(`nurturing-once:${subject}`).digest("hex");
+}
+
 /**
  * What Customer.io is told for a coding-agent or app-open signal. The first session is the only
  * one that also tracks an event; a new kind in the list above fails to compile here until handled.
@@ -64,6 +69,8 @@ export function fireCodingOrApp(signal: CodingOrAppSignal): CioBatchCall[] {
           userId,
           event: "coding_agent_first_session",
           properties: { agent_type: signal.agentType, project_id: signal.projectId },
+          // Per organization too: a person's second organization is a second event.
+          messageId: onceMessageId(`${signal.kind}:${signal.sourceEventId}:${userId}`),
         },
       ];
     case "app_opened":
@@ -94,9 +101,7 @@ export function fireCodingOrApp(signal: CodingOrAppSignal): CioBatchCall[] {
           event: "usage_page_viewed",
           properties: { page: signal.page },
           // A send with a lost reply is retried; Customer.io drops a repeated messageId.
-          messageId: createHash("sha256")
-            .update(`nurturing-once:usage_page_viewed:${userId}`)
-            .digest("hex"),
+          messageId: onceMessageId(`${signal.kind}:${userId}`),
         },
       ];
     case "langy_first_message_seen":
