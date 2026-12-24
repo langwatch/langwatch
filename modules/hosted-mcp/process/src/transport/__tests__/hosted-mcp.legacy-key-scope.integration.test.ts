@@ -25,9 +25,9 @@ const FULL_ACCESS = "legacy_project_key_full_access";
 const ENFORCED = "legacy_project_key_scope_enforced";
 
 const SHARED_REFUSAL =
-  "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key with the permissions this call needs and send it instead.";
+  "This legacy project key is limited to ingestion and the scopes enabled for its project. To use the MCP server, sign in to LangWatch from your MCP client instead of sending a key.";
 const PERSONAL_REFUSAL =
-  "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. For anything else, create a personal key in Settings > API Keys and use that.";
+  "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. To use the MCP server, sign in to LangWatch from your MCP client instead of sending a key.";
 
 type Line = { level: string; fields: Record<string, unknown>; message: string };
 const IDENTITY: ProjectIdentity = {
@@ -159,6 +159,7 @@ describe("given a legacy project key as the MCP bearer", () => {
   describe("when its project is enforced and not on the full-access flag", () => {
     /** @scenario "The hosted MCP refuses a legacy project key on an enforced project" */
     /** @scenario "An enforced shared project's key is told of the scopes, not of a personal project" */
+    /** @scenario "The hosted MCP tells a refused project key to sign in instead" */
     it("is refused 403 with the ingestion-only code and opens no session", async () => {
       const lines: Line[] = [];
       const { response, text } = await initialize(await endpoint({ enabled: [ENFORCED], lines }));
@@ -201,6 +202,7 @@ describe("given a legacy project key as the MCP bearer", () => {
     /** @scenario "PP13 A closed personal project's legacy project key only sends" */
     /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
     /** @scenario "Every door tells a personal project's own key what it still does and what to use" */
+    /** @scenario "The hosted MCP tells a refused project key to sign in instead" */
     it("is refused 403 and opens no session, on the full-access flag too", async () => {
       const lines: Line[] = [];
       const { response, text } = await initialize(

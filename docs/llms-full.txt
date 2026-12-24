@@ -21208,7 +21208,7 @@ The pattern is `governance_<resource_with_underscores>_<verb_with_underscores>`,
 
 Governance MCP tools register inside LangWatch's existing MCP server (served on the same host that serves the dashboard), there is **no separate `langwatch mcp serve` binary**. Clients connect over the Streamable HTTP transport at `/mcp`, and authenticate with one of:
 
-- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), the plain read tools work immediately. Sufficient to call `governance_*_list` and `governance_*_get`. Admin reads (`governance_*_admin_list`, which expose `ottlRules`) and every write tool require a user-bound session and reject a project-key-only caller.
+- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), for a shared project whose key still has full access. A personal project's key, and a key limited to ingestion, is refused with a `403`: use the OAuth flow. Sufficient to call `governance_*_list` and `governance_*_get`. Admin reads (`governance_*_admin_list`, which expose `ottlRules`) and every write tool require a user-bound session and reject a project-key-only caller.
 - **OAuth (PKCE) flow** at `/mcp/authorize` → `/oauth/token`, required for write tools and admin reads. The OAuth flow captures the user's id at authorize time, threads it through the session token cache, and surfaces it to governance tools as `ctx.callerUserId`. Without it, a write tool returns an `AUTH_REQUIRED:` error pointing the client at the OAuth flow.
 
 ```jsonc
@@ -21218,7 +21218,7 @@ Governance MCP tools register inside LangWatch's existing MCP server (served on 
   "mcpServers": {
     "langwatch-governance": {
       "url": "https://app.langwatch.ai/mcp",
-      // Read-only access: add Authorization: Bearer <projectApiKey>.
+      // Read-only access: add Authorization: Bearer <projectApiKey> (shared projects only).
       // Read+write access: complete the OAuth PKCE flow at /mcp/authorize.
     },
   },
@@ -21236,7 +21236,7 @@ The 9 governance tools register via `registerGovernanceMcpTools(server, ctx)` fr
   Local Claude Code runbook: `claude mcp add
   langwatch http://localhost:5560/mcp` (or the OAuth flow at
   `http://localhost:5560/mcp/authorize` for write tools). All 9 tools register over that proxy,
-  read tools return the catalog with a project apiKey Bearer, and write tools return
+  read tools return the catalog with a shared project's apiKey as Bearer, and write tools return
   `AUTH_REQUIRED:` until the OAuth flow completes.
 </Note>
 
@@ -46884,7 +46884,7 @@ For finding individual traces with their spans and evaluations, use the trace fi
 
 ## How do I run a query
 
-You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in. See [MCP](/integration/mcp).
+You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server uses OAuth sign-in. See [MCP](/integration/mcp).
 
 
   ### REST
@@ -53748,7 +53748,7 @@ claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 
 Then run `/mcp`, pick `langwatch` and choose **Authenticate**. A browser window opens: sign in to LangWatch and approve the project the assistant may read.
 
-In Cursor, Copilot, ChatGPT and other clients you add a remote MCP server with the same URL and sign in the same way. [LangWatch MCP setup](/integration/mcp#setup) has the steps for each client, the personal API key option for clients that can't sign in, and a local version that runs with `npx`.
+In Cursor, Copilot, ChatGPT and other clients you add a remote MCP server with the same URL and sign in the same way. [LangWatch MCP setup](/integration/mcp#setup) has the steps for each client, and a local version that runs with `npx` and an API key, for clients that can't sign in.
 
 Your app needs to send traces to LangWatch first. If it doesn't yet, ask the assistant to "instrument this project with LangWatch": the server gives it the integration docs for your framework.
 
@@ -53806,7 +53806,7 @@ When you have found a failure, keep it from coming back in the same chat:
 
 With the sign-in, the assistant reads only the project you approve, with your permissions, and only what your redaction settings kept. What it does read, inputs and outputs included, goes to the assistant's model provider as part of the chat. The limits in detail:
 
-- **Only the approved project.** The sign-in approves one project, and the assistant reads only that project's traces. A [personal API key](/platform/api-keys#create-a-personal-key) instead reaches every project its scope covers, which can be more than one.
+- **Only the approved project.** The sign-in approves one project, and the assistant reads only that project's traces. With the local version, a [personal API key](/platform/api-keys#create-a-personal-key) reaches every project its scope covers, which can be more than one.
 - **Your redaction applies.** The server returns traces as LangWatch stored them, so anything your [data privacy settings](/platform/data-privacy) redacted or dropped is not there to read.
 - **Your access applies.** The assistant acts as you, so it can't read or change anything your LangWatch role can't.
 
@@ -53857,7 +53857,7 @@ Instead of manually reading docs and writing boilerplate code, just ask your AI 
 
 ## Setup
 
-Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. Clients that cannot sign in can send a [personal API key](/platform/api-keys#create-a-personal-key) as an `Authorization: Bearer <key>` header instead.
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, [run the server locally](#run-it-locally-instead) with a [personal API key](/platform/api-keys#create-a-personal-key): the hosted server does not accept one.
 
 <Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
   <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
@@ -53886,12 +53886,6 @@ claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 
 In Claude Code, run `/mcp`, pick `langwatch` and choose **Authenticate**. Sign in to LangWatch in the browser window that opens and approve a project.
 
-To use an API key instead of signing in, add the header when you add the server:
-
-```bash
-claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key"
-```
-
 See the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp) for more details.
 
 
@@ -53902,7 +53896,7 @@ Add to `.vscode/mcp.json` in your project (or use **MCP: Add Server** from the C
 - `type`: `http`
 - `url`: `https://app.langwatch.ai/mcp`
 
-VS Code opens a browser window to sign in the first time it connects. To use an API key instead, add `headers.Authorization` set to `Bearer ` followed by your key.
+VS Code opens a browser window to sign in the first time it connects.
 
 
 ### Cursor
@@ -53911,7 +53905,7 @@ VS Code opens a browser window to sign in the first time it connects. To use an 
 2. Navigate to the **Tools and MCP** section in the sidebar
 3. Add the LangWatch MCP server. Under the `mcpServers` object, add an entry named `langwatch` with the field `url` set to `https://app.langwatch.ai/mcp`
 
-Cursor signs you in through your browser when it first connects. To use an API key instead, add `headers.Authorization` set to `Bearer ` followed by your key.
+Cursor signs you in through your browser when it first connects.
 
 
 ### ChatGPT
@@ -53921,15 +53915,13 @@ Cursor signs you in through your browser when it first connects. To use an API k
 3. Choose **OAuth** as the authentication
 4. Click **Connect**: you'll be redirected to sign in and approve access to a project
 
-ChatGPT supports OAuth only, not API keys.
-
 
 ### Other
 
 For any MCP client that supports remote servers:
 
 1. Add a new remote MCP server with the URL `https://app.langwatch.ai/mcp`
-2. Select **OAuth** authentication, or send a personal API key as an `Authorization: Bearer <key>` header
+2. Select **OAuth** authentication
 3. Connect, then sign in and approve a project in the browser window that opens
 
 The server speaks the Streamable HTTP transport and supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically.
@@ -53967,7 +53959,7 @@ Once connected, open your AI assistant's chat and ask it to help with LangWatch 
 
 The MCP server runs in two modes:
 
-- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send a personal API key as a Bearer token.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project.
 - **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
@@ -54289,7 +54281,7 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
-Insight tools need a personal API key: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+With an API key, the insight tools need a personal one: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
 
 `platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
@@ -73886,7 +73878,7 @@ An [ingestion template](/ai-governance/ingestion-templates) mints an ingestion k
 <Info>
   The **Project API Key** shown on the project setup page, and in the **Legacy** row of **Settings > API Keys**, still works and is not going away. It carries its project, so it does not need `LANGWATCH_PROJECT_ID`. You can revoke it from that row. Create keys from **Settings > API Keys** when you need scoped permissions.
 
-  On a **personal project**, that key can only send traces, logs, metrics and tracked events. Anything else, such as scenarios, experiments and prompts, is refused with a `403`. If the project is yours, [create a personal key](#create-a-personal-key) with that project in its scope, and use that. A service key is refused there too.
+  On a **personal project**, that key can only send traces, logs, metrics and tracked events. Anything else, such as scenarios, experiments and prompts, is refused with a `403`; the check of the key itself, `POST /api/auth/validate`, still answers. If the project is yours, [create a personal key](#create-a-personal-key) with that project in its scope, and use that. A service key is refused there too.
 </Info>
 
 ## Create a personal key
@@ -74026,13 +74018,7 @@ A **Restricted** key holds read or write access per category. Read grants the `v
 
 The [LangWatch MCP Server](/integration/mcp) is hosted at `https://app.langwatch.ai/mcp`. Most AI clients connect to it with OAuth: you sign in and approve a project, and no key is involved. See the [MCP setup guide](/integration/mcp).
 
-A client that cannot sign in can send a personal key as a header instead. The key gives the MCP server access to traces, analytics, prompts and the other features your key allows:
-
-```bash
-claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer sk-lw-..."
-```
-
-To run the MCP server on your machine instead, give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`:
+The hosted server does not accept a personal or service key. For a client that cannot sign in, run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
 
 
 ### Claude Code

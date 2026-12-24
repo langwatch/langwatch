@@ -155,7 +155,8 @@ Feature: Legacy project keys are ingestion-only, enforced per project
       Given a personal project, and its legacy key
       When the key calls the project door or the key door, with or without a permission, the hosted MCP or a health probe other than the collector
       Then each answers 403 with the handled error "legacy_project_key_ingestion_only"
-      And the message says the project is personal, that the key can only send traces, logs, metrics and tracked events, and to create a personal key in Settings > API Keys
+      And the message says the project is personal, and that the key can only send traces, logs, metrics and tracked events
+      And every door but the hosted MCP says to create a personal key in Settings > API Keys
       And the words follow authz's answer that the project is closed, not the project's own row, and the REST doors ask authz once
 
     @integration
@@ -163,6 +164,13 @@ Feature: Legacy project keys are ingestion-only, enforced per project
       Given a shared project on the enforced flag, and its legacy key
       When the key is refused at any of those doors
       Then the message says the key is limited to ingestion and the scopes enabled for its project
+
+    # The hosted MCP takes a sign-in or a project key, and no other API key.
+    @integration
+    Scenario: The hosted MCP tells a refused project key to sign in instead
+      Given a personal project or a shared project on the enforced flag, and its legacy key
+      When the key opens a session on the hosted MCP
+      Then the message says to sign in from the MCP client, and not to create a key
 
     @integration
     Scenario: Only the personal project's own key hears that the project is personal

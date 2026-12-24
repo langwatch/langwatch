@@ -140,6 +140,14 @@ export class ApiKeyPermissionDeniedError extends HandledError {
   }
 }
 
+/** What a refused project key's holder uses instead; the hosted MCP takes no other API key. */
+const PROJECT_KEY_ADVICE = {
+  personal: "For anything else, create a personal key in Settings > API Keys and use that.",
+  shared: "Create an API key with the permissions this call needs and send it instead.",
+  hostedMcp:
+    "To use the MCP server, sign in to LangWatch from your MCP client instead of sending a key.",
+};
+
 /**
  * A legacy project key (`Project.apiKey`) asked beyond ingestion and its project's scopes. A closed
  * personal project enables no scope, so its key is told that instead (ADR-272).
@@ -152,14 +160,16 @@ export class LegacyProjectKeyIngestionOnlyError extends HandledError {
       permission?: string;
       /** Authz's answer that the key's own project is closed, never the project's row. */
       personalProject?: boolean;
+      /** Refused by the hosted MCP, where the advice is to sign in. */
+      hostedMcp?: boolean;
       meta?: Record<string, unknown>;
     } = {},
   ) {
     super(
       "legacy_project_key_ingestion_only",
       options.personalProject
-        ? "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. For anything else, create a personal key in Settings > API Keys and use that."
-        : "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key with the permissions this call needs and send it instead.",
+        ? `This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. ${PROJECT_KEY_ADVICE[options.hostedMcp ? "hostedMcp" : "personal"]}`
+        : `This legacy project key is limited to ingestion and the scopes enabled for its project. ${PROJECT_KEY_ADVICE[options.hostedMcp ? "hostedMcp" : "shared"]}`,
       {
         meta: {
           ...(options.permission ? { permission: options.permission } : {}),

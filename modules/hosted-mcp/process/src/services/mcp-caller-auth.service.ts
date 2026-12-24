@@ -192,7 +192,10 @@ export class McpCallerAuthService {
     }
     if (lookup.kind === "ingestion_only") {
       const { personalProject } = lookup;
-      await http.sendHandled(res, new LegacyProjectKeyIngestionOnlyError({ personalProject }));
+      await http.sendHandled(
+        res,
+        new LegacyProjectKeyIngestionOnlyError({ personalProject, hostedMcp: true }),
+      );
       return { kind: "answered" };
     }
     const projectId = lookup.project.id;
