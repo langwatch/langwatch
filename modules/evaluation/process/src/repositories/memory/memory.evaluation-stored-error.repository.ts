@@ -129,6 +129,14 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
     const current = this.findLatest({ tenantId, week }).find((latest) => latest.key === row.key);
     if (current?.version !== row.version) return "replaced";
     const version = String(Number(row.version) + 1);
+    const tied = this.versions.some(
+      (entry) =>
+        entry.tenantId === tenantId &&
+        entry.week !== week &&
+        entry.row.key === row.key &&
+        entry.row.version === version,
+    );
+    if (tied) return "kept";
     this.versions.push({ tenantId, week, row: { ...row, version } });
     return "written";
   }
