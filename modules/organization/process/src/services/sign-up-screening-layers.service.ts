@@ -4,7 +4,6 @@
  */
 import type {
   SignUpDoor,
-  SignUpGoogleAccount,
   SignUpProviderFacts,
   SignUpScreeningDecider,
   SignUpScreeningDecision,
@@ -15,10 +14,16 @@ import type { Instant } from "@langwatch/time";
 
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
 import { screenByRules, type SignUpScreeningFacts } from "../rules/sign-up-screening.rules.ts";
+import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type {
   SignUpDecisionModelService,
   SignUpModelAnswer,
 } from "./sign-up-decision-model.service.ts";
+import {
+  SignUpGoogleSignInService,
+  type SignUpLinkedAccounts,
+  type SignUpSignIn,
+} from "./sign-up-google-sign-in.service.ts";
 
 /** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
 export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
@@ -38,16 +43,24 @@ type SignUpScreeningLayersDependencies = Readonly<{
   modelMode: SignUpScreeningMode;
   attempts: Pick<SignUpAttemptRepository, "findCompanySeriesNames">;
   model: SignUpDecisionModel;
+  users: SignUpLinkedAccounts;
+  signals: Pick<OrganizationSignals, "reportError">;
   /** `SIGN_UP_COMPANY_SERIES_*`: the window company names are counted over, and how many. */
   companySeries: Readonly<{ windowHours: number; minMatches: number }>;
 }>;
 
 export class SignUpScreeningLayersService {
   static create(dependencies: SignUpScreeningLayersDependencies): SignUpScreeningLayersService {
-    return new SignUpScreeningLayersService(dependencies);
+    return new SignUpScreeningLayersService(
+      dependencies,
+      SignUpGoogleSignInService.create(dependencies),
+    );
   }
 
-  private constructor(private readonly dependencies: SignUpScreeningLayersDependencies) {}
+  private constructor(
+    private readonly dependencies: SignUpScreeningLayersDependencies,
+    private readonly googleSignIn: SignUpGoogleSignInService,
+  ) {}
 
   /** One sign-up or company, past the reuse window, answered by the first layer that decides. */
   async answer({
@@ -57,8 +70,8 @@ export class SignUpScreeningLayersService {
     name,
     companyName,
     series,
+    provider,
     providerFacts,
-    googleAccount,
     userId,
     facts,
     now,
@@ -72,9 +85,8 @@ export class SignUpScreeningLayersService {
     companyName: string | null;
     /** The company name's series key and whole folded name; null when it can be in no series. */
     series: Readonly<{ key: string; folded: string }> | null;
+    provider: SignUpSignIn["provider"];
     providerFacts: SignUpProviderFacts | undefined;
-    /** Shown to the decision model only; the score reads the provider facts. */
-    googleAccount: SignUpGoogleAccount | null;
     /** The founder, whose own earlier company names are never a series. */
     userId: string | null;
     facts: SignUpScreeningFacts;
@@ -90,7 +102,8 @@ export class SignUpScreeningLayersService {
     }
     const decided = await this.#decide({
       scored: ruled.decision,
-      question: { screeningId, door, email, name, companyName, googleAccount },
+      question: { screeningId, door, email, name, companyName },
+      signIn: { provider, providerFacts, userId },
       exempt,
     });
     return { ...decided, signalIds: ruled.signalIds };
@@ -126,15 +139,18 @@ export class SignUpScreeningLayersService {
   async #decide({
     scored,
     question,
+    signIn,
     exempt,
   }: {
     scored: SignUpScreeningDecision;
     question: Parameters<SignUpDecisionModel["decide"]>[0];
+    signIn: SignUpSignIn;
     exempt: boolean;
   }): Promise<Decided> {
     const { modelMode } = this.dependencies;
     if (modelMode === "off" || exempt) return { decision: scored, decidedBy: "score", model: null };
-    const model = await this.dependencies.model.decide(question);
+    const { googleAccount } = await this.googleSignIn.read(signIn);
+    const model = await this.dependencies.model.decide({ ...question, googleAccount });
     if (modelMode === "watch" || model.outcome !== "answered") {
       return { decision: scored, decidedBy: "score", model };
     }

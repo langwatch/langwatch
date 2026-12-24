@@ -1,0 +1,60 @@
+/**
+ * Whether the person being screened signs in with Google, for the decision model's question
+ * (ADR-223 v24): from the sign-up itself, or an existing account's linked sign-in methods.
+ * Spec: specs/auth/sign-up-screening.feature
+ */
+import type {
+  SignUpDecisionSubject,
+  SignUpProviderFacts,
+  SignUpScreeningRequest,
+} from "@langwatch/organization-contract";
+
+import type { OrganizationSignals } from "./organization-signals.service.ts";
+
+/** How a screened person came in: through a provider now, or with an account they already have. */
+export type SignUpSignIn = Readonly<{
+  provider: SignUpScreeningRequest["provider"];
+  providerFacts: SignUpProviderFacts | undefined;
+  userId: string | null;
+}>;
+
+/** Where an existing account's sign-in methods are read. */
+export type SignUpLinkedAccounts = Readonly<{
+  listLinkedAccounts(input: { userId: string }): Promise<readonly Readonly<{ provider: string }>[]>;
+}>;
+
+export class SignUpGoogleSignInService {
+  static create(dependencies: {
+    users: SignUpLinkedAccounts;
+    signals: Pick<OrganizationSignals, "reportError">;
+  }): SignUpGoogleSignInService {
+    return new SignUpGoogleSignInService(dependencies);
+  }
+
+  private constructor(
+    private readonly dependencies: Parameters<typeof SignUpGoogleSignInService.create>[0],
+  ) {}
+
+  /**
+   * An existing account's Workspace domain is not kept, so none is named. A failed read is
+   * reported and reads as no Google account: it only says less in the person's favour.
+   */
+  async read({
+    provider,
+    providerFacts,
+    userId,
+  }: SignUpSignIn): Promise<Pick<SignUpDecisionSubject, "googleAccount">> {
+    if (provider === "google") {
+      return { googleAccount: { hostedDomain: providerFacts?.googleHostedDomain ?? null } };
+    }
+    if (!userId) return { googleAccount: null };
+    try {
+      const linked = await this.dependencies.users.listLinkedAccounts({ userId });
+      const google = linked.some((account) => account.provider === "google");
+      return { googleAccount: google ? { hostedDomain: null } : null };
+    } catch (failure) {
+      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
+      return { googleAccount: null };
+    }
+  }
+}
