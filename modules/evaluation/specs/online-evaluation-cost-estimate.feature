@@ -144,6 +144,15 @@ Feature: Cost strip for a draft online evaluation
       And the daily cost is the cost of a call times the calls a day
 
     @unit
+    Scenario: The images and audio an LLM judge reads are priced
+      Given the matched traces hold stored images and audio clips
+      When the viewer asks for an LLM judge estimate
+      Then an image is counted as 1,600 tokens at the model's input rate
+      And a clip is counted as 60 seconds of audio at the model's audio rate
+      And no more files are counted than one judge call carries
+      And a kind of file the model does not read costs nothing
+
+    @unit
     Scenario: An LLM judge on an unknown model is not priced
       Given the draft is judged by an LLM judge on a model with no known price
       When the viewer asks for the estimate

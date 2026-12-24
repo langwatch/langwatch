@@ -10,17 +10,23 @@ import { EvaluationJudgeMediaService } from "../../features/execution/services/e
 
 export type JudgeTestFile = Readonly<{ mediaType: string; bytes: Uint8Array }>;
 
-/** Reads `stored` by "project/id" and `links` by address; any other file is not available. */
+/**
+ * Reads `stored` by "project/id" and `links` by address; any other file is not available. Each
+ * stored file asked for is added to `opened`.
+ */
 export function judgeFiles({
   stored = {},
   links = {},
+  opened = [],
 }: {
   stored?: Readonly<Record<string, JudgeTestFile>>;
   links?: Readonly<Record<string, JudgeTestFile>>;
+  opened?: string[];
 } = {}): EvaluationJudgeMediaService {
   type StoredFile = Awaited<ReturnType<StoredObjectApi["readById"]>>;
   const storedObjects = createApiFixture<StoredObjectApi>({
     readById: async ({ projectId, id }) => {
+      opened.push(`${projectId}/${id}`);
       const file = stored[`${projectId}/${id}`];
       if (!file) throw new StoredObjectNotFoundError();
       const { mediaType, bytes } = file;

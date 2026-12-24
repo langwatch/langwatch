@@ -613,6 +613,11 @@ export function customRateAttributesOf({
   };
 }
 
+/** The input audio tokens of one call, as the attribute the price cascade reads. */
+export function inputAudioUsageAttributesOf(tokens: number): Record<string, number> {
+  return tokens > 0 ? { [ATTR.inputAudioTokens]: tokens } : {};
+}
+
 /** The cache quantities of one call, as the attributes the price cascade reads. */
 export function cacheUsageAttributesOf({
   cacheReadTokens,

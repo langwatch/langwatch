@@ -47,7 +47,7 @@ import {
   judgeVerdictWireOf,
   type JudgeVerdictWire,
 } from "../rules/judge-verdict-wire.rules.ts";
-import { hourCacheWritesOf } from "../rules/vercel-provider-usage.rules.ts";
+import { hourCacheWritesOf, inputAudioTokensOf } from "../rules/vercel-provider-usage.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
 
@@ -322,6 +322,10 @@ export class ModelProviderJudgeStructuredService {
       ? judgeCostOf({
           model,
           usage,
+          inputAudioTokens: inputAudioTokensOf({
+            raw: answered.usage?.raw,
+            uncached: usage.inputTokens,
+          }),
           cacheWrite1hTokens: answered.hourWrites,
           projectRates: resolved.projectRates,
           catalogueRates: getStaticModelCostRates(),

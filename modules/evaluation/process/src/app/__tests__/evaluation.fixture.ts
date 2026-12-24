@@ -24,6 +24,7 @@ import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -244,6 +245,7 @@ export function createEvaluationTestApp(
       analytics: input.dependencies?.analytics ?? createApiFixture<AnalyticsApi>(),
       datasets: input.dependencies?.datasets ?? createApiFixture<DatasetApi>(),
       judges: input.dependencies?.judges ?? createApiFixture<InstantEvalJudgeApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
       authz:
         input.dependencies?.authz ??
         createApiFixture<AuthzApi>({
@@ -314,4 +316,7 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   enablePresidio: undefined,
   enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
+  blockLocalHttpCalls: true,
+  allowedProxyHosts: [],
+  isSaas: false,
 };

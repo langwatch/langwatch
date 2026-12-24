@@ -119,7 +119,7 @@ function withUnreadNote({
   note: string;
 }): SingleEvaluationResult {
   if (!note || result.status !== "processed") return result;
-  return { ...result, details: `${result.details ?? ""}. ${note}` };
+  return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
 }
 
 export class EvaluationJudgingService {

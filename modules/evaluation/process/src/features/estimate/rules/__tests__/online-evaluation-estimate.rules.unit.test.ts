@@ -92,8 +92,18 @@ describe("online evaluation estimate rules", () => {
 
   it("sizes a draft with no variables from the captured input and output", () => {
     const sql = sizingStatement({ conditions: [], variables: [] });
-    expect(sql).toMatch(/^SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM/);
+    expect(sql).toMatch(/^SELECT TraceId, CapturedInput AS input, CapturedOutput AS output, /);
     expect(sql).toContain("OccurredAt < {online_estimate_to:DateTime64(3)}");
+  });
+
+  /** @scenario "The images and audio an LLM judge reads are priced" */
+  it("reads the files of the captured text a draft selects, or of both sides when it selects none", () => {
+    const filesOf = (...variables: string[]) =>
+      sizingStatement({ conditions: [], variables }).match(/media_refs\.\w+/g);
+
+    expect(filesOf("CapturedOutput AS output")).toEqual(["media_refs.output"]);
+    expect(filesOf("CapturedInput AS question")).toEqual(["media_refs.input"]);
+    expect(filesOf("Trace AS trace")).toEqual(["media_refs.input", "media_refs.output"]);
   });
 
   /** @scenario "Viewers with different protections never share a count" */

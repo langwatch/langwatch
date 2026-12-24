@@ -189,14 +189,21 @@ function labelled({ value, labelOf }: { value: unknown; labelOf: (index: number)
   return read;
 }
 
+/** The units of a kind of file: one image, two audio clips. */
+function countedOf({ noun, count }: { noun: string; count: number }): string {
+  const unit = noun === "audio" ? "audio clip" : noun;
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
 function leftOutNoteOf(left: readonly { field: string; noun: string; reason: string }[]): string {
   if (left.length === 0) return "";
-  const counts = new Map<string, number>();
+  const groups = new Map<string, { noun: string; where: string; count: number }>();
   for (const { field, noun, reason } of left) {
-    const line = `${noun} in the ${field}, ${reason}`;
-    counts.set(line, (counts.get(line) ?? 0) + 1);
+    const where = `in the ${field}, ${reason}`;
+    const key = `${noun} ${where}`;
+    groups.set(key, { noun, where, count: (groups.get(key)?.count ?? 0) + 1 });
   }
-  const lines = [...counts].map(([line, count]) => `${count} ${line}`);
+  const lines = [...groups.values()].map((group) => `${countedOf(group)} ${group.where}`);
   return `The judge did not get ${lines.join("; ")}.`;
 }
 
@@ -244,9 +251,8 @@ export function judgeMediaViewOf({
       { type: outcome.type, data, mediaType: outcome.mediaType },
     );
   }
-  const clips = unheard === 1 ? "1 audio clip" : `${unheard} audio clips`;
   const deafNote = unheard
-    ? `"${deafModel}" does not read audio input, so the judge read the text and not ${clips}.`
+    ? `"${deafModel}" does not read audio input, so the judge read the text and not ${countedOf({ noun: "audio", count: unheard })}.`
     : "";
   return {
     values: Object.fromEntries(

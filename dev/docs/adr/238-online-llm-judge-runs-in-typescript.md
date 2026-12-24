@@ -30,8 +30,7 @@
    engine stays on the path it took before. **Amended 2026-12-24:** a run with no monitor (the
    evaluate API, a guardrail, a scenario, an experiment, a re-score) reads its engine from the
    evaluator type and settings and takes the same judge under the same flag, so one evaluator has
-   one answer. Its result keeps the fields langevals answers with. A call whose input, output or
-   a context is one image stays on langevals, whose judge reads images. The saved `temperature`
+   one answer. Its result keeps the fields langevals answers with. The saved `temperature`
    is sent wherever the model takes one, and `reasoning_effort` where an OpenAI model always
    reasons; the other generation parameters are not sent. A model the catalogue does not know that
    refuses the saved temperature is asked once more with temperature 1. A run with no monitor is
@@ -88,6 +87,28 @@
    reference id; the provider's own text, which can echo a key, goes to the log under that id. A refusal the customer can fix (`model_not_configured`,
    `model_input_unsupported`) is thrown, and the online run reports it as skipped.
 
+9. **Media. Added 2026-12-24.** The judge gets the images and audio of the content it reads as
+   parts of its request, beside the text, which names each one by a label (`[image 1]`).
+   - **Where they come from.** A stored file (`/api/files/{project}/{id}`) of the run's own project,
+     read through `StoredObjectApi`; a data URI; or a public address, read behind the deployment's
+     outbound address fence. A field that is one address and nothing else is read as a file only
+     when the address names an image or audio type. Files the captured input and output leave out
+     are added from the trace's own messages, to those two only.
+   - **Limits.** 8 files a call, 20 MB together, 10 MB an image (3.75 MB for Claude), 15 MB a clip.
+     PNG, JPEG, GIF and WebP images; WAV and MP3 audio.
+   - **A file that cannot be read.** When it is a whole field, the run is skipped, naming the field
+     and the reason. Beside other content it is left out, the text says so where it was and the
+     details count it.
+   - **A model that cannot read a kind.** The call is refused with `model_input_unsupported`, which
+     names the model. One exception: audio with its text beside it is judged on the text, the judge
+     is told the clip was not sent, and the details name the model.
+   - **What is recorded.** The run's `JudgedOn` column reads `text`, `image` or `audio` by what was
+     sent; audio wins over an image.
+   - **Decision models** read text only. A field that is one file is skipped by name, and a file
+     beside text is counted in the details. Gemini Decision takes images and audio as input parts.
+   - **Tokens and cost.** Images and audio take room from the judge's token budget. Audio tokens the
+     provider reports are priced at the model's audio rate, on the run and on the spend row.
+
 ## Rationale / Trade-offs
 
 Reading the prompt and categories from the existing settings, not a copy on the engine, keeps one
@@ -100,15 +121,14 @@ model, so no new row appears in the Default models settings.
 
 ## Consequences
 
-- Judges read text only for now; images and audio in the trace reach the judge with media
-  evaluations (plan row E19). A judge whose mapped data is an image URL reads the URL as text while
-  the flag is on.
-- langevals is not called for these runs; its LLM judges stay for flag-off projects and for
-  evaluate calls whose content is an image.
+- langevals is not called for these runs; its LLM judges stay for flag-off projects.
+- A draft test whose query selects its own variables reads no files from the trace, only the ones
+  the selected text names.
 
 ## References
 
 - Spec: `modules/evaluation/specs/online-evaluation-llm-judge.feature`,
   `modules/evaluation/specs/evaluate-api-llm-judge.feature`,
+  `modules/evaluation/specs/judge-media.feature`,
   `modules/evaluator/specs/evaluator-engine.feature`
 - ADR-234 (evaluator engine union), ADR-236 (judgeStructured), ADR-235 (online evaluation query)

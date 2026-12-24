@@ -274,6 +274,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And hour-long writes are priced at the hour-long write rate, five-minute writes at the default write rate
 
   @unit
+  Scenario: Audio a judge listened to is priced at the model's audio rate
+    Given a judge model whose audio input has a rate of its own
+    When the provider's usage counts part of the prompt as audio
+    Then the audio tokens are priced at the audio rate and the rest at the input rate
+    And the spend row counts the audio tokens apart, for the same price
+
+  @unit
   Scenario: Cache writes are priced at the lifetime the provider reported
     Given a Claude judge call that asked for an hour-long cache
     When the provider's usage breakdown reports five-minute writes

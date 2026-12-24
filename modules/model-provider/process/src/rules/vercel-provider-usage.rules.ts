@@ -1,5 +1,6 @@
 import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import type { wrapLanguageModel } from "ai";
+import { z } from "zod";
 
 /** A provider model the middleware can wrap; `ai` re-exports no name for it. */
 export type MeterableModel = Parameters<typeof wrapLanguageModel>[0]["model"];
@@ -16,6 +17,7 @@ export type ChatCallQuantities = Required<
   Pick<
     GatewayProviderUsage["usage"],
     | "input_tokens"
+    | "input_audio_tokens"
     | "output_tokens"
     | "cache_read_input_tokens"
     | "cache_creation_input_tokens"
@@ -55,12 +57,31 @@ export function hourCacheWritesOf(raw: unknown): number {
   return typeof hour === "number" && hour > 0 ? hour : 0;
 }
 
-/** The ledger quantities of one answered call: input counts only the uncached prompt (ADR-193). */
+const audioPromptSchema = z.object({
+  prompt_tokens_details: z.object({ audio_tokens: z.number().positive() }),
+});
+
+/**
+ * The audio share of a call's uncached prompt, which the SDK keeps only in the raw usage of the
+ * chat route (`prompt_tokens_details.audio_tokens`). A provider that reports none prices every
+ * input token alike.
+ */
+export function inputAudioTokensOf({ raw, uncached }: { raw: unknown; uncached: number }): number {
+  const usage = audioPromptSchema.safeParse(raw);
+  return usage.success ? Math.min(usage.data.prompt_tokens_details.audio_tokens, uncached) : 0;
+}
+
+/**
+ * The ledger quantities of one answered call: input counts only the uncached prompt (ADR-193),
+ * and its audio apart, which has a rate of its own.
+ */
 export function vercelSpendUsageOf(usage: ProviderCallUsage | undefined): ChatCallQuantities {
   if (!usage) return NO_QUANTITIES;
   const input = disjointInputTokensOf(usage.inputTokens);
+  const audio = inputAudioTokensOf({ raw: usage.raw, uncached: input.uncached });
   return {
-    input_tokens: input.uncached,
+    input_tokens: input.uncached - audio,
+    input_audio_tokens: audio,
     output_tokens: usage.outputTokens.total ?? 0,
     cache_read_input_tokens: input.cacheRead,
     cache_creation_input_tokens: input.cacheWrite,
@@ -76,6 +97,7 @@ export function isBilledUsage(quantities: ChatCallQuantities): boolean {
 
 const NO_QUANTITIES: ChatCallQuantities = {
   input_tokens: 0,
+  input_audio_tokens: 0,
   output_tokens: 0,
   cache_read_input_tokens: 0,
   cache_creation_input_tokens: 0,

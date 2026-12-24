@@ -214,26 +214,25 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(judged).toEqual([]);
     });
 
-    /** @scenario "A judge call whose content is an image stays on langevals" */
-    it("leaves a whole image to langevals and judges a text that mentions one", async () => {
-      const images = [
-        { ...data, output: "https://files.example.com/a/photo.PNG?size=2" },
-        { ...data, input: "data:image/png;base64,AAAA" },
-        { ...data, output: " ![a cat](https://files.example.com/cat.webp) " },
-        { ...data, contexts: ["some text", "https://files.example.com/cat.jpeg"] },
+    /** @scenario "An input, output or context that is one image is sent as an image" */
+    it("judges a whole image in the app and never asks langevals", async () => {
+      const image = "data:image/png;base64,AAAA";
+      const fields = [
+        { input: image },
+        { output: ` ![a cat](${image}) ` },
+        { contexts: ["", image] },
       ];
-      for (const image of images) {
+      for (const field of fields) {
         const { call, judged, evaluate } = projectWith({ flag: ON });
-        await call(BOOLEAN.type, { data: image, settings: BOOLEAN.settings });
-        expect(evaluate).toHaveBeenCalledTimes(1);
-        expect(judged).toEqual([]);
-      }
 
-      const { call, judged, evaluate } = projectWith({ flag: ON });
-      const output = "See https://files.example.com/cat.png for the cat";
-      await call(BOOLEAN.type, { data: { ...data, output }, settings: BOOLEAN.settings });
-      expect(evaluate).not.toHaveBeenCalled();
-      expect(judged).toHaveLength(1);
+        await call(BOOLEAN.type, { data: { ...data, ...field }, settings: BOOLEAN.settings });
+
+        expect(evaluate).not.toHaveBeenCalled();
+        const parts = judged.flatMap(({ messages }) =>
+          messages.flatMap(({ content }) => [content].flat()),
+        );
+        expect(parts).toContainEqual({ type: "image", data: "AAAA", mediaType: "image/png" });
+      }
     });
 
     /** @scenario "The variables a caller sends fill the judge's prompt" */

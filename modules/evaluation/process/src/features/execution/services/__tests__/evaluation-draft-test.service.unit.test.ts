@@ -213,7 +213,7 @@ function harness({
         inputReads.push(input);
         const data = mapped[input.traceId];
         if (data === undefined) return { kind: "skipped", details: "Nothing to read" };
-        const lost = { droppedCategories, systemInstructions: "" };
+        const lost = { droppedCategories, systemInstructions: "", traceMedia: {} };
         return { kind: "built", data: { type: "default", data }, ...lost };
       },
     },
