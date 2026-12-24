@@ -16,6 +16,7 @@ import {
 import {
   hasWindowedTwin,
   LWQL_WINDOW_FROM_PARAMETER,
+  LWQL_WINDOW_PARAMETER_TYPE,
   LWQL_WINDOW_TO_PARAMETER,
 } from "../../../rules/lwql-dedup-window.rules.ts";
 import { deriveUnjoinedView } from "../../../rules/lwql-unused-join.rules.ts";
@@ -138,8 +139,8 @@ export class LangWatchQLViewTwinStatementsService {
   }: TwinInput): string[] {
     if (!hasWindowedTwin(view)) return [];
     const window = {
-      from: `{${LWQL_WINDOW_FROM_PARAMETER}:DateTime64(3)}`,
-      to: `{${LWQL_WINDOW_TO_PARAMETER}:DateTime64(3)}`,
+      from: `{${LWQL_WINDOW_FROM_PARAMETER}:${LWQL_WINDOW_PARAMETER_TYPE}}`,
+      to: `{${LWQL_WINDOW_TO_PARAMETER}:${LWQL_WINDOW_PARAMETER_TYPE}}`,
     };
     return [
       viewStatements.viewStatement({

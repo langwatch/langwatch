@@ -29,6 +29,7 @@ interface Read {
   readonly sql: string;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly queryId?: string;
+  readonly settings?: Readonly<Record<string, string | number>>;
 }
 
 let ch: ClickHouseClient;
@@ -68,12 +69,12 @@ async function createDatabase(suffix: string): Promise<string> {
   return database;
 }
 
-async function read({ sql, parameters, queryId }: Read): Promise<Row[]> {
+async function read({ sql, parameters, queryId, settings }: Read): Promise<Row[]> {
   const result = await ch.query({
     query: sql,
     query_params: { ...parameters },
     format: "JSONEachRow",
-    clickhouse_settings: { max_threads: 4 },
+    clickhouse_settings: { max_threads: 4, ...settings },
     ...(queryId === undefined ? {} : { query_id: queryId }),
   });
   return result.json<Row>();
@@ -91,11 +92,13 @@ async function runPass({
   sql,
   pass,
   queryId,
+  settings = {},
 }: {
   database: string;
   sql: string;
   pass: LangWatchQLPass;
   queryId?: string;
+  settings?: Read["settings"];
 }) {
   const sent: string[] = [];
   const { rows } = await LangWatchQLPassRunService.create().run({
@@ -106,7 +109,7 @@ async function runPass({
     query: async (composed) => {
       sent.push(composed.sql);
       const id = queryId === undefined ? {} : { queryId };
-      return { rows: await read({ ...composed, ...id }) };
+      return { rows: await read({ ...composed, ...id, settings }) };
     },
   });
   return { rows, sent };
@@ -215,6 +218,54 @@ describe("given traces whose start time moved across the edges of a period", () 
       expect(sent[0]).toContain("traces__window(");
       expect(rows.map((row) => row.TraceId)).toEqual(NEWEST_INSIDE);
       expect(rows).toEqual(await read(langWatchQLPassSql({ sql, pass })));
+    });
+  });
+});
+
+describe("given a server whose local clock repeats the hour of a period's end", () => {
+  // Amsterdam reads 02:30 at 00:30 and again at 01:30 UTC on this day.
+  const AMSTERDAM = { session_timezone: "Europe/Amsterdam" };
+  const STARTS = {
+    "before-the-repeat": "2026-10-25 00:15:00",
+    "in-the-repeated-hour": "2026-10-25 01:15:00",
+    "after-the-end": "2026-10-25 01:45:00",
+  };
+  let database: string;
+
+  beforeAll(async () => {
+    database = await createDatabase("pass_window_zone");
+    for (const [traceId, start] of Object.entries(STARTS)) {
+      await ch.command({
+        query:
+          `INSERT INTO ${database}.trace_summaries (TenantId, TraceId, Version, OccurredAt) ` +
+          `SELECT 'tenant-window', '${traceId}', '1', toDateTime64('${start}', 3, 'UTC')`,
+      });
+    }
+  }, 240_000);
+
+  afterAll(async () => {
+    await ch.command({ query: `DROP DATABASE IF EXISTS ${database}` });
+  });
+
+  describe("when a count and a key pass read up to the second of the two hours", () => {
+    /** @scenario "A period that ends in a repeated local hour keeps that hour's traces" */
+    it("counts and lists the traces of the repeated hour", async () => {
+      const sql =
+        `SELECT TraceId FROM ${database}.traces ` +
+        "WHERE OccurredAt >= toDateTime('2026-10-24 00:00:00', 'UTC') " +
+        "AND OccurredAt < toDateTime('2026-10-25 01:30:00', 'UTC')";
+
+      const keys = await runPass({ database, sql, pass: KEYS, settings: AMSTERDAM });
+      const count = await runPass({ database, sql, pass: COUNT, settings: AMSTERDAM });
+
+      expect(keys.sent[0]).toContain("traces__window(");
+      expect(keys.rows.map((row) => row.TraceId)).toEqual([
+        "before-the-repeat",
+        "in-the-repeated-hour",
+      ]);
+      expect(count.rows.map((row) => Object.values(row).map(Number))).toEqual([[2]]);
+      const asWritten = langWatchQLPassSql({ sql, pass: KEYS });
+      expect(keys.rows).toEqual(await read({ ...asWritten, settings: AMSTERDAM }));
     });
   });
 });

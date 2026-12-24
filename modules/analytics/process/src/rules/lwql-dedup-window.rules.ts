@@ -20,6 +20,8 @@ import { LWQL_TRACE_ID_COLUMN, traceIdsViewName } from "./lwql-dedup-trace-ids.r
 /** The parameters a windowed twin takes its two dates in, both inclusive. */
 export const LWQL_WINDOW_FROM_PARAMETER = "lwql_window_from";
 export const LWQL_WINDOW_TO_PARAMETER = "lwql_window_to";
+/** Their type. In UTC, because local time names two instants in the hour a clock goes back. */
+export const LWQL_WINDOW_PARAMETER_TYPE = "DateTime64(3, 'UTC')";
 
 const WINDOW_SUFFIX = "__window";
 
@@ -107,7 +109,7 @@ function argumentOf({
   tightest: "greatest" | "least";
   sql: string;
 }): string {
-  const instants = bounds.map((bound) => instantArgumentOf({ bound, sql }));
+  const instants = bounds.map((bound) => instantArgumentOf({ bound, sql, zone: "'UTC'" }));
   return instants.length === 1 ? instants.join("") : `${tightest}(${instants.join(", ")})`;
 }
 

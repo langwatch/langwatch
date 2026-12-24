@@ -219,8 +219,13 @@ export function collectNodes(
     ]);
 }
 
-/** Whether a WHERE bound on the table at `index` holds before the FROM joins it to the rest. */
+/**
+ * Whether a WHERE bound on the table at `index` holds before the FROM joins it to the rest. Not on
+ * the right of an ASOF join: it picks the nearest row first, so a row cut early lets another match.
+ */
 function filtersBeforeJoin(elements: readonly SqlAstNode[], index: number): boolean {
+  const [ownJoin] = nodesOf(elements[index]?.table_join);
+  if (ownJoin?.strictness === "ASOF") return false;
   const kinds = elements
     .slice(1)
     .flatMap((element) => nodesOf(element.table_join))
@@ -422,15 +427,18 @@ export function floorStatementFacts({
   };
 }
 
-/** A twin's argument for one bound: the instant it names, in server-local time. */
+/** A twin's argument for one bound: the instant it names, in the zone its parameter is read in. */
 export function instantArgumentOf({
   bound,
   sql,
   isMonth = false,
+  zone = "timezone()",
 }: {
   bound: SqlAstNode;
   sql: string;
   isMonth?: boolean;
+  /** The parameter's zone, as SQL: the server's own, unless its type names one. */
+  zone?: string;
 }): string {
   const { start, end } = getSpan(bound);
   const written = sql.slice(start, end);
@@ -438,8 +446,8 @@ export function instantArgumentOf({
   const instant = isMonth
     ? `makeDate(intDiv((${written}), 100), (${written}) % 100, 1)`
     : `(${written})`;
-  // The parameter is read as server-local time: a bound in another zone is moved into it first.
-  return `toTimeZone(toDateTime64(${instant}, 3), timezone())`;
+  // The argument travels as text without a zone: a bound in another zone is moved into it first.
+  return `toTimeZone(toDateTime64(${instant}, 3), ${zone})`;
 }
 
 /** The floored reference a site gets, when its view is floorable and the site bounds its floor. */

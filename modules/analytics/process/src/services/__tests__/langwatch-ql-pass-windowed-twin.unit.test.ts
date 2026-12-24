@@ -1,11 +1,15 @@
 /**
  * @vitest-environment node
  * A count, key or sample pass over traces between two dates reads the view's windowed twin, and
- * reads the statement as written while the twin is not readable yet (a rolling deploy).
+ * the statement as written while the twin is not readable yet or runs out of memory.
  * @see specs/lwql/dedup-window.feature
  */
-import { type LangWatchQLPass, LangWatchQLUnavailableError } from "@langwatch/analytics-contract";
-import { describe, expect, it } from "vitest";
+import {
+  type LangWatchQLPass,
+  LangWatchQLUnavailableError,
+  QueryMemoryExceededError,
+} from "@langwatch/analytics-contract";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { langWatchQLPassSql } from "../../rules/langwatch-ql-pass-sql.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
@@ -28,34 +32,39 @@ const refusalOf = (relation: string) =>
     ],
   });
 
-/** Runs `pass`, refusing each statement `refuses` answers a relation for, and what it sent. */
+/** Runs `pass`, failing each statement `refuses` answers a refusal for, and what it sent. */
 async function runPass({
   pass,
   refuses = () => undefined,
   sent = [],
+  service = LangWatchQLPassRunService.create(),
+  scope = "project-1",
 }: {
   pass: LangWatchQLPass;
-  refuses?: (sql: string) => string | undefined;
+  refuses?: (sql: string) => Error | undefined;
   sent?: string[];
+  service?: LangWatchQLPassRunService;
+  scope?: string;
 }) {
-  const result = await LangWatchQLPassRunService.create().run({
+  const result = await service.run({
     sql: STATEMENT,
+    scope,
     pass,
     database: "analytics",
     views: LWQL_VIEW_CATALOG,
     query: ({ sql }) => {
       sent.push(sql);
-      const relation = refuses(sql);
-      return relation === undefined
-        ? Promise.resolve({ rows: ROWS })
-        : Promise.reject(refusalOf(relation));
+      const refusal = refuses(sql);
+      return refusal === undefined ? Promise.resolve({ rows: ROWS }) : Promise.reject(refusal);
     },
   });
   return { sent, rows: result.rows };
 }
 
 const windowMissing = (sql: string) =>
-  sql.includes("traces__window(") ? "analytics.traces__window" : undefined;
+  sql.includes("traces__window(") ? refusalOf("analytics.traces__window") : undefined;
+const windowTooLarge = (sql: string) =>
+  sql.includes("traces__window(") ? new QueryMemoryExceededError() : undefined;
 
 describe("given a statement over the traces of one period", () => {
   const PASSES: readonly (readonly [string, LangWatchQLPass])[] = [
@@ -97,6 +106,17 @@ describe("given a statement over the traces of one period", () => {
     });
   });
 
+  describe("when a probe runs", () => {
+    /** @scenario "A probe reads the statement as written" */
+    it("sends the statement as written, once", async () => {
+      const pass: LangWatchQLPass = { kind: "probe" };
+
+      const { sent } = await runPass({ pass });
+
+      expect(sent).toEqual([langWatchQLPassSql({ sql: STATEMENT, pass }).sql]);
+    });
+  });
+
   describe("when the windowed twin is not readable yet", () => {
     /** @scenario "A pass reads traces as written while the windowed twin is not readable" */
     it.each(PASSES)("sends %s as written and returns its rows", async (_case, pass) => {
@@ -118,13 +138,69 @@ describe("given a statement over the traces of one period", () => {
     });
   });
 
+  describe("when the windowed twin runs out of memory", () => {
+    /** @scenario "A period with too many traces for the memory limit is read as written" */
+    it.each(PASSES)("sends %s as written and returns its rows", async (_case, pass) => {
+      const { sent, rows } = await runPass({ pass, refuses: windowTooLarge });
+
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toBe(langWatchQLPassSql({ sql: STATEMENT, pass }).sql);
+      expect(rows).toEqual(ROWS);
+    });
+
+    describe("and its next page is asked for", () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** @scenario "A period refused for memory is read as written for ten minutes" */
+      it("reads that page as written at once, and tries the twin again after ten minutes", async () => {
+        vi.useFakeTimers({ now: Date.parse("2026-12-24T00:00:00Z") });
+        const service = LangWatchQLPassRunService.create();
+        await runPass({ service, pass: IDS, refuses: windowTooLarge });
+
+        const next = await runPass({ service, pass: IDS });
+        const other = await runPass({ service, pass: IDS, scope: "project-2" });
+        vi.setSystemTime(Date.parse("2026-12-24T00:10:01Z"));
+        const later = await runPass({ service, pass: IDS });
+
+        expect(next.sent).toEqual([langWatchQLPassSql({ sql: STATEMENT, pass: IDS }).sql]);
+        expect(other.sent[0]).toContain("traces__window(");
+        expect(later.sent[0]).toContain("traces__window(");
+      });
+    });
+
+    /** @scenario "A period with too many traces for the memory limit is read as written" */
+    it("refuses the pass when the statement as written runs out of memory too", async () => {
+      const sent: string[] = [];
+
+      await expect(
+        runPass({ pass: IDS, refuses: () => new QueryMemoryExceededError(), sent }),
+      ).rejects.toMatchObject({ code: "query_memory_exceeded" });
+      expect(sent).toHaveLength(2);
+    });
+  });
+
+  describe("when the trace-ids twin runs out of memory", () => {
+    /** @scenario "A period with too many traces for the memory limit is read as written" */
+    it("refuses the page, sending nothing more", async () => {
+      const sent: string[] = [];
+      const pass: LangWatchQLPass = { kind: "page", traceIds: ["t1"] };
+
+      await expect(
+        runPass({ pass, refuses: () => new QueryMemoryExceededError(), sent }),
+      ).rejects.toMatchObject({ code: "query_memory_exceeded" });
+      expect(sent).toHaveLength(1);
+    });
+  });
+
   describe("when the server refuses another relation", () => {
     /** @scenario "A pass reads traces as written while the windowed twin is not readable" */
     it("passes the refusal on, sending nothing more", async () => {
       const sent: string[] = [];
 
       await expect(
-        runPass({ pass: IDS, refuses: () => "analytics.other", sent }),
+        runPass({ pass: IDS, refuses: () => refusalOf("analytics.other"), sent }),
       ).rejects.toMatchObject({ code: "lwql_unavailable" });
       expect(sent).toHaveLength(1);
     });

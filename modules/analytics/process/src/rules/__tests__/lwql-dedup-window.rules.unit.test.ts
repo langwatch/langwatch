@@ -28,7 +28,7 @@ const cut = (sql: string) =>
   restrictLangWatchQLToWindow({ sql, database: "lwql", views: LWQL_VIEW_CATALOG });
 const send = (sql: string) => cut(sql).sql;
 
-const instant = (bound: string) => `toTimeZone(toDateTime64((${bound}), 3), timezone())`;
+const instant = (bound: string) => `toTimeZone(toDateTime64((${bound}), 3), 'UTC')`;
 const twin = ({ from, to }: { from: string; to: string }) =>
   `traces__window(lwql_window_from = ${from}, lwql_window_to = ${to})`;
 
@@ -66,8 +66,8 @@ describe("given the shipped catalogue", () => {
       const twins = twinStatements.windowedViewStatements(statement);
       const condition =
         "  WHERE (`TenantId`, `TraceId`) IN (SELECT `TenantId`, `TraceId` FROM app.trace_summaries " +
-        "WHERE `OccurredAt` >= {lwql_window_from:DateTime64(3)} " +
-        "AND `OccurredAt` <= {lwql_window_to:DateTime64(3)})\n";
+        "WHERE `OccurredAt` >= {lwql_window_from:DateTime64(3, 'UTC')} " +
+        "AND `OccurredAt` <= {lwql_window_to:DateTime64(3, 'UTC')})\n";
 
       expect(twins).toHaveLength(1);
       const [rendered = ""] = twins;
@@ -131,6 +131,11 @@ describe("given a statement that bounds traces on both sides", () => {
       `SELECT TraceId FROM ${PERIOD_TWIN} AS traces WHERE ${PERIOD}`,
     ],
     [
+      "the left of an ASOF join",
+      `SELECT t.TraceId FROM traces AS t ASOF JOIN spans AS s ON t.TenantId = s.TenantId AND t.OccurredAt >= s.StartTime WHERE t.OccurredAt >= ${A} AND t.OccurredAt < ${B}`,
+      `SELECT t.TraceId FROM ${DAY_TWIN} AS t ASOF JOIN spans AS s ON t.TenantId = s.TenantId AND t.OccurredAt >= s.StartTime WHERE t.OccurredAt >= ${A} AND t.OccurredAt < ${B}`,
+    ],
+    [
       "a grouped read",
       `SELECT TraceName, count() AS n FROM traces WHERE ${DAY} GROUP BY TraceName`,
       `SELECT TraceName, count() AS n FROM ${DAY_TWIN} AS traces WHERE ${DAY} GROUP BY TraceName`,
@@ -183,6 +188,10 @@ describe("given a statement that does not bound traces on both sides", () => {
     [
       "a WITH of the view's name",
       `WITH traces AS (SELECT * FROM lwql.trace_metrics) SELECT TraceId FROM traces WHERE ${DAY}`,
+    ],
+    [
+      "traces on the right of an ASOF join",
+      `SELECT s.TraceId FROM spans AS s ASOF JOIN traces AS t ON s.TenantId = t.TenantId AND s.StartTime >= t.OccurredAt WHERE t.OccurredAt >= ${A} AND t.OccurredAt < ${B}`,
     ],
     ["a view with no windowed twin", `SELECT TraceId FROM trace_metrics WHERE ${DAY}`],
     ["a statement that does not parse", `SELECT TraceId FROM traces WHERE (${DAY}`],

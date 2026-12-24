@@ -494,6 +494,26 @@ BETWEEN from AND to)`: every version of each trace that has any version between 
 5. **Rejected.** A date bound on the read itself, by decision 2. The two-stage set of the keyed
    floor used slightly less memory and was slower at every period. Reading the ids from
    `trace_analytics`, ordered by time, cost about the same.
-6. **Rollout.** The twin is a new granted view, listed in `lwql-unfiltered-views.txt`. The blocking
+6. **Too many traces for the memory limit.** The set of trace ids is held in memory. Measured with 5
+   million traces, 32-character ids, and the shipped 1 GB and 4 threads:
+
+   | Traces in the period     | As written       | Windowed twin    |
+   | ------------------------ | ---------------- | ---------------- |
+   | count, 1.67 million of 5 | refused, 953 MiB | answers, 696 MiB |
+   | count, 3.06 million of 5 | refused, 953 MiB | refused, 953 MiB |
+   | keys, 5 million of 5     | answers, 570 MiB | refused, 948 MiB |
+
+   What the read as written needs follows the table's unmerged parts (14 in the first two rows, 5 in
+   the last), so neither read is always the smaller. A count, key or sample refused for memory is
+   sent as written, and that period skips the twin for ten minutes, since each refusal takes
+   seconds. A period's length is no limit to choose by: it does not tell how many traces it holds.
+
+7. **Instants are UTC.** Both parameters are `DateTime64(3, 'UTC')` and the arguments are cast to
+   it. ClickHouse passes a view's argument as text, and local text names two instants in the hour a
+   clock change repeats.
+8. **Read as written.** A probe returns no row, and the twin would build its set to plan it. Traces
+   on the right of an ASOF JOIN are the candidates for the nearest match, which is picked before
+   the WHERE applies; the floor twins leave that read alone too.
+9. **Rollout.** The twin is a new granted view, listed in `lwql-unfiltered-views.txt`. The blocking
    step `analytics:reprovision-lwql-traces-window-twin` has the reconciler create it on upgrade.
    Until it exists, a pass reads the statement as written.
