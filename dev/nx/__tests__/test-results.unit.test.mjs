@@ -340,12 +340,17 @@ void describe("test results", () => {
     assert.ok(checked > 200, `only ${checked} packages were checked`);
   });
 
-  void it("lists the files of a real package without its installed modules", () => {
-    const { paths } = filesOf({ root: workspaceRoot, name: "@langwatch/ksuid" });
-    assert.ok(paths.includes("packages/ksuid/package.json"));
+  void it("leaves installed modules out, and refuses a checkout with files hidden from git", () => {
+    put("packages/app/node_modules/dep/index.js", "installed\n");
+    const name = "@langwatch/entitlement-process";
+    const { paths } = filesOf({ root, name });
+    assert.ok(paths.includes("packages/app/package.json"));
     assert.deepEqual(
-      paths.filter((path) => path.startsWith("packages/ksuid/node_modules")),
+      paths.filter((path) => path.includes("/node_modules/dep")),
       [],
     );
+    git("update-index", "--skip-worktree", "packages/other/src/index.ts");
+    assert.throws(() => filesOf({ root, name }), /hides/);
+    git("update-index", "--no-skip-worktree", "packages/other/src/index.ts");
   });
 });
