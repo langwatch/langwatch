@@ -178,8 +178,9 @@ const VALUE_QUOTED = /"[^"]*"|(?<!\w)'[^']*'(?!\w)/g;
 export function findDatabaseCodes({ text }: { text: string }): string[] {
   const unquoted = text.replace(VALUE_QUOTED, WITHHELD);
   const diagnostic = unquoted.replace(QUOTED_TAIL, WITHHELD);
-  const named = `${diagnostic} ${CLICKHOUSE_CLOSING_NAME.exec(unquoted)?.[1] ?? ""}`;
   const clickhouse = CLICKHOUSE_CODE.exec(diagnostic)?.[1];
+  const closing = clickhouse === undefined ? "" : CLICKHOUSE_CLOSING_NAME.exec(unquoted)?.[1];
+  const named = `${diagnostic} ${closing ?? ""}`;
   const names = [...named.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
     CLICKHOUSE_NAMES.has(name) ? [name] : [],
   );
