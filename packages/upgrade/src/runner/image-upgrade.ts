@@ -123,28 +123,28 @@ async function readWhileBusy<T>({
  */
 export function sqlReader({
   client,
-  signal,
   busyWaitMs = BUSY_READ_WAIT_MS,
-  wait = (ms) => sleep(ms, undefined, { signal }),
+  wait = (ms, signal) => sleep(ms, undefined, { signal }),
   now = () => performance.now(),
 }: {
   client: Pick<ClickHouseClient, "query">;
-  /** Abandons a query in flight once the upgrade loses its lease. */
-  signal?: AbortSignal;
   busyWaitMs?: number;
-  /** Injectable for tests; the default ends early once `signal` aborts. */
-  wait?: (ms: number) => Promise<unknown>;
+  /** Injectable for tests; the default ends early once the read's `signal` aborts. */
+  wait?: (ms: number, signal: AbortSignal | undefined) => Promise<unknown>;
   now?: () => number;
 }): UpgradeClickHouse {
-  const abort = signal ? { abort_signal: signal } : {};
   return {
-    async queryRows<Row extends object>(sql: string): Promise<Row[]> {
+    async queryRows<Row extends object>(
+      sql: string,
+      { signal }: { signal?: AbortSignal } = {},
+    ): Promise<Row[]> {
+      const abort = signal ? { abort_signal: signal } : {};
       const read = async () => {
         const result = await client.query({ query: sql, format: "JSONEachRow", ...abort });
         return result.json<Row>();
       };
       try {
-        return await readWhileBusy({ read, busyWaitMs, wait, now });
+        return await readWhileBusy({ read, busyWaitMs, wait: (ms) => wait(ms, signal), now });
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];
         throw error;
@@ -343,18 +343,17 @@ function redactedFailure({
 const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
 
 /** Opens the reader one goose history read queries, then closes. */
-export type GooseHistoryConnect = (config: {
-  url: string;
-  requestTimeoutMs?: number;
-  signal?: AbortSignal;
-}) => { clickhouse: UpgradeClickHouse; close(): Promise<void> };
+export type GooseHistoryConnect = (config: { url: string; requestTimeoutMs?: number }) => {
+  clickhouse: UpgradeClickHouse;
+  close(): Promise<void>;
+};
 
 /** The image's reader: a ClickHouse client over `sqlReader`. */
-const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs, signal }) => {
+const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs }) => {
   const timeout = requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs };
   const client = createClient({ url, ...timeout });
   // A private target's read is tried again only as long as its request may take.
-  const clickhouse = sqlReader({ client, signal, busyWaitMs: requestTimeoutMs });
+  const clickhouse = sqlReader({ client, busyWaitMs: requestTimeoutMs });
   return { clickhouse, close: () => client.close() };
 };
 
@@ -382,8 +381,8 @@ async function readGooseApplied({
   try {
     const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
     secrets.push(databaseUrl);
-    client = connect({ url: databaseUrl, signal, ...timeout });
-    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse });
+    client = connect({ url: databaseUrl, ...timeout });
+    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse, signal });
     return { applied, error: null };
   } catch (failure) {
     return { applied: null, error: redactedFailure({ failure, secrets }) };

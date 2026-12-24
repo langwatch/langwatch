@@ -81,9 +81,10 @@ describe("the upgrade's ClickHouse reader", () => {
 
     it("stops waiting once the upgrade is aborted", async () => {
       const query = vi.fn().mockRejectedValue(refusal());
-      const reader = sqlReader({ client: { query }, signal: AbortSignal.abort() });
+      const reader = sqlReader({ client: { query } });
+      const read = reader.queryRows("SELECT 1", { signal: AbortSignal.abort() });
 
-      await expect(reader.queryRows("SELECT 1")).rejects.toMatchObject({ name: "AbortError" });
+      await expect(read).rejects.toMatchObject({ name: "AbortError" });
       expect(query).toHaveBeenCalledTimes(1);
     });
   });
