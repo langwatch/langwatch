@@ -424,79 +424,6 @@ function editsWithinStructure(levels: Uint8Array, edits: readonly TextEdit[]): T
   return parts;
 }
 
-const NAME_END = /"\s*:/g;
-const MARKER_END = /(?<=\[[A-Z_]+)\]/;
-
-/**
- * What the name needs in its marker to be the only one in the object, as in `[EMAIL_ADDRESS_2]`.
- * The name it ends up with is then taken.
- */
-function numberFor({ name, taken }: { name: string; taken: Set<string> }): {
-  at: number;
-  added: string;
-}[] {
-  const at = MARKER_END.exec(name)?.index;
-  let added = "";
-  let free = name;
-  for (let n = 2; at !== undefined && taken.has(free); n++) {
-    added = `_${n}`;
-    free = name.slice(0, at) + added + name.slice(at);
-  }
-  taken.add(free);
-  return at === undefined || added === "" ? [] : [{ at, added }];
-}
-
-/**
- * Where a member of valid JSON needs a number in its marker, as two addresses used as names would
- * both become `[EMAIL_ADDRESS]` and a reader keeps the last alone. JSON in its strings counts too.
- */
-function sharedNames(text: string, level = 1): { at: number; added: string }[] {
-  const added: { at: number; added: string }[] = [];
-  const objects: Set<string>[] = [];
-  const nameEnd = /\s*:/y;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "{" || text[i] === "[") objects.push(new Set());
-    else if (text[i] === "}" || text[i] === "]") objects.pop();
-    if (text.charCodeAt(i) !== QUOTE) continue;
-    const from = i + 1;
-    i = Number(closingQuote(text, from));
-    nameEnd.lastIndex = i + 1;
-    const { inner, at } = decodeContent(text, from, i);
-    const within = nameEnd.test(text)
-      ? numberFor({ name: inner, taken: objects.at(-1)! })
-      : sharedNamesInString(inner, level);
-    for (const name of within) added.push({ ...name, at: at[name.at]! });
-  }
-  return added;
-}
-
-function sharedNamesInString(inner: string, level: number): { at: number; added: string }[] {
-  if (level >= MAX_LEVELS || !NESTED_JSON_START.test(inner)) return [];
-  return isJson(inner) ? sharedNames(inner, level + 1) : [];
-}
-
-/** Whether two names of members hold a marker, at any level. */
-function hasMarkedNames(text: string): boolean {
-  let marked = 0;
-  for (const { index } of text.matchAll(NAME_END)) {
-    const name = text.slice(text.lastIndexOf('"', index - 1) + 1, index);
-    if (MARKER_END.test(name) && ++marked > 1) return true;
-  }
-  return false;
-}
-
-/** Valid JSON with every masked member name of an object its own. */
-function withOwnNames(text: string): string {
-  if (!hasMarkedNames(text)) return text;
-  let result = "";
-  let cursor = 0;
-  for (const { at, added } of sharedNames(text)) {
-    result += text.slice(cursor, at) + added;
-    cursor = at;
-  }
-  return result + text.slice(cursor);
-}
-
 /** The text with every edit applied; edits are in order and do not overlap. */
 export function applyEdits({ text, edits }: { text: string; edits: readonly TextEdit[] }): string {
   if (edits.length === 0) return text;
@@ -509,27 +436,16 @@ export function applyEdits({ text, edits }: { text: string; edits: readonly Text
     result += text.slice(cursor, edit.start) + edit.marker;
     cursor = edit.end;
   }
-  result += text.slice(cursor);
-  return levels === null ? result : withOwnNames(result);
+  return result + text.slice(cursor);
 }
 
-const MARKERS = /\[[A-Z_]+\](?:[^]*\[[A-Z_]+\])?/;
-
-/**
- * The edit a replacement makes to its match: what both begin or end with stays as sent. A marker
- * keeps its own brackets, also where the match has the same ones, as a whole JSON array does.
- */
+/** The edit a replacement makes to its match: what both begin or end with stays as sent. */
 function changedPart(match: string, replacement: string): TextEdit {
-  if (match === replacement) return { start: match.length, end: match.length, marker: "" };
-  const markers = MARKERS.exec(replacement);
-  const lead = markers?.index ?? replacement.length;
-  const tail = markers ? replacement.length - lead - markers[0].length : replacement.length;
   const shortest = Math.min(match.length, replacement.length);
   let before = 0;
-  while (before < Math.min(shortest, lead) && match[before] === replacement[before]) before++;
-  const most = Math.min(shortest - before, tail);
+  while (before < shortest && match[before] === replacement[before]) before++;
   let after = 0;
-  while (after < most && match.at(-1 - after) === replacement.at(-1 - after)) after++;
+  while (after < shortest - before && match.at(-1 - after) === replacement.at(-1 - after)) after++;
   return {
     start: before,
     end: match.length - after,
@@ -591,14 +507,10 @@ function windowsIn(reading: JsonReading, windowsOf: ReplaceRule["windowsOf"]): W
 
 function sourceMatchesIn(reading: JsonReading, rule: ReplaceRule): SourceMatch[] {
   const { view } = reading;
-  const { regex, replacementOf, mayMatch } = rule;
+  const { regex, replacementOf, mayMatch, windowsOf } = rule;
   if (mayMatch && !mayMatch(view)) return [];
   const found: SourceMatch[] = [];
-  for (const { match, at } of matchesIn({
-    view,
-    regex,
-    windows: windowsIn(reading, rule.windowsOf),
-  })) {
+  for (const { match, at } of matchesIn({ view, regex, windows: windowsIn(reading, windowsOf) })) {
     const replacement = replacementOf(match);
     if (replacement === null) continue;
     const range = { start: at, end: at + match[0].length };
@@ -683,27 +595,8 @@ const JOINED_PASSWORD = new RegExp(
   "gi",
 );
 const MARKERS_ONLY = new RegExp(String.raw`^(?:${ESCAPED_BREAK}\[[A-Z_]+\])+$`, "i");
-/** Six characters or more, one a letter, right after a masked credential and a colon. */
-const JOINED_TO_SECRET =
-  /(?<=\[SECRET\]:)(?=[^\s"'`,;<>&\\[\]{}()A-Za-z]*[A-Za-z])[^\s"'`,;<>&\\[\]{}()]{6,}/g;
-/** The shortest credential that text joined to it is masked with. */
-const SHORTEST_LOGIN_KEY = 16;
 /** The shortest password the service masks. */
 const SHORTEST_PASSWORD = 6;
-
-/** The number a list item starts with, such as `1 `, `2) ` or `#3 `, before another number. */
-const LIST_NUMBER = /^[^\S\n]*[#(]?\d{1,3}(?:[^\S\n]|[.):-][^\S\n])+(?=[+(]*\d)/gm;
-
-/** The text with each list number as spaces: `1 4111 ...` reads as one number otherwise. */
-export function withoutListNumbers(text: string): string {
-  return text.replace(LIST_NUMBER, (number) => " ".repeat(number.length));
-}
-
-/** The readings that hold a numbered list, without the list numbers. */
-export function listReadings(readings: readonly JsonReading[]): JsonReading[] {
-  const items = readings.map((reading) => ({ ...reading, view: withoutListNumbers(reading.view) }));
-  return items.filter(({ view }, index) => view !== readings[index]!.view);
-}
 
 /**
  * One text on its way through every redaction pass. The decoded readings and the text as written
@@ -735,11 +628,6 @@ export class TextScan {
   /** The text as the passes so far leave it when no escape is decoded. */
   get view(): string {
     return (this.written[0] ?? this.decoded[0]!).view;
-  }
-
-  /** From here on, the lines of a list are also read without their list numbers. */
-  readListItems(): void {
-    this.decoded = this.decoded.concat(listReadings(this.decoded));
   }
 
   /** Runs one rule after another, as `String.replace` would; how many values they matched. */
@@ -788,27 +676,6 @@ export class TextScan {
       const start = end - rest!.length - value!.length;
       const written = writtenRange(reading!, { start, end });
       joined.push({ ...sourceRange(this.asWritten, written), marker });
-    }
-    return this.mask(joined);
-  }
-
-  /**
-   * Masks text that a colon joins to a masked credential, as in `ghp_...:second`: the rest of one
-   * login. Only after a long credential, since a customer's own pattern may mask a single word.
-   */
-  maskJoinedText(marker: string): number {
-    const sent: JsonReading = { text: this.text, view: this.text, starts: null };
-    const edits = mergeRanges(this.edits.concat(this.editsAsWritten));
-    const logins = new Set(
-      edits.flatMap((edit) => (edit.end - edit.start >= SHORTEST_LOGIN_KEY ? edit.end : [])),
-    );
-    if (logins.size === 0) return 0;
-    const [reading] = withMarkers([sent], edits);
-    const joined: TextEdit[] = [];
-    for (const { index, 0: value } of reading!.view.matchAll(JOINED_TO_SECRET)) {
-      const { start, end } = writtenRange(reading!, { start: index, end: index + value.length });
-      if (!logins.has(start - 1)) continue;
-      joined.push({ ...sourceRange(this.asWritten, { start, end }), marker });
     }
     return this.mask(joined);
   }

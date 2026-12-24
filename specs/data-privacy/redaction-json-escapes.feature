@@ -81,6 +81,21 @@ Feature: Redacting values that follow an escape in JSON text
       analysis service
 
   @unit
+  Scenario: A custom pattern that runs to the end of the line hides no other value
+    Given a project with a custom secret pattern that matches to the end of a line
+    When a trace is ingested with personal data and a credential later on that line
+    Then none of them is readable
+    And JSON text is still valid JSON
+
+  @unit
+  Scenario: A card number is left to an IBAN only when its country has such IBANs
+    Given a policy with an exception for an IBAN whose digits hold a card number
+    When a trace is ingested whose text is JSON that holds that IBAN in groups
+    Then it is kept when its country has IBANs of that length
+    And the card number is redacted when the country has none or the length is wrong
+    And without an exception all of it is redacted either way
+
+  @unit
   Scenario: A credential found by decoding takes a whole IBAN
     Given a project on the Strict level
     When a trace is ingested whose text is JSON in which a credential match ends
@@ -229,4 +244,3 @@ Feature: Redacting values that follow an escape in JSON text
       escape before it
     Then the stored input is still valid JSON
     And so are the tool arguments inside it
-    But tool arguments that were no valid JSON when sent stay as they are

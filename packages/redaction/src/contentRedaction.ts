@@ -8,12 +8,14 @@ import {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
   maskEssentialPii,
+  redactEssentialPiiInText,
 } from "./essentialPii.ts";
 import { reservesTraceAddress } from "./identifierHoldout.ts";
 import { mayHoldJson, TextScan } from "./jsonEscapes.ts";
 import {
   compileSecretPatterns,
   isSensitiveAttributeKey,
+  redactSecretsInText,
   secretRules,
   SECRETS_REDACTION_MARKER,
   SHAPE_ONLY_SECRET_RULE_IDS,
@@ -52,8 +54,8 @@ export function nativePiiEntitiesForPolicy(policy: RedactionPolicy): "all" | str
   }
 }
 
-/** Every pass marks its ranges in one scan of the text, applied together at the end. */
-function redactInOneScan({
+/** The passes over text that may hold JSON: every one marks its ranges, applied at the end. */
+function redactJsonText({
   text,
   isStrict,
   secretOptions,
@@ -73,7 +75,6 @@ function redactInOneScan({
     // A password masked with the text after it may end inside a number, so look once more.
     if (scan.edits.length > edits && piiOptions) maskEssentialPii({ scan, ...piiOptions });
   }
-  if (secretOptions) redactedCount += scan.maskJoinedText(SECRETS_REDACTION_MARKER);
   return { text: scan.redacted(), redactedCount };
 }
 
@@ -113,13 +114,17 @@ export function redactStringNative({
         }
       : null;
 
-  if (typeof text !== "string" || text.length === 0) return { text, redactedCount: 0 };
-  return redactInOneScan({
-    text,
-    isStrict: needsStrictAnalysis(policy) && mayHoldJson(text),
-    secretOptions,
-    piiOptions,
-  });
+  if (typeof text === "string" && mayHoldJson(text)) {
+    const isStrict = needsStrictAnalysis(policy);
+    return redactJsonText({ text, isStrict, secretOptions, piiOptions });
+  }
+
+  const secrets = secretOptions
+    ? redactSecretsInText({ text, ...secretOptions })
+    : { text, redactedCount: 0 };
+  if (!piiOptions) return secrets;
+  const pii = redactEssentialPiiInText({ text: secrets.text, ...piiOptions });
+  return { text: pii.text, redactedCount: secrets.redactedCount + pii.redactedCount };
 }
 
 /**

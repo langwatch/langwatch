@@ -904,9 +904,11 @@ function sliceEndAfter(text: string, start: number): number {
   const target = Math.min(start + MAX_SCAN_LENGTH, text.length);
   if (target >= text.length) return text.length;
 
-  let end = target - 1;
-  while (end > start && !isWhitespaceAt(text, end)) end--;
-  if (end === start) {
+  let end: number;
+  const lastSpace = text.slice(start, target).search(/\s(?=\S*$)/);
+  if (lastSpace > 0) {
+    end = start + lastSpace;
+  } else {
     // The whole window is one unbroken run; look ahead for whitespace but cap
     // it — past this the run is far longer than any credential, so cutting
     // inside it cannot split one, and an unbounded payload can't skip scanning.
@@ -915,13 +917,15 @@ function sliceEndAfter(text: string, start: number): number {
     end = next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
   }
 
-  // Only this slice is searched for a BEGIN, or each slice would read all the text before it.
-  const begin = text.slice(start, end + PEM_BEGIN.length).lastIndexOf(PEM_BEGIN);
-  if (begin === -1) return end;
-  // A block that opened in this slice and closes past its end moves the cut out to take all of
-  // it. A missing END gives -1, so an unterminated block is left alone.
-  const close = text.indexOf(PEM_END, start + begin);
-  return close >= end ? close + PEM_END.length : end;
+  const begin = text.lastIndexOf(PEM_BEGIN, end);
+  const close = text.indexOf(PEM_END, begin);
+  // `close >= end` implies the block opened inside this slice and closes past
+  // its end, so the cut moves out to take the whole block. A missing END gives
+  // -1, which fails that same test, so an unterminated block is left alone.
+  if (begin >= start && close >= end) {
+    end = close + PEM_END.length;
+  }
+  return end;
 }
 
 /**
@@ -930,13 +934,6 @@ function sliceEndAfter(text: string, start: number): number {
  * without splitting one.
  */
 const SAFE_CUT_LOOKAHEAD = 4_096;
-
-/** Whether `\s` matches there; only a character from the no-break space on needs the pattern. */
-function isWhitespaceAt(text: string, index: number): boolean {
-  const code = text.charCodeAt(index);
-  if (code < 160) return code === 32 || (code >= 9 && code <= 13);
-  return /\s/.test(text[index]!);
-}
 
 const PEM_BEGIN = "-----BEGIN";
 const PEM_END = "-----END";

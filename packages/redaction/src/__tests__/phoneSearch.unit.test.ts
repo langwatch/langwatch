@@ -1,5 +1,6 @@
 /** Spec: specs/data-privacy/redaction-json-escapes.feature */
 import { findPhoneNumbersInText, PhoneNumberMatcher } from "libphonenumber-js";
+import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphonenumber-js/max";
 import { describe, expect, it } from "vitest";
 
 import { redactStringNative } from "../contentRedaction.ts";
@@ -52,7 +53,8 @@ describe("PhoneSearch", () => {
   /** @scenario "Phone numbers are looked up once however often they are read" */
   it("finds what the library finds, also on a second reading", () => {
     const phones = new PhoneSearch();
-    const texts = generatedTexts(500);
+    // No other text here has a short international number, or one in wide digits.
+    const texts = [...generatedTexts(500), "call +298 201234 now", "tel ４１５５５５０１２３ ok"];
     let withNumber = 0;
 
     for (const text of texts) {
@@ -62,6 +64,19 @@ describe("PhoneSearch", () => {
       expect(positionsOf(phones.inText(text)), text).toEqual(expected);
     }
     expect(withNumber).toBeGreaterThan(100);
+  });
+
+  /** @scenario "Phone numbers are looked up once however often they are read" */
+  it("keeps the answer for each region apart", () => {
+    const phones = new PhoneSearch();
+    for (const text of ["020 7946 0123", "020 388 1234", "030 901820"]) {
+      for (const region of ["GB", "NL", "DE"] as const) {
+        const found = phones.inRegion({ text, region });
+        const expected = findPhoneNumbersInTextStrict(text, { defaultCountry: region });
+        expect(positionsOf(found), `${region} ${text}`).toEqual(positionsOf(expected));
+        expect(phones.inRegion({ text, region })).toBe(found);
+      }
+    }
   });
 
   /** @scenario "Phone numbers are looked up once however often they are read" */
@@ -83,9 +98,9 @@ describe("PhoneSearch", () => {
     const redact = (content: string) =>
       redactStringNative({ text: JSON.stringify({ content }), policy }).text;
     try {
-      const decimals = Array.from({ length: 500 }, (_, i) => `0.${10_000_000 + i * 7919}`);
+      const decimals = Array.from({ length: 500 }, (_, i) => `0.0${1_000_000 + i * 7919}`);
       redact(`log\napi_key=${"xWeQJKUFkrW5JNVZ"}mDG6 ${decimals.join(", ")}`);
-      expect(asked).toBeLessThanOrEqual(decimals.length);
+      expect(asked).toBeLessThan(decimals.length / 10);
       asked = 0;
 
       const phones = Array.from({ length: 200 }, (_, i) => `+1 415 555 ${1000 + i}`);

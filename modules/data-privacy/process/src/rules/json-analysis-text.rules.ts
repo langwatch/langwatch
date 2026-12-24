@@ -57,34 +57,15 @@ function mended(text: string): string {
   return isJson(whole) ? whole : text;
 }
 
-const innerOf = (quoted: string): string => z.string().parse(JSON.parse(quoted));
-
-/**
- * Valid JSON text with the JSON inside its strings, such as a tool's arguments, mended too. A
- * string that was no JSON when it was sent stays as it is: no mask broke it.
- */
-function withMendedStrings({
-  sent,
-  cleared,
-  level = 1,
-}: {
-  sent: string;
-  cleared: string;
-  level?: number;
-}): string {
-  if (level === MAX_LEVELS || !cleared.includes("\\\\[")) return cleared;
-  const before = sent.match(QUOTED_STRING) ?? [];
-  let next = 0;
-  return cleared.replace(QUOTED_STRING, (quoted) => {
-    const quotedBefore = before[next++];
-    if (!quoted.includes("\\\\[") || quotedBefore === undefined) return quoted;
-    const inner = innerOf(quoted);
-    const innerBefore = innerOf(quotedBefore);
-    if (!NESTED_JSON_START.test(inner) || !isJson(innerBefore)) return quoted;
+/** Valid JSON text with the JSON inside its strings, such as a tool's arguments, mended too. */
+function withMendedStrings(text: string, level = 1): string {
+  if (level === MAX_LEVELS || !text.includes("\\\\[")) return text;
+  return text.replace(QUOTED_STRING, (quoted) => {
+    if (!quoted.includes("\\\\[")) return quoted;
+    const inner = z.string().parse(JSON.parse(quoted));
+    if (!NESTED_JSON_START.test(inner)) return quoted;
     const whole = mended(inner);
-    const result = isJson(whole)
-      ? withMendedStrings({ sent: innerBefore, cleared: whole, level: level + 1 })
-      : whole;
+    const result = isJson(whole) ? withMendedStrings(whole, level + 1) : whole;
     return result === inner ? quoted : JSON.stringify(result);
   });
 }
@@ -93,5 +74,5 @@ function withMendedStrings({
 export function withWholeEscapes({ sent, cleared }: { sent: string; cleared: string }): string {
   if (!cleared.includes("\\[") || !isJson(sent)) return cleared;
   const whole = mended(cleared);
-  return isJson(whole) ? withMendedStrings({ sent, cleared: whole }) : cleared;
+  return isJson(whole) ? withMendedStrings(whole) : cleared;
 }

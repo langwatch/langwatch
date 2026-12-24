@@ -133,14 +133,4 @@ describe("Strict redaction of JSON text", () => {
       expect(args.path ?? "C:\\[x]").toBe("C:\\[x]");
     }
   });
-
-  /** @scenario "A mask that splits an escape does not break the JSON" */
-  it("leaves tool arguments that were no JSON when sent", async () => {
-    const { clear } = setup({ mask: (text) => text.replace("Mathilde", "[PERSON]") });
-    const path = String.raw`{"path":"C:\[PERSON]"}`;
-
-    const cleared = await clear(JSON.stringify({ arguments: path, from: "Mathilde" }));
-
-    expect(JSON.parse(cleared!)).toEqual({ arguments: path, from: "[PERSON]" });
-  });
 });

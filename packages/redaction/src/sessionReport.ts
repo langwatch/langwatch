@@ -183,9 +183,7 @@ export function redactReportText({
 
   const pieces = sliceLongText(envPass.text).map((slice) => {
     const scan = new TextScan(slice);
-    redactedCount += scan.replace(SECRET_RULES);
-    scan.readListItems();
-    redactedCount += scan.replace(PII_RULES);
+    redactedCount += scan.replace(SECRET_RULES) + scan.replace(PII_RULES);
     return scan.redacted();
   });
 
