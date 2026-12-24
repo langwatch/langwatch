@@ -28,8 +28,10 @@ export interface SignInMethodPolicyInputs {
   issuesOwnPasswords(): boolean;
   /** Whether this is a self-hosted deployment, which auto-redirects on its sole connection. */
   selfHosted(): boolean;
-  /** The social providers better-auth mounted, by the id the rail dials, in rail order. */
-  mountedSocialMethodIds(): readonly string[];
+  /** The social providers offered now (mounted, out of any release flag), by rail id, in order. */
+  offeredSocialMethodIds(): Promise<readonly string[]>;
+  /** The mounted social providers a release flag holds back: off the rail, even when named. */
+  heldBackSocialMethodIds(): Promise<readonly string[]>;
 }
 
 /** The credential form. Local by definition: this deployment authenticates. */
@@ -94,13 +96,23 @@ export class SignInMethodPolicyService implements SignInMethodPolicyResolver {
     return authProvider !== "email";
   }
 
-  /** The federated methods a deployment offers: none in email mode, else its one provider. */
-  static async findFederatedMethods(
-    resolveAuthProvider: () => Promise<string>,
-  ): Promise<SignInMethod[]> {
-    const provider = await resolveAuthProvider();
+  /**
+   * The named provider a sign-in may be sent on to: none in email mode, and none while a
+   * release flag holds it back, so no lookup dials a method the server refuses.
+   */
+  async findDialableMethods(): Promise<SignInMethod[]> {
+    const federated = await this.findFederatedMethods();
+    if (federated.length === 0) return [];
+    const heldBack = await this.inputs.heldBackSocialMethodIds();
 
-    return provider === "email" ? [] : [{ id: provider, kind: "federated", connectionId: null }];
+    return federated.filter(({ id }) => !heldBack.includes(id));
+  }
+
+  /** The federated methods this deployment names: none in email mode, else its one provider. */
+  private async findFederatedMethods(): Promise<SignInMethod[]> {
+    const provider = await this.inputs.resolveAuthProvider();
+
+    return provider === "email" ? [] : [federatedMethod(provider)];
   }
 
   async resolvePolicy(): Promise<SignInMethodPolicy> {
@@ -113,19 +125,25 @@ export class SignInMethodPolicyService implements SignInMethodPolicyResolver {
     // `resolveAuthProvider` would conclude — skipping it here spends no second
     // gate read to reach the same answer. When the gate allows, the memo is
     // warm and the call costs nothing.
-    const federated = federationLicensed
-      ? await SignInMethodPolicyService.findFederatedMethods(this.inputs.resolveAuthProvider)
-      : [];
+    const federated = federationLicensed ? await this.findFederatedMethods() : [];
     // Every mounted social provider follows the named one, but only once the named one resolved:
     // a provider typo lands in email mode and must not lock credential users out (ADR-027).
-    const social =
-      federated.length === 0 ? [] : this.inputs.mountedSocialMethodIds().map(federatedMethod);
+    const [offered, heldBack] =
+      federated.length === 0
+        ? [[], []]
+        : await Promise.all([
+            this.inputs.offeredSocialMethodIds(),
+            this.inputs.heldBackSocialMethodIds(),
+          ]);
+    const social = offered.map(federatedMethod);
     // Cloud's Auth0 is reached only by a legacy SSO organization's domain, never from the rail.
     const brokerOnly = namedProviderServesOnlyLegacySso({
       authProvider: federated[0]?.id,
       selfHosted: this.inputs.selfHosted(),
     });
-    const federatedMethods = dedupeById([...(brokerOnly ? [] : federated), ...social]);
+    // A named provider still held back stays off the rail; the deployment keeps federating.
+    const named = brokerOnly ? [] : federated.filter(({ id }) => !heldBack.includes(id));
+    const federatedMethods = dedupeById([...named, ...social]);
     // Offered alongside whatever else answers, never instead of it: somebody
     // without a passkey on THIS device must still find the way they used last
     // time. It is appended, so the order the screen renders does not move.

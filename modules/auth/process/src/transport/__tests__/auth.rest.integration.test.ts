@@ -11,6 +11,7 @@ import {
   callerAddressContext,
   RestHost,
 } from "@langwatch/api/rest";
+import { HumanCheckFailedError, HumanCheckUnavailableError } from "@langwatch/auth-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
@@ -314,5 +315,41 @@ describe("given the /api/auth family mounted on a process's own doors", () => {
       await expect(response.json()).resolves.toEqual({ handledByBetterAuth: true });
       expect(world.betterAuthHandshake).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe("when the door refuses a provider sign-in start its human check", () => {
+    /** @scenario "A provider sign-in refusal is answered with its own status and code" */
+    it.each([
+      [
+        "a missing or failed check",
+        () => new HumanCheckFailedError({ reason: "missing" }),
+        403,
+        "auth_human_check_failed",
+      ],
+      [
+        "Cloudflare not answering",
+        () => new HumanCheckUnavailableError(),
+        503,
+        "auth_human_check_unavailable",
+      ],
+    ] as const)(
+      "answers %s with its own status and code",
+      async (_label, refusal, status, code) => {
+        const world = authWorld({
+          betterAuthHandshake: async () => {
+            throw refusal();
+          },
+        });
+
+        const response = await world.app.request(`${BASE_URL}/api/auth/sign-in/social`, {
+          method: "POST",
+          headers: { origin: BASE_URL, "content-type": "application/json" },
+          body: JSON.stringify({ provider: "google" }),
+        });
+
+        expect(response.status).toBe(status);
+        expect(JSON.stringify(await response.json())).toContain(`"code":"${code}"`);
+      },
+    );
   });
 });

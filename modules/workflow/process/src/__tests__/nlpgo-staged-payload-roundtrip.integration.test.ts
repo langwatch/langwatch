@@ -16,11 +16,6 @@ import type {
 } from "../channels/nlp-lambda.channel.ts";
 import { NlpInvokeTransportAdapter } from "../channels/workflow-nlp-lambda.channel.ts";
 
-// Unique port alongside the other nlpgo subprocess integration tests
-// (55610 / 55611 / 55612 / 55613 / 55614 / 55620 — see CLAUDE.md). 55615 is
-// this one's.
-const NLPGO_PORT = 55615;
-
 /** Past the 6 MiB (6291456 byte) synchronous-invoke cap the staging exists for. */
 const OVERSIZED_INPUT_BYTES = 7 * 1024 * 1024;
 
@@ -170,7 +165,6 @@ describe.skipIf(!hasGo())("the oversized nlpgo invoke round trip", () => {
     const origin = await store.start();
     nlpgo = await startNlpgoSubprocess({
       environment: process.env,
-      port: NLPGO_PORT,
       env: { ENVIRONMENT: "test", NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN: origin },
     });
     lambda = new HttpLambdaTransport(nlpgo.baseUrl);

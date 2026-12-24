@@ -6,6 +6,8 @@ import {
   type AuthzPermission,
   type AuthzResource,
   isRegistryPermission,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
+  PERSONAL_PROJECTS_VIEWER_LABEL,
 } from "@langwatch/authorization";
 import { bindingScopeCanGrantPermission } from "@langwatch/authz-contract";
 
@@ -119,6 +121,36 @@ const RESOURCE_COPY = {
   ops: {
     label: "Platform operations",
     blurb: "The controls that run this installation.",
+    area: "Platform operations",
+  },
+  opsRead: {
+    label: "Staff agent reads",
+    blurb: "The cross-organization reads an approved staff agent may make.",
+    area: "Platform operations",
+  },
+  opsCopy: {
+    label: "Staff organization copy",
+    blurb: "Copying projects from one organization to another by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsSuspend: {
+    label: "Account suspension",
+    blurb: "Suspending abusive accounts in one step, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsBanDomain: {
+    label: "Sign-up domain bans",
+    blurb: "Banning sign-up email domains, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsFeatureFlag: {
+    label: "Feature flag rules",
+    blurb: "Setting one feature flag for named organizations, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsPlusDomain: {
+    label: "Plus-address sign-up domains",
+    blurb: "Changing which domains allow plus-address sign-ups, by an approved staff agent.",
     area: "Platform operations",
   },
   auditLog: {
@@ -266,6 +298,17 @@ const RESOURCE_COPY = {
     blurb: "Which experiments a project or organization is enrolled in.",
     area: "Organization",
   },
+  models: {
+    label: "LangWatch models",
+    blurb: "Call LangWatch's own models through the gateway with a LangWatch API key.",
+    area: "AI gateway",
+  },
+  personalProjects: {
+    label: PERSONAL_PROJECTS_VIEWER_LABEL,
+    blurb:
+      "Look inside other people's personal projects. Works only while overseer access is on for your organization. Looks are recorded in the audit log.",
+    area: "Organization",
+  },
   // Never offered or held: a braid's own grant carries it when a trace is read (ADR-201 §3).
   spans: {
     label: "Braided spans",
@@ -315,6 +358,7 @@ const ACTION_COPY = {
     blurb: "Move a deploy label to another version, and archive one that carries a label.",
   },
   upgrade: { label: "Upgrade", blurb: "Start a paid plan and pay for it." },
+  call: { label: "Call", blurb: "Send calls to them." },
   viewOtherPersonal: {
     label: "View everyone's personal keys",
     blurb: "See the personal keys other people own.",
@@ -340,6 +384,9 @@ export function splitPermission(permission: string): {
 
 /** "View traces", "Full access to datasets". The sentence form of a token. */
 export function permissionSentence(permission: string): string {
+  if (permission === PERSONAL_PROJECTS_VIEW_PERMISSION) {
+    return "Look inside other people's personal projects";
+  }
   const { resource, action } = splitPermission(permission);
   const thing = resourceCopy(resource).label.toLowerCase();
   if (action === "manage") return `Full access to ${thing}`;
@@ -360,6 +407,7 @@ const ACTION_ORDER: readonly Action[] = [
   "attach",
   "detach",
   "viewOtherPersonal",
+  "call",
   "manage",
 ];
 
@@ -378,14 +426,16 @@ export function offeredPermissions(resource: OfferedResource): AuthzPermission[]
     .filter(isRegistryPermission);
 }
 
-/** Every resource the roles surface offers, grouped into its named area. */
-export function offeredAreas(): {
+/** Every resource the roles surface offers, grouped into its named area, but for the withheld. */
+export function offeredAreas({ withheld = [] }: { withheld?: readonly OfferedResource[] } = {}): {
   area: PermissionArea;
   resources: OfferedResource[];
 }[] {
   return PERMISSION_AREAS.map((area) => ({
     area,
-    resources: ORDERED_RESOURCES.filter((resource) => resourceCopy(resource).area === area),
+    resources: ORDERED_RESOURCES.filter(
+      (resource) => resourceCopy(resource).area === area && !withheld.includes(resource),
+    ),
   })).filter((group) => group.resources.length > 0);
 }
 
@@ -417,8 +467,9 @@ export function levelOf({
 }): AccessLevel {
   const held = offeredPermissions(resource).filter((permission) => selected.includes(permission));
   if (held.length === 0) return "none";
-  if (sameSet(held, fullLevelPermissions(resource))) return "full";
+  // Read first: where looking is all there is, the picker offers "Read" and no "Full access".
   if (sameSet(held, readLevelPermissions(resource))) return "read";
+  if (sameSet(held, fullLevelPermissions(resource))) return "full";
   return "custom";
 }
 

@@ -19,6 +19,8 @@ describe("searching the board icons", () => {
   it("finds an icon by its name or by what it is for, whatever the case", () => {
     expect(searchBoardIcons({ query: "CHART" })).toContain("chart-line");
     expect(searchBoardIcons({ query: "money" })).toContain("dollar-sign");
+    expect(searchBoardIcons({ query: "dollar-sign" })).toEqual(["dollar-sign"]);
+    expect(searchBoardIcons({ query: "dollar sign" })).toEqual(["dollar-sign"]);
   });
 
   /** @scenario "A board's icon is chosen from a searchable grid beside the title" */

@@ -1,7 +1,11 @@
 import { Temporal, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import type { NlpLambdaFleet, NlpLambdaFunction } from "../../app/workflow.app.ts";
+import type {
+  NlpLambdaFleet,
+  NlpLambdaFunction,
+  NlpLambdaReservedConcurrency,
+} from "../../app/workflow.app.ts";
 import { NlpLambdaCleanupService } from "../nlp-lambda-cleanup.service.ts";
 
 const NOW = Temporal.Instant.from("2026-09-05T00:00:00.000Z");
@@ -39,6 +43,18 @@ class FakeFleet implements NlpLambdaFleet {
 
   async deleteLogGroup({ functionName }: { functionName: string }): Promise<void> {
     this.deletedLogGroups.push(functionName);
+  }
+
+  async getReservedConcurrency(): Promise<NlpLambdaReservedConcurrency> {
+    return { kind: "unreserved" };
+  }
+
+  async setReservedConcurrency(): Promise<boolean> {
+    throw new Error("the sweep never stops a runner");
+  }
+
+  async clearReservedConcurrency(): Promise<boolean> {
+    throw new Error("the sweep never resumes a runner");
   }
 }
 

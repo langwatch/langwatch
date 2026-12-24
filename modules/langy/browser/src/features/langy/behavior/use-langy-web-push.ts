@@ -7,13 +7,8 @@ import {
   isPageAway,
   useBrowserNotificationPermission,
 } from "@langwatch/browser-host/browser-notifications";
-import {
-  checkWebPushSupport,
-  ensureWebPushSubscription,
-  listenToWebPushWorker,
-  removeWebPushSubscription,
-} from "@langwatch/browser-host/web-push";
-import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import { listenToWebPushWorker } from "@langwatch/browser-host/web-push";
+import { forgetWebPushDevice, storeWebPushDevice } from "@langwatch/browser-host/web-push-device";
 import { LANGY_NOTIFICATION_TOPIC } from "@langwatch/langy-contract";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -43,41 +38,27 @@ export function projectSlugOfLink(url: string): string | null {
 /** Subscribing and forgetting this browser, for the choice's enable and turn-off. */
 export function useLangyPushDevice(): {
   subscribe: () => Promise<boolean>;
-  unsubscribe: () => Promise<void>;
+  /** Keeps the browser subscribed while another feature's notifications are on. */
+  unsubscribe: (input: { isAnyTopicEnabled: boolean | undefined }) => Promise<void>;
 } {
   const utils = api.useUtils();
   const save = api.notification.subscribeWebPush.useMutation();
   const forget = api.notification.unsubscribeWebPush.useMutation();
 
-  const subscribe = useCallback(async () => {
-    if (!checkWebPushSupport()) return false;
-    const publicKey = await utils.notification.webPushPublicKey
-      .fetch({})
-      .then(({ publicKey: key }) => key)
-      .catch(() => null);
-    // Without the key the browser's own subscription, if any, still stands: the device keeps
-    // whatever standing it had, so a blip never turns the tab into a second sender.
-    if (!publicKey) return false;
-    const subscription = await ensureWebPushSubscription(publicKey);
-    if (!subscription) return false;
-    try {
-      await save.mutateAsync({ ...subscription, userAgent: navigator.userAgent.slice(0, 512) });
-      return true;
-    } catch (error) {
-      // A push service the server never sends to: drop the subscription so this device falls
-      // back to the tab. Any other failure leaves it subscribed and the next page load stores
-      // it again; the tab stays quiet rather than risk a second notification.
-      if (readHandledError(error)?.code === "web_push_endpoint_refused") {
-        await removeWebPushSubscription({ unusable: true });
-      }
-      return false;
-    }
-  }, [utils, save]);
+  const subscribe = useCallback(
+    () =>
+      storeWebPushDevice({
+        findPublicKey: () => utils.notification.webPushPublicKey.fetch({}),
+        save: (subscription) => save.mutateAsync(subscription),
+      }),
+    [utils, save],
+  );
 
-  const unsubscribe = useCallback(async () => {
-    const endpoint = await removeWebPushSubscription();
-    if (endpoint) await forget.mutateAsync({ endpoint }).catch(() => undefined);
-  }, [forget]);
+  const unsubscribe = useCallback(
+    ({ isAnyTopicEnabled }: { isAnyTopicEnabled: boolean | undefined }) =>
+      forgetWebPushDevice({ isAnyTopicEnabled, forget: (input) => forget.mutateAsync(input) }),
+    [forget],
+  );
 
   return { subscribe, unsubscribe };
 }

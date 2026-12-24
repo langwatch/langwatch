@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /** The digest's own facts: bounded numbers and ids an owner's event contributed to a week. */
-import { EventSchema } from "@langwatch/eventing";
+import { type Event, EventSchema } from "@langwatch/eventing";
 import { z } from "zod";
 
 export const DIGEST_PIPELINE_NAME = "digest" as const;
@@ -13,6 +13,12 @@ export const RECORD_USER_ACTIVITY_COMMAND_TYPE = "lw.digest.record_user_activity
 
 /** A burst of one week's facts drains as one batched append (ADR-056's coalescing). */
 export const DIGEST_ACTIVITY_COALESCE_MAX_BATCH = 256;
+
+/** One project's backed-up evaluations drain as one batch (ADR-066); an idle one is a batch of one. */
+export const DIGEST_EVALUATIONS_PER_PROJECT = {
+  groupKeyFn: (event: Event): string => `digest-evaluations:${event.tenantId}`,
+  coalesceMaxBatch: DIGEST_ACTIVITY_COALESCE_MAX_BATCH,
+};
 
 const outcomeSchema = z.enum(["passed", "failed", "other"]);
 
@@ -29,6 +35,8 @@ export const projectActivitySchema = z.object({
   ...envelope,
   projectId: z.string().min(1),
   fact: z.discriminatedUnion("kind", [
+    // Spans are no longer folded (ADR-002), but facts queued or stored under this version before
+    // that still parse; the fold ignores them.
     z.object({
       kind: z.literal("span"),
       root: z.boolean(),
@@ -58,7 +66,7 @@ export const userActivitySchema = z.object({
   userId: z.string().min(1),
   sessionId: z.string().min(1),
   repository: z.string().nullable(),
-  /** One metric series' converged total (replaces, never adds), or none for a span fact. */
+  /** One metric series' converged total (replaces, never adds), or none for a coding-agent span fact. */
   series: z
     .object({
       seriesId: z.string().min(1),
@@ -98,7 +106,7 @@ export const projectWeekKey = ({
 }): string => `project:${projectId}:${isoWeek}`;
 
 /**
- * A person's week within one organization: a member of two enrolled organizations has a fold in
+ * A person's week within one organization: a member of two organizations has a fold in
  * each, read by that organization alone.
  */
 export const userWeekKey = ({

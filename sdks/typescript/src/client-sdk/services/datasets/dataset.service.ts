@@ -1,5 +1,7 @@
+import { parseHandledError } from "@langwatch/handled-error/langwatch-handled-error";
 import { z } from "zod";
 
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import { formatApiErrorMessage } from "@/client-sdk/services/_shared/format-api-error";
 import { createTracingProxy } from "@/client-sdk/tracing/create-tracing-proxy";
 import { type LangwatchApiClient } from "@/internal/api/client";
@@ -80,8 +82,29 @@ function toApiColumnTypes(
   });
 }
 
+/** The codes a plan-limit refusal carries: the legacy body's `error`, and the platform's own. */
+const PLAN_LIMIT_CODES = new Set(["limit_exceeded", "resource_limit_exceeded"]);
+
+/**
+ * A 403 is a plan limit only when its body says so; otherwise it is missing access (tasks#1132).
+ */
+function namesPlanLimit({ body }: { body: unknown }): boolean {
+  const { code, meta } = parseHandledError({ status: 403, body });
+  return PLAN_LIMIT_CODES.has(code) || typeof meta.limitType === "string";
+}
+
 /** Rows sent per batch create by an upsert: the smallest batch any plan accepts. */
 const CREATE_BATCH_SIZE = 1000;
+
+/** Old record ids a replace deletes per call: the smallest batch any plan accepts. */
+const REPLACE_DELETE_BATCH_SIZE = 1000;
+
+/** The HTTP status behind an SDK error, so a wrapped refusal keeps it. */
+function statusOf(error: unknown): number {
+  if (error instanceof DatasetApiError) return error.status;
+  if (error instanceof DatasetNotFoundError) return 404;
+  return 0;
+}
 
 function sameEntry(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   return stableJson(a) === stableJson(b);
@@ -121,7 +144,7 @@ export class DatasetService {
       throw new DatasetNotFoundError(slugOrId);
     }
 
-    if (status === 403) {
+    if (status === 403 && namesPlanLimit({ body: error })) {
       const errorMessage = this.extractErrorMessage(error, status);
       throw new DatasetPlanLimitError(errorMessage, error);
     }
@@ -161,11 +184,12 @@ export class DatasetService {
    * Centralizes the repeated `if (error) handleApiError; return data` pattern.
    */
   private unwrapResponse<T>(
-    response: { data?: unknown; error?: unknown; response: { status: number } },
+    response: { data?: unknown; error?: unknown; response: { status: number; ok?: boolean } },
     operation: string,
     slugOrId?: string,
   ): T {
-    if (response.error) {
+    // A body-less refusal leaves `error` empty, so the response status decides too.
+    if (isFailedResponse({ error: response.error, response: response.response })) {
       this.handleApiError(operation, response.error, response.response.status, slugOrId);
     }
     if (response.data === undefined) {
@@ -237,39 +261,54 @@ export class DatasetService {
   }
 
   /**
-   * Reads every record of a dataset in order, one page at a time, with the dataset a page
-   * names. Answers `null` when the records endpoint answers 404. A page refused as too large
-   * is asked for again with the size the refusal suggests, or half the rows, down to one.
+   * Reads every record of a dataset in order, with the dataset a page names. Answers `null`
+   * when the records endpoint answers 404.
    */
   private async readAllRecords(
     slugOrId: string,
   ): Promise<{ records: DatasetRecordResponse[]; dataset?: DatasetMetadata } | null> {
     const records: DatasetRecordResponse[] = [];
     let dataset: DatasetMetadata | undefined;
+    for await (const page of this.recordPages(slugOrId)) {
+      if (page === "missing") return null;
+      for (const row of page.rows) records.push(row);
+      dataset ??= page.dataset;
+    }
+    return { records, dataset };
+  }
+
+  /**
+   * The records of a dataset one page at a time, or `"missing"` once when the records
+   * endpoint answers 404. A page refused as too large is asked for again with the size the
+   * refusal suggests, or half the rows, down to one.
+   */
+  private async *recordPages(
+    slugOrId: string,
+  ): AsyncGenerator<"missing" | { rows: DatasetRecordResponse[]; dataset?: DatasetMetadata }> {
     const sizer = new PageSizer();
+    let rowsRead = 0;
 
     for (;;) {
       const limit = sizer.limit;
-      const page = await this.readRecordsPage(slugOrId, sizer.pageAfter(records.length), limit);
-      if (page === "missing") return null;
+      const page = await this.readRecordsPage(slugOrId, sizer.pageAfter(rowsRead), limit);
+      if (page === "missing") {
+        yield "missing";
+        return;
+      }
       if ("refused" in page) {
-        sizer.shrinkAfterRefusal({ suggested: page.suggestedLimit, rowsRead: records.length });
+        sizer.shrinkAfterRefusal({ suggested: page.suggestedLimit, rowsRead });
         continue;
       }
 
       const rows = page.data ?? [];
-      for (const row of rows) records.push(row);
-      dataset ??= page.dataset;
+      rowsRead += rows.length;
+      yield { rows, dataset: page.dataset };
 
       const total = page.pagination?.total;
-      const readAll = typeof total === "number" && records.length >= total;
-      if (rows.length < limit || readAll) return { records, dataset };
+      const readAll = typeof total === "number" && rowsRead >= total;
+      if (rows.length < limit || readAll) return;
 
-      sizer.accept({
-        rowsRead: records.length,
-        pageRows: rows.length,
-        pageBytes: JSON.stringify(rows).length,
-      });
+      sizer.accept({ rowsRead, pageRows: rows.length, pageBytes: JSON.stringify(rows).length });
     }
   }
 
@@ -287,7 +326,10 @@ export class DatasetService {
         params: { path: { slugOrId }, query: { page, limit } },
       }),
     );
-    if (!response.error && response.data !== undefined) {
+    if (
+      !isFailedResponse({ error: response.error, response: response.response }) &&
+      response.data !== undefined
+    ) {
       return response.data as ListRecordsApiResponse;
     }
 
@@ -699,20 +741,25 @@ export class DatasetService {
   }
 
   /**
-   * Replace strategy: if the dataset exists, delete all records then upload;
-   * if not found, create it from the file.
+   * Replace strategy: upload the file, then remove the records that were there
+   * before, so a refused file leaves them untouched. Creates the dataset if it
+   * is not found.
    */
   private async _uploadReplace(slugOrId: string, file: File | Blob): Promise<UploadResponse> {
+    let oldRecordIds: string[];
     try {
       if (!(await this.datasetExists(slugOrId))) throw new DatasetNotFoundError(slugOrId);
-      await this._deleteAllRecords(slugOrId);
-      return await this.uploadFile(slugOrId, file);
+      oldRecordIds = await this._listAllRecordIds(slugOrId);
     } catch (error) {
       if (error instanceof DatasetNotFoundError) {
         return this.toUploadResponse(await this.createDatasetFromUpload({ name: slugOrId, file }));
       }
       throw error;
     }
+
+    const result = await this.uploadFile(slugOrId, file);
+    await this._deleteOldRecords(slugOrId, oldRecordIds);
+    return result;
   }
 
   /**
@@ -726,32 +773,39 @@ export class DatasetService {
     return this.toUploadResponse(await this.createDatasetFromUpload({ name: slugOrId, file }));
   }
 
-  /**
-   * Deletes all records from a dataset by iterating through pages.
-   * Always fetches page 1 since records shift after deletion.
-   * Includes a safety valve to prevent infinite loops.
-   */
-  private async _deleteAllRecords(slugOrId: string): Promise<void> {
-    const BATCH_SIZE = 1000;
-    const MAX_DELETE_ITERATIONS = 100;
-
-    let iteration = 0;
-    while (iteration < MAX_DELETE_ITERATIONS) {
-      const page = await this.listRecords(slugOrId, { page: 1, limit: BATCH_SIZE });
-      if (page.data.length === 0) {
-        return;
-      }
-
-      const ids = page.data.map((record) => record.id);
-      await this.deleteRecords(slugOrId, ids);
-      iteration++;
+  /** The ids of every record in the dataset, page by page, keeping no row's values. */
+  private async _listAllRecordIds(slugOrId: string): Promise<string[]> {
+    const ids: string[] = [];
+    for await (const page of this.recordPages(slugOrId)) {
+      if (page === "missing") throw new DatasetNotFoundError(slugOrId);
+      for (const row of page.rows) ids.push(row.id);
     }
+    return ids;
+  }
 
-    throw new DatasetApiError(
-      `Failed to delete all records from dataset "${slugOrId}": exceeded ${MAX_DELETE_ITERATIONS} iterations`,
-      0,
-      `delete all records from dataset "${slugOrId}"`,
-    );
+  /**
+   * Removes the records a replace found before its upload. The new rows are
+   * already in, so a failure here leaves them with the old rows not yet
+   * removed, and the error says how many may be left.
+   */
+  private async _deleteOldRecords(slugOrId: string, recordIds: string[]): Promise<void> {
+    let removed = 0;
+    try {
+      for (; removed < recordIds.length; removed += REPLACE_DELETE_BATCH_SIZE) {
+        await this.deleteRecords(
+          slugOrId,
+          recordIds.slice(removed, removed + REPLACE_DELETE_BATCH_SIZE),
+        );
+      }
+    } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
+      throw new DatasetApiError(
+        `The new rows were added to dataset "${slugOrId}", but removing the rows that were there before failed (${cause}): ${removed} of ${recordIds.length} were removed and up to ${recordIds.length - removed} may still be there beside the new rows. Run the replace again to remove them.`,
+        statusOf(error),
+        "replace: remove old records",
+        error,
+      );
+    }
   }
 
   /**

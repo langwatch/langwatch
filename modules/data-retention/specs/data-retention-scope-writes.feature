@@ -148,3 +148,11 @@ Feature: A retention scope write is authorised at the door, inside the organisat
     And the reader does not hold subscription:manage on "acme"
     When the reader opens the retention menu
     Then 180 days and 1 year are disabled, each marked "needs billing access"
+
+  @integration
+  Scenario: A reader without subscription:manage cannot save a custom length that bills storage
+    Given the retention editor for "web-app" in "acme" on a Growth seat plan
+    And the reader does not hold subscription:manage on "acme"
+    When the reader enters a custom length of 14 weeks
+    Then the editor refuses to save it, saying the length needs billing access
+    And a custom length of 12 weeks still saves

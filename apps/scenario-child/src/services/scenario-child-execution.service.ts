@@ -15,9 +15,11 @@ import {
   RED_TEAM_BREAK_SCORE,
   type RedTeamConfig,
   type RedTeamRunReport,
+  type RunParameterValues,
   type ScenarioRunHooks,
   DEFAULT_CALLER_VOICE,
 } from "@langwatch/scenario-contract";
+import { readsRunTraceThroughWorker } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { nowInstant } from "@langwatch/time";
 import { type TracerProvider, trace } from "@opentelemetry/api";
 import { wrapLanguageModel } from "ai";
@@ -26,7 +28,9 @@ import {
   type ConnectedCallRun,
   HttpSerializedConnectedAgentChannel,
 } from "../channels/http/http.serialized-connected-agent.channel.ts";
+import { HttpSerializedConnectorAgentChannel } from "../channels/http/http.serialized-connector-agent.channel.ts";
 import type { ScenarioHttp } from "../channels/http/http.serialized-http-agent.channel.ts";
+import { JudgeTraceHandoffChannel } from "../channels/judge-trace-handoff.channels.ts";
 import { litellmModelChannels } from "../channels/litellm-model-channels.registry.ts";
 import type { NlpFetchTimeouts } from "../channels/nlp-fetch.channel.ts";
 import {
@@ -40,6 +44,8 @@ import {
   buildAgentGreetsFirstScript,
 } from "../rules/agent-first-script.rules.ts";
 import { buildCallerVoiceSimulatorConfig } from "../rules/caller-voice-simulator.rules.ts";
+import { connectorRunThreadId } from "../rules/connector-block.rules.ts";
+import { JUDGE_TRACE_ORIGIN } from "../rules/judge-trace-fetch.rules.ts";
 import {
   addOpeningUserTurn,
   ATTACKER_EMPTY_REPLY_RETRIES,
@@ -55,10 +61,17 @@ import {
   EARLY_EXIT_REASONING_PREFIX,
 } from "../rules/red-team-run.rules.ts";
 import { buildRemoteTraceRunConfig } from "../rules/remote-trace-run.rules.ts";
+import type { RunNote } from "../rules/run-note.rules.ts";
 import { selectRoleModelParams } from "../rules/scenario-role-model.rules.ts";
 import { AgentTestScriptService } from "./agent-test-script.service.ts";
+import { ChangeBlindSpanCollector } from "./change-blind-span-collector.service.ts";
+import { JudgeTraceRelayService } from "./judge-trace-relay.service.ts";
 import { RunStateRolesService } from "./run-state-roles.service.ts";
-import { ScenarioRunHooksError, ScenarioRunHooksService } from "./scenario-run-hooks.service.ts";
+import {
+  type ScenarioHookCaller,
+  ScenarioRunHooksError,
+  ScenarioRunHooksService,
+} from "./scenario-run-hooks.service.ts";
 
 /**
  * Some TracerProvider implementations (like ProxyTracerProvider) wrap a delegate. This interface
@@ -151,13 +164,13 @@ function buildRunCast({
   jobData,
   adapter,
   nlpInternalSecret,
-  readState,
+  readNote,
 }: {
   jobData: ChildProcessJobData;
   adapter: ScenarioRunner.AgentAdapter;
   nlpInternalSecret: string | undefined;
-  /** The run's hook state, which the simulated user and the judge then see on every turn. */
-  readState?: () => Record<string, unknown> | null;
+  /** The run's note, which the simulated user and the judge then see on every turn. */
+  readNote?: () => RunNote;
 }): {
   agents: ScenarioRunner.AgentAdapter[];
   script?: ScenarioRunner.ScriptStep[];
@@ -179,19 +192,29 @@ function buildRunCast({
     jobData.target.type === "voice"
       ? buildCallerVoiceSimulatorConfig(jobData.callerVoice ?? DEFAULT_CALLER_VOICE)
       : null;
+  const { privateEndpointsHeaders } = jobData;
   const simulatorModel = models.model({
     litellmParams: roleModelParams.simulator,
     nlpServiceUrl,
     nlpInternalSecret,
+    privateEndpointsHeaders,
   });
   const judgeModel = models.judgeModel({
     litellmParams: roleModelParams.judge,
     nlpServiceUrl,
     nlpInternalSecret,
+    privateEndpointsHeaders,
   });
-  const baseJudge = ScenarioRunner.judgeAgent({ criteria: scenario.criteria, model: judgeModel });
+  const baseJudge = ScenarioRunner.judgeAgent({
+    criteria: scenario.criteria,
+    model: judgeModel,
+    spanCollector: ChangeBlindSpanCollector.create(),
+  });
   if (isRedTeamRun(scenario)) {
-    return buildRedTeamCast({ adapter, scenario, simulatorModel, judge: baseJudge });
+    const judge = readNote
+      ? RunStateRolesService.create({ readNote }).wrapJudge(baseJudge)
+      : baseJudge;
+    return buildRedTeamCast({ adapter, scenario, simulatorModel, judge });
   }
   // An inbound phone agent that greets on connect opens the run with its own
   // turn (so the greeting is captured first), then hands over to the
@@ -202,8 +225,8 @@ function buildRunCast({
     userSimulator: ScenarioRunner.userSimulatorAgent({ model: simulatorModel, ...voiceSimConfig }),
     judge: baseJudge,
   };
-  const { userSimulator, judge } = readState
-    ? RunStateRolesService.create({ readState }).wrap(roles)
+  const { userSimulator, judge } = readNote
+    ? RunStateRolesService.create({ readNote }).wrap(roles)
     : roles;
   return {
     agents: [adapter, userSimulator, judge],
@@ -357,8 +380,9 @@ function buildMaxTurnsRunConfig({
 }
 
 /**
- * The connected agent a scenario run calls hooks on, with the hooks it declared, or null when the
- * run calls none. An agent test calls none.
+ * What a scenario run calls hooks on, with the hooks it has, or null when it calls none: a
+ * connected agent's own (ADR-180), or a connector agent's blocks (ADR-194), always, so its call
+ * blocks' changes are recorded (ADR-237). An agent test calls none.
  */
 function hookTargetOf({
   jobData,
@@ -366,13 +390,68 @@ function hookTargetOf({
 }: {
   jobData: ChildProcessJobData;
   adapter: ScenarioRunner.AgentAdapter;
-}): { caller: HttpSerializedConnectedAgentChannel; declared: AgentHooks } | null {
+}): { caller: ScenarioHookCaller; declared: AgentHooks } | null {
   const { adapterData } = jobData;
-  if (jobData.script || adapterData.type !== "connected") return null;
+  if (jobData.script) return null;
+  if (adapterData.type === "connector") {
+    if (!(adapter instanceof HttpSerializedConnectorAgentChannel)) return null;
+    return { caller: adapter.connector, declared: adapter.connector.declared };
+  }
+  if (adapterData.type !== "connected") return null;
   const declared = adapterData.hooks;
   if (!declared?.setup && !declared?.teardown) return null;
   if (!(adapter instanceof HttpSerializedConnectedAgentChannel)) return null;
   return { caller: adapter, declared };
+}
+
+/** The run's hooks, whom to call and which they declared; null for a run that calls none. */
+type HookTarget = ReturnType<typeof hookTargetOf>;
+
+/**
+ * Setup, the turns, then teardown, each hook in its own span. The scenario SDK starts tracing only
+ * when its run starts, after setup, so it is started here first: else setup's span has no trace,
+ * is never exported and records no trace id, while teardown's, after the run, has all three.
+ */
+export async function runAroundHooks<T>({
+  hookTarget,
+  keepData,
+  turnsRollBack,
+  runTurns,
+}: {
+  hookTarget: HookTarget;
+  keepData?: boolean;
+  turnsRollBack?: boolean;
+  runTurns: () => Promise<T>;
+}): Promise<{ value: T; hooks?: ScenarioRunHooks }> {
+  if (!hookTarget) return { value: await runTurns() };
+  ScenarioRunner.setupScenarioTracing();
+  return ScenarioRunHooksService.create({ ...hookTarget, keepData, turnsRollBack }).around(
+    runTurns,
+  );
+}
+
+/**
+ * What the simulated user and the judge read each turn (ADR-237): the parameters, setup's changes
+ * and, after a setup that reported none, the run state. A connector's always, since its call block
+ * can return state with no setup or teardown declared; else the hook target's, if any.
+ */
+export function runNoteReaderOf({
+  adapter,
+  hookTarget,
+  params,
+}: {
+  adapter: ScenarioRunner.AgentAdapter;
+  hookTarget: { caller: ScenarioHookCaller } | null;
+  params: RunParameterValues;
+}): (() => RunNote) | undefined {
+  const caller =
+    adapter instanceof HttpSerializedConnectorAgentChannel ? adapter.connector : hookTarget?.caller;
+  if (!caller) return undefined;
+  return () => ({
+    params,
+    state: caller.runState,
+    ...(caller.setupChanges ? { setupChanges: caller.setupChanges } : {}),
+  });
 }
 
 /** The scenario run every connected agent call names (ADR-180). */
@@ -390,11 +469,13 @@ function runScenarioTurns({
   runtime,
   cast,
   voiceMetadata,
+  threadId,
 }: {
   jobData: ChildProcessJobData;
   runtime: ScenarioChildRuntime;
   cast: ReturnType<typeof buildRunCast>;
   voiceMetadata: Record<string, unknown>;
+  threadId: string | undefined;
 }): ReturnType<typeof ScenarioRunner.run> {
   const { context, scenario, parameters, target } = jobData;
   const { langwatchEndpoint, langwatchApiKey } = runtime;
@@ -404,18 +485,18 @@ function runScenarioTurns({
       name: scenario.name,
       description: scenario.situation,
       setId: context.setId,
+      ...(threadId ? { threadId } : {}),
       agents: cast.agents,
       ...(cast.script ? { script: cast.script } : {}),
       verbose: runtime.verbose,
-      // An http target's own spans land in the trace each turn propagates,
-      // so the judge fetches them back from the platform's trace API before
-      // any verdict. The wait budget comes from the prefetcher's per-project
-      // ingest-lag measurement unless the plan or scenario set one.
+      // An http target's own spans land in the run's trace, which the judge reads back
+      // through the worker (ADR-229) before any verdict. The wait budget comes from the
+      // prefetcher's per-project ingest-lag measurement unless the plan or scenario set one.
       ...buildRemoteTraceRunConfig({
         targetType: target.type,
         traceWaitTimeoutMs: jobData.traceWaitTimeoutMs,
         traceQuietPeriodMs: jobData.traceQuietPeriodMs,
-        langwatchEndpoint,
+        langwatchEndpoint: JUDGE_TRACE_ORIGIN,
         langwatchApiKey,
       }),
       // A red team script plays its whole budget, plus the judge's closing turn.
@@ -453,6 +534,7 @@ async function executeScenarioChildValue({
   const { parameters, adapterData, modelParams, nlpServiceUrl, executeSyncRoute } = jobData;
 
   const { langwatchApiKey, logger } = runtime;
+  const threadId = connectorRunThreadId({ adapterType: adapterData.type });
 
   // The run's minted key rides LANGWATCH_API_KEY, the telemetry channel every
   // child already gets, so the job payload never carries it. The workflow and
@@ -471,25 +553,38 @@ async function executeScenarioChildValue({
     httpPort: runtime.httpPort,
     logger,
     run: callRunOf(jobData),
+    threadId,
+    privateEndpointsHeaders: jobData.privateEndpointsHeaders,
   });
   const hookTarget = hookTargetOf({ jobData, adapter });
+  const readNote = runNoteReaderOf({ adapter, hookTarget, params: parameters });
   const cast = buildRunCast({
     jobData,
     adapter,
     nlpInternalSecret: runtime.nlpInternalSecret,
-    ...(hookTarget ? { readState: () => hookTarget.caller.runState } : {}),
+    ...(readNote ? { readNote } : {}),
   });
+  if (readsRunTraceThroughWorker(jobData.target.type)) {
+    const relay = JudgeTraceRelayService.create({
+      channel: JudgeTraceHandoffChannel.create(),
+      langwatchEndpoint: runtime.langwatchEndpoint,
+      logger,
+    });
+    relay.install();
+    relay.pinBeforeFirstCall(cast.agents);
+  }
   const { voiceMetadata, callLimitTimer } = buildVoiceRunSetup({ jobData, adapter, runtime });
-  const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata });
+  const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata, threadId });
 
   // The timer clears on a rejected run too, or it could fire after the failure is reported.
   let ran: { value: Awaited<ReturnType<typeof ScenarioRunner.run>>; hooks?: ScenarioRunHooks };
   try {
-    ran = hookTarget
-      ? await ScenarioRunHooksService.create({ ...hookTarget, keepData: jobData.keepData }).around(
-          runTurns,
-        )
-      : { value: await runTurns() };
+    ran = await runAroundHooks({
+      hookTarget,
+      keepData: jobData.keepData,
+      turnsRollBack: cast.redTeam !== undefined,
+      runTurns,
+    });
   } finally {
     callLimitTimer?.clear();
   }

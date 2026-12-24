@@ -4,6 +4,11 @@
 
 **Amended:** 2026-11-21, after the acceptance-criteria review of langwatch/tasks#1211 and
 the approved design. Decisions 1 to 4, 6 and 7 changed; decisions 8 to 13 are new.
+Extended on 2026-12-09 by [ADR-003](./003-per-member-placement-on-a-shared-home.md)
+(dashboards v4: per-member stars and area lists), which keeps decisions 4 and 8.
+Decision 9 amended on 2026-12-22 by
+[ADR-272](../../../dev/docs/adr/272-a-personal-project-is-private-to-its-owner.md)
+(a personal project is private to its owner).
 
 **Status:** Accepted (2026-11-21; product decisions D1, D3 and D5, team decisions D2 and D4)
 
@@ -104,6 +109,11 @@ home product is a column on `DashboardsV2` (decision 8, amended 2026-11-23).
    open. Dashboards also shows no project switcher; a board reads "Data from
    <project>", read-only.
 
+   **Kept by ADR-003, 2026-12-09.** Still no product-prefixed board routes. A board
+   opened from a sidebar draws that sidebar's chrome; opened by its address alone, it
+   draws its home product's. An editor's "Data from" becomes a picker (ADR-003,
+   decision 5).
+
 5. **Per-route "no picker" flag.** Hide the picker on the `/dashboards` routes
    with a flag on the route, not a new scope kind. Do not switch Dashboards to
    `scopeKind` `"organization"`. This is smaller and leaves
@@ -156,15 +166,46 @@ DEFAULT 'llm-ops'`, added by migration
    a board. This departs from the prototype, which widens other people's moves to
    Organization.
 
+   **Amended 2026-12-02.** A draft opened from `/dashboards` that is stored on its
+   first edit keeps drawing the Dashboards chrome at `/dashboards/<id>`, with its
+   widget editor open, instead of switching to the board's home product at once.
+   The home product applies from the next time the board is opened. Only the
+   store's own replace of `/dashboards/new` does this: Back, a reload or a link to
+   another board opens it in its own product as before. The board's own read still
+   runs, so its scope and project apply at once. The shell tells the store's
+   replace by its shape (a replace from `/dashboards/new` to a board), since it is
+   the only such replace today; a new flow that replaces the draft with another
+   board must mark its own, or it keeps the Dashboards chrome too.
+
+   **Kept by ADR-003, 2026-12-09.** Every board keeps one shared home. Stars, Add
+   existing and Remove from <area> are per-member overlays on it, and the dialog's
+   Create now stores the board at once.
+
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100
    projects; the card says so above that. A project view still reads its own
    project, and a widget that names projects reads those in both. "All" leaves
-   out every other member's personal project, for every caller, the
-   organization admin and the public LangWatchQL "all" included. This is
-   enforced once, in `LangWatchQLReadableProjectsService.listFor`. It is a
-   deliberate change to the public "all": another member's personal workspace
-   is theirs, and "all" should not quietly include it.
+   out every other member's personal project, the public LangWatchQL "all"
+   included, unless ADR-272 lets the reader look inside them. It then holds them
+   within `analytics:view` and a key's own scope.
+
+   The rule is ADR-272's, for people and for keys, and it is the same for "all",
+   for the card editor's project list and for named projects. Aggregates follow
+   ADR-177.
+
+   **Named personal projects.** A query that names another member's
+   personal project is answered as a project not found, whatever permissions the
+   reader holds. Where the project names no owner, a grant on it reads it. With
+   overseer access on, an organization admin whose grants hold `analytics:view`
+   on the project reads it too, and so does somebody given the right to look. A
+   personal key needs it for itself, and its user must have made it.
+
+   **Sharing a board never shares its data.** A shared board's widget reads as the
+   person looking at it, so one that names a private project shows its numbers to
+   its owner and "project not found" to everyone else.
+
+   **Amended 2026-12-22 (ADR-272).** QP09d and QP09g
+   (`specs/lwql/query-params.feature`) hold the cases.
 
    **Amended 2026-11-23 (D2, by the owner).** An LLM Ops board with no project
    reads the project in view, switched from LLM Ops's top bar, not "All projects".
@@ -228,14 +269,20 @@ organizationId, userId }) -> { virtualKeyIds }`, with the narrow type
 13. **Delete and duplicate are server rules (new).** A delete that would leave
     the member no board they can see in that product in this organization is
     refused (`dashboard_last_in_product`); From LangWatch boards do not count.
-    A copy keeps its home product and who sees it, is the member's, and is
-    stored in the source's project when they may create there, otherwise in the
-    store project. A `PROJECT` board's copy stays in its project, so it cannot be
-    copied by a member who may not create there.
+    A copy keeps its home product, is the member's, and is stored in the source's
+    project when they may create there, otherwise in the store project. A
+    `PROJECT` board's copy stays in its project, so it cannot be copied by a
+    member who may not create there. A copy keeps who sees it, except: from a
+    project sidebar an Organization board's copy is Project where its product has
+    projects; switched to the copier's own coding agents (ADR-003), or stored from
+    an organisation-level page in another project than its source's, it is Only
+    me. So a copy of an Only me board is always Only me.
 
     **Amended 2026-11-23, by the owner's direction to ship the full feature in one PR.**
     The last-in-product guard (`dashboard_last_in_product`) is not in this PR: it
-    needs an organisation-wide read. Delete and copy keep the other rules above.
+    needs an organisation-wide read. Nor is storing a copy in its source's
+    project: from an organisation-level page a copy goes to the store project.
+    Delete and copy keep the other rules above.
 
 ## Consequences
 
@@ -248,7 +295,8 @@ organizationId, userId }) -> { virtualKeyIds }`, with the narrow type
   evaluates it for each owning project and omits boards from projects where it
   is off.
 - Favourites stay per project. A star set on `/dashboards` is stored against the
-  board's owning project.
+  board's owning project. Since ADR-003 (2026-12-09) these stars are what the
+  Dashboards sidebar lists, one per member and board.
 - A board still has a single owning project. Moving a board to another project
   is out of scope. Archiving a project hides the organization boards stored in
   it, in every product, until it is unarchived; the library and the create
@@ -261,7 +309,8 @@ organizationId, userId }) -> { virtualKeyIds }`, with the narrow type
   without a rule would open the whole governance project, hence the catalogue
   test and the security review.
 - The public REST, CLI and MCP surfaces keep their answers, except that "all"
-  no longer includes other members' personal projects (decision 9).
+  leaves out the other members' personal projects that are closed to the reader
+  (decision 9, ADR-272).
 - Delivery: everything lands in one pull request, as reviewable commits (D5).
 
 ## Alternatives

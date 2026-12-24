@@ -6,7 +6,7 @@ The server half of [governance](../README.md). AI governance: ingestion sources 
 
 ## Installation
 
-`defineProcessModule("governance").withRepositories(governanceRepositories).withApi(GovernanceModule).withTransports(governanceRest, agentRegistryRest, agentKillSwitchRest, ocsfSiemRest, governanceCliRest, governanceIngestRest, meUsageRest, departmentsTrpcTransport, ingestionTemplatesTrpcTransport, aiToolsTrpcTransport, ingestionSourcesTrpcTransport, governanceTrpcTransport, anomalyRulesTrpcTransport, activityMonitorTrpcTransport, governanceKillSwitchTrpcTransport, personalSessionsTrpcTransport, ingestionKeyTrpcTransport, sessionPolicyTrpcTransport, governancePeopleTrpcTransport, governanceAgentsTrpcTransport, governanceCostTrpcTransport).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(pulledUsageEventing).withEventing(ingestionPullEventing).withEventing(ingestionPullReconcileEventing).withEventing(governanceActivityMonitorEventing).withEventing(codingAssistantBillingEventing).withEventing(ingestionSourceLifecycleEventing).withEventing(agentRegistryEventing).withEventing(agentStopEventing).withEventing(ocsfPushEventing).withMigrations(…)`, `src/governance.module.ts:78`.
+`defineProcessModule("governance").withRepositories(governanceRepositories).withApi(GovernanceModule).withTransports(governanceRest, agentRegistryRest, agentKillSwitchRest, ocsfSiemRest, governanceCliRest, governanceIngestRest, meUsageRest, departmentsTrpcTransport, ingestionTemplatesTrpcTransport, aiToolsTrpcTransport, ingestionSourcesTrpcTransport, governanceTrpcTransport, anomalyRulesTrpcTransport, activityMonitorTrpcTransport, governanceKillSwitchTrpcTransport, personalSessionsTrpcTransport, ingestionKeyTrpcTransport, sessionPolicyTrpcTransport, governancePeopleTrpcTransport, governanceAgentsTrpcTransport, governanceRegistryTrpcTransport, governanceCostTrpcTransport).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(pulledUsageEventing).withEventing(ingestionPullEventing).withEventing(ingestionPullReconcileEventing).withEventing(governanceActivityMonitorEventing).withEventing(codingAssistantBillingEventing).withEventing(ingestionSourceLifecycleEventing).withEventing(agentRegistryEventing).withEventing(agentStopEventing).withEventing(ocsfPushEventing).withEventing(governanceTraceErasureEventing).withMigrations(…)`, `src/governance.module.ts:80`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The ingestion-template operations the governance REST family calls.
 
-Peers call these through the token, declared at `../contract/src/governance.api.ts:211`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/governance.api.ts:229`; nothing else in this package is public.
 
 #### `registerMcpTools`
 
@@ -441,7 +441,7 @@ governanceAgentsRequestListing(input: { organizationId: string; }): Promise<Agen
 #### `governanceAgentsList`
 
 ```typescript
-governanceAgentsList(input: { organizationId: string }): Promise<GovernanceAgentRow[]>;
+governanceAgentsList(input: { organizationId: string; reader: GovernanceReader; }): Promise<GovernanceAgentRow[]>;
 ```
 
 #### `governanceCostSummary`
@@ -582,6 +582,22 @@ ingestionSourceValidateOttl(input: { statements: string[] }): Promise<OttlValida
 ingestionSourceOttlStarter(input: { sourceType: string }): OttlStarterTemplate;
 ```
 
+#### `ingestionSourceTestAgentListing`
+
+Lists the provider's agents for an unsaved configuration, recording nothing.
+
+```typescript
+ingestionSourceTestAgentListing(input: TestAgentListingInput): Promise<TestAgentListingResult>;
+```
+
+#### `ingestionSourceTestAgentListingForSource`
+
+Lists a saved source's agents, recording nothing; another organisation's source is a 404.
+
+```typescript
+ingestionSourceTestAgentListingForSource(input: { organizationId: string; sourceId: string; }): Promise<TestAgentListingResult>;
+```
+
 #### `governanceSetupState`
 
 ```typescript
@@ -713,7 +729,7 @@ cliBootstrap(input: { organizationId: string }, by: GovernanceCaller): Promise<C
 The organisation's agent registry, a page at a time (specs/agent-registry.feature).
 
 ```typescript
-listRegistryAgents(input: { organizationId: string; limit: number; cursor?: string; updatedSince?: string; status?: AgentRegistryStatus; }): Promise<AgentRegistryPage>;
+listRegistryAgents(input: { organizationId: string; reader: GovernanceReader; limit: number; cursor?: string; updatedSince?: string; status?: AgentRegistryStatus; posture?: AgentRegistryPosture; }): Promise<AgentRegistryPage>;
 ```
 
 #### `getRegistryAgent`
@@ -721,7 +737,7 @@ listRegistryAgents(input: { organizationId: string; limit: number; cursor?: stri
 Throws `agent_registry_entry_not_found` for an id outside the organisation.
 
 ```typescript
-getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry>;
+getRegistryAgent(input: { organizationId: string; reader: GovernanceReader; id: string; }): Promise<AgentRegistryEntry>;
 ```
 
 #### `listRegistryAgentVersions`
@@ -729,7 +745,7 @@ getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRe
 One agent's changes after a sequence, oldest first; each carries the entry at its version.
 
 ```typescript
-listRegistryAgentVersions(input: { organizationId: string; id: string; cursor?: string; limit: number; }): Promise<AgentRegistryEventPage>;
+listRegistryAgentVersions(input: { organizationId: string; reader: GovernanceReader; id: string; cursor?: string; limit: number; }): Promise<AgentRegistryEventPage>;
 ```
 
 #### `listRegistryEvents`
@@ -737,19 +753,33 @@ listRegistryAgentVersions(input: { organizationId: string; id: string; cursor?: 
 The organisation's change feed after a sequence, in order.
 
 ```typescript
-listRegistryEvents(input: { organizationId: string; after?: string; limit: number; }): Promise<AgentRegistryEventPage>;
+listRegistryEvents(input: { organizationId: string; reader: GovernanceReader; after?: string; limit: number; }): Promise<AgentRegistryEventPage>;
 ```
 
 #### `getRegistryArdManifest`
 
 ```typescript
-getRegistryArdManifest(input: { organizationId: string }): Promise<ArdManifest>;
+getRegistryArdManifest(input: { organizationId: string; reader: GovernanceReader; }): Promise<ArdManifest>;
 ```
 
 #### `searchRegistryArd`
 
 ```typescript
-searchRegistryArd(input: { organizationId: string; request: ArdSearchRequest; }): Promise<ArdSearchResponse>;
+searchRegistryArd(input: { organizationId: string; reader: GovernanceReader; request: ArdSearchRequest; }): Promise<ArdSearchResponse>;
+```
+
+#### `getRegistrySettings`
+
+The organisation's dormancy window; 30 days until it saves one.
+
+```typescript
+getRegistrySettings(input: { organizationId: string }): Promise<AgentRegistrySettings>;
+```
+
+#### `saveRegistrySettings`
+
+```typescript
+saveRegistrySettings(input: { organizationId: string; dormantAfterDays: number; }): Promise<AgentRegistrySettings>;
 ```
 
 #### `findAgentKillSwitchSummaries`
@@ -860,18 +890,18 @@ listOcsfEvents(input: OcsfExportWindow & { sourceType?: string; sourceId?: strin
 
 #### `listOcsfProjectTraces`
 
-The organisation's project traces as OCSF 1.9.0, one event per trace.
+The organisation's project traces as OCSF 1.9.0, one event per trace. Personal projects closed to the reader are left out, and naming one is refused as an unknown project is.
 
 ```typescript
-listOcsfProjectTraces(input: OcsfExportWindow & { projectId?: string }): Promise<OcsfEventsPage>;
+listOcsfProjectTraces(input: OcsfExportWindow & { reader: GovernanceReader; projectId?: string }): Promise<OcsfEventsPage>;
 ```
 
 #### `listOcsfAudit`
 
-The organisation's audit log as OCSF 1.9.0, oldest first.
+The organisation's audit log as OCSF 1.9.0, oldest first. A failure in a personal project closed to the reader says that it failed, without the error's text.
 
 ```typescript
-listOcsfAudit(input: OcsfExportWindow): Promise<OcsfEventsPage>;
+listOcsfAudit(input: OcsfExportWindow & { reader: GovernanceReader }): Promise<OcsfEventsPage>;
 ```
 
 #### `ingestOcsfEvents`
@@ -1078,7 +1108,7 @@ type Response = z.infer<typeof agentStopResponseSchema>; // ../contract/src/feat
 
 |             |                                           |
 | ----------- | ----------------------------------------- |
-| Declared at | `src/transport/agent-registry.rest.ts:38` |
+| Declared at | `src/transport/agent-registry.rest.ts:41` |
 | Base URL    | none: each route's path is its address    |
 | Addressing  | literal                                   |
 | Credential  | organization                              |
@@ -1087,78 +1117,79 @@ type Response = z.infer<typeof agentStopResponseSchema>; // ../contract/src/feat
 
 List the organisation's agent registry
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:45`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:48`.
 
 Answers at `/api/governance/registry/agents`, `/api/v1/governance/registry/agents`.
 
 ```typescript
-// Query: agentRegistryListQuerySchema, ../contract/src/features/registry/agent-registry.ts:173
+// Query: agentRegistryListQuerySchema, ../contract/src/features/registry/agent-registry.ts:193
 interface Query {
   limit?: number;
   cursor?: string;
   updated_since?: string;
   status?: "active" | "removed";
+  posture?: "governed" | "shadow" | "dormant";
 }
-type Response = z.infer<typeof agentRegistryListResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:183
+type Response = z.infer<typeof agentRegistryListResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:203
 ```
 
 #### `GET /api/governance/registry/agents/:agentId` · `getRegistryAgent`
 
 Get one registry agent
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:68`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:74`.
 
 Answers at `/api/governance/registry/agents/:agentId`, `/api/v1/governance/registry/agents/:agentId`.
 
 ```typescript
-// Params: agentRegistryParamsSchema, ../contract/src/features/registry/agent-registry.ts:191
+// Params: agentRegistryParamsSchema, ../contract/src/features/registry/agent-registry.ts:211
 interface Params {
   agentId: string;
 }
-type Response = z.infer<typeof agentRegistryDetailResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:198
+type Response = z.infer<typeof agentRegistryDetailResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:218
 ```
 
 #### `GET /api/governance/registry/agents/:agentId/versions` · `listRegistryAgentVersions`
 
 List one registry agent's versions
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:89`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:100`.
 
 Answers at `/api/governance/registry/agents/:agentId/versions`, `/api/v1/governance/registry/agents/:agentId/versions`.
 
 ```typescript
-type Params = z.infer<typeof agentRegistryParamsSchema>; // ../contract/src/features/registry/agent-registry.ts:191
-// Query: agentRegistryEventsQuerySchema, ../contract/src/features/registry/agent-registry.ts:218
+type Params = z.infer<typeof agentRegistryParamsSchema>; // ../contract/src/features/registry/agent-registry.ts:211
+// Query: agentRegistryEventsQuerySchema, ../contract/src/features/registry/agent-registry.ts:238
 interface Query {
   limit?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof agentRegistryEventsResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:229
+type Response = z.infer<typeof agentRegistryEventsResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:249
 ```
 
 #### `GET /api/governance/registry/events` · `listRegistryEvents`
 
 Read the registry change feed
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:116`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:129`.
 
 Answers at `/api/governance/registry/events`, `/api/v1/governance/registry/events`.
 
 ```typescript
-type Query = z.infer<typeof agentRegistryEventsQuerySchema>; // ../contract/src/features/registry/agent-registry.ts:218
-type Response = z.infer<typeof agentRegistryEventsResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:229
+type Query = z.infer<typeof agentRegistryEventsQuerySchema>; // ../contract/src/features/registry/agent-registry.ts:238
+type Response = z.infer<typeof agentRegistryEventsResponseSchema>; // ../contract/src/features/registry/agent-registry.ts:249
 ```
 
 #### `GET /api/governance/registry/schema` · `getRegistrySchema`
 
 Get the registry's JSON Schemas
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:137`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:152`.
 
 Answers at `/api/governance/registry/schema`, `/api/v1/governance/registry/schema`.
 
 ```typescript
-// Response: agentRegistrySchemaResponseSchema, ../contract/src/features/registry/agent-registry.ts:241
+// Response: agentRegistrySchemaResponseSchema, ../contract/src/features/registry/agent-registry.ts:261
 interface Response {
   entry: Record<string, unknown>;
   event: Record<string, unknown>;
@@ -1169,7 +1200,7 @@ interface Response {
 
 Get the registry as an ARD manifest
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:151`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:166`.
 
 Answers at `/api/governance/registry/ard.json`, `/api/v1/governance/registry/ard.json`.
 
@@ -1181,7 +1212,7 @@ type Response = z.infer<typeof ardManifestSchema>; // ../contract/src/features/r
 
 Search the registry (ARD search)
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:165`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:183`.
 
 Answers at `/api/governance/registry/ard/search`, `/api/v1/governance/registry/ard/search`.
 
@@ -1197,6 +1228,39 @@ interface Body {
   pageToken?: string;
 }
 type Response = z.infer<typeof ardSearchResponseSchema>; // ../contract/src/features/registry/agent-registry-ard.ts:70
+```
+
+#### `GET /api/governance/registry/settings` · `getRegistrySettings`
+
+Get the registry settings
+
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:207`.
+
+Answers at `/api/governance/registry/settings`, `/api/v1/governance/registry/settings`.
+
+```typescript
+// Response: agentRegistrySettingsResponseSchema, ../contract/src/features/registry/agent-registry-settings.ts:39
+interface Response {
+  data: {
+    dormant_after_days: number;
+  };
+}
+```
+
+#### `PUT /api/governance/registry/settings` · `saveRegistrySettings`
+
+Save the registry settings
+
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:223`.
+
+Answers at `/api/governance/registry/settings`, `/api/v1/governance/registry/settings`.
+
+```typescript
+// Body: agentRegistrySettingsSchema, ../contract/src/features/registry/agent-registry-settings.ts:29
+interface Body {
+  dormant_after_days: number;
+}
+type Response = z.infer<typeof agentRegistrySettingsResponseSchema>; // ../contract/src/features/registry/agent-registry-settings.ts:39
 ```
 
 ### `governanceCliRest`
@@ -1249,12 +1313,12 @@ Authenticated: the CLI bearer is one user's device session; every route answers 
 Answers at `/api/auth/cli/virtual-key`, `/api/v1/auth/cli/virtual-key`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/governance-cli.rest.ts:85)
+// Rawbody: "text" (inline, src/transport/governance-cli.rest.ts:87)
 ```
 
 #### `GET /api/auth/cli/governance/ingest/sources` · `listCliIngestionSources`
 
-Permission `ingestionSources:view`. Entitlement `enterprise` (feature `INGESTION_SOURCES`). Declared at `src/transport/governance-cli.rest.ts:91`.
+Permission `ingestionSources:view`. Entitlement `enterprise` (feature `INGESTION_SOURCES`). Declared at `src/transport/governance-cli.rest.ts:93`.
 
 Answers at `/api/auth/cli/governance/ingest/sources`, `/api/v1/auth/cli/governance/ingest/sources`.
 
@@ -1267,7 +1331,7 @@ interface Query {
 
 #### `GET /api/auth/cli/governance/ingest/sources/:sourceId/events` · `listCliIngestionSourceEvents`
 
-Permission `activityMonitor:view`. Entitlement `enterprise` (feature `ACTIVITY_MONITOR`). Declared at `src/transport/governance-cli.rest.ts:104`.
+Permission `activityMonitor:view`. Entitlement `enterprise` (feature `ACTIVITY_MONITOR`). Declared at `src/transport/governance-cli.rest.ts:106`.
 
 Answers at `/api/auth/cli/governance/ingest/sources/:sourceId/events`, `/api/v1/auth/cli/governance/ingest/sources/:sourceId/events`.
 
@@ -1285,7 +1349,7 @@ interface Query {
 
 #### `GET /api/auth/cli/governance/ingest/sources/:sourceId/health` · `readCliIngestionSourceHealth`
 
-Permission `activityMonitor:view`. Entitlement `enterprise` (feature `ACTIVITY_MONITOR`). Declared at `src/transport/governance-cli.rest.ts:122`.
+Permission `activityMonitor:view`. Entitlement `enterprise` (feature `ACTIVITY_MONITOR`). Declared at `src/transport/governance-cli.rest.ts:124`.
 
 Answers at `/api/auth/cli/governance/ingest/sources/:sourceId/health`, `/api/v1/auth/cli/governance/ingest/sources/:sourceId/health`.
 
@@ -1295,35 +1359,35 @@ type Params = z.infer<typeof governanceCliSourceParamsSchema>; // ../contract/sr
 
 #### `GET /api/auth/cli/governance/status` · `readCliGovernanceStatus`
 
-Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Entitlement `enterprise` (feature `INGESTION_SOURCES`). Declared at `src/transport/governance-cli.rest.ts:135`.
+Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Entitlement `enterprise` (feature `INGESTION_SOURCES`). Declared at `src/transport/governance-cli.rest.ts:137`.
 
 Answers at `/api/auth/cli/governance/status`, `/api/v1/auth/cli/governance/status`.
 
 #### `GET /api/auth/cli/governance/ingestion-templates` · `listCliIngestionTemplates`
 
-Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:142`.
+Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:144`.
 
 Answers at `/api/auth/cli/governance/ingestion-templates`, `/api/v1/auth/cli/governance/ingestion-templates`.
 
 #### `POST /api/auth/cli/governance/ingestion-key` · `mintCliIngestionKey`
 
-Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:148`.
+Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:150`.
 
 Answers at `/api/auth/cli/governance/ingestion-key`, `/api/v1/auth/cli/governance/ingestion-key`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/governance-cli.rest.ts:151)
+// Rawbody: "text" (inline, src/transport/governance-cli.rest.ts:154)
 ```
 
 #### `GET /api/auth/cli/governance/ingestion-keys` · `listCliIngestionKeys`
 
-Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:157`.
+Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:160`.
 
 Answers at `/api/auth/cli/governance/ingestion-keys`, `/api/v1/auth/cli/governance/ingestion-keys`.
 
 #### `GET /api/auth/cli/governance/ingestion-keys/:lookup_id` · `readCliIngestionKeyState`
 
-Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:163`.
+Authenticated: the CLI bearer is one user's device session; every route answers for that user's own seat and the minting routes refuse an inactive seat. Declared at `src/transport/governance-cli.rest.ts:166`.
 
 Answers at `/api/auth/cli/governance/ingestion-keys/:lookup_id`, `/api/v1/auth/cli/governance/ingestion-keys/:lookup_id`.
 
@@ -1545,7 +1609,7 @@ type Response = z.infer<typeof meUsageResponseSchema>; // ../contract/src/featur
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/ocsf-siem.rest.ts:40`   |
+| Declared at | `src/transport/ocsf-siem.rest.ts:41`   |
 | Base URL    | none: each route's path is its address |
 | Addressing  | literal                                |
 | Credential  | organization                           |
@@ -1554,7 +1618,7 @@ type Response = z.infer<typeof meUsageResponseSchema>; // ../contract/src/featur
 
 Export governance events as OCSF 1.9.0
 
-Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:47`.
+Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:48`.
 
 Answers at `/api/governance/ocsf/events`, `/api/v1/governance/ocsf/events`.
 
@@ -1581,7 +1645,7 @@ interface Response {
 
 Export project traces as OCSF 1.9.0
 
-Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:71`.
+Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Credential `organization`. Declared at `src/transport/ocsf-siem.rest.ts:72`.
 
 Answers at `/api/governance/ocsf/traces`, `/api/v1/governance/ocsf/traces`.
 
@@ -1601,7 +1665,7 @@ type Response = z.infer<typeof ocsfEventsPageSchema>; // ../contract/src/feature
 
 Export the audit log as OCSF 1.9.0
 
-Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:94`.
+Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Credential `organization`. Declared at `src/transport/ocsf-siem.rest.ts:97`.
 
 Answers at `/api/governance/ocsf/audit`, `/api/v1/governance/ocsf/audit`.
 
@@ -1620,7 +1684,7 @@ type Response = z.infer<typeof ocsfEventsPageSchema>; // ../contract/src/feature
 
 Push OCSF events in from another source
 
-Permission `governance:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:116`.
+Permission `governance:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:121`.
 
 Answers at `/api/governance/ocsf/ingest`, `/api/v1/governance/ocsf/ingest`.
 
@@ -1636,7 +1700,7 @@ interface Response {
 
 Add an AWS Security Lake source
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:134`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:139`.
 
 Answers at `/api/governance/security-lake/sources`, `/api/v1/governance/security-lake/sources`.
 
@@ -1660,12 +1724,12 @@ interface Response {
 
 Edit an AWS Security Lake source
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:158`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:163`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId`, `/api/v1/governance/security-lake/sources/:sourceId`.
 
 ```typescript
-// Params: sourceParams, src/transport/ocsf-siem.rest.ts:33
+// Params: sourceParams, src/transport/ocsf-siem.rest.ts:34
 interface Params {
   sourceId: string;
 }
@@ -1677,12 +1741,12 @@ type Response = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/fea
 
 Test a Security Lake source's connection
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:179`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:184`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId/test`, `/api/v1/governance/security-lake/sources/:sourceId/test`.
 
 ```typescript
-type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:33
+type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:34
 type Body = z.infer<typeof securityLakeConnectionTestInputSchema>; // ../contract/src/features/ocsf/security-lake.ts:199
 // Response: securityLakeConnectionTestSchema, ../contract/src/features/ocsf/security-lake.ts:168
 interface Response {
@@ -1697,12 +1761,12 @@ interface Response {
 
 Read a Security Lake source
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:204`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:209`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId`, `/api/v1/governance/security-lake/sources/:sourceId`.
 
 ```typescript
-type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:33
+type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:34
 type Response = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/features/ocsf/security-lake.ts:154
 ```
 
@@ -1710,12 +1774,12 @@ type Response = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/fea
 
 Read a Security Lake source's health
 
-Permission `ingestionSources:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:221`.
+Permission `ingestionSources:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:226`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId/health`, `/api/v1/governance/security-lake/sources/:sourceId/health`.
 
 ```typescript
-type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:33
+type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:34
 type Response = z.infer<typeof securityLakeSourceHealthSchema>; // ../contract/src/features/ocsf/security-lake.ts:182
 ```
 
@@ -2158,7 +2222,7 @@ type Output = z.infer<typeof governanceWriteAcknowledgedSchema>; // ../contract/
 
 ### `governanceAgents`
 
-Contract `../contract/src/governance-agents.ts:82`, router `src/transport/governance-agents.trpc.ts:9`.
+Contract `../contract/src/governance-agents.ts:98`, router `src/transport/governance-agents.trpc.ts:9`.
 
 | Procedure                         | Kind     | Gate                           | Input               | Output                            |
 | --------------------------------- | -------- | ------------------------------ | ------------------- | --------------------------------- |
@@ -2168,19 +2232,19 @@ Contract `../contract/src/governance-agents.ts:82`, router `src/transport/govern
 
 ```typescript
 // governanceAgents.list
-// Input: organizationScope, ../contract/src/governance-agents.ts:20
+// Input: organizationScope, ../contract/src/governance-agents.ts:22
 interface Input {
   organizationId: string;
 }
-// Output: governanceAgentRowSchema.array() (inline, ../contract/src/governance-agents.ts:85)
+// Output: governanceAgentRowSchema.array() (inline, ../contract/src/governance-agents.ts:101)
 
 // governanceAgents.syncSources
-type Input = z.infer<typeof organizationScope>; // ../contract/src/governance-agents.ts:20
-// Output: agentSyncSourceListingSchema.array() (inline, ../contract/src/governance-agents.ts:89)
+type Input = z.infer<typeof organizationScope>; // ../contract/src/governance-agents.ts:22
+// Output: agentSyncSourceListingSchema.array() (inline, ../contract/src/governance-agents.ts:105)
 
 // governanceAgents.requestListing
-type Input = z.infer<typeof organizationScope>; // ../contract/src/governance-agents.ts:20
-// Output: agentListingRequestResultSchema, ../contract/src/governance-agents.ts:50
+type Input = z.infer<typeof organizationScope>; // ../contract/src/governance-agents.ts:22
+// Output: agentListingRequestResultSchema, ../contract/src/governance-agents.ts:52
 interface Output {
   requested: number;
   sources: {
@@ -2458,6 +2522,32 @@ interface Output {
 }
 ```
 
+### `governanceRegistry`
+
+Contract `../contract/src/features/registry/agent-registry-settings.ts:43`, router `src/transport/governance-registry.trpc.ts:12`.
+
+| Procedure                         | Kind     | Gate                                 | Input               | Output                        |
+| --------------------------------- | -------- | ------------------------------------ | ------------------- | ----------------------------- |
+| `governanceRegistry.settings`     | query    | Permission `governance:view`         | `organizationScope` | `agentRegistrySettingsSchema` |
+| `governanceRegistry.saveSettings` | mutation | Permission `ingestionSources:manage` | inline              | `agentRegistrySettingsSchema` |
+
+```typescript
+// governanceRegistry.settings
+// Input: organizationScope, ../contract/src/features/registry/agent-registry-settings.ts:41
+interface Input {
+  organizationId: string;
+}
+type Output = z.infer<typeof agentRegistrySettingsSchema>; // ../contract/src/features/registry/agent-registry-settings.ts:29
+
+// governanceRegistry.saveSettings
+// Input: inline, ../contract/src/features/registry/agent-registry-settings.ts:49
+interface Input {
+  organizationId: string;
+  dormant_after_days: number;
+}
+type Output = z.infer<typeof agentRegistrySettingsSchema>; // ../contract/src/features/registry/agent-registry-settings.ts:29
+```
+
 ### `governance`
 
 Contract `../contract/src/governance.trpc.ts:26`, router `src/transport/governance.trpc.ts:13`.
@@ -2495,7 +2585,7 @@ type Output = {
 interface Input {
   organizationId: string;
 }
-// Output: personaResolutionSchema, ../contract/src/features/personal/persona-home.ts:56
+// Output: personaResolutionSchema, ../contract/src/features/personal/persona-home.ts:60
 interface Output {
   persona: "personal_only" | "mixed" | "project_only" | "governance_admin";
   destination: string;
@@ -2507,7 +2597,7 @@ interface Output {
 
 // governance.setupState
 type Input = z.infer<typeof organizationScope>; // ../contract/src/governance.trpc.ts:24
-// Output: governanceSetupStateSchema, ../contract/src/governance.ts:63
+// Output: governanceSetupStateSchema, ../contract/src/governance.ts:66
 interface Output {
   hasPersonalVKs: boolean;
   hasRoutingPolicies: boolean;
@@ -2655,7 +2745,7 @@ interface Output {
 
 ### `ingestionSources`
 
-Contract `../contract/src/features/ingestion/ingestion-sources.trpc.ts:75`, router `src/transport/ingestion-sources.trpc.ts:12`.
+Contract `../contract/src/features/ingestion/ingestion-sources.trpc.ts:106`, router `src/transport/ingestion-sources.trpc.ts:12`.
 
 | Procedure                                           | Kind     | Gate                                                                                   | Input                              | Output                             |
 | --------------------------------------------------- | -------- | -------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------- |
@@ -2673,6 +2763,8 @@ Contract `../contract/src/features/ingestion/ingestion-sources.trpc.ts:75`, rout
 | `ingestionSources.archive`                          | mutation | Permission `ingestionSources:manage`                                                   | `sourceInOrganization`             | `ingestionSourceDtoSchema`         |
 | `ingestionSources.validateOttl`                     | mutation | Permission `ingestionSources:manage`                                                   | inline                             | `ottlValidationResultSchema`       |
 | `ingestionSources.ottlStarter`                      | query    | Permission `ingestionSources:view`                                                     | inline                             | `ottlStarterTemplateSchema`        |
+| `ingestionSources.testAgentListing`                 | mutation | Permission `ingestionSources:manage`                                                   | `testAgentListingInputSchema`      | `testAgentListingResultSchema`     |
+| `ingestionSources.testAgentListingForSource`        | mutation | Permission `ingestionSources:manage`                                                   | inline                             | `testAgentListingResultSchema`     |
 
 ```typescript
 // ingestionSources.list
@@ -2680,7 +2772,7 @@ Contract `../contract/src/features/ingestion/ingestion-sources.trpc.ts:75`, rout
 interface Input {
   organizationId: string;
 }
-// Output: ingestionSourceDtoSchema.array() (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:78)
+// Output: ingestionSourceDtoSchema.array() (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:109)
 
 // ingestionSources.get
 // Input: sourceInOrganization, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:28
@@ -2710,11 +2802,11 @@ interface Input {
 type Output = z.infer<typeof ingestionSourceDtoSchema>; // ../contract/src/features/ingestion/ingestion-source.ts:81
 
 // ingestionSources.securityLakeCreate
-// Input: z.object({ ...organizationScope.shape, ...securityLakeSourceCreateInputSchema.shape }) (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:93)
+// Input: z.object({ ...organizationScope.shape, ...securityLakeSourceCreateInputSchema.shape }) (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:124)
 type Output = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/features/ocsf/security-lake.ts:154
 
 // ingestionSources.securityLakeUpdate
-// Input: z.object({ ...sourceInOrganization.shape, ...securityLakeSourceUpdateInputSchema.shape }) (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:98)
+// Input: z.object({ ...sourceInOrganization.shape, ...securityLakeSourceUpdateInputSchema.shape }) (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:129)
 type Output = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/features/ocsf/security-lake.ts:154
 
 // ingestionSources.securityLakeGet
@@ -2722,7 +2814,7 @@ type Input = z.infer<typeof sourceInOrganization>; // ../contract/src/features/i
 type Output = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/features/ocsf/security-lake.ts:154
 
 // ingestionSources.securityLakeTestConnection
-// Input: z.object({ ...sourceInOrganization.shape, ...securityLakeConnectionTestInputSchema.shape … (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:108)
+// Input: z.object({ ...sourceInOrganization.shape, ...securityLakeConnectionTestInputSchema.shape … (inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:139)
 type Output = z.infer<typeof securityLakeConnectionTestSchema>; // ../contract/src/features/ocsf/security-lake.ts:168
 
 // ingestionSources.securityLakeHealth
@@ -2751,7 +2843,7 @@ type Input = z.infer<typeof sourceInOrganization>; // ../contract/src/features/i
 type Output = z.infer<typeof ingestionSourceDtoSchema>; // ../contract/src/features/ingestion/ingestion-source.ts:81
 
 // ingestionSources.validateOttl
-// Input: inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:130
+// Input: inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:161
 interface Input {
   organizationId: string;
   statements: string[];
@@ -2759,7 +2851,7 @@ interface Input {
 type Output = z.infer<typeof ottlValidationResultSchema>; // ../contract/src/features/ingestion/ottl.ts:45
 
 // ingestionSources.ottlStarter
-// Input: inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:135
+// Input: inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:166
 interface Input {
   organizationId: string;
   sourceType: string;
@@ -2770,6 +2862,18 @@ interface Output {
   statements: string[];
   enabledSourceTypes: string[];
 }
+
+// ingestionSources.testAgentListing
+type Input = z.infer<typeof testAgentListingInputSchema>; // ../contract/src/features/ingestion/ingestion-sources.trpc.ts:86
+type Output = z.infer<typeof testAgentListingResultSchema>; // ../contract/src/features/ingestion/ingestion-sources.trpc.ts:103
+
+// ingestionSources.testAgentListingForSource
+// Input: inline, ../contract/src/features/ingestion/ingestion-sources.trpc.ts:174
+interface Input {
+  organizationId: string;
+  sourceId: string;
+}
+type Output = z.infer<typeof testAgentListingResultSchema>; // ../contract/src/features/ingestion/ingestion-sources.trpc.ts:103
 ```
 
 ### `ingestionTemplates`
@@ -2860,17 +2964,7 @@ Contract `../contract/src/features/personal/personal-sessions.trpc.ts:12`, route
 interface Input {
   organizationId: string;
 }
-// Output: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:15
-type Output = {
-  sessionStartedAtMs: number;
-  deviceLabel: string;
-  hostname: string | null;
-  uname: string | null;
-  platform: string | null;
-  cliApiKeyId: string | null;
-  lastSeenMs: number;
-  expiresAtMs: number;
-}[];
+// Output: cliSessionCardSchema.array() (inline, ../contract/src/features/personal/personal-sessions.trpc.ts:15)
 
 // personalSessions.revoke
 // Input: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:19
@@ -2878,7 +2972,7 @@ interface Input {
   organizationId: string;
   sessionStartedAtMs: number;
 }
-// Output: cliSessionRevocationSchema, ../contract/src/features/cli/cli-sessions.ts:72
+// Output: cliSessionRevocationSchema, ../contract/src/features/cli/cli-sessions.ts:81
 interface Output {
   ok: boolean;
   revokedTokens: number;
@@ -2887,7 +2981,7 @@ interface Output {
 
 // personalSessions.revokeAll
 type Input = z.infer<typeof organizationScope>; // ../contract/src/features/personal/personal-sessions.trpc.ts:9
-type Output = z.infer<typeof cliSessionRevocationSchema>; // ../contract/src/features/cli/cli-sessions.ts:72
+type Output = z.infer<typeof cliSessionRevocationSchema>; // ../contract/src/features/cli/cli-sessions.ts:81
 
 // personalSessions.listWebSessions
 // Input: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:28
@@ -2983,6 +3077,16 @@ Declared at `src/eventing/governance-activity-monitor.pipeline.ts:164`.
 | peer subscriber | `auditAggregateRead`                           | `lw.authz.aggregate_read` from [authz](../../../../modules/authz/README.md)                                                        | `src/eventing/governance-activity-monitor.pipeline.ts:320` |
 | lane aliases    | `≈ MAIN_TRACE_GOVERNANCE_LANE_TOMBSTONES`      | –                                                                                                                                  | `src/eventing/governance-activity-monitor.pipeline.ts:345` |
 
+### Pipeline `governance_trace_erasure` (aggregate `governance_trace_erasure`)
+
+Declared at `src/eventing/governance-trace-erasure.pipeline.ts:169`. Events: `governanceTraceRowsErasedEventSchema`, `governanceTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                                            | Declared at                                             |
+| --------------- | ---------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:174` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:175` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../../../modules/trace/README.md) | `src/eventing/governance-trace-erasure.pipeline.ts:176` |
+
 ### Pipeline `ingestion_pull_reconcile` (aggregate `global`)
 
 Declared at `src/eventing/ingestion-pull-reconcile.pipeline.ts:37`.
@@ -2993,23 +3097,24 @@ Declared at `src/eventing/ingestion-pull-reconcile.pipeline.ts:37`.
 
 ### Pipeline `ingestion_pull_processing` (aggregate `ingestion_pull`)
 
-Declared at `src/eventing/ingestion-pull.pipeline.ts:105`. Events: `ingestionPullConfiguredEventSchema`, `ingestionPullDisabledEventSchema`, `ingestionPullRunCompletedEventSchema`, `ingestionPullRunFailedEventSchema`, `ingestionPullAgentsListingRequestedEventSchema`, `ingestionPullAgentsListedEventSchema`, `ingestionPullAgentsListingRefusedEventSchema`, `ingestionPullPeopleListingRequestedEventSchema`, `ingestionPullPeopleListedEventSchema`, `ingestionPullPeopleListingRefusedEventSchema`.
+Declared at `src/eventing/ingestion-pull.pipeline.ts:109`. Events: `ingestionPullConfiguredEventSchema`, `ingestionPullDisabledEventSchema`, `ingestionPullRunCompletedEventSchema`, `ingestionPullRunFailedEventSchema`, `ingestionPullRunSkippedEventSchema`, `ingestionPullAgentsListingRequestedEventSchema`, `ingestionPullAgentsListedEventSchema`, `ingestionPullAgentsListingRefusedEventSchema`, `ingestionPullPeopleListingRequestedEventSchema`, `ingestionPullPeopleListedEventSchema`, `ingestionPullPeopleListingRefusedEventSchema`.
 
 | Kind                | Name                                                                             | Handles                                           | Declared at                                   |
 | ------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- |
-| command             | `configure`                                                                      | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:126` |
-| command             | `disable`                                                                        | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:127` |
-| command             | `recordRunCompleted`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:128` |
-| command             | `recordRunFailed`                                                                | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:129` |
-| command             | `requestAgentsListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:130` |
-| command             | `recordAgentsListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:131` |
-| command             | `recordAgentsListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:132` |
-| command             | `requestPeopleListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:133` |
-| command             | `recordPeopleListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:134` |
-| command             | `recordPeopleListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:135` |
-| process manager     | `ingestionPull`                                                                  | ≈ applier `this.options.process.processManager()` | `src/eventing/ingestion-pull.pipeline.ts:138` |
-| Postgres projection | `≈ IngestionPullRunStatusEventingProjection.create(this.options.runStatusStore)` | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:123` |
-| retention           | `≈ this.options.retention`                                                       | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:136` |
+| command             | `configure`                                                                      | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:131` |
+| command             | `disable`                                                                        | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:132` |
+| command             | `recordRunCompleted`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:133` |
+| command             | `recordRunFailed`                                                                | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:134` |
+| command             | `recordRunSkipped`                                                               | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:135` |
+| command             | `requestAgentsListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:136` |
+| command             | `recordAgentsListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:137` |
+| command             | `recordAgentsListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:138` |
+| command             | `requestPeopleListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:139` |
+| command             | `recordPeopleListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:140` |
+| command             | `recordPeopleListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:141` |
+| process manager     | `ingestionPull`                                                                  | ≈ applier `this.options.process.processManager()` | `src/eventing/ingestion-pull.pipeline.ts:144` |
+| Postgres projection | `≈ IngestionPullRunStatusEventingProjection.create(this.options.runStatusStore)` | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:128` |
+| retention           | `≈ this.options.retention`                                                       | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:142` |
 
 ### Pipeline `governance_ingestion_source` (aggregate `governance_ingestion_source`)
 
@@ -3065,34 +3170,37 @@ Declared at `src/features/ocsf/eventing/ocsf-push.pipeline.ts:40`.
 
 ### Pipeline `governance_agent_registry` (aggregate `global`)
 
-Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:89`.
+Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:92`.
 
-| Kind            | Name                                    | Handles                                                                                                                             | Declared at                                                     |
-| --------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| process manager | `agentRegistryDelivery`                 | every 1 d (`AGENT_REGISTRY_DELIVERY_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneDelivered`, `requestDelivery` (outbox) | `src/features/registry/eventing/agent-registry.pipeline.ts:107` |
-| process manager | `agentRegistryTraffic`                  | every 15 min (`AGENT_REGISTRY_TRAFFIC_INTERVAL_MS = 15 * 60 * 1000`); intents `pass` (outbox)                                       | `src/features/registry/eventing/agent-registry.pipeline.ts:124` |
-| peer subscriber | `reconcileAgentRegistryOnAgentChanged`  | `lw.agent.changed` from [agent](../../../../modules/agent/README.md)                                                                | `src/features/registry/eventing/agent-registry.pipeline.ts:95`  |
-| peer subscriber | `reconcileAgentRegistryOnAgentArchived` | `lw.agent.archived` from [agent](../../../../modules/agent/README.md)                                                               | `src/features/registry/eventing/agent-registry.pipeline.ts:101` |
+| Kind            | Name                                    | Handles                                                                                                                                                   | Declared at                                                     |
+| --------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| process manager | `agentRegistryDelivery`                 | every 1 d (`AGENT_REGISTRY_DELIVERY_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneDelivered`, `requestShadowAlert`, `requestDelivery` (outbox) | `src/features/registry/eventing/agent-registry.pipeline.ts:110` |
+| process manager | `agentRegistryTraffic`                  | every 15 min (`AGENT_REGISTRY_TRAFFIC_INTERVAL_MS = 15 * 60 * 1000`); intents `pass` (outbox)                                                             | `src/features/registry/eventing/agent-registry.pipeline.ts:130` |
+| peer subscriber | `reconcileAgentRegistryOnAgentChanged`  | `lw.agent.changed` from [agent](../../../../modules/agent/README.md)                                                                                      | `src/features/registry/eventing/agent-registry.pipeline.ts:98`  |
+| peer subscriber | `reconcileAgentRegistryOnAgentArchived` | `lw.agent.archived` from [agent](../../../../modules/agent/README.md)                                                                                     | `src/features/registry/eventing/agent-registry.pipeline.ts:104` |
 
 ## Configuration
 
-| Kind   | Leaf                       | Environment variable                  | Declared at                               |
-| ------ | -------------------------- | ------------------------------------- | ----------------------------------------- |
-| secret | `–`                        | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:594`           |
-| config | `gatewayPublicUrl`         | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
-| config | `gatewayInternalUrl`       | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
-| config | `gatewayLegacyUrl`         | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |
-| config | `blockLocalHttpCalls`      | `BLOCK_LOCAL_HTTP_CALLS`              | `../contract/src/governance.config.ts:45` |
-| config | `allowedProxyHosts`        | `ALLOWED_PROXY_HOSTS`                 | `../contract/src/governance.config.ts:46` |
-| config | `openAiAdminApiBase`       | `OPENAI_ADMIN_API_BASE`               | `../contract/src/governance.config.ts:48` |
-| config | `anthropicAdminApiBase`    | `ANTHROPIC_ADMIN_API_BASE`            | `../contract/src/governance.config.ts:49` |
-| config | `microsoftLoginBase`       | `MICROSOFT_LOGIN_BASE`                | `../contract/src/governance.config.ts:50` |
-| config | `microsoftGraphApiBase`    | `MICROSOFT_GRAPH_API_BASE`            | `../contract/src/governance.config.ts:51` |
-| config | `databricksWorkspaceBase`  | `DATABRICKS_WORKSPACE_BASE`           | `../contract/src/governance.config.ts:53` |
-| config | `dataverseEnvironmentBase` | `DATAVERSE_ENVIRONMENT_BASE`          | `../contract/src/governance.config.ts:55` |
-| config | `bedrockAgentEndpoint`     | `BEDROCK_AGENT_ENDPOINT`              | `../contract/src/governance.config.ts:57` |
-| config | `isSaas`                   | `IS_SAAS`                             | `../contract/src/governance.config.ts:59` |
-| config | `publicBaseUrl`            | `BASE_HOST`                           | `../contract/src/governance.config.ts:61` |
-| config | `ingestRateLimitDisabled`  | `LW_INGEST_RATE_LIMIT_DISABLED`       | `../contract/src/governance.config.ts:63` |
+| Kind   | Leaf                              | Environment variable                  | Declared at                               |
+| ------ | --------------------------------- | ------------------------------------- | ----------------------------------------- |
+| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:622`           |
+| config | `gatewayPublicUrl`                | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
+| config | `gatewayInternalUrl`              | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
+| config | `gatewayLegacyUrl`                | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |
+| config | `blockLocalHttpCalls`             | `BLOCK_LOCAL_HTTP_CALLS`              | `../contract/src/governance.config.ts:45` |
+| config | `allowedProxyHosts`               | `ALLOWED_PROXY_HOSTS`                 | `../contract/src/governance.config.ts:46` |
+| config | `openAiAdminApiBase`              | `OPENAI_ADMIN_API_BASE`               | `../contract/src/governance.config.ts:48` |
+| config | `anthropicAdminApiBase`           | `ANTHROPIC_ADMIN_API_BASE`            | `../contract/src/governance.config.ts:49` |
+| config | `microsoftLoginBase`              | `MICROSOFT_LOGIN_BASE`                | `../contract/src/governance.config.ts:50` |
+| config | `microsoftGraphApiBase`           | `MICROSOFT_GRAPH_API_BASE`            | `../contract/src/governance.config.ts:51` |
+| config | `databricksWorkspaceBase`         | `DATABRICKS_WORKSPACE_BASE`           | `../contract/src/governance.config.ts:53` |
+| config | `dataverseEnvironmentBase`        | `DATAVERSE_ENVIRONMENT_BASE`          | `../contract/src/governance.config.ts:55` |
+| config | `bedrockAgentEndpoint`            | `BEDROCK_AGENT_ENDPOINT`              | `../contract/src/governance.config.ts:57` |
+| config | `bedrockAgentCoreControlEndpoint` | `BEDROCK_AGENTCORE_CONTROL_ENDPOINT`  | `../contract/src/governance.config.ts:59` |
+| config | `googleOauthTokenBase`            | `GOOGLE_OAUTH_TOKEN_BASE`             | `../contract/src/governance.config.ts:61` |
+| config | `vertexAiApiBase`                 | `VERTEX_AI_API_BASE`                  | `../contract/src/governance.config.ts:63` |
+| config | `isSaas`                          | `IS_SAAS`                             | `../contract/src/governance.config.ts:65` |
+| config | `publicBaseUrl`                   | `BASE_HOST`                           | `../contract/src/governance.config.ts:67` |
+| config | `ingestRateLimitDisabled`         | `LW_INGEST_RATE_LIMIT_DISABLED`       | `../contract/src/governance.config.ts:69` |
 
 <!-- readme:generated:end -->

@@ -11,7 +11,7 @@ export class MemoryDigestSendRepository implements DigestSendRepository {
 
   private constructor() {}
 
-  isSent(week: { userId: string; isoWeek: string }): Promise<boolean> {
+  isSent(week: { userId: string; organizationId: string; isoWeek: string }): Promise<boolean> {
     return Promise.resolve(this.#sends.has(digestSendKey(week)));
   }
 
@@ -20,6 +20,11 @@ export class MemoryDigestSendRepository implements DigestSendRepository {
     if (this.#sends.has(key)) return Promise.resolve(false);
     this.#sends.set(key, record);
     return Promise.resolve(true);
+  }
+
+  /** Every send recorded so far, in claim order, so a test can read which version went out. */
+  recorded(): DigestSendRecord[] {
+    return [...this.#sends.values()];
   }
 
   forgetUser({ userId }: { userId: string }): Promise<void> {

@@ -1,10 +1,12 @@
+import { generateKeyPairSync } from "node:crypto";
+
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 /**
  * Tests that branch-refresh sweep works with just a database, without the
  * full GitHub API composition.
  */
-import { generateKeyPairSync } from "node:crypto";
-
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -105,8 +107,13 @@ function githubApi() {
   return paths;
 }
 
-function sweep(client: PrismaClient) {
+const standing = (stands: boolean): AuthzApi["getStanding"] => {
+  return async () => ({ person: true, organization: stands });
+};
+
+function sweep(client: PrismaClient, getStanding: AuthzApi["getStanding"] = standing(true)) {
   return GithubModule.composeBranchMaintenance({
+    standing: createApiFixture<AuthzApi>({ getStanding }),
     repositories: {
       ...unansweredRedisRepositories(),
       installations: PrismaGithubInstallationsRepository.create(client),
@@ -156,12 +163,62 @@ describe("the GitHub branch sweep composed from Postgres alone", () => {
     });
   });
 
+  describe("given a due branch of an organization nobody stands in", () => {
+    /** @scenario "The sweep asks GitHub nothing for a suspended organization" */
+    it("asks GitHub nothing and pushes the branch's next re-check out", async () => {
+      const { client, writes } = database();
+      const paths = githubApi();
+
+      await expect(sweep(client, standing(false)).recheckDueBranches()).resolves.toBe(1);
+
+      expect(paths).toEqual([]);
+      expect(writes.filter((entry) => entry.model.startsWith("githubPullRequest."))).toEqual([]);
+      const check = writes.find((entry) => entry.model === "githubBranchPullRequestCheck.upsert")
+        ?.args.update as { recheckAfter?: Date } | undefined;
+      expect(check?.recheckAfter?.getTime()).toBeGreaterThan(DUE_BRANCH.recheckAfter.getTime());
+    });
+  });
+
+  describe("given several due branches of one organization", () => {
+    it("reads the organization's standing once", async () => {
+      const due = [DUE_BRANCH, { ...DUE_BRANCH, headBranch: "feat/ledger" }];
+      const { client } = database({ due });
+      githubApi();
+      const getStanding = vi.fn(standing(true));
+
+      await expect(sweep(client, getStanding).recheckDueBranches()).resolves.toBe(2);
+
+      expect(getStanding.mock.calls).toEqual([
+        [{ organizationId: "organization-1", userId: null }],
+      ]);
+    });
+  });
+
+  describe("given a due branch of an organization whose standing cannot be read", () => {
+    /** @scenario "The sweep waits when an organization's standing cannot be read" */
+    it("fails the pass, asks GitHub nothing and leaves the branch due", async () => {
+      const { client, writes } = database();
+      const paths = githubApi();
+      const unreadable = new Error("standing unreadable");
+
+      await expect(
+        sweep(client, () => Promise.reject(unreadable)).recheckDueBranches(),
+      ).rejects.toBe(unreadable);
+
+      expect(paths).toEqual([]);
+      expect(writes).toEqual([]);
+    });
+  });
+
   describe("given no GitHub App credentials", () => {
     /** @scenario "A sweep without App credentials asks GitHub nothing" */
     it("asks GitHub nothing and writes nothing, rather than failing", async () => {
       const { client, writes } = database();
       const paths = githubApi();
       const uncredentialed = GithubModule.composeBranchMaintenance({
+        standing: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
+        }),
         repositories: {
           ...unansweredRedisRepositories(),
           installations: PrismaGithubInstallationsRepository.create(client),
@@ -180,6 +237,9 @@ describe("the GitHub branch sweep composed from Postgres alone", () => {
     it("still prunes bookkeeping past the activity horizon", async () => {
       const { client } = database();
       const uncredentialed = GithubModule.composeBranchMaintenance({
+        standing: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
+        }),
         repositories: {
           ...unansweredRedisRepositories(),
           installations: PrismaGithubInstallationsRepository.create(client),

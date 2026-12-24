@@ -10,6 +10,7 @@ import {
   type EvaluatorTypes,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
@@ -118,7 +119,7 @@ export class LangevalsEvaluatorService {
     params: LangevalsEvaluateParams,
     retriesLeft: number,
   ): Promise<SingleEvaluationResult> {
-    const { evaluatorType, data, settings, env, idempotencyKey, signal } = params;
+    const { evaluatorType, data, settings, env, headers, idempotencyKey, signal } = params;
     const url = `${this.config.endpoint}/${evaluatorType}/evaluate`;
     const startTime = performance.now();
     const controller = new AbortController();
@@ -130,7 +131,7 @@ export class LangevalsEvaluatorService {
         url,
         kind: "evaluation",
         staging: this.staging,
-        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+        headers: { ...headers, ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
         signal: withCallerSignal({ own: controller.signal, caller: signal }),
         body: evaluationBody({ evaluatorType, data, settings, env }),
       });
@@ -151,6 +152,7 @@ export class LangevalsEvaluatorService {
       clearTimeout(timeout);
     }
 
+    params.onResponse?.(response);
     if (!response.ok) {
       const transient = response.status >= 500 && response.status !== TIMED_OUT_STATUS;
       if (transient && retriesLeft > 0 && !signal?.aborted) {
@@ -207,6 +209,7 @@ export class LangevalsEvaluatorService {
       requestType: "evaluation",
       requestKey: params.idempotencyKey ?? generate("evaluation").toString(),
       durationMs,
+      onlineEvaluation: params.onlineEvaluation,
     });
   }
 
@@ -310,9 +313,15 @@ export type LangevalsEvaluateParams = Readonly<{
   data: Record<string, unknown>;
   settings: Record<string, unknown>;
   env: Record<string, string>;
+  /** Headers the model calls need langevals posted with (ADR-203); never part of the body. */
+  headers?: Readonly<Record<string, string>>;
   idempotencyKey?: string;
   /** The project whose stored credentials ran the evaluator; its usage is billed there. */
   projectId?: string;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The caller's cancellation, combined with this client's own timeout. */
   signal?: AbortSignal | undefined;
+  /** Sees each response before its body is read, for what its headers say. */
+  onResponse?: (response: Response) => void;
 }>;

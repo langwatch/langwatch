@@ -4,8 +4,14 @@
  * @see modules/dashboard/specs/dashboards-finder.feature
  */
 
+import {
+  AGENT_KIND_CHIP_LABELS,
+  CATALOGUE_TEMPLATES,
+  TRUNK_PITCHES,
+  TRUNK_QUESTIONS,
+} from "@langwatch/analytics-catalogue";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -14,12 +20,6 @@ import {
   renderWithAnalyticsHost,
   StubAnalyticsHost,
 } from "../../../testing.tsx";
-import {
-  AGENT_KIND_CHIP_LABELS,
-  CATALOGUE_TEMPLATES,
-  TRUNK_PITCHES,
-  TRUNK_QUESTIONS,
-} from "../catalogue/index.ts";
 import {
   finderPool,
   type PreviewWidget,
@@ -49,7 +49,7 @@ function inMemoryServer({ boards = [] }: { boards?: { id: string; name: string }
             updatedAt: new Date("2026-01-01"),
           })),
         );
-      case "boards.create": {
+      case "boards.createAtScope": {
         const board = { id: `board-${state.boards.length + 1}`, name: String(input.name) };
         state.boards.push(board);
         return Promise.resolve(board);
@@ -237,16 +237,11 @@ describe("the templates finder", () => {
     });
   });
 
-  describe("when the member searches and picks chips", () => {
-    /** @scenario "AC104 Templates library: the search and filters are kept in the address" */
-    it("writes the search, the category and the agent type into the address", async () => {
+  describe("when the member picks chips", () => {
+    /** @scenario "AC104 Templates library: the filters are kept in the address" */
+    it("writes the category and the agent type into the address", async () => {
       const user = userEvent.setup();
       const { host } = openLibrary();
-
-      fireEvent.change(screen.getByRole("searchbox", { name: "Search templates" }), {
-        target: { value: "cost" },
-      });
-      expect(host.lastQuery).toMatchObject({ q: "cost" });
 
       await user.click(chip({ row: "Categories", name: "Profit" }));
       expect(host.lastQuery).toMatchObject({ trunk: "Profit" });
@@ -256,16 +251,26 @@ describe("the templates finder", () => {
     });
   });
 
-  describe("given a search that matches no template", () => {
+  describe("given the finder", () => {
+    /** @scenario "AC102 Templates library: the finder has no search box of its own" */
+    it("has no template search box", () => {
+      openLibrary();
+
+      expect(screen.queryByRole("searchbox")).toBeNull();
+      expect(screen.getByRole("group", { name: "Categories" })).toBeInTheDocument();
+    });
+  });
+
+  describe("given filters that match no template", () => {
     /** @scenario "AC105 Templates library: no match says so and offers to clear the filters" */
-    it("says so and clears the search and filters", async () => {
+    it("says so and clears the filters", async () => {
       const user = userEvent.setup();
-      const { host } = openLibrary({ query: { q: "zzz-no-such-template", trunk: "Profit" } });
+      const { host } = openLibrary({ query: { agent: "voice", trunk: "Trust" } });
 
-      expect(screen.getByText("No template matches your search and filters.")).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Clear search and filters" }));
+      expect(screen.getByText("No template matches these filters.")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Clear filters" }));
 
-      expect(host.lastQuery).toEqual({ q: undefined, trunk: undefined, agent: undefined });
+      expect(host.lastQuery).toEqual({ trunk: undefined, agent: undefined });
     });
   });
 
@@ -278,8 +283,12 @@ describe("the templates finder", () => {
       await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
-      const created = server.state.calls.find(({ path }) => path === "boards.create");
-      expect(created?.input).toEqual({ projectId: "proj-1", name: READY.name });
+      const created = server.state.calls.find(({ path }) => path === "boards.createAtScope");
+      expect(created?.input).toEqual({
+        projectId: "proj-1",
+        name: READY.name,
+        scope: "PROJECT",
+      });
     });
 
     /** @scenario "AC140 Template pick: the new board opens with the template's report drafted in Langy" */

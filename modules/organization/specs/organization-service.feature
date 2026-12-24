@@ -124,6 +124,20 @@ Feature: Shared organization service
     And no Organization repository reads or writes RoleBinding rows
 
   @unit
+  Scenario: Reading a member's group ids reads no access grants
+    Given a member who belongs to two groups
+    When another module reads only the ids of the member's groups
+    Then it answers both ids from the group membership read
+    And it never lists the organization's access bindings
+
+  @integration
+  Scenario: A member's group ids stay inside the organization asked about
+    Given people who belong to no group, one group and several groups of an organization
+    And one of them also belongs to a group of another organization
+    When the ids of each person's groups are read for one organization
+    Then each answer holds exactly that person's groups in that organization
+
+  @unit
   Scenario: A group batch edit partially fails
     When bindings are removed and group membership is changed in one request
     Then the service revokes access before changing membership
@@ -262,6 +276,19 @@ Feature: Shared organization service
     And a licence set with no validated stamp stores none
     And clearing the licence empties the licence, its expiry and its validated stamp
     And setting or clearing a licence on an unknown organization refuses with organization not found
+
+  @integration
+  Scenario: The licence mirror writes only while licensing's row still holds the key
+    Given licensing's row holds key C
+    When a late fact for key B reaches the organization's licence mirror
+    Then the organization's licence column keeps its key
+    And with licensing's row holding B, the mirror writes B
+
+  @unit
+  Scenario: The memory licence mirror writes only while licensing holds the key
+    Given a memory organization whose licensing row holds key C
+    When a late fact for key B is written to the organization's licence column
+    Then the column keeps its key
 
   @unit
   Scenario: The memory organization store sets and clears a licence the same way

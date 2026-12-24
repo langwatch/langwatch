@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"time"
 
@@ -59,6 +60,11 @@ type RouterDeps struct {
 	// the process. nil → no per-request flush (tests, dev runs without
 	// telemetry).
 	OTel *otelsetup.Provider
+	// PrivateEndpointsVerifyKeys check the signed private endpoint bindings
+	// the app sends (ADR-203), from LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY. An
+	// envelope verifies under any of them. Empty refuses every request that
+	// carries bindings; requests without them keep today's endpoint rules.
+	PrivateEndpointsVerifyKeys []ed25519.PublicKey
 }
 
 // NewRouter assembles the chi router.
@@ -88,6 +94,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// app actually drives lives under /go and is guarded.
 	r.Route("/go", func(g chi.Router) {
 		g.Use(RequireInternalSecret(deps.InternalSecret))
+		g.Use(withPrivateEndpointsVerifyKeys(deps.PrivateEndpointsVerifyKeys))
 		g.Get("/version", versionHandler(deps.Version))
 		g.Route("/studio", func(s chi.Router) {
 			if deps.OTel != nil {
@@ -96,6 +103,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			s.Post("/execute_sync", executeSyncHandler(deps.App))
 			s.Post("/execute", executeStreamHandler(deps.App, deps.StreamHeartbeat, deps.StreamIdleTimeout))
 		})
+		g.Post("/evaluators/lingua/language_detection/evaluate", languageDetectionHandler)
 		g.HandleFunc("/proxy/v1/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 		g.HandleFunc("/proxy/v1beta/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 	})

@@ -7,7 +7,9 @@
 import {
   CustomGraphToken,
   DashboardPointerToken,
+  DashboardsSidebarStarsToken,
   FilterSidebarToken,
+  LwqlQueryEditorToken,
   LwqlReplayChartToken,
   ProductDashboardsToken,
   SavedDashboardsToken,
@@ -138,6 +140,13 @@ export const analyticsWeb = defineBrowserModule("analytics")
         .ProductDashboardsSection,
     }),
   })
+  /** The organization's Dashboards sidebar's starred boards, under "All dashboards". */
+  .lends(DashboardsSidebarStarsToken, {
+    load: async () => ({
+      default: (await import("./features/dashboards/ui/sections/sidebar-stars-section.tsx"))
+        .SidebarStarsSection,
+    }),
+  })
   /** A kept pointer to a board and a widget, lent to the insight row that names its origin. */
   .lends(DashboardPointerToken, {
     load: async () => ({
@@ -156,6 +165,12 @@ export const analyticsWeb = defineBrowserModule("analytics")
   .lends(FilterSidebarToken, {
     load: async () => ({
       default: (await import("./ui/sections/filter-sidebar.tsx")).FilterSidebar,
+    }),
+  })
+  /** The LangWatchQL editor with the live schema, lent to a peer's own statement (§10.1). */
+  .lends(LwqlQueryEditorToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/lwql-query-editor.tsx")).LwqlQueryEditor,
     }),
   })
   /** A custom graph over the project's traces, lent to the home that charts it (§10.1). */

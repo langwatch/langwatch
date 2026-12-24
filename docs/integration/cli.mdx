@@ -460,6 +460,8 @@ langwatch run-plan archive <id>
 | `--all`, `--test-suite`, `--label`, `--scenario` | The scope. Exactly one kind per run; `--test-suite`, `--label` and `--scenario` repeat.                                                                                                                                                          |
 | `--name <text>`                                  | The plan to run under. Left out, the platform names the plan itself.                                                                                                                                                                             |
 | `--repeat <n>`                                   | How many times to run each scenario, 1 to 5.                                                                                                                                                                                                     |
+| `--max-parallel <n>`                             | Run at most this many scenarios at once, from 1 to 100, each next one once a run in flight finished, for this run only. Use `1` when scenarios share test data.                                                                                  |
+| `--one-at-a-time`                                | The same as `--max-parallel 1`.                                                                                                                                                                                                                  |
 | `--simulator-model`, `--judge-model`             | The model that plays the user, and the model that judges.                                                                                                                                                                                        |
 | `--param key=value`                              | A value for a parameter the scenarios declare, repeatable.                                                                                                                                                                                       |
 | `--note <text>`                                  | One line about this run, up to 200 characters. It belongs to the run, not to the plan.                                                                                                                                                           |
@@ -514,7 +516,7 @@ Both targets run with `account_tier=platinum`, and each one with its own `model`
 
 ### Pass values into a run
 
-Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a fixture id, a tenant, a plan, a region.
+Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a customer id, a tenant, a plan, a region.
 
 ```bash
 langwatch test-suite run <test-suite-id> --target http:<agent-id> --param account_tier=platinum --param region=eu-central
@@ -606,17 +608,77 @@ langwatch <resource> delete <id>
 Available resources include:
 
 - **`evaluator`**, create and version evaluators (answer correctness, faithfulness, custom LLM judges)
-- **`monitor`**, online evaluations that score production traces automatically
+- **`monitor`**, online evaluations that judge production traces, conversations or scheduled batches (see [Online evaluations](#online-evaluations))
 - **`dataset`**, evaluation datasets (upload CSV, download, manage columns)
 - **`agent`**, agent definitions used by scenarios and monitors (see [Manage agents](#manage-agents))
 - **`dashboard`** and **`graph`**, custom analytics dashboards
 - **`trigger`**, automations (alerts, webhooks, dataset-append on failure)
 - **`secret`**, encrypted environment variables for scheduled agent runs
 - **`workflow`**, reusable workflows built in the UI
-- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project
+- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project or organization
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Online evaluations
+
+```bash
+langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor update <id> --daily-cap 5
+```
+
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+
+### Model provider credentials
+
+`langwatch model-provider set <provider>` saves a [model provider](/platform/model-providers) credential. By default it writes the provider of the key's project. Add `--scope organization` to write the organization-level row instead, which needs `organization:manage` on the key. A CLI login leaves that permission out unless you sign in with `langwatch login --management`, which an organization owner or admin can do.
+
+`langwatch model-provider list` shows when each stored provider was last saved, in the `Updated` column and as `updatedAt` in `--format json`. Any write to the provider updates it: a key rotation, a change to its settings, or an upgrade step that rewrites the row. Add `--scope organization` to list the organization-level rows.
+
+Credential fields come from three flags, which you can combine:
+
+- `--custom-key NAME=VALUE`, repeatable
+- `--custom-keys-from-env NAME1,NAME2`, which reads each value from the environment
+- `--custom-keys-stdin`, which reads `KEY=value` lines from standard input
+
+The last two keep secret values out of the command line, where other processes on the machine can read them. This lets an agent save a credential that a secret manager put in its environment, without a person seeing it:
+
+```bash
+langwatch model-provider set bedrock \
+  --scope organization \
+  --custom-keys-from-env AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_REGION_NAME
+```
+
+Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
+
+To add a second configuration of a provider, use `create`. It never changes an existing row, and it prints the new row's id:
+
+```bash
+langwatch model-provider create azure \
+  --name "Azure OpenAI EU" \
+  --scope organization \
+  --custom-keys-from-env AZURE_OPENAI_API_KEY,AZURE_OPENAI_ENDPOINT
+```
+
+`create` needs `organization:manage`. With `--scope team` or `--scope project`, add `--scope-id <id>` to limit the row to that team or project.
+
+### LangWatch models
+
+`langwatch models` works with the [models LangWatch hosts](/ai-gateway/langwatch-models):
+
+```bash
+langwatch models list                     # each model your key can call, with its price
+langwatch models credits                  # credits balance, auto top-up and its monthly limit
+langwatch models try langwatch/instant-preview "Is the customer upset?" --input "This is the third time I ask."
+langwatch models try langwatch/pii-redaction-1 "Write to ada@example.com"
+```
+
+`list` and `try` call the gateway, so the key must be bound to one project and hold `models:call`. `try` asks one yes or no question and prints how likely the answer is yes; on the PII model it prints the redacted text. Add `--format json` to any of them for the full answer.
+
+`try` cannot ask Judge (`langwatch/judge-preview`), which answers in your JSON schema on chat completions or Responses: call it from an [OpenAI client](/ai-gateway/langwatch-models#from-any-openai-client). The gateway reads the project from the key, so `list` and `try` refuse `--project`.
+
+`credits` reads the organization's balance and needs `organization:view` at the organization. A plain `langwatch login` may give a team or project key that lacks it: use an organization API key, or log in with `langwatch login --device --management`, which asks for Organization Read. A `LANGWATCH_API_KEY` in your environment or `.env` wins over the login, so run `LANGWATCH_API_KEY= langwatch models credits` to use the login's key.
 
 ## Organization management
 
@@ -804,7 +866,7 @@ langwatch roles permissions
 
 langwatch roles create \
   --name "Release reviewer" \
-  --description "Reads traces and runs evaluations, changes nothing" \
+  --description "Reads traces and runs evaluations, without changing any data" \
   --permission project:view \
   --permission traces:view \
   --permission evaluations:create

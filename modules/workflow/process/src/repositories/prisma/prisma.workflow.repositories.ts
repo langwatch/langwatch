@@ -20,7 +20,7 @@ export class PostgresWorkflowRepositories {
 
   static create(
     members: Readonly<{ prisma: WorkflowPrismaDatabase }>,
-  ): Omit<WorkflowRepositories, "nlpLambdaArns" | "payloadStaging"> {
+  ): Omit<WorkflowRepositories, "nlpLambdaArns" | "payloadStaging" | "evaluationStops"> {
     const database = members.prisma;
 
     return {

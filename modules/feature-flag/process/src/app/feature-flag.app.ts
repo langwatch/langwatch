@@ -17,6 +17,7 @@ import {
   type FeatureFlagReadForCaller,
   type FeatureFlagRules,
   type FeatureFlagServerConfig,
+  type FeatureFlagState,
   type FeatureFlagTarget,
   type FeatureFlagTargetRequestForCaller,
   type FeatureFlagWrite,
@@ -107,6 +108,13 @@ export class FeatureFlagModule implements FeatureFlagApiContract {
     return this.#flags.isEnabled(flagKey, target);
   }
 
+  resolveEnabledState(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+  ): Promise<FeatureFlagState> {
+    return this.#flags.resolveEnabledState(flagKey, target);
+  }
+
   resolveFrontendFlags(target: AuthenticatedExperimentTarget): Promise<FrontendFeatureFlagMap> {
     return this.#flags.resolveFrontendFlags(target);
   }
@@ -134,6 +142,10 @@ export class FeatureFlagModule implements FeatureFlagApiContract {
 
   listOperatorCatalogue(): Promise<OperatorFeatureFlagCatalogue> {
     return this.#flags.listOperatorCatalogue();
+  }
+
+  findEnabledFlagsForOrganization(input: Readonly<{ organizationId: string }>): Promise<string[]> {
+    return this.#flags.findEnabledFlagsForOrganization(input);
   }
 
   setEnabled(input: FeatureFlagWrite & { enabled: boolean }): Promise<void> {

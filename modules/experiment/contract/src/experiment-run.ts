@@ -217,6 +217,8 @@ const recordEvaluatorResultInputSchemaDefinition = z.object({
   inputs: jsonRecordSchema.nullable().optional(),
   duration: z.number().nullable().optional(),
   errorType: z.string().nullable().optional(),
+  /** Why it failed, when the place that failed said so. */
+  reason: z.string().nullable().optional(),
   traceback: z.array(z.string()).nullable().optional(),
   domainError: serializedHandledErrorSchema.nullable().optional(),
   /** Copied into the run from the board, not produced by it: recorded but never streamed. */
@@ -408,3 +410,193 @@ export interface ExperimentRunSlugPageInputSchema extends Named<
 export const experimentRunSlugPageInputSchema: ExperimentRunSlugPageInputSchema =
   experimentRunSlugPageInputSchemaDefinition;
 export type ExperimentRunSlugPageInput = z.infer<typeof experimentRunSlugPageInputSchema>;
+
+// People's thumbs up or down, with an optional comment, on one stored output of an experiment.
+
+/** The longest comment a person may leave on one output. */
+export const RESULT_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
+
+/** The longest category a person may put on one output. */
+export const RESULT_FEEDBACK_CATEGORY_MAX_LENGTH = 60;
+
+/** What a refused category says, in the words shown beside the field. */
+export const RESULT_FEEDBACK_CATEGORY_REASON =
+  "Use letters, numbers or emoji; hidden characters are not allowed";
+
+/** A joiner or variation selector that holds an emoji sequence together stays; others go. */
+const EMOJI_JOINERS =
+  /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
+
+/**
+ * Control characters (tabs and line breaks too), format ones such as a zero-width space, and line
+ * and paragraph separators.
+ */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** Characters that print as blank although they are letters or symbols. */
+const BLANK_LOOKING = /[\u115F\u1160\u3164\u2800\uFFA0]/g;
+
+/** A category as it is stored: runs of spaces become one and the padding goes. */
+export const normaliseResultFeedbackCategory = (text: string): string =>
+  text.replace(/\s+/g, " ").trim();
+
+/** Each category once, in order; "Wrong tone" and "wrong tone" are one, first spelling kept. */
+export const distinctResultFeedbackCategories = (
+  categories: Iterable<string | null | undefined>,
+): string[] => {
+  const seen = new Map<string, string>();
+  for (const category of categories) {
+    if (category && !seen.has(category.toLowerCase())) seen.set(category.toLowerCase(), category);
+  }
+  return [...seen.values()];
+};
+
+/** Text a person can see: no hidden characters, and something besides fillers and marks. */
+const isVisibleCategory = (text: string): boolean => {
+  const cleaned = normaliseResultFeedbackCategory(text);
+  if (cleaned === "") return true;
+  if (HIDDEN_CHARACTERS.test(text.replace(EMOJI_JOINERS, ""))) return false;
+  return cleaned.replace(BLANK_LOOKING, "").replace(/[\p{M}\s]/gu, "") !== "";
+};
+
+const resultFeedbackCategorySchemaDefinition = z
+  .string()
+  .refine(isVisibleCategory, RESULT_FEEDBACK_CATEGORY_REASON)
+  .transform(normaliseResultFeedbackCategory)
+  .pipe(z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH));
+export interface ResultFeedbackCategorySchema extends Named<
+  typeof resultFeedbackCategorySchemaDefinition
+> {}
+/** One line of visible text, cleaned: space runs become one and the limit counts what is stored. */
+export const resultFeedbackCategorySchema: ResultFeedbackCategorySchema =
+  resultFeedbackCategorySchemaDefinition;
+
+/** How many suggestions a list offers: the categories used most recently in the experiment. */
+export const RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT = 50;
+
+const resultFeedbackVerdictSchemaDefinition = z.enum(["up", "down"]);
+export interface ResultFeedbackVerdictSchema extends Named<
+  typeof resultFeedbackVerdictSchemaDefinition
+> {}
+export const resultFeedbackVerdictSchema: ResultFeedbackVerdictSchema =
+  resultFeedbackVerdictSchemaDefinition;
+export type ResultFeedbackVerdict = z.infer<typeof resultFeedbackVerdictSchema>;
+
+/** `setResultFeedback`: the output is named by where it was seen; the server reads the rest. */
+const setResultFeedbackInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  experimentId: z.string(),
+  runId: z.string().min(1),
+  rowIndex: z.number().int().min(0),
+  targetId: z.string().min(1),
+  traceId: z.string().nullable(),
+  verdict: resultFeedbackVerdictSchema,
+  comment: z.string().max(RESULT_FEEDBACK_COMMENT_MAX_LENGTH).optional(),
+  /**
+   * Left out keeps the saved category; empty text clears it. One line of visible text: control,
+   * invisible and line-break characters are refused, runs of spaces become one, and the limit
+   * counts what is stored.
+   */
+  category: resultFeedbackCategorySchema.optional(),
+});
+export interface SetResultFeedbackInputSchema extends Named<
+  typeof setResultFeedbackInputSchemaDefinition
+> {}
+export const setResultFeedbackInputSchema: SetResultFeedbackInputSchema =
+  setResultFeedbackInputSchemaDefinition;
+export type SetResultFeedbackInput = z.infer<typeof setResultFeedbackInputSchema>;
+
+const removeResultFeedbackInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  experimentId: z.string(),
+  id: z.string().min(1),
+});
+export interface RemoveResultFeedbackInputSchema extends Named<
+  typeof removeResultFeedbackInputSchemaDefinition
+> {}
+export const removeResultFeedbackInputSchema: RemoveResultFeedbackInputSchema =
+  removeResultFeedbackInputSchemaDefinition;
+export type RemoveResultFeedbackInput = z.infer<typeof removeResultFeedbackInputSchema>;
+
+const listResultFeedbackInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  experimentId: z.string(),
+  runId: z.string().min(1),
+});
+export interface ListResultFeedbackInputSchema extends Named<
+  typeof listResultFeedbackInputSchemaDefinition
+> {}
+export const listResultFeedbackInputSchema: ListResultFeedbackInputSchema =
+  listResultFeedbackInputSchemaDefinition;
+export type ListResultFeedbackInput = z.infer<typeof listResultFeedbackInputSchema>;
+
+const resultFeedbackAuthorSchemaDefinition = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+});
+export interface ResultFeedbackAuthorSchema extends Named<
+  typeof resultFeedbackAuthorSchemaDefinition
+> {}
+export const resultFeedbackAuthorSchema: ResultFeedbackAuthorSchema =
+  resultFeedbackAuthorSchemaDefinition;
+
+const resultFeedbackEntrySchemaDefinition = z.object({
+  id: z.string(),
+  rowIndex: z.number().int(),
+  targetId: z.string(),
+  traceId: z.string().nullable(),
+  runId: z.string(),
+  verdict: resultFeedbackVerdictSchema,
+  comment: z.string().nullable(),
+  /** A short free-text label, such as "wrong tone"; null when the person gave none. */
+  category: z.string().nullable(),
+  /** Null once the author's account is erased. */
+  author: resultFeedbackAuthorSchema.nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+  /** False while the run has not stored the cell yet; only a traced cell is then returned. */
+  isStoredInRun: z.boolean(),
+});
+export interface ResultFeedbackEntrySchema extends Named<
+  typeof resultFeedbackEntrySchemaDefinition
+> {}
+export const resultFeedbackEntrySchema: ResultFeedbackEntrySchema =
+  resultFeedbackEntrySchemaDefinition;
+export type ResultFeedbackEntry = z.infer<typeof resultFeedbackEntrySchema>;
+
+const resultFeedbackListSchemaDefinition = z.object({
+  entries: z.array(resultFeedbackEntrySchema),
+  /** Categories used anywhere in the experiment, newest first, to suggest when typing one. */
+  categories: z.array(z.string()),
+  /** The newest 5,000 verdicts were read; older ones are not shown. */
+  isTruncated: z.boolean(),
+});
+export interface ResultFeedbackListSchema extends Named<
+  typeof resultFeedbackListSchemaDefinition
+> {}
+export const resultFeedbackListSchema: ResultFeedbackListSchema =
+  resultFeedbackListSchemaDefinition;
+export type ResultFeedbackList = z.infer<typeof resultFeedbackListSchema>;
+
+/** The tRPC answer: the same entries, each marked when the caller wrote it. */
+const resultFeedbackOwnedListSchemaDefinition = z.object({
+  entries: z.array(z.object({ ...resultFeedbackEntrySchema.shape, isOwn: z.boolean() })),
+  categories: z.array(z.string()),
+  isTruncated: z.boolean(),
+});
+export interface ResultFeedbackOwnedListSchema extends Named<
+  typeof resultFeedbackOwnedListSchemaDefinition
+> {}
+export const resultFeedbackOwnedListSchema: ResultFeedbackOwnedListSchema =
+  resultFeedbackOwnedListSchemaDefinition;
+
+/** The verdict as the caller's own row stands after a set. */
+const resultFeedbackSavedSchemaDefinition = z.object({
+  ...resultFeedbackEntrySchema.shape,
+  isOwn: z.literal(true),
+});
+export interface ResultFeedbackSavedSchema extends Named<
+  typeof resultFeedbackSavedSchemaDefinition
+> {}
+export const resultFeedbackSavedSchema: ResultFeedbackSavedSchema =
+  resultFeedbackSavedSchemaDefinition;

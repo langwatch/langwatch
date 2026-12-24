@@ -1,3 +1,8 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
@@ -19,7 +24,15 @@ vi.mock("../ttl.reconciler.ts", async (importOriginal) => ({
 import {
   ClickHouseMigrateTask,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "../clickhouse-migrate.task.ts";
+
+/** A lock of the test's own, so a migration elsewhere on the machine never holds it up. */
+function privateLock(): ClickHouseSchemaLock {
+  return ClickHouseSchemaLock.create({
+    lockPath: join(mkdtempSync(join(tmpdir(), "migrate-task-lock-")), "schema.lock"),
+  });
+}
 
 describe("clickhouse-migrate task", () => {
   beforeEach(() => {
@@ -30,6 +43,7 @@ describe("clickhouse-migrate task", () => {
 
   it("waits for the shared endpoint before it queues on the schema lock", async () => {
     await ClickHouseMigrateTask.create({
+      lock: privateLock(),
       source: { CLICKHOUSE_URL: "http://shared:8123", CLICKHOUSE_MIGRATE_WAIT_SECONDS: "30" },
     }).execute();
 
@@ -44,6 +58,7 @@ describe("clickhouse-migrate task", () => {
 
   it("runs schema work once for each physical private endpoint", async () => {
     await ClickHouseMigrateTask.createFromConfig({
+      lock: privateLock(),
       config: {
         buildTime: false,
         sharedUrl: "http://shared:8123",
@@ -86,6 +101,7 @@ describe("clickhouse-migrate task", () => {
 
   it("does nothing during BUILD_TIME even when endpoints are configured", async () => {
     await ClickHouseMigrateTask.createFromConfig({
+      lock: privateLock(),
       config: {
         buildTime: true,
         sharedUrl: "http://shared:8123",
@@ -118,6 +134,7 @@ describe("clickhouse-migrate task", () => {
 
   it("migrates every endpoint with the cluster, cold-storage and hot-days settings the input named", async () => {
     await ClickHouseMigrateTask.create({
+      lock: privateLock(),
       source: {
         CLICKHOUSE_URL: "http://shared:8123",
         CLICKHOUSE_CLUSTER: "main",
@@ -149,6 +166,7 @@ describe("clickhouse-migrate task", () => {
     /** @scenario "The migrate task passes the list it was created with to every endpoint" */
     it("hands that list to the reconciler for the shared and a private endpoint", async () => {
       await ClickHouseMigrateTask.create({
+        lock: privateLock(),
         source: {
           CLICKHOUSE_URL: "http://shared:8123",
           CLICKHOUSE_URL__primary__org_1: "http://private:8123",
@@ -177,6 +195,7 @@ describe("clickhouse-migrate task", () => {
   describe("when the whole environment is the input", () => {
     it("migrates the shared endpoint the environment named", async () => {
       await ClickHouseMigrateTask.create({
+        lock: privateLock(),
         source: { CLICKHOUSE_URL: "http://shared:8123" },
       }).execute();
 
@@ -189,10 +208,65 @@ describe("clickhouse-migrate task", () => {
     });
 
     it("runs nothing when no endpoint is configured at all", async () => {
-      await ClickHouseMigrateTask.create({ source: {} }).execute();
+      await ClickHouseMigrateTask.create({
+        lock: privateLock(),
+        source: {},
+      }).execute();
 
       expect(stubs.runMigrations).not.toHaveBeenCalled();
       expect(stubs.reconcileTTL).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when an organization names a staged server", () => {
+    const source = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@managed:8443/langwatch",
+    };
+
+    /** @scenario "Migrations reach a staged server" */
+    it("lists it as staged, apart from the private endpoints routing reads", () => {
+      const config = resolveClickHouseMigrationTaskConfig(source);
+
+      expect(config.privateEndpoints).toEqual([]);
+      expect(resolveStagedClickHouseEndpoints(source)).toEqual([
+        { organizationId: "org_1", url: "https://u:p@managed:8443/langwatch" },
+      ]);
+    });
+
+    /** @scenario "A broken staged route never blocks live maintenance" */
+    it("resolves the live config even when two staged variables name one organization", () => {
+      const config = resolveClickHouseMigrationTaskConfig({
+        ...source,
+        CLICKHOUSE_STAGED_URL__beta__org_1: "https://managed-2:8443/langwatch",
+      });
+
+      expect(config.sharedUrl).toBe("http://shared:8123/langwatch");
+      expect(config.privateEndpoints).toEqual([]);
+    });
+
+    /** @scenario "Migrations reach a staged server" */
+    it("leaves it to the copy task, migrating only the live endpoints", async () => {
+      await ClickHouseMigrateTask.create({ lock: privateLock(), source }).execute();
+
+      expect(stubs.runMigrations).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ connectionUrl: "http://shared:8123/langwatch" }),
+      );
+    });
+
+    /** @scenario "A broken staged route never blocks live maintenance" */
+    it("runs the live migrations even when two staged variables name one organization", async () => {
+      await ClickHouseMigrateTask.create({
+        lock: privateLock(),
+        source: {
+          ...source,
+          CLICKHOUSE_STAGED_URL__beta__org_1: "https://managed-2:8443/langwatch",
+        },
+      }).execute();
+
+      expect(stubs.runMigrations).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ connectionUrl: "http://shared:8123/langwatch" }),
+      );
     });
   });
 });

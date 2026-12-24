@@ -10,6 +10,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import type { WebhookApi, WebhookEndpointView } from "@langwatch/webhook-contract";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -89,6 +90,7 @@ describe.skipIf(!databaseUrl)("OCSF push from the api, which runs no pipeline", 
         events: MemoryOcsfEventsRepository.create(),
         projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => ORG }),
         webhooks: createApiFixture<WebhookApi>({ getAll: async () => [endpoint] }),
+        traces: createApiFixture<TraceApi>({ findErasedTraceIds: async () => [] }),
         entitlements: { hasEnterprisePlan: async () => true },
         outbox: () => OutboxOcsfPushDelivery.create(PrismaOcsfPushIntentStore.create(prisma)),
       });
@@ -115,6 +117,7 @@ describe.skipIf(!databaseUrl)("OCSF push from the api, which runs no pipeline", 
       expect(requestDelivery).toHaveBeenCalledTimes(1);
       expect(requestDelivery.mock.calls[0]?.[0]).toMatchObject({
         organizationId: ORG,
+        projectId: TENANT,
         destinationId: endpoint.id,
         message: { type: "ocsf.event" },
       });

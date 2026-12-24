@@ -1,5 +1,64 @@
 # Changelog
 
+## [1.2.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.1.0...sdks/go/v1.2.0) (2026-12-07)
+
+
+### Features
+
+* **aigateway:** relay TypeSafe Jev on /v1/systemone and let a key drop message bodies from its traces ([#10351](https://github.com/langwatch/langwatch/issues/10351)) ([87bcddf](https://github.com/langwatch/langwatch/commit/87bcddfdc2fb74c33e03d80b6bfde78fa5eded0e))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+* **gateway:** a virtual key can carry its own provider credential ([#10376](https://github.com/langwatch/langwatch/issues/10376)) ([585c05c](https://github.com/langwatch/langwatch/commit/585c05c37b4908a17d5f47abd416bdae3b40f39a))
+* **lwql:** a slow query answers with a SLOW_QUERY note on every surface ([#10365](https://github.com/langwatch/langwatch/issues/10365)) ([2d8f224](https://github.com/langwatch/langwatch/commit/2d8f224392af50195c544d066e25f7077a96d742))
+* **models:** list LangWatch models with prices and let a LangWatch key call System One and PII on the gateway ([#10250](https://github.com/langwatch/langwatch/issues/10250)) ([6091f7c](https://github.com/langwatch/langwatch/commit/6091f7c13941fce537d8124ed4bbf6f0dfa00e3d))
+* **organization:** ask the sign-up judge through the AI gateway on screening keys ([#10354](https://github.com/langwatch/langwatch/issues/10354)) ([d4b02b4](https://github.com/langwatch/langwatch/commit/d4b02b492bce7748c6d0760440cbeb25bc33f32b))
+* **organization:** enforce sign-up refusals when screening is in enforce mode ([#10362](https://github.com/langwatch/langwatch/issues/10362)) ([ee96c72](https://github.com/langwatch/langwatch/commit/ee96c7270fb679a863630ec1faca42b1f18c6310))
+
+## [1.1.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.0.0...sdks/go/v1.1.0) (2026-12-06)
+
+
+### Features
+
+* **account-suspension:** suspend an abusive account in one step, and undo it ([#10135](https://github.com/langwatch/langwatch/issues/10135)) ([324f78f](https://github.com/langwatch/langwatch/commit/324f78f6775fbfbb491b45445afc41f59babfdfe))
+* **agent:** every agent type can declare run parameters, and runs use them ([#10150](https://github.com/langwatch/langwatch/issues/10150)) ([ce24a1a](https://github.com/langwatch/langwatch/commit/ce24a1aa4317bd17e21472d63cfb7ee7418dc0cd))
+* **auth:** operators ban sign-up email domains at runtime, by hand or through an approved agent ([#10253](https://github.com/langwatch/langwatch/issues/10253)) ([1b9acb1](https://github.com/langwatch/langwatch/commit/1b9acb1f6aa093559760ebc791633269a6548e16))
+* **experiments:** opt-in CI gate on evaluator failures; TS run() sends every input ([#9501](https://github.com/langwatch/langwatch/issues/9501)) ([eff2dac](https://github.com/langwatch/langwatch/commit/eff2dac43c18163cd5fac4f3cf850a55d9587d8c))
+* **governance:** agent kill switch to stop agents on Databricks, Bedrock and the gateway, with approval and restore ([#9628](https://github.com/langwatch/langwatch/issues/9628)) ([857cc0d](https://github.com/langwatch/langwatch/commit/857cc0dc254c2cc7e1a1bd0096e753086a53648c))
+* **governance:** discover agents on AWS, Google Cloud and ARD registries with shadow and dormant posture ([#9635](https://github.com/langwatch/langwatch/issues/9635)) ([46094f6](https://github.com/langwatch/langwatch/commit/46094f64f06b17f5de3b475af769140260e3a09c))
+* **governance:** export, push and ingest OCSF 1.9 events for SIEMs ([#9624](https://github.com/langwatch/langwatch/issues/9624)) ([955477f](https://github.com/langwatch/langwatch/commit/955477f1936c3600b3d0880b2bf8f75b91a3a83f))
+* **governance:** ingest OCSF AI events from AWS Security Lake ([#9638](https://github.com/langwatch/langwatch/issues/9638)) ([0db90c2](https://github.com/langwatch/langwatch/commit/0db90c242a639ef1adaf89148e816950a430a5c8))
+* **langy:** measured changes, CI as the lab, traces always found, and a judge that reads long traces ([#9536](https://github.com/langwatch/langwatch/issues/9536)) ([a697ebd](https://github.com/langwatch/langwatch/commit/a697ebdf2403dc0aad86e3240fa7e00620d2395d))
+* **model-provider:** organization-level provider writes over REST and the CLI ([#10311](https://github.com/langwatch/langwatch/issues/10311)) ([10b0bce](https://github.com/langwatch/langwatch/commit/10b0bce8ba2f85b0466b106bd86a2c4af4a6dd54))
+* **model-provider:** say when each provider was last saved ([#10334](https://github.com/langwatch/langwatch/issues/10334)) ([d879cce](https://github.com/langwatch/langwatch/commit/d879ccec15a6bb8030fd2ef8a5835aa865269e2a))
+* **organization:** one account per inbox, with an Ops exemption list ([#10317](https://github.com/langwatch/langwatch/issues/10317)) ([e9e205a](https://github.com/langwatch/langwatch/commit/e9e205a6417f3b1eebd8c86dd4771e7ae0964a04))
+* **scenario:** add the Scenario Agent Connector agent type, runner only, behind a flag (ADR-194 phase 1) ([#9274](https://github.com/langwatch/langwatch/issues/9274)) ([bcb2d33](https://github.com/langwatch/langwatch/commit/bcb2d332e08518d843f674f613453b654b91c470))
+* **scenario:** fixture parameters, connector released, test data docs ([#10248](https://github.com/langwatch/langwatch/issues/10248)) ([b62799d](https://github.com/langwatch/langwatch/commit/b62799de093107315b40d1e090d928c1895dbcad))
+* **scenario:** red team scenario kind, suite templates and the OWASP LLM Top 10 2025 pack (phase 1) ([#9640](https://github.com/langwatch/langwatch/issues/9640)) ([52abff0](https://github.com/langwatch/langwatch/commit/52abff019b506f987e3acd481a8585fff7909c4e))
+* **scenario:** return setup and teardown hook results on the run REST response ([#10148](https://github.com/langwatch/langwatch/issues/10148)) ([11617a4](https://github.com/langwatch/langwatch/commit/11617a43c0101e8c76e438407cfe097872c7b578))
+* **staff-access:** an approved agent sets one feature flag rule ([#10322](https://github.com/langwatch/langwatch/issues/10322)) ([1b9af8a](https://github.com/langwatch/langwatch/commit/1b9af8aaf6fd3e71d7bc1221a95c525ee7ccec0a))
+* **staff-access:** copy an organization's projects into another organization ([#9538](https://github.com/langwatch/langwatch/issues/9538)) ([7abf0c5](https://github.com/langwatch/langwatch/commit/7abf0c5335e079eec12250f52aca603df516fb25))
+* **staff-access:** passkey-approved one-hour agent access for operators ([#9267](https://github.com/langwatch/langwatch/issues/9267)) ([26bb2bf](https://github.com/langwatch/langwatch/commit/26bb2bffbd7b03f91b7e4205d058aba307317a02))
+* **staff-access:** time-boxed operator lease for account and sign-up actions ([#10279](https://github.com/langwatch/langwatch/issues/10279)) ([608b3f3](https://github.com/langwatch/langwatch/commit/608b3f35c0cd5287b1f0d8bad4e4d3fdd5d5c47f))
+* **trace:** archive traces and delete them forever (GDPR) ([#10271](https://github.com/langwatch/langwatch/issues/10271)) ([7bd5178](https://github.com/langwatch/langwatch/commit/7bd5178738841720edb2a8b07fa1051f26b912ea))
+
+
+### Bug Fixes
+
+* **analytics:** widgets bucket and label time on the reader's clock ([#9963](https://github.com/langwatch/langwatch/issues/9963)) ([44a1dff](https://github.com/langwatch/langwatch/commit/44a1dff4f1d0bd0eed5cb98e0a7dc8339cee41f6))
+* **auth:** review follow-ups for operator-banned email domains ([#10269](https://github.com/langwatch/langwatch/issues/10269)) ([35ec8f5](https://github.com/langwatch/langwatch/commit/35ec8f555a1874f5e27d1729c2fe93e73d44f35e))
+* bound includeSpans trace search pages, and a round of error hygiene ([#8979](https://github.com/langwatch/langwatch/issues/8979)) ([ce120ab](https://github.com/langwatch/langwatch/commit/ce120ab2cedf7aa1db42655422145ffad1b303c3))
+* **dashboards:** widgets and graphs created without a size land readable; /api/graphs takes the grid's bounds ([#9737](https://github.com/langwatch/langwatch/issues/9737)) ([88d08a7](https://github.com/langwatch/langwatch/commit/88d08a739420c0d1c47f279d1087746f7fb3dddb))
+* **evaluations:** keep a slow judge alive past the 100 s edge proxy, retry a fast failure once ([#10223](https://github.com/langwatch/langwatch/issues/10223)) ([5e13a2e](https://github.com/langwatch/langwatch/commit/5e13a2eaa3aa9965790062db754628ac48661d30))
+* **gateway:** a virtual key config update keeps the sections it leaves out ([#9779](https://github.com/langwatch/langwatch/issues/9779)) ([5ece2f7](https://github.com/langwatch/langwatch/commit/5ece2f746b19056f36ed4572bd9a86d887751bdb))
+* **gateway:** settle the A2A proxy review follow-ups ([#9824](https://github.com/langwatch/langwatch/issues/9824)) ([5714ee1](https://github.com/langwatch/langwatch/commit/5714ee1d46c4768290d8bb1f233542f22579dfdd))
+* **security:** bump golang.org/x/net to v0.62.0 in every Go module ([#9211](https://github.com/langwatch/langwatch/issues/9211)) ([fbcee24](https://github.com/langwatch/langwatch/commit/fbcee24fff7102a0b010f3c5ed62362d0f1bfe89))
+
+
+### Miscellaneous
+
+* **deps:** bump go.opentelemetry.io/otel to 1.47.0 in all Go modules ([#10122](https://github.com/langwatch/langwatch/issues/10122)) ([dfdfe14](https://github.com/langwatch/langwatch/commit/dfdfe14bbdcc9812d7d1d866284a271db65c07cc))
+* **deps:** bump go.opentelemetry.io/otel/sdk from 1.45.0 to 1.47.0 in /sdks/go/client ([#10001](https://github.com/langwatch/langwatch/issues/10001)) ([b0a4755](https://github.com/langwatch/langwatch/commit/b0a47556e29860b63fa01ad32385940032094bef))
+* **main:** release langwatch 3.31.0 ([#10004](https://github.com/langwatch/langwatch/issues/10004)) ([1edc0e5](https://github.com/langwatch/langwatch/commit/1edc0e59ff48ffe7704527abe0d741d21a45604c))
+
 ## [1.0.0](https://github.com/langwatch/langwatch/compare/sdks/go/v0.3.0...sdks/go/v1.0.0) (2026-09-09)
 
 ### ⚠ BREAKING CHANGES
@@ -13,7 +72,6 @@
 ### Bug Fixes
 
 - **sdk-go:** decode the annotations envelope and regenerate the REST client ([#7989](https://github.com/langwatch/langwatch/issues/7989)) ([8d0d350](https://github.com/langwatch/langwatch/commit/8d0d3503c0f755133e805e0fc150a65b0ba8b44c))
-- **sdk-go:** decode the annotations envelope, and regenerate the REST client ([8d0d350](https://github.com/langwatch/langwatch/commit/8d0d3503c0f755133e805e0fc150a65b0ba8b44c))
 
 ### Code Refactoring
 
@@ -29,7 +87,6 @@
 ### Bug Fixes
 
 - **deps:** upgrade go.opentelemetry.io/otel to v1.41.0 in sdk-go ([#3671](https://github.com/langwatch/langwatch/issues/3671)) ([9256833](https://github.com/langwatch/langwatch/commit/9256833425d76a7620465035b961fe3b26817f5e))
-- **deps:** upgrade go.opentelemetry.io/otel to v1.41.0 in sdk-go (Dependabot [#961](https://github.com/langwatch/langwatch/issues/961), [#962](https://github.com/langwatch/langwatch/issues/962), [#963](https://github.com/langwatch/langwatch/issues/963)) ([9256833](https://github.com/langwatch/langwatch/commit/9256833425d76a7620465035b961fe3b26817f5e))
 - **release:** path-routed Release-As shadows for 6 polluted components ([#3627](https://github.com/langwatch/langwatch/issues/3627)) ([b39d59e](https://github.com/langwatch/langwatch/commit/b39d59e87ed6d87224d580271175650c1d4159a7))
 - **release:** scope Release-As to langwatch, restore other components ([#3618](https://github.com/langwatch/langwatch/issues/3618)) ([e259e79](https://github.com/langwatch/langwatch/commit/e259e796b50e4d060e5c7f42cad1927f1da8a83d))
 
@@ -38,7 +95,5 @@
 - **deps:** bump the go_modules group across 3 directories with 1 update ([#2467](https://github.com/langwatch/langwatch/issues/2467)) ([12d98d9](https://github.com/langwatch/langwatch/commit/12d98d9802e7bcd2d45a4f7934041118813a0de2))
 - **deps:** bump the go_modules group across 4 directories with 3 updates ([#3761](https://github.com/langwatch/langwatch/issues/3761)) ([92af646](https://github.com/langwatch/langwatch/commit/92af646f459c935eab93e32513ac5930e5ef75f3))
 - **go-sdk:** update go version to 1.25 in go mod ([#3764](https://github.com/langwatch/langwatch/issues/3764)) ([ac141fd](https://github.com/langwatch/langwatch/commit/ac141fd1c87738ff410288d62938dce5ede9736a))
-- release as 3.2.1 ([ca9d7a9](https://github.com/langwatch/langwatch/commit/ca9d7a9231a7b3d9d8cf9a28a48fa494b1daeb4b))
 - release as 3.2.1 (override release-please from 3.3.0) ([#3615](https://github.com/langwatch/langwatch/issues/3615)) ([ca9d7a9](https://github.com/langwatch/langwatch/commit/ca9d7a9231a7b3d9d8cf9a28a48fa494b1daeb4b))
-- scope Release-As to langwatch, restore other components ([e259e79](https://github.com/langwatch/langwatch/commit/e259e796b50e4d060e5c7f42cad1927f1da8a83d))
 - **sdk-go:** single-footer shadow Release-As 0.3.0 ([24f1889](https://github.com/langwatch/langwatch/commit/24f1889395df2bc9828e948a1a5724db940df87f))

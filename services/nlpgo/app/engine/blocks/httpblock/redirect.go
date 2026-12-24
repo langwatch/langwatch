@@ -75,15 +75,19 @@ func followPrior(prior func(*http.Request, []*http.Request) error, req *http.Req
 }
 
 // clientFollowingSameOrigin copies client so redirects are followed only
-// within the original request's origin. The caller's own policy still applies.
+// within the original request's origin. The caller's own policy runs first,
+// so a hop it stops (http.ErrUseLastResponse) keeps its unfollowed answer.
 func clientFollowingSameOrigin(client *http.Client) *http.Client {
 	scoped := *client
 	prior := client.CheckRedirect
 	scoped.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := followPrior(prior, req, via); err != nil {
+			return err
+		}
 		if !sameOrigin(via[0].URL, req.URL) {
 			return ErrCrossOriginRedirect
 		}
-		return followPrior(prior, req, via)
+		return nil
 	}
 	return &scoped
 }
@@ -98,6 +102,21 @@ func clientDroppingCrossOriginReferer(client *http.Client) *http.Client {
 			req.Header.Del("Referer")
 		}
 		return followPrior(prior, req, via)
+	}
+	return &scoped
+}
+
+// clientJudgingEachHop copies client so a redirect the caller's policy would
+// follow also passes the destination policy, within the request's deadline,
+// before it is sent; a hop sent through a proxy is judged as a direct one.
+func clientJudgingEachHop(client *http.Client, opts SSRFOptions) *http.Client {
+	scoped := *client
+	prior := client.CheckRedirect
+	scoped.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := followPrior(prior, req, via); err != nil {
+			return err
+		}
+		return checkURL(req.Context(), req.URL.String(), opts)
 	}
 	return &scoped
 }

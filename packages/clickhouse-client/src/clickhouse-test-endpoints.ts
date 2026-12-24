@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 
 import { createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
+import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
 
 export {
@@ -19,7 +20,18 @@ export {
   readyIdIndexedClientDouble,
   type ScriptedStatements,
 } from "./idIndexedClientDouble.ts";
-export { type VendorStatements, vendorQueryClient } from "./vendorQueryClient.ts";
+export {
+  type VendorStatements,
+  vendorQueryClient,
+  vendorQueryDriver,
+} from "./vendorQueryClient.ts";
+export { filledTestRow } from "./filledTestRow.ts";
+export { routedTestQueryClient } from "./routedTestQueryClient.ts";
+export {
+  cloneClickHouseDatabase,
+  cloneClickHouseTemplate,
+  TEMPLATE_READY_TABLE,
+} from "./clickhouse-test-templates.ts";
 
 /**
  * The ClickHouse image every container-backed test starts, here and in
@@ -63,6 +75,26 @@ export const TEST_CLICKHOUSE_TUNING = {
     <asynchronous_metric_log remove="1"/>
     <processors_profile_log remove="1"/>
     <query_metric_log remove="1"/>
+    <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
+</clickhouse>
+`,
+} as const;
+
+/**
+ * The container user's grants as the shipped server gives its admin (haven's clickhouse.go,
+ * infra/clickhouse-serverless): LangWatchQL provisioning creates users, row policies and a
+ * named collection. `test` is the user @testcontainers/clickhouse signs in as.
+ */
+export const TEST_CLICKHOUSE_ACCESS_MANAGEMENT = {
+  target: "/etc/clickhouse-server/users.d/zz-lwql-access-management.xml",
+  content: `<clickhouse>
+    <users>
+        <test>
+            <access_management>1</access_management>
+            <named_collection_control>1</named_collection_control>
+            <show_named_collections>1</show_named_collections>
+        </test>
+    </users>
 </clickhouse>
 `,
 } as const;
@@ -96,7 +128,7 @@ export function testClickHouseProfilePins(): {
  * the hash — so bumping this value is what forces new containers when tuning changes.
  */
 export const TEST_CLICKHOUSE_TUNING_LABEL = {
-  "langwatch.test.clickhouse-tuning": "v1",
+  "langwatch.test.clickhouse-tuning": "v2",
 };
 
 export interface TestClickHouseEndpoint {
@@ -113,9 +145,9 @@ export interface TestClickHouseEndpoint {
 const routableIdSuffix = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 6);
 
 export function privateRouteOrgId(name: string): string {
-  if (name.includes("__")) {
+  if (name.includes("__") || name.startsWith("_")) {
     throw new Error(
-      `A private-route org id cannot be named "${name}": "__" separates the label from the organization in the env var name, so the parser would read back only what follows it.`,
+      `A private-route org id cannot be named "${name}": "__", or a leading "_" next to the label's, separates the label from the organization in the env var name, so the parser would read back only what follows it.`,
     );
   }
   return `${name}-${routableIdSuffix()}`;
@@ -131,6 +163,119 @@ export function nativeClickHouseBaseUrl(
 ): string | null {
   if (environment.CI) return null;
   return environment.LANGWATCH_TEST_CLICKHOUSE_URL ?? null;
+}
+
+/** A server a suite provisions its own users, profiles and row policies on. */
+export interface TestClickHouseServer {
+  url: string;
+  username: string;
+  password: string;
+  /** The image's profile pins as session settings on a native server; empty on a container. */
+  settings: Record<string, string | number>;
+  /** Drops the suite's databases, users and their profiles and policies; stops a container. */
+  release: (owned: { databases: string[]; users: string[] }) => Promise<void>;
+}
+
+/**
+ * The native server when `LANGWATCH_TEST_CLICKHOUSE_URL` is set outside CI (it already allows the
+ * `SQL_` prefix and access management), else a container with the tuning and profile pins.
+ */
+export async function startTestClickHouseServer({
+  name,
+  environment,
+}: {
+  name: string;
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseServer> {
+  const baseUrl = nativeClickHouseBaseUrl(environment);
+  return baseUrl ? nativeServer(baseUrl) : containerServer(name);
+}
+
+function nativeServer(baseUrl: string): TestClickHouseServer {
+  const parsed = new URL(baseUrl);
+  const username = decodeURIComponent(parsed.username) || "default";
+  const password = decodeURIComponent(parsed.password);
+  parsed.username = "";
+  parsed.password = "";
+  parsed.pathname = "/";
+  const url = parsed.toString().replace(/\/$/, "");
+  const settings = profilePinSettings();
+  const release: TestClickHouseServer["release"] = async ({ databases, users }) => {
+    const admin = createClient({ url, username, password, clickhouse_settings: settings });
+    try {
+      await dropOwned({ admin, databases, users });
+    } finally {
+      await admin.close();
+    }
+  };
+  return { url, username, password, settings, release };
+}
+
+async function containerServer(name: string): Promise<TestClickHouseServer> {
+  const pins = testClickHouseProfilePins();
+  const container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
+    .withName(`${name}-${process.pid}-ch`)
+    .withResourcesQuota({ memory: 3 })
+    .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
+    .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
+    .withStartupTimeout(120_000)
+    .start();
+  return {
+    url: container.getHttpUrl(),
+    username: container.getUsername(),
+    password: container.getPassword(),
+    settings: {},
+    release: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/** The image's default-profile pins as settings, for a server that does not mount the file. */
+function profilePinSettings(): Record<string, string | number> {
+  const parsed = loadYaml(testClickHouseProfilePins().file.content) as {
+    profiles: { default: Record<string, string | number> };
+  };
+  return parsed.profiles.default;
+}
+
+/** A shared server outlives the suite: its row policies, profiles, users and databases go. */
+async function dropOwned({
+  admin,
+  databases,
+  users,
+}: {
+  admin: ReturnType<typeof createClient>;
+  databases: string[];
+  users: string[];
+}): Promise<void> {
+  const policies = await admin.query({
+    query: `SELECT short_name, database, table FROM system.row_policies
+      WHERE hasAny(apply_to_list, {users:Array(String)}) OR has({databases:Array(String)}, database)`,
+    query_params: { users, databases },
+    format: "JSONEachRow",
+  });
+  for (const policy of await policies.json<{
+    short_name: string;
+    database: string;
+    table: string;
+  }>()) {
+    await admin.command({
+      query: `DROP ROW POLICY IF EXISTS \`${policy.short_name}\` ON \`${policy.database}\`.\`${policy.table}\``,
+    });
+  }
+  const profiles = await admin.query({
+    query: `SELECT name FROM system.settings_profiles WHERE hasAny(apply_to_list, {users:Array(String)})`,
+    query_params: { users },
+    format: "JSONEachRow",
+  });
+  for (const profile of await profiles.json<{ name: string }>()) {
+    await admin.command({ query: `DROP SETTINGS PROFILE IF EXISTS \`${profile.name}\`` });
+  }
+  for (const user of users) await admin.command({ query: `DROP USER IF EXISTS \`${user}\`` });
+  for (const database of databases) {
+    await admin.command({ query: `DROP DATABASE IF EXISTS \`${database}\`` });
+  }
 }
 
 /**
@@ -229,7 +374,11 @@ async function startContainerEndpoints({
           ...pins.label,
         })
         .withReuse()
-        .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
+        .withCopyContentToContainer([
+          TEST_CLICKHOUSE_TUNING,
+          TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
+          pins.file,
+        ])
         .withStartupTimeout(120_000)
         .start(),
     ]),

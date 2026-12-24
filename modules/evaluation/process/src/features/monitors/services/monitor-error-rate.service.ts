@@ -1,3 +1,4 @@
+import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -5,6 +6,7 @@ import type { MonitorErrorRateRepository } from "../../../repositories/monitor-e
 import {
   isCountedMonitorRun,
   isMonitorErrorRateExceeded,
+  isMonitorSetupError,
   MONITOR_ERROR_RATE_WINDOW_MS,
   type MonitorRunOutcome,
   normalizeMonitorErrorMessage,
@@ -12,6 +14,8 @@ import {
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 
 const logger = createLogger("langwatch:evaluation:monitor-error-rate");
+/** How long a judge waits on the store before it runs with no cache marker. */
+const RUNS_LAST_HOUR_DEADLINE_MS = 500;
 
 /** The settled run, as the execution outcome knows it. */
 type ObservedMonitorRun = Readonly<{
@@ -23,6 +27,8 @@ type ObservedMonitorRun = Readonly<{
   isGuardrail: boolean;
   outcome: MonitorRunOutcome;
   error?: string | null;
+  /** The error's cause as the run stored it; absent when only its text can name one. */
+  cause?: EvaluatorFailureCause | undefined;
 }>;
 
 /**
@@ -57,6 +63,87 @@ export class MonitorErrorRateService {
     }
   }
 
+  /**
+   * The monitor revision's settled runs in the last hour, counting nothing: a judge reads it to
+   * pick how long its prompt cache lasts (ADR-249). Never throws; an unreadable or slow count is 0.
+   */
+  async runsLastHour(key: {
+    projectId: string;
+    monitorId: string;
+    monitorRevision: number;
+  }): Promise<number> {
+    return this.readInTime({
+      key,
+      fallback: 0,
+      what: "the monitor's recent runs",
+      read: () => this.deps.counts.countRuns({ ...key, now: nowInstant().epochMilliseconds }),
+    });
+  }
+
+  /**
+   * Whether the monitor sent this stable block within `withinMs`, the marker's cache lifetime, so
+   * a marker goes only on text that repeats while cached (ADR-249). Never throws; an unreadable
+   * or slow store answers false.
+   */
+  async stableBlockRepeats(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    withinMs: number;
+  }): Promise<boolean> {
+    return this.readInTime({
+      key: { projectId: input.projectId, monitorId: input.monitorId },
+      fallback: false,
+      what: "the monitor's stable block",
+      read: () =>
+        this.deps.counts.hasStableBlock({ ...input, now: nowInstant().epochMilliseconds }),
+    });
+  }
+
+  /** Records a stable block a judge call sent. Never throws; a lost record costs one marker. */
+  async stableBlockSent(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+  }): Promise<void> {
+    await this.readInTime({
+      key: { projectId: input.projectId, monitorId: input.monitorId },
+      fallback: undefined,
+      what: "the monitor's sent stable block",
+      read: () =>
+        this.deps.counts.recordStableBlock({ ...input, now: nowInstant().epochMilliseconds }),
+    });
+  }
+
+  /** A store read the judge waits on for at most the deadline, answering `fallback` past it. */
+  private async readInTime<T>({
+    key,
+    fallback,
+    what,
+    read,
+  }: {
+    key: Record<string, unknown>;
+    fallback: T;
+    what: string;
+    read: () => Promise<T>;
+  }): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<T>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(key, `${what} was not read in time`);
+        resolve(fallback);
+      }, RUNS_LAST_HOUR_DEADLINE_MS);
+    });
+    try {
+      return await Promise.race([read(), deadline]);
+    } catch (error) {
+      logger.warn({ error, ...key }, `${what} was not read`);
+      return fallback;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async count(run: ObservedMonitorRun): Promise<void> {
     const { outcome } = run;
     if (outcome === "skipped") return;
@@ -74,17 +161,22 @@ export class MonitorErrorRateService {
       ...key,
       outcome,
       ...(outcome === "error" && run.error
-        ? { errorMessage: normalizeMonitorErrorMessage(run.error) }
+        ? { errorMessage: normalizeMonitorErrorMessage(run.error), errorCause: run.cause }
         : {}),
+      isSetupError: outcome === "error" && isMonitorSetupError(run),
       now,
     });
-    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) return;
+    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) {
+      return;
+    }
     if (!(await this.deps.counts.claimReport(key))) return;
 
     try {
-      const [topError = null] = await this.deps.counts.findTopErrors({ ...key, now });
+      const [top] = await this.deps.counts.findTopErrors({ ...key, now });
+      const topError = top?.message ?? null;
+      const topCause = top?.cause ?? null;
       logger.warn(
-        { ...key, ...counts, topError },
+        { ...key, ...counts, topError, topCause },
         "most of a monitor's recent evaluations errored; recording it so the monitor pauses",
       );
       await this.deps.lifecycle.monitorErrorRateExceeded({
@@ -96,6 +188,7 @@ export class MonitorErrorRateService {
         runs: counts.runs,
         errors: counts.errors,
         topError,
+        topCause,
       });
     } catch (error) {
       // The next error claims it again; the fact's idempotency key keeps it one event.

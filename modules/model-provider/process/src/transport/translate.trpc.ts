@@ -9,6 +9,7 @@ import { ModelProviderApi, translateTrpc } from "@langwatch/model-provider-contr
 export const translateTrpcTransport: TrpcRouterDeclaration<ModelProviderApi, typeof translateTrpc> =
   defineTrpcRouter(ModelProviderApi, translateTrpc)
     .procedure("translate")
+    .spends()
     .withPermission("traces:view")
     .handle(({ app, input }) =>
       app.translate({ projectId: input.projectId, text: input.textToTranslate }),

@@ -4,6 +4,7 @@ import { type GovernanceAgentRow } from "@langwatch/enterprise-governance-contra
 
 import {
   AGENT_NEVER_RUN,
+  AgentDetailsHidden,
   AgentEnvironment,
   AgentValue,
   agentCostMissingReason,
@@ -11,6 +12,7 @@ import {
   formatAgentLastActive,
   formatAgentRequests,
 } from "./agent-figure";
+import { AgentPostureBadge } from "./agent-posture-badge";
 import type { AgentRowExtras } from "./agent-row-extras";
 import { AGENT_HEALTH_LABELS, AGENT_SOURCE_LABELS, formatRegistered } from "./agent-rows";
 
@@ -69,6 +71,7 @@ export function AgentsTable({
                   <Text textStyle="sm" fontWeight="medium">
                     {agent.name}
                   </Text>
+                  <AgentPostureBadge posture={agent.posture} />
                   {/* The same claim the card makes, in the same place: on the
                     row, because the row is what a reader quotes. */}
                   {sample && (
@@ -106,17 +109,7 @@ export function AgentsTable({
               </ListTable.Cell>
 
               <ListTable.Cell>
-                {agent.models.length === 0 ? (
-                  <AgentValue label="Models" value={null} />
-                ) : (
-                  <HStack gap={1} wrap="wrap">
-                    {agent.models.map((model) => (
-                      <Badge key={model} size="xs" variant="outline" colorPalette="gray">
-                        {model}
-                      </Badge>
-                    ))}
-                  </HStack>
-                )}
+                <AgentModels agent={agent} />
               </ListTable.Cell>
 
               <ListTable.Cell nowrap>
@@ -158,5 +151,19 @@ export function AgentsTable({
         })}
       </ListTable.Body>
     </ListTable>
+  );
+}
+
+function AgentModels({ agent }: { agent: GovernanceAgentRow }) {
+  if (agent.detailsHidden) return <AgentDetailsHidden />;
+  if (agent.models.length === 0) return <AgentValue label="Models" value={null} />;
+  return (
+    <HStack gap={1} wrap="wrap">
+      {agent.models.map((model) => (
+        <Badge key={model} size="xs" variant="outline" colorPalette="gray">
+          {model}
+        </Badge>
+      ))}
+    </HStack>
   );
 }

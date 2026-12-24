@@ -90,6 +90,7 @@ export type StoredOrganizationSettings = {
   presenceEnabled: boolean;
   traceSharingEnabled: boolean;
   primaryIntent: OrganizationIntent | null;
+  directorySeat: OrganizationSettings["directorySeat"];
   s3Endpoint: string | null;
   s3AccessKeyId: string | null;
   s3Bucket: string | null;
@@ -218,6 +219,14 @@ export abstract class OrganizationRepository {
     userId: string;
     at: Instant;
   }): Promise<void>;
+  /** An unknown organization reads as not accepted. */
+  abstract isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
+  /** First write wins: the moment and admin that accepted the price are kept. */
+  abstract recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void>;
   /**
    * Records the labels of the private ClickHouse and S3 routes seen for an organization, each
    * only where none is recorded yet: safe to repeat.
@@ -258,7 +267,11 @@ export abstract class OrganizationRepository {
     at: Instant;
     error: string | null;
   }): Promise<void>;
-  /** Throws OrganizationNotFoundError. */
+  /**
+   * Writes licensing's key only while licensing's row still holds it, checked under the
+   * organization's row lock; a newer key's own fact writes that one. Throws
+   * OrganizationNotFoundError.
+   */
   abstract setLicense(input: {
     organizationId: string;
     licenseKey: string;
@@ -294,6 +307,8 @@ export abstract class OrganizationRepository {
     teamId?: string;
     limit?: number;
   }): Promise<OrganizationTeamProject[]>;
+  /** The organization of each live project with this address; slugs are unique, so one at most. */
+  abstract findLiveProjectOrganizationIds(input: { slug: string }): Promise<string[]>;
   /** Audits the owner's feature switch; project stores the switches on organization's fact. */
   abstract appendPersonalWorkspaceFeaturesAudit(input: {
     projectId: string;

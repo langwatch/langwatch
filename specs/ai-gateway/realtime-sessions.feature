@@ -175,6 +175,51 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       # total and the audio on top bills the audio portion twice.
 
   # ============================================================
+  # ADR-217 §10: an erased trace's sessions become tombstones. Billing is never reduced, and
+  # the end user's id lives only until the session settles.
+  Rule: A session whose trace was erased keeps only what billing and report matching need
+
+    @integration
+    Scenario: A session whose trace was erased before it settled still bills
+      Given an open session whose trace was erased forever
+      Then the session keeps its ids and usage but no longer names the trace
+      When the vendor's post-call report arrives
+      Then the spend is confirmed against the project and no span is written
+
+    @integration
+    Scenario: A late report for an expired session whose trace was erased still bills
+      Given a session the expiry sweep closed, whose trace was then erased forever
+      When the vendor's report arrives afterwards
+      Then the spend is confirmed against the project and no span is written
+
+    @integration
+    Scenario: A resent webhook for an erased closed session changes nothing
+      Given a closed session whose trace was erased forever
+      And another session open on the same credential
+      When the vendor resends its post-call report
+      Then it matches the erased session's tombstone, closes nothing and writes no span
+      And the other session stays open
+
+    @integration
+    Scenario: An erased session drops its end user once it settles
+      Given an open session with an end user, whose trace was erased forever
+      Then it keeps the end user while it may still debit the end user's budget
+      When it settles
+      Then it no longer names the end user
+
+    @integration
+    Scenario: The erasure sweep deletes tombstones only past the late-report window
+      Given tombstones closed before and within the 30-day late-report window
+      When the erasure sweep runs
+      Then it deletes the ones past the window and keeps the others
+
+    @integration
+    Scenario: The erasure sweep deletes a tombstone that never settled
+      Given a tombstone still open 30 days after it was minted
+      When the erasure sweep runs
+      Then it deletes it, end user included
+
+  # ============================================================
   Rule: A call's usage reaches the key's budgets while it runs
 
     # Each usage report is its own spend record, named by the session and the

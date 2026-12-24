@@ -45,15 +45,22 @@ const sessionOf = (userId: string) =>
 
 const weekOwners = async () =>
   (
-    await digest.repositories.userWeeks.findWeeks({
-      isoWeeks: [SENT_WEEK],
-      organizationId: ORGANIZATION,
-    })
+    await Promise.all(
+      [MEMBER, OTHER_MEMBER].map((userId) =>
+        digest.repositories.userWeeks.findWeeks({
+          isoWeeks: [SENT_WEEK],
+          organizationId: ORGANIZATION,
+          userId,
+        }),
+      ),
+    )
   )
+    .flat()
     .map(({ userId }) => userId)
     .toSorted();
 
-const isSent = (userId: string) => digest.repositories.sends.isSent({ userId, isoWeek: SENT_WEEK });
+const isSent = (userId: string) =>
+  digest.repositories.sends.isSent({ userId, organizationId: ORGANIZATION, isoWeek: SENT_WEEK });
 
 /** Rows naming both people: an opt-out, a claimed send and a folded week each. */
 async function rowsForBoth() {
@@ -67,7 +74,7 @@ async function rowsForBoth() {
       userId,
       organizationId: ORGANIZATION,
       isoWeek: SENT_WEEK,
-      templateId: "digest-coding-agent-week",
+      templateId: "digest-week",
       sentAt: WAKE_AT,
     });
     await sessionOf(userId);

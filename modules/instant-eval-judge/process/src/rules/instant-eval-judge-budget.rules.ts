@@ -17,7 +17,7 @@ type InstantEvalJudgeBudget =
   | Readonly<{ outcome: "within" }>
   | Readonly<{ outcome: "exhausted"; spentUsd: number }>;
 
-/** A call is admitted strictly under the dollar; the one that crosses it is recorded in full. */
+/** A call is admitted strictly under the dollar, then holds its worst case in what is left. */
 export function instantEvalJudgeBudgetOf({
   usageBilled,
   spentNanoUsd,

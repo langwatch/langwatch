@@ -69,6 +69,7 @@ gateway:
     existingSecretName: langwatch-app-secrets
     internalSecretKey: LW_GATEWAY_INTERNAL_SECRET
     jwtSecretKey: LW_GATEWAY_JWT_SECRET
+    internalSecretPreviousKey: "" # set only during an internal secret rotation
     jwtSecretPreviousKey: "" # set only during a JWT secret rotation
 
   security:
@@ -152,7 +153,10 @@ The chart passes these environment variables to the container. Every other key i
 | `LW_GATEWAY_CORS_ALLOWED_ORIGINS`                      | `security.corsAllowedOrigins`, comma-joined                          | Browser origins allowed to call `/v1`          |
 | `LW_GATEWAY_INTERNAL_SECRET`                           | Secret `secrets.existingSecretName`, key `secrets.internalSecretKey` | HMAC secret for control plane calls            |
 | `LW_GATEWAY_JWT_SECRET`                                | Secret `secrets.existingSecretName`, key `secrets.jwtSecretKey`      | JWT verification secret                        |
+| `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`                  | Secret, key `secrets.internalSecretPreviousKey`, only when set       | Previous internal secret during rotation       |
 | `LW_GATEWAY_JWT_SECRET_PREVIOUS`                       | Secret, key `secrets.jwtSecretPreviousKey`, only when set            | Previous JWT secret during rotation            |
+| `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY`                | Secret `configSealing.existingSecretName`, key `configSealing.privateKeyKey`, only when the Secret name is set | Key that opens sealed control plane answers |
+| `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS`       | Same Secret, key `configSealing.previousPrivateKeyKey`, only when set | Previous sealing key during rotation          |
 
 The chart renders no authentication header for the OTLP export. Point `otel.endpoint` at a collector that accepts unauthenticated OTLP/HTTP, or leave it empty. The full variable reference is on [Config](/ai-gateway/self-hosting/config).
 
@@ -162,12 +166,44 @@ Write `maxRequestBodyBytes` as an integer literal. The chart renders it with `%d
 
 The gateway verifies a JWT against `LW_GATEWAY_JWT_SECRET` first, then against `LW_GATEWAY_JWT_SECRET_PREVIOUS` when that variable is set. The control plane signs with the `LW_GATEWAY_JWT_SECRET` key of the same Secret, and a JWT lives 15 minutes.
 
-1. Edit the Secret: copy the current `LW_GATEWAY_JWT_SECRET` value into a new key `LW_GATEWAY_JWT_SECRET_PREVIOUS`, then replace `LW_GATEWAY_JWT_SECRET` with the new value.
-2. Set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. The gateway pods restart with both values. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`.
-3. Run `kubectl -n langwatch rollout restart deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before the restart still verify against the previous value.
-4. After 15 minutes, delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret, clear `jwtSecretPreviousKey`, and run `helm upgrade` again.
+1. Add a key `LW_GATEWAY_JWT_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`. Every gateway pod now accepts the old and the new value.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_JWT_SECRET` gets the new value and `LW_GATEWAY_JWT_SECRET_PREVIOUS` the old one. Restart the gateway and wait for its rollout, then run `kubectl -n langwatch rollout restart deploy/langwatch-app` and wait for `kubectl -n langwatch rollout status deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before still verify against the previous value.
+3. Wait 15 minutes after the app rollout finishes. Then clear `jwtSecretPreviousKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so a pod that starts after the key is gone but before the upgrade fails to start.
 
-`LW_GATEWAY_INTERNAL_SECRET` has no previous-key slot. Change it in the Secret and restart the app and the gateway Deployments together.
+## Rotate the internal secret without downtime
+
+The app and the gateway sign their calls to each other with `LW_GATEWAY_INTERNAL_SECRET`, and both also accept `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` when it is set. Pods restart one at a time, so each step leaves every pod accepting what every other pod signs with.
+
+1. Add a key `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.internalSecretPreviousKey: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` and run `helm upgrade`. Wait for the app, workers and gateway rollouts.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_INTERNAL_SECRET` gets the new value and `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` the old one. Two separate writes leave both keys on the new value in between, and a pod that starts then refuses calls signed with the old value. Restart the app, workers and gateway Deployments and wait for the rollouts.
+3. Clear `internalSecretPreviousKey`, run `helm upgrade` and wait for the app, workers and gateway rollouts. Then delete the `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
+
+## Seal control plane answers
+
+The config and Codex refresh answers carry provider credentials. With a sealing key the control plane encrypts them to every gateway that offers the key. Once `LW_GATEWAY_INTERNAL_STRICT=true` (step 4) the internal secret alone cannot read them; before that, a call that offers no key still gets the plain answer, so older gateways keep working. Each step keeps every app and gateway pod working while they roll.
+
+1. Generate an X25519 key pair and keep the private key out of any shared Secret:
+
+   ```bash
+   openssl genpkey -algorithm X25519 -out sealing.pem
+   openssl pkey -in sealing.pem -outform DER | tail -c 32 | base64   # private key
+   openssl pkey -in sealing.pem -pubout -outform DER | tail -c 32 | base64   # public key
+   ```
+
+2. Put the private key in its own Secret under `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY`, set `gateway.configSealing.existingSecretName` to that Secret and run `helm upgrade`. Wait for the gateway rollout. Gateways now offer the key; the app still answers in plain.
+3. Set `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` to the public key on the app and workers (`app.extraEnvs`) and run `helm upgrade`. The app now seals both answers to every gateway that offers the key.
+4. Once every gateway runs this release with the key, set `LW_GATEWAY_INTERNAL_STRICT=true` on the app and workers (`app.extraEnvs`), run `helm upgrade` and wait for both rollouts. The app then refuses an internal call without the v2 signature, and a config or Codex refresh ask that offers no matching key. Set it back to `false` before rolling a gateway back to an older release.
+
+   Until this step a call can drop its v2 signature and be admitted on v1, so the query binding and the one-time nonce only protect calls from here on.
+
+   Even then, a GET or HEAD carries no one-time check, because Go resends those unchanged on a dropped connection. A call is also admitted, with a `nonce_store_unavailable` warning, when the nonce claim in Redis fails, does not answer within 250 ms, or finds the connection not ready.
+
+To rotate the key, keep every gateway offering the key each app pod seals to at every step:
+
+1. Add a key `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` holding the new private key to the sealing Secret, set `gateway.configSealing.previousPrivateKeyKey: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` and run `helm upgrade`. Wait for the gateway rollout. Gateways now offer both keys.
+2. Switch `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` on the app and workers to the new public key, run `helm upgrade` and wait for both rollouts.
+3. Swap the two values in one Secret update: `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` gets the new key and `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` the old one. Restart the gateway Deployment and wait for the rollout.
+4. Clear `configSealing.previousPrivateKeyKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
 
 ## Control plane dependency
 

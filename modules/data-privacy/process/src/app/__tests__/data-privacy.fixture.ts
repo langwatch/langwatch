@@ -1,10 +1,14 @@
+import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
 import type {
   DataPrivacyServerConfig,
   ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ModuleSecretsScope } from "@langwatch/process";
 import type { Team } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import type { DataPrivacyChannels } from "../../channels/data-privacy.channels.ts";
 import { MemoryDataPrivacyChannels } from "../../channels/memory/memory.data-privacy.channels.ts";
@@ -77,6 +81,18 @@ export function dataPrivacyTestSecrets({
   return () => new ScopedSecrets(async (_handle, build) => build(googleCredentials));
 }
 
+type DataPrivacyTestDependencies = Parameters<typeof DataPrivacyModule.create>[0]["dependencies"];
+
+/** Billing as a case naming none has it: any payer read throws by name. */
+function billingNeverAsked(): BillingApi {
+  return createApiFixture<BillingApi>();
+}
+
+/** An organization no admin has accepted the PII Redaction Model's price for. */
+function organizationsWithNoAcceptance(): OrganizationApi {
+  return createApiFixture<OrganizationApi>({ isPiiRedactionModelAccepted: async () => false });
+}
+
 /** The app built directly over memory repositories, for a case that seeds the directory. */
 export async function createDataPrivacyTestApp({
   directory = MemoryDataPrivacyDirectoryRepository.create(),
@@ -85,17 +101,32 @@ export async function createDataPrivacyTestApp({
   settings = {},
   channels,
   keyPepper = "test-key-pepper",
+  organizationKeys = [],
+  placements,
+  projectScopes,
 }: {
   directory?: MemoryDataPrivacyDirectoryRepository;
-  dependencies: Parameters<typeof DataPrivacyModule.create>[0]["dependencies"];
+  /**
+   * `organizations` answers that no admin accepted the model's price when a case names none;
+   * `billing` throws on any read, as credits stay unreleased unless a case's flags say so.
+   */
+  dependencies: Omit<DataPrivacyTestDependencies, "organizations" | "billing"> &
+    Partial<Pick<DataPrivacyTestDependencies, "organizations" | "billing">>;
   enforcement?: string;
   /** Deployment settings over the defaults, such as the analysis endpoints. */
   settings?: Partial<DataPrivacyServerConfig>;
   /** Channels composed from the settings; memory channels when absent. */
-  channels?: (config: DataPrivacyServerConfig) => Promise<DataPrivacyChannels>;
+  channels?: (config: DataPrivacyServerConfig) => Promise<Omit<DataPrivacyChannels, "apiKeys">>;
   /** What every secret handle answers, so the key pepper is set; `null` for none. */
   keyPepper?: string | null;
+  /** What api-key lists as the organization's keys (ADR-208). */
+  organizationKeys?: ApiKey[];
+  /** Where each project sits; the one test project when absent. */
+  placements?: DataPrivacyProjectScope[];
+  /** A placement store the case keeps, to place a project after a write; wins over `placements`. */
+  projectScopes?: MemoryDataPrivacyProjectScopeRepository;
 }): Promise<DataPrivacyModule> {
+  const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
     googleDlpDisabled: undefined,
     enforcement,
@@ -103,16 +134,27 @@ export async function createDataPrivacyTestApp({
     isSaas: true,
     langevalsEndpoint: undefined,
     piiRedactionModelEndpoint: undefined,
+    modelDataResidency: "any" as const,
     ...settings,
   };
   return DataPrivacyModule.create({
     repositories: {
       ...MemoryDataPrivacyRepositories.create(),
       directory,
-      projectScopes: createDataPrivacyTestScopes(),
+      projectScopes:
+        projectScopes ??
+        (placements
+          ? MemoryDataPrivacyProjectScopeRepository.create({ projects: placements })
+          : createDataPrivacyTestScopes()),
     },
-    channels: channels ? await channels(config) : MemoryDataPrivacyChannels.create({ config }),
-    dependencies,
+    channels: channels
+      ? { ...(await channels(config)), apiKeys }
+      : MemoryDataPrivacyChannels.create({ config, bound: { apiKeys } }),
+    dependencies: {
+      ...dependencies,
+      organizations: dependencies.organizations ?? organizationsWithNoAcceptance(),
+      billing: dependencies.billing ?? billingNeverAsked(),
+    },
     config,
     secrets: new ScopedSecrets(async (_handle, build) => build(keyPepper ?? undefined)),
     resources: { own: () => void 0, ownService: () => void 0 },

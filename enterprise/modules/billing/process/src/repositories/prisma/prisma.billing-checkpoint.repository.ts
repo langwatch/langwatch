@@ -41,6 +41,7 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
       pendingReportedTotal: row.pendingReportedTotal,
       consecutiveFailures: row.consecutiveFailures,
       lastCountedEventId: row.lastCountedEventId,
+      pendingSinceMs: row.pendingSince?.getTime() ?? null,
     };
   }
 
@@ -50,6 +51,7 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
     meter: string;
     lastReportedTotal: number;
     pendingReportedTotal: number;
+    pendingSinceMs: number;
     countedEventId?: string;
   }): Promise<void> {
     await this.prisma.billingMeterCheckpoint.upsert({
@@ -66,10 +68,12 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
         meter: params.meter,
         lastReportedTotal: params.lastReportedTotal,
         pendingReportedTotal: params.pendingReportedTotal,
+        pendingSince: new Date(params.pendingSinceMs),
         lastCountedEventId: params.countedEventId,
       },
       update: {
         pendingReportedTotal: params.pendingReportedTotal,
+        pendingSince: new Date(params.pendingSinceMs),
         lastCountedEventId: params.countedEventId,
       },
     });
@@ -119,11 +123,13 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
         meter: params.meter,
         lastReportedTotal: params.lastReportedTotal,
         pendingReportedTotal: null,
+        pendingSince: null,
         consecutiveFailures: 0,
       },
       update: {
         lastReportedTotal: params.lastReportedTotal,
         pendingReportedTotal: null,
+        pendingSince: null,
         consecutiveFailures: 0,
       },
     });
@@ -145,6 +151,7 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
       },
       data: {
         pendingReportedTotal: null,
+        pendingSince: null,
         consecutiveFailures: params.consecutiveFailures,
       },
     });

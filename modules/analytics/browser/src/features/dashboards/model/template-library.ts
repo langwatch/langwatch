@@ -5,35 +5,32 @@
  * @see modules/dashboard/specs/dashboards-finder.feature
  */
 
-import { CHART_GRID_DEFAULT_COL_SPAN } from "../../../model/chart-grid.ts";
 import {
   AGENT_KINDS,
   type AgentKind,
+  BOARD_TEMPLATES,
+  type BoardTemplate,
+  type BoardTemplateWidget,
   CATALOGUE_TEMPLATES,
   CATALOGUE_WIDGETS,
+  type CatalogueFilters,
+  type CatalogueItem,
+  catalogueSearchText,
+  type CatalogueSection,
+  catalogueSections,
+  type CatalogueTemplate,
   focusTemplateId,
   GALLERY_VARIANTS,
-  type CatalogueTemplate,
   implementedWidget,
   type QuestionType,
   stackWidgets,
   TEMPLATE_VARIANTS,
-  TRUNKS,
   type Trunk,
-} from "../catalogue/index.ts";
-import {
-  BOARD_TEMPLATES,
-  type BoardTemplate,
-  type BoardTemplateWidget,
-} from "../templates/index.ts";
+  TRUNKS,
+} from "@langwatch/analytics-catalogue";
+
+import { CHART_GRID_DEFAULT_COL_SPAN } from "../../../model/chart-grid.ts";
 import { BOARD_WIDGET_DEFAULT_ROW_SPAN } from "./board-grid.ts";
-import {
-  type CatalogueFilters,
-  type CatalogueItem,
-  type CatalogueSection,
-  catalogueSearchText,
-  catalogueSections,
-} from "./catalogue-filter.ts";
 
 /**
  * Templates with a board image captured from preview sample data, served at `templatePreviewSrc`.
@@ -239,11 +236,11 @@ export function templateSections({
   return catalogueSections({ items: templates, keys: TRUNKS, keyOf: ({ trunk }) => trunk });
 }
 
+/** Only the chips: the finder has no search box of its own, the ask bar is the one. */
 const QUERY_KEYS = {
-  search: "q",
   trunk: "trunk",
   agentKind: "agent",
-} as const satisfies Record<keyof CatalogueFilters, string>;
+} as const satisfies Record<Exclude<keyof CatalogueFilters, "search">, string>;
 
 const oneOf = <Value extends string>({
   raw,
@@ -260,7 +257,7 @@ export function templateFiltersFromQuery(
   const trunk = oneOf({ raw: query[QUERY_KEYS.trunk], values: TRUNKS });
   const agentKind = oneOf({ raw: query[QUERY_KEYS.agentKind], values: AGENT_KINDS });
   return {
-    search: query[QUERY_KEYS.search] ?? "",
+    search: "",
     ...(trunk ? { trunk } : {}),
     ...(agentKind ? { agentKind } : {}),
   };
@@ -276,7 +273,6 @@ export function templateFiltersQuery({
 }): Record<string, string | undefined> {
   return {
     ...query,
-    [QUERY_KEYS.search]: filters.search || void 0,
     [QUERY_KEYS.trunk]: filters.trunk,
     [QUERY_KEYS.agentKind]: filters.agentKind,
   };

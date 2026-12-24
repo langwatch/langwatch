@@ -39,10 +39,10 @@ function world() {
   return runtime.createCaller({ actor: { id: AUTHOR } });
 }
 
-const refusedOf = (answer: Promise<unknown>) =>
+const codeOf = (answer: Promise<unknown>) =>
   answer.then(
     () => "<answered>",
-    () => "refused",
+    (error: { code?: string }) => error.code,
   );
 
 describe("a board's icon", () => {
@@ -72,15 +72,15 @@ describe("a board's icon", () => {
       const off = "not-an-icon" as never;
 
       const refused = await Promise.all([
-        refusedOf(author.create({ projectId: SHOP, name: "Other", icon: off })),
-        refusedOf(
+        codeOf(author.create({ projectId: SHOP, name: "Other", icon: off })),
+        codeOf(
           author.createAtScope({ projectId: SHOP, name: "Other", scope: "PRIVATE", icon: off }),
         ),
-        refusedOf(author.update({ projectId: SHOP, dashboardId: made.id, icon: off })),
+        codeOf(author.update({ projectId: SHOP, dashboardId: made.id, icon: off })),
       ]);
       const boards = await author.getAll({ projectId: SHOP });
 
-      expect(refused).toEqual(["refused", "refused", "refused"]);
+      expect(refused).toEqual(["BAD_REQUEST", "BAD_REQUEST", "BAD_REQUEST"]);
       expect(boards.map(({ name, icon }) => [name, icon])).toEqual([["Trends", "chart-line"]]);
     });
   });

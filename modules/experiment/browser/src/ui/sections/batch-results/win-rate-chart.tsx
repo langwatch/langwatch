@@ -237,7 +237,7 @@ export function WinRateChart({ column, chartHeight, targetColors }: WinRateChart
               (payload?.[0]?.payload as { fullName?: string } | undefined)?.fullName ?? label
             }
           />
-          <Bar dataKey="wins" name="Wins" radius={[4, 4, 0, 0]}>
+          <Bar dataKey="wins" name="Wins" isAnimationActive={false} radius={[4, 4, 0, 0]}>
             <LabelList
               dataKey="wins"
               position="top"

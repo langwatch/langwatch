@@ -135,6 +135,7 @@ Feature: Stored Objects service and API
     Then createUpload and confirmUpload require project:update
     And get requires project:view
     And delete requires project:manage
+    And createUpload, confirmUpload and delete require project:view as well in a closed personal project
     And @langwatch/api supplies routing, validation, OpenAPI, telemetry, handled errors and registration
     And rate limiting is declared through the existing endpoint capability
 
@@ -236,3 +237,10 @@ Feature: Stored Objects service and API
     Then it observes the durable completion state
     And it may pass readiness only after its startup migration checks succeed
     And it does not run a second migration or serve from a partial import
+
+  @regression @unit
+  Scenario: A project id that starts with a dash or an underscore is a valid stored-object scope
+    Given a project whose generated id starts with "-" or "_"
+    When its trace media is stored or linked to its trace
+    Then the project id passes the stored-object identity check
+    And an id that starts with "." or contains "/" is still refused

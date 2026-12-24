@@ -14,6 +14,17 @@ export interface CodingAgentTrpcProjectScopeSchema extends Named<
 export const codingAgentTrpcProjectScopeSchema: CodingAgentTrpcProjectScopeSchema =
   codingAgentTrpcProjectScopeSchemaDefinition;
 
+/** The Sessions screen's list; a picked period scopes each row's tokens and cost to it. */
+const codingAgentTrpcSessionsListInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  usageWindow: z.object({ fromMs: z.number().int(), toMs: z.number().int() }).optional(),
+});
+export interface CodingAgentTrpcSessionsListInputSchema extends Named<
+  typeof codingAgentTrpcSessionsListInputSchemaDefinition
+> {}
+export const codingAgentTrpcSessionsListInputSchema: CodingAgentTrpcSessionsListInputSchema =
+  codingAgentTrpcSessionsListInputSchemaDefinition;
+
 /** One session, by the id the Sessions screen lists it under. */
 const codingAgentTrpcSessionScopeSchemaDefinition = z.object({
   projectId: z.string(),

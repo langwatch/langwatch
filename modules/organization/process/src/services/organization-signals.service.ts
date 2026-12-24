@@ -1,6 +1,6 @@
 import type { Logger } from "@langwatch/observability";
 
-import type { SignupAnnouncementService } from "./signup-announcement.service.ts";
+import type { SignUpCardService } from "./sign-up-card.service.ts";
 
 /**
  * The trail a sign-up, an invitation and a chosen integration leave outside
@@ -60,18 +60,18 @@ export interface OrganizationSignals {
 }
 
 /**
- * The sign-up announcement posts to our own Slack; no product-analytics sink
- * or marketing gateway is composed, so those say so at debug.
+ * A new organisation and a join are lines on the person's #new-signups card (ADR-228); no
+ * product-analytics sink or marketing gateway is composed, so those say so at debug.
  */
 export class OrganizationSignalsService {
   private constructor() {}
 
   static create({
     logger,
-    signupAnnouncements,
+    cards,
   }: {
     logger: Pick<Logger, "debug" | "error">;
-    signupAnnouncements: SignupAnnouncementService;
+    cards: Pick<SignUpCardService, "record">;
   }): OrganizationSignals {
     const unsent = (what: string) =>
       logger.debug(
@@ -81,11 +81,33 @@ export class OrganizationSignalsService {
 
     return {
       trackServerEvent: (input) => unsent(`the organization event "${input.event}"`),
-      announceNewOrganization: (input) => signupAnnouncements.announceNewOrganization(input),
-      announceJoin: (input) => signupAnnouncements.announceJoin(input),
+      announceNewOrganization: async (input) => {
+        if (!input.userEmail) return;
+        await cards.record({
+          email: input.userEmail,
+          details: {
+            organisationName: input.organizationName,
+            userId: input.userId,
+            organizationId: input.organizationId,
+          },
+          event: { eventKey: `organisation:${input.organizationId}`, kind: "organisation" },
+        });
+      },
+      announceJoin: async (input) => {
+        if (!input.userEmail) return;
+        await cards.record({
+          email: input.userEmail,
+          details: {
+            organisationName: input.organizationName,
+            userId: input.userId,
+            organizationId: input.organizationId,
+          },
+          event: { eventKey: `joined:${input.organizationId}:${input.userId}`, kind: "joined" },
+        });
+      },
       sendHubspotSignupForm: async () => unsent("a sign-up form"),
-      reportError: (error) => {
-        logger.error({ error }, "an organization surface failed");
+      reportError: (error, context) => {
+        logger.error({ error, tags: context?.tags }, "an organization surface failed");
       },
     };
   }

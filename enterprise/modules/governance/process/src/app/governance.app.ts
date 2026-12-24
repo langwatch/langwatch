@@ -154,9 +154,12 @@ import {
   type IdentityMatchRun,
   type OrganizationSessionPolicyShape,
   type GovernanceAgentRow,
+  type GovernanceReader,
   type AgentRegistryEntry,
   type AgentRegistryEventPage,
   type AgentRegistryPage,
+  type AgentRegistryPosture,
+  type AgentRegistrySettings,
   type AgentRegistryStatus,
   type ArdManifest,
   type ArdSearchRequest,
@@ -172,6 +175,8 @@ import {
   type PeopleScreenSuggestion,
   type SessionCeilingApplied,
   type GovernanceMcpSessionTools,
+  type TestAgentListingInput,
+  type TestAgentListingResult,
   type OcsfEventsPage,
   type OcsfExportWindow,
   type OcsfIngestRequest,
@@ -184,6 +189,7 @@ import {
   type EntitlementOperator,
 } from "@langwatch/entitlement-contract";
 import type {
+  EventingCommands,
   EventingCommandSender,
   EventingParticipation,
   IntentContext,
@@ -196,6 +202,7 @@ import { isZodLikeError, ValidationError } from "@langwatch/handled-error";
 import { LogApi } from "@langwatch/log-contract";
 import { MetricApi } from "@langwatch/metric-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   MemberNotFoundError,
@@ -216,6 +223,7 @@ import { ClaudeComplianceReferencePullerAdapter } from "../channels/http/http.cl
 import { HttpCopilotStudioDataverseChannel } from "../channels/http/http.copilot-studio-dataverse.channel.ts";
 import { HttpCopilotStudioChannel } from "../channels/http/http.copilot-studio.channel.ts";
 import {
+  createGovernanceUrlValidator,
   createSsrfSafeFetch,
   type GovernanceEgressPolicy,
 } from "../channels/http/http.governance-http.channel.ts";
@@ -235,6 +243,7 @@ import { CostRollupWatchProcess } from "../eventing/cost-rollup-watch.process.ts
 import { GovernanceCostChargeMapProjection } from "../eventing/governance-cost-charge.projection.ts";
 import { GovernanceCostRollupFoldProjection } from "../eventing/governance-cost-rollup.projection.ts";
 import { GovernanceCostRollupStore } from "../eventing/governance-cost-rollup.store.ts";
+import type { GovernanceTraceErasurePipeline } from "../eventing/governance-trace-erasure.pipeline.ts";
 import {
   IngestionPullEventingAdapter,
   type IngestionPullDefinition,
@@ -343,6 +352,7 @@ import {
   requestOcsfPushDelivery,
 } from "../features/ocsf/eventing/ocsf-push-delivery.intent.ts";
 import type { OcsfPushIntent } from "../features/ocsf/eventing/ocsf-push-delivery.process.ts";
+import { OcsfPushErasureService } from "../features/ocsf/services/ocsf-push-erasure.service.ts";
 import { OcsfSiemExportService } from "../features/ocsf/services/ocsf-siem-export.service.ts";
 import { OcsfSiemIngestService } from "../features/ocsf/services/ocsf-siem-ingest.service.ts";
 import { OcsfSiemPushService } from "../features/ocsf/services/ocsf-siem-push.service.ts";
@@ -357,10 +367,15 @@ import { PersonalUsageKeyService } from "../features/personal/services/personal-
 import { DefaultGovernancePersonalUsageService } from "../features/personal/services/personal-usage.service.ts";
 import {
   OutboxAgentRegistryDelivery,
+  requestAgentRegistryAlert,
   requestAgentRegistryDelivery,
 } from "../features/registry/eventing/agent-registry-delivery.intent.ts";
-import type { AgentRegistryDeliveryIntent } from "../features/registry/eventing/agent-registry-delivery.process.ts";
+import type {
+  AgentRegistryAlertIntent,
+  AgentRegistryDeliveryIntent,
+} from "../features/registry/eventing/agent-registry-delivery.process.ts";
 import { AgentRegistryReadsService } from "../features/registry/services/agent-registry-reads.service.ts";
+import { AgentRegistrySettingsService } from "../features/registry/services/agent-registry-settings.service.ts";
 import {
   AgentRegistryService,
   type AgentRegistryTrafficPass,
@@ -380,10 +395,12 @@ import { AnomalyAlertDispatcherService } from "../services/anomaly-alert-dispatc
 import { AnomalyRuleService } from "../services/anomaly-rule.service.ts";
 import { AnomalyWebhookDestinationMigrationService } from "../services/anomaly-webhook-destination-migration.service.ts";
 import { GovernanceMcpToolsService } from "../services/governance-mcp-tools.service.ts";
+import { GovernancePersonalProjectsService } from "../services/governance-personal-projects.service.ts";
 import { GovernancePlanGateService } from "../services/governance-plan-gate.service.ts";
 import { PostgresGovernancePolicyService } from "../services/governance-policy.service.ts";
 import { DefaultGovernanceSetupStateService } from "../services/governance-setup-state.service.ts";
 import { GovernanceTenantHistoryService } from "../services/governance-tenant-history.service.ts";
+import { GovernanceTraceErasureService } from "../services/governance-trace-erasure.service.ts";
 import { GovernanceTraceFactsService } from "../services/governance-trace-facts.service.ts";
 import { DefaultGovernanceOcsfExportService } from "../services/ocsf-export.service.ts";
 import { OrganizationSessionPolicyService } from "../services/organization-session-policy.service.ts";
@@ -401,6 +418,8 @@ type EventingSenders = Readonly<Record<string, EventingCommandSender<unknown>>>;
 interface GovernanceAppDependencies {
   /** Anomaly alerts to a rule's registered endpoints, and the endpoints W-11's step creates. */
   webhooks: Pick<WebhookApi, "requestDelivery" | "create" | "archive" | "getAll">;
+  /** The push alert each organisation admin gets for a new shadow agent. */
+  notifications: Pick<NotificationService, "requestWebPushDelivery">;
   /**
    * The organization a project belongs to, for the project-scoped REST family,
    * and the organization's hidden governance project, which is the tenant an
@@ -429,6 +448,7 @@ interface GovernanceAppDependencies {
     | "findPersonalProjectIds"
     | "findReadableProjectIds"
     | "listNamesByIds"
+    | "mayRunScheduledWork"
   >;
   /** Agent owns the Agent table: the organization's connected agents, read by project. */
   agents: Pick<AgentApi, "findConnectedInProjects" | "list" | "platformUrl">;
@@ -438,6 +458,7 @@ interface GovernanceAppDependencies {
   traces: Pick<
     TraceApi,
     | "otlpTraces"
+    | "otlpUsageLimit"
     | "getSpendSummary"
     | "findTopModelsByRequests"
     | "findDailySpend"
@@ -445,6 +466,7 @@ interface GovernanceAppDependencies {
     | "hasTraceWithAttribute"
     | "findTraceCountsByAttribute"
     | "findAgentsSeen"
+    | "findErasedTraceIds"
     | "compileLangWatchQLTraceFilter"
     | "listTraceSummaries"
     | keyof ActivityMonitorTraces
@@ -531,6 +553,7 @@ interface GovernanceAppDependencies {
       | "getSettings"
       | "getOrganizationIdByTeamId"
       | "listAllIds"
+      | "findAdministrators"
     >;
   /** The SSO directory's external ids, which the identity match reads as proof. */
   scim: Pick<ScimApi, "findDirectoryExternalIds">;
@@ -542,10 +565,13 @@ interface GovernanceAppDependencies {
   permissions: Pick<
     AuthzApi,
     | "getDecision"
+    | "findClosedPersonalProjects"
+    | "recordPersonalProjectLooks"
     | "findLiveSharedProjectGrants"
     | "attachSharedProjectGrant"
     | "awaitSharedProjectGrants"
     | "revokeSharedProjectGrants"
+    | "getStanding"
   >;
   /** Each tenant's retention, which the pull and usage event rows are stamped with. */
   retention: Pick<DataRetentionApi, "getResolvedForProject">;
@@ -587,6 +613,8 @@ export class GovernanceModule implements GovernanceRestApi {
     logs: LogApi,
     metrics: MetricApi,
     webhooks: WebhookApi,
+    /** Push alerts to organisation admins about new shadow agents. */
+    notifications: NotificationService,
     /** Each tenant's retention, which the pull and usage event rows are stamped with. */
     retention: DataRetentionApi,
   };
@@ -641,6 +669,7 @@ export class GovernanceModule implements GovernanceRestApi {
         logs: dependencies.logs,
         metrics: dependencies.metrics,
         webhooks: dependencies.webhooks,
+        notifications: dependencies.notifications,
         retention: dependencies.retention,
       },
       repositories,
@@ -690,6 +719,10 @@ export class GovernanceModule implements GovernanceRestApi {
     bedrockAgentEndpoint: string | undefined;
     isSaas: boolean;
   }) {
+    this.#traceErasure = GovernanceTraceErasureService.create({
+      rows: repositories.rollupErasure,
+      pushes: this.#ocsfPushErasure,
+    });
     this.deploymentAwsIdentity = deploymentAwsIdentity;
     this.dependencies = dependencies;
     this.vendorBases = vendorBases;
@@ -707,6 +740,7 @@ export class GovernanceModule implements GovernanceRestApi {
       events: repositories.ocsfEvents,
       projects: dependencies.projects,
       webhooks: dependencies.webhooks,
+      traces: dependencies.traces,
       entitlements: {
         hasEnterprisePlan: async (organizationId) =>
           isEnterpriseTier(
@@ -720,9 +754,11 @@ export class GovernanceModule implements GovernanceRestApi {
       projects: tenantHistory,
       now: () => nowInstant().epochMilliseconds,
     });
+    const personalProjects = GovernancePersonalProjectsService.create(dependencies.permissions);
     this.ocsfSiemExport = OcsfSiemExportService.create({
       events: repositories.ocsfEvents,
       projects: dependencies.projects,
+      personalProjects,
       traces: dependencies.traces,
       auditLog: dependencies.auditLog,
       now: () => nowInstant().epochMilliseconds,
@@ -773,6 +809,7 @@ export class GovernanceModule implements GovernanceRestApi {
     this.cliSessions = DefaultGovernanceCliSessionInventoryService.create({
       auth: dependencies.auth,
       loginKeys: dependencies.apiKeys,
+      auditLog: dependencies.auditLog,
     });
     this.departments = DepartmentService.create({
       repository: repositories.departments,
@@ -798,12 +835,15 @@ export class GovernanceModule implements GovernanceRestApi {
       dispatch: (command) => this.agentListingSender().send(command),
     });
     this.agentsScreen = GovernanceAgentsScreenService.create({
+      personalProjects,
       agents: dependencies.agents,
       projects: dependencies.projects,
       organizations: dependencies.organizations,
       discoveredAgents: repositories.discoveredAgents,
+      registry: repositories.agentRegistry,
     });
     this.agentRegistry = AgentRegistryService.create({
+      personalProjects,
       registry: repositories.agentRegistry,
       discoveredAgents: repositories.discoveredAgents,
       agents: dependencies.agents,
@@ -811,6 +851,7 @@ export class GovernanceModule implements GovernanceRestApi {
       organizations: dependencies.organizations,
       traces: dependencies.traces,
       webhooks: dependencies.webhooks,
+      standing: dependencies.permissions,
       entitlements: {
         hasEnterprisePlan: async (organizationId) =>
           isEnterpriseTier(
@@ -818,9 +859,14 @@ export class GovernanceModule implements GovernanceRestApi {
           ),
       },
       outbox: () => this.#agentRegistryOutbox,
+      settings: repositories.agentRegistrySettings,
       publicBaseUrl: publicBaseUrl ?? "",
     });
+    this.agentRegistrySettings = AgentRegistrySettingsService.create({
+      settings: repositories.agentRegistrySettings,
+    });
     this.agentRegistryReads = AgentRegistryReadsService.create({
+      personalProjects,
       registry: repositories.agentRegistry,
       publicBaseUrl: publicBaseUrl ?? "",
       now: nowInstant,
@@ -931,6 +977,7 @@ export class GovernanceModule implements GovernanceRestApi {
     });
     this.spendSpikes = SpendSpikeAnomalyEvaluatorService.create({
       repository: repositories.spendSpikeAnomalies,
+      standing: dependencies.permissions,
       projects: dependencies.projects,
       spend: repositories.anomalySpend,
       dispatcher: AnomalyAlertDispatcherService.create({
@@ -975,6 +1022,10 @@ export class GovernanceModule implements GovernanceRestApi {
       destinations: PullDestinationService.create({
         configuredBase: vendorBases.databricksWorkspace,
         dataverseEnvironmentBase: vendorBases.dataverseEnvironment,
+        validateUrl: createGovernanceUrlValidator({
+          policy: pullEgress,
+          exemptOrigins: exemptOriginsOf({ bases: vendorBases }),
+        }),
       }),
       providerAccounts: HttpProviderAccountChannel.create({ vendorBases }),
       diagnostics: { warn: (message, context) => logger.warn(context, message) },
@@ -1018,6 +1069,10 @@ export class GovernanceModule implements GovernanceRestApi {
       signIn,
       genieSpaces: channels.genieSpaces.create({ http }),
       copilotBots: channels.copilotBots.create({ http, vendorBases }),
+      awsAgentInventory: channels.awsAgentInventory.create({ vendorBases }),
+      vertexAgentEngine: channels.vertexAgentEngine.create({ http, vendorBases }),
+      ardRegistry: channels.ardRegistry.create({ http }),
+      awsConnections: repositories.awsConnections,
       registry: this.agentRegistry,
     });
     this.personListing = PersonListingService.create({
@@ -1168,6 +1223,7 @@ export class GovernanceModule implements GovernanceRestApi {
           organizations: dependencies.organizations,
         }),
         traceCollection: (input) => dependencies.traces.otlpTraces(input),
+        allowance: dependencies.traces,
         // Main's DEFAULT_PII_REDACTION_LEVEL for every push receiver.
         logCollection: (input) =>
           dependencies.logs.collectOtlpLogs({ ...input, piiRedactionLevel: "ESSENTIAL" }),
@@ -1203,6 +1259,7 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly awsConnections: GovernanceAwsConnectionService;
   private agentStopCommands: EventingSenders | undefined;
   private readonly agentRegistryReads: AgentRegistryReadsService;
+  private readonly agentRegistrySettings: AgentRegistrySettingsService;
   private readonly costBreakdown: GovernanceCostBreakdownService;
   private readonly costSummary: GovernanceCostSummaryService;
   private readonly aiTools: DefaultGovernanceAiToolCatalogService;
@@ -1339,13 +1396,26 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly ocsfSiemExport: OcsfSiemExportService;
   private readonly ocsfSiemIngest: OcsfSiemIngestService;
 
+  readonly #ocsfPushErasure = OcsfPushErasureService.create();
+  readonly #traceErasure: GovernanceTraceErasureService;
+
+  /** governance_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): GovernanceTraceErasurePipeline {
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<GovernanceTraceErasurePipeline>): void {
+    this.#traceErasure.connect(commands);
+  }
+
   /** A built pipeline means an outbox: written OCSF batches fan out to SIEM endpoints from here on. */
   connectOcsfPushOutbox({
     processStore,
   }: {
-    processStore: Pick<ProcessStore, "appendIntents">;
+    processStore: Pick<ProcessStore, "appendIntents" | "rewriteOutboxPayloads">;
   }): void {
     this.#ocsfPushOutbox = OutboxOcsfPushDelivery.create(processStore);
+    this.#ocsfPushErasure.bindOutbox(processStore);
   }
 
   /** The OCSF push intent's handler: one WebhookApi.requestDelivery per batch and endpoint. */
@@ -1359,11 +1429,13 @@ export class GovernanceModule implements GovernanceRestApi {
     return this.ocsfSiemExport.listEvents(input);
   }
 
-  listOcsfProjectTraces(input: OcsfExportWindow & { projectId?: string }): Promise<OcsfEventsPage> {
+  listOcsfProjectTraces(
+    input: OcsfExportWindow & { reader: GovernanceReader; projectId?: string },
+  ): Promise<OcsfEventsPage> {
     return this.ocsfSiemExport.listProjectTraces(input);
   }
 
-  listOcsfAudit(input: OcsfExportWindow): Promise<OcsfEventsPage> {
+  listOcsfAudit(input: OcsfExportWindow & { reader: GovernanceReader }): Promise<OcsfEventsPage> {
     return this.ocsfSiemExport.listAudit(input);
   }
 
@@ -1402,6 +1474,23 @@ export class GovernanceModule implements GovernanceRestApi {
     context: IntentContext,
   ): Promise<void> {
     return requestAgentRegistryDelivery(this.dependencies.webhooks)(intent, context);
+  }
+
+  /** The shadow alert intent's handler: one web push to one admin, on the governance project. */
+  requestAgentRegistryAlert(
+    intent: AgentRegistryAlertIntent,
+    context: IntentContext,
+  ): Promise<void> {
+    return requestAgentRegistryAlert({
+      notifications: this.dependencies.notifications,
+      governanceProjectId: async (organizationId) =>
+        (
+          await this.tenantHistory.ensureInternal({
+            organizationId,
+            kind: PROJECT_KIND.INTERNAL_GOVERNANCE,
+          })
+        ).id,
+    })(intent, context);
   }
 
   /** A built pipeline means an outbox: endpoint deliveries are recorded in it from here on. */
@@ -1626,29 +1715,33 @@ export class GovernanceModule implements GovernanceRestApi {
     const pulledUsage: PulledUsageDispatcher = {
       recordPulledUsage: (input) => this.pulledUsageSender("recordPulledUsage").send(input),
     };
+    const listing = IngestionPullListingService.create({
+      sources: repositories.ingestionSources,
+      agents: this.agentDiscovery,
+      people: this.personListing,
+      outcomes: {
+        agentsListed: (input) => this.ingestionPullSender("recordAgentsListed").send(input),
+        agentsListingRefused: (input) =>
+          this.ingestionPullSender("recordAgentsListingRefused").send(input),
+        peopleListed: (input) => this.ingestionPullSender("recordPeopleListed").send(input),
+        peopleListingRefused: (input) =>
+          this.ingestionPullSender("recordPeopleListingRefused").send(input),
+      },
+    });
     return IngestionPullProcess.create({
       schedule: { nextRunAt: nextIngestionPullRunAt },
       execution: IngestionPullService.create({
+        projects: dependencies.projects,
         runPort: { run: (input) => worker.run({ ...input, pulledUsage }) },
         outcomePort: {
           completed: (input) => this.ingestionPullSender("recordRunCompleted").send(input),
           failed: (input) => this.ingestionPullSender("recordRunFailed").send(input),
+          skipped: (input) => this.ingestionPullSender("recordRunSkipped").send(input),
         },
         metrics: IngestionPullMetricsService.create(),
+        scheduledListing: listing,
       }),
-      listing: IngestionPullListingService.create({
-        sources: repositories.ingestionSources,
-        agents: this.agentDiscovery,
-        people: this.personListing,
-        outcomes: {
-          agentsListed: (input) => this.ingestionPullSender("recordAgentsListed").send(input),
-          agentsListingRefused: (input) =>
-            this.ingestionPullSender("recordAgentsListingRefused").send(input),
-          peopleListed: (input) => this.ingestionPullSender("recordPeopleListed").send(input),
-          peopleListingRefused: (input) =>
-            this.ingestionPullSender("recordPeopleListingRefused").send(input),
-        },
-      }),
+      listing,
     });
   }
 
@@ -1945,6 +2038,33 @@ export class GovernanceModule implements GovernanceRestApi {
     return this.ottl.validate(input.statements);
   }
 
+  ingestionSourceTestAgentListing({
+    organizationId,
+    sourceType,
+    config,
+    credentials,
+  }: TestAgentListingInput): Promise<TestAgentListingResult> {
+    return this.agentDiscovery.testListingForConfig({
+      organizationId,
+      sourceType,
+      config,
+      credentials: credentials ?? {},
+    });
+  }
+
+  ingestionSourceTestAgentListingForSource({
+    organizationId,
+    sourceId,
+  }: {
+    organizationId: string;
+    sourceId: string;
+  }): Promise<TestAgentListingResult> {
+    return this.agentDiscovery.testListingForSource({
+      organizationId,
+      ingestionSourceId: sourceId,
+    });
+  }
+
   ingestionSourceOttlStarter({ sourceType }: { sourceType: string }): OttlStarterTemplate {
     return {
       enabled: isOttlEnabledSourceType(sourceType),
@@ -2077,20 +2197,38 @@ export class GovernanceModule implements GovernanceRestApi {
 
   listRegistryAgents(input: {
     organizationId: string;
+    reader: GovernanceReader;
     limit: number;
     cursor?: string;
     updatedSince?: string;
     status?: AgentRegistryStatus;
+    posture?: AgentRegistryPosture;
   }): Promise<AgentRegistryPage> {
     return this.agentRegistryReads.listEntries(input);
   }
 
-  getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry> {
+  getRegistrySettings(input: { organizationId: string }): Promise<AgentRegistrySettings> {
+    return this.agentRegistrySettings.get(input);
+  }
+
+  saveRegistrySettings(input: {
+    organizationId: string;
+    dormantAfterDays: number;
+  }): Promise<AgentRegistrySettings> {
+    return this.agentRegistrySettings.save(input);
+  }
+
+  getRegistryAgent(input: {
+    organizationId: string;
+    reader: GovernanceReader;
+    id: string;
+  }): Promise<AgentRegistryEntry> {
     return this.agentRegistryReads.getEntry(input);
   }
 
   listRegistryAgentVersions(input: {
     organizationId: string;
+    reader: GovernanceReader;
     id: string;
     cursor?: string;
     limit: number;
@@ -2100,22 +2238,28 @@ export class GovernanceModule implements GovernanceRestApi {
 
   listRegistryEvents(input: {
     organizationId: string;
+    reader: GovernanceReader;
     after?: string;
     limit: number;
   }): Promise<AgentRegistryEventPage> {
     return this.agentRegistryReads.listEvents({
       organizationId: input.organizationId,
+      reader: input.reader,
       limit: input.limit,
       ...(input.after ? { cursor: input.after } : {}),
     });
   }
 
-  getRegistryArdManifest(input: { organizationId: string }): Promise<ArdManifest> {
+  getRegistryArdManifest(input: {
+    organizationId: string;
+    reader: GovernanceReader;
+  }): Promise<ArdManifest> {
     return this.agentRegistryReads.ardManifest(input);
   }
 
   searchRegistryArd(input: {
     organizationId: string;
+    reader: GovernanceReader;
     request: ArdSearchRequest;
   }): Promise<ArdSearchResponse> {
     return this.agentRegistryReads.ardSearch(input);
@@ -2228,7 +2372,10 @@ export class GovernanceModule implements GovernanceRestApi {
     return this.agentStops.listStops(input);
   }
 
-  governanceAgentsList(input: { organizationId: string }): Promise<GovernanceAgentRow[]> {
+  governanceAgentsList(input: {
+    organizationId: string;
+    reader: GovernanceReader;
+  }): Promise<GovernanceAgentRow[]> {
     return this.agentsScreen.listAgents(input);
   }
 
@@ -2328,7 +2475,12 @@ export class GovernanceModule implements GovernanceRestApi {
   async cliSessionListForUser(input: CliUserInput): Promise<CliSessionCard[]> {
     const sessions = await this.cliSessions.listForUser(input);
     return sessions.map(
-      ({ tokenKeys: _tokenKeys, organizationId: _organizationId, ...card }) => card,
+      ({
+        tokenKeys: _tokenKeys,
+        organizationId: _organizationId,
+        loginKeys: _loginKeys,
+        ...card
+      }) => card,
     );
   }
 

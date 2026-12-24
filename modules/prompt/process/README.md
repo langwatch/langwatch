@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable prompt operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/prompt.api.ts:64`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/prompt.api.ts:71`; nothing else in this package is public.
 
 #### `executePlayground`
 
@@ -284,6 +284,14 @@ The usage report's figures (ADR-156, section 10).
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<PromptUsageCount>;
 ```
 
+#### `countByModel`
+
+Prompts whose latest or a tagged version runs one of the models, in every project.
+
+```typescript
+countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]>;
+```
+
 #### `countVersionedPrompts`
 
 The project's own live prompts with at least one version; the setup checklist's step.
@@ -363,7 +371,7 @@ Answers at `/api/prompt-playground/2026-08-20/prompt.execute`.
 
 ```typescript
 type Body = z.infer<typeof executeRequestSchema>; // ../contract/src/prompt.playground-execute.ts:43
-// Response: inline, src/transport/prompt-execute.rest.ts:23
+// Response: inline, src/transport/prompt-execute.rest.ts:25
 type Response = unknown;
 ```
 
@@ -585,7 +593,7 @@ type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest
 
 Delete a prompt
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:448`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:450`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 

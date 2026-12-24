@@ -1,4 +1,5 @@
 import {
+  type CodingAgentSessionBranchRepository,
   EVENTS_FOLD_TOOL_RUNS_AGENT_IDS,
   LOGS_ONLY_AGENT_IDS,
   WRAPPER_TOOL_NAMES_BY_AGENT_ID,
@@ -6,8 +7,10 @@ import {
   SESSION_CONTEXT_ATTR,
   SESSION_CONTEXT_EVENT,
   SESSION_NAME_FACT_KEY,
+  SESSION_PLACEHOLDER_NAME_FACT_KEY,
   SESSION_TITLE_FACT_KEY,
   SESSION_TITLE_FALLBACK_FACT_KEY,
+  SUBAGENT_ID_ATTR,
   type SessionWorkingContext,
   toolDecisionOutcome,
 } from "@langwatch/coding-agent-contract";
@@ -15,6 +18,7 @@ import {
 import {
   type CodingAgentSessionStateProjection,
   type CodingAgentSessionData,
+  MAX_BRANCH_REPOSITORIES,
 } from "./coding-agent-session-state.projection.ts";
 
 const CLAUDE = {
@@ -46,6 +50,7 @@ const LANGWATCH = {
     TITLE: SESSION_TITLE_FACT_KEY,
     TITLE_FALLBACK: SESSION_TITLE_FALLBACK_FACT_KEY,
     NAME: SESSION_NAME_FACT_KEY,
+    PLACEHOLDER_NAME: SESSION_PLACEHOLDER_NAME_FACT_KEY,
   },
 } as const;
 const RATE_LIMIT_STATUS = "429";
@@ -62,6 +67,12 @@ interface CodingAgentSessionLogProjectionInput {
    */
   context?: SessionWorkingContext | null;
 }
+
+/** The repository a declaration names, each field falling back to the session's. */
+type DeclaredRepository = Pick<
+  CodingAgentSessionData,
+  "repositoryHost" | "repositoryOwner" | "repositoryName"
+>;
 
 /** What one log record's fold reads: the identity-stamped state and the record itself. */
 type LogFoldStep = {
@@ -142,7 +153,7 @@ export class CodingAgentSessionLogProjection {
         });
 
       case LANGWATCH.EVENT.SESSION_CONTEXT:
-        return this.foldSessionContext({ base, attrs });
+        return this.foldSessionContext({ base, attrs, agent });
 
       case CLAUDE.EVENT.TOOL_RESULT:
         return this.foldToolResult({ base, attrs, agent, occurredAtMs });
@@ -281,38 +292,43 @@ export class CodingAgentSessionLogProjection {
       : withReported;
   }
 
-  private foldSessionContext({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+  /**
+   * Older hooks posted claude's placeholder (`langwatch-81`) as the session's name,
+   * which outranks every title. A record naming the placeholder takes it off a row
+   * still titled exactly that, so the record's title and later ones can land.
+   */
+  private withoutPlaceholderName({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+    const placeholder = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.PLACEHOLDER_NAME]);
+    if (placeholder === null) return base;
+    if (base.titleSource !== "name" || base.title?.trim() !== placeholder.trim()) return base;
+    return { ...base, title: null, titleSource: null };
+  }
+
+  private foldSessionContext({ base, attrs, agent }: LogFoldStep): CodingAgentSessionData {
     // Everything here is present tense, last write wins: the row answers
     // where a resumed session is NOW, even across branches, worktrees and
     // repositories. Per-branch history lives on the fact rows instead, so
-    // every branch the session passed through also joins the set — it
+    // every branch the session passed through also joins the set: it
     // still drove the branch it left, and the pull request opened there.
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
-    // Two titles can ride the record. The context title is codex's
-    // prompt-derived name (codex withholds prompt text from its own
-    // events), filling an empty row only. The session NAME is what the
-    // harness itself holds — claude's --name/rename, codex's thread name —
-    // and the newest name always replaces the title, never the reverse.
-    const named = this.stateProjection.withTitle({
-      state: this.stateProjection.withTitle({
-        state: base,
-        value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
-        source: "prompt",
-      }),
-      value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
-      source: "name",
-    });
-    return {
-      ...named,
-      repositoryHost:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_HOST]) ??
-        base.repositoryHost,
-      repositoryOwner:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_OWNER]) ??
-        base.repositoryOwner,
-      repositoryName:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_NAME]) ??
-        base.repositoryName,
+    // A subagent's declaration names where that subagent works, not where the session is: the
+    // branch joins the set with only the repository it named (none, unknown), and the row stays.
+    if (this.stateProjection.coerceString(attrs[SUBAGENT_ID_ATTR])) {
+      const named = this.declaredRepository({ base: null, attrs });
+      return branch === null
+        ? base
+        : {
+            ...base,
+            gitBranches: this.stateProjection.addToBoundedSet(base.gitBranches, branch),
+            gitBranchRepositories: this.withBranchRepository({ base, branch, repository: named }),
+          };
+    }
+    // The main thread's names where the session is now: a fact it leaves out stays as it was.
+    const repository = this.declaredRepository({ base, attrs });
+    const placed: CodingAgentSessionData = {
+      ...base,
+      ...repository,
+      agent: base.agent ?? agent ?? null,
       gitWorktree:
         this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.WORKTREE]) ?? base.gitWorktree,
       gitBranch: branch ?? base.gitBranch,
@@ -320,7 +336,81 @@ export class CodingAgentSessionLogProjection {
         branch !== null
           ? this.stateProjection.addToBoundedSet(base.gitBranches, branch)
           : base.gitBranches,
+      gitBranchRepositories:
+        branch !== null
+          ? this.withBranchRepository({ base, branch, repository })
+          : (base.gitBranchRepositories ?? []),
     };
+    // The context title is codex's prompt-derived name and fills an empty row only. The session
+    // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
+    // the title. Titles go after the place, so a placeholder is told by this record's folder.
+    return this.stateProjection.withTitle({
+      state: this.stateProjection.withTitle({
+        state: this.withoutPlaceholderName({ base: placed, attrs }),
+        value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
+        source: "prompt",
+      }),
+      value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
+      source: "name",
+    });
+  }
+
+  /** The record's repository facts; a missing one is the base's, or null with no base. */
+  private declaredRepository({
+    base,
+    attrs,
+  }: {
+    base: CodingAgentSessionData | null;
+    attrs: LogFoldStep["attrs"];
+  }): DeclaredRepository {
+    const declared = (key: string): string | null => this.stateProjection.coerceString(attrs[key]);
+    return {
+      repositoryHost: declared(LANGWATCH.ATTR.REPOSITORY_HOST) ?? base?.repositoryHost ?? null,
+      repositoryOwner: declared(LANGWATCH.ATTR.REPOSITORY_OWNER) ?? base?.repositoryOwner ?? null,
+      repositoryName: declared(LANGWATCH.ATTR.REPOSITORY_NAME) ?? base?.repositoryName ?? null,
+    };
+  }
+
+  /** A branch with no known repository keeps an unknown one; readers give it the session's. */
+  private withBranchRepository({
+    base,
+    branch,
+    repository,
+  }: {
+    base: CodingAgentSessionData;
+    branch: string;
+    repository: DeclaredRepository;
+  }): CodingAgentSessionBranchRepository[] {
+    const known = repository.repositoryOwner !== null && repository.repositoryName !== null;
+    return this.stateProjection.addBranchRepository(
+      this.pairsKeepingUnpairedNames(base),
+      {
+        repositoryHost: known ? (repository.repositoryHost ?? "") : "",
+        repositoryOwner: known ? (repository.repositoryOwner ?? "") : "",
+        repositoryName: known ? (repository.repositoryName ?? "") : "",
+        branch,
+      },
+      base.gitBranch === null ? base.gitBranches : [...base.gitBranches, base.gitBranch],
+    );
+  }
+
+  /**
+   * Names with no pair (cached before 00149, re-folded by an older image, declared with no
+   * repository) keep an unknown repository before a new pair can cover them. Never the
+   * session's: it may have moved, or the name may be a subagent's (pull-request-linkage.feature).
+   */
+  private pairsKeepingUnpairedNames(
+    base: CodingAgentSessionData,
+  ): CodingAgentSessionBranchRepository[] {
+    const pairs = base.gitBranchRepositories ?? [];
+    const paired = new Set(pairs.map((entry) => entry.branch));
+    // Only free room: an unknown name never evicts a declared pair (readers already give it the
+    // session's repository).
+    const unpaired = base.gitBranches
+      .filter((branch) => !paired.has(branch))
+      .slice(0, Math.max(0, MAX_BRANCH_REPOSITORIES - pairs.length))
+      .map((branch) => ({ repositoryHost: "", repositoryOwner: "", repositoryName: "", branch }));
+    return [...pairs, ...unpaired];
   }
 
   private foldToolResult({

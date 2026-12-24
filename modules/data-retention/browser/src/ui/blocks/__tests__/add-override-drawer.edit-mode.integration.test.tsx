@@ -34,7 +34,6 @@ function renderDrawer(props: Partial<React.ComponentProps<typeof AddOverrideDraw
         available={available}
         currentProjectId="proj-1"
         isPlatformAdmin={false}
-        isEnterprise={true}
         isSaving={false}
         onSave={() => {}}
         scopePicker={scopePicker}

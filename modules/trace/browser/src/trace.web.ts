@@ -14,6 +14,7 @@ import {
   SetupWithAgentButtonToken,
   TraceEditButtonToken,
   TraceIdPeekToken,
+  TraceListRowToken,
   TracePreviewHoverCardToken,
 } from "@langwatch/trace-client";
 
@@ -33,6 +34,14 @@ export const traceWeb = defineBrowserModule("trace")
     },
     "pages/share/[id]": {
       load: () => import("./ui/sections/traces/shared-trace-screen.tsx"),
+    },
+    // A member reaches the page and reads who can act; the page itself shows no history then.
+    "pages/settings/data-deletion": {
+      path: "/settings/data-deletion",
+      within: "settings",
+      label: "Data deletion",
+      requires: "project:view",
+      load: () => import("./features/removal/ui/sections/data-deletion.screen.tsx"),
     },
   })
   .withDrawers({
@@ -86,6 +95,11 @@ export const traceWeb = defineBrowserModule("trace")
   .lends(TracePreviewHoverCardToken, {
     load: async () => ({
       default: (await import("./ui/sections/explorer/trace-id-peek.tsx")).TracePreviewHoverCard,
+    }),
+  })
+  .lends(TraceListRowToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/explorer/trace-list-row.tsx")).TraceListRow,
     }),
   })
   .lends(RenderInputOutputToken, {

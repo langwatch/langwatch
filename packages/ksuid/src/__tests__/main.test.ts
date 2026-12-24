@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 import {
+  derive,
   generate,
   parse,
   getEnvironment,
@@ -15,6 +16,34 @@ describe("Main API", () => {
   beforeEach(() => {
     // Reset environment to default
     setEnvironment("prod");
+  });
+
+  describe("derive()", () => {
+    it("gives the same KSUID for the same seed, and another for another seed", () => {
+      const seed = (byte: number) => new Uint8Array(32).fill(byte);
+      const make = (byte: number) =>
+        derive({
+          environment: "prod",
+          resource: "monitor",
+          timestamp: 1_797_638_400,
+          seed: seed(byte),
+        });
+
+      const id = make(7).toString();
+
+      expect(id).toBe(make(7).toString());
+      expect(id).not.toBe(make(8).toString());
+      expect(parse(id).resource).toBe("monitor");
+      expect(parse(id).timestamp).toBe(1_797_638_400);
+      expect(() =>
+        derive({
+          environment: "prod",
+          resource: "monitor",
+          timestamp: 1,
+          seed: seed(1).slice(0, 11),
+        }),
+      ).toThrow(RangeError);
+    });
   });
 
   describe("generate()", () => {

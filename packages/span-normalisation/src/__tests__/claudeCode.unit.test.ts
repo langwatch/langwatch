@@ -20,6 +20,7 @@ describe("ClaudeCodeCanonicaliserService.applyLog", () => {
   // attributes here. The only claude_code event this extractor lifts is
   // user_prompt.
 
+  /** @scenario "A Claude Code turn is filed under its session by its prompt record" */
   it("lifts the user-typed prompt onto langwatch.input from a user_prompt event", () => {
     // claude-code 2.x only emits the `prompt` attribute when
     // OTEL_LOG_USER_PROMPTS=1 is in the env. The langwatch wrapper
@@ -34,9 +35,23 @@ describe("ClaudeCodeCanonicaliserService.applyLog", () => {
 
     expect(ctx.out).toEqual({
       "langwatch.input": "Reply EXACTLY this token and nothing else: PONG-X",
+      "gen_ai.conversation.id": "sess_user_prompt",
       "langwatch.thread.id": "sess_user_prompt",
     });
     expect(ctx.recordRule).toHaveBeenCalledWith("claude-code/user_prompt");
+  });
+
+  /** @scenario "A Claude Code turn is filed under its session by its prompt record" */
+  it("files the trace under no conversation when the record names no session", () => {
+    const ctx = createLogExtractorContext(SCOPE, {
+      "event.name": "user_prompt",
+      prompt: "hi",
+    });
+
+    ClaudeCodeCanonicaliserService.create().applyLog(ctx);
+
+    expect(ctx.out["gen_ai.conversation.id"]).toBeUndefined();
+    expect(ctx.out["langwatch.thread.id"]).toBeUndefined();
   });
 
   it("does NOT overwrite a thread.id already set by an earlier event", () => {
@@ -718,6 +733,26 @@ describe("salvageTruncatedRequestBody (claude's 60KB inline cap)", () => {
     expect(system.content).toContain("working in the acme repo");
     expect(system.content).toContain("[system prompt truncated");
     expect(out.some((m) => m.content === "hi")).toBe(true);
+  });
+
+  /** @scenario "A cut through an emoji leaves no half character in the recovered text" */
+  it.each([
+    ["between the two escapes", "\\ud83d"],
+    ["inside the second escape", "\\ud83d\\ude0"],
+    ["between the raw halves", "\ud83d"],
+  ])("drops the half emoji when the cut lands %s", (_where, half) => {
+    const raw = `{"messages":[{"role":"user","content":"q"}],"system":"Kept 😀 then ${half}`;
+    const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;
+    const system = out.find((m) => m.role === "system")!;
+    expect(system.content.split("\n\n")[0]).toBe("Kept 😀 then ");
+  });
+
+  /** @scenario "A cut through an emoji leaves no half character in the recovered text" */
+  it("keeps a whole emoji the cut landed right after", () => {
+    const raw = '{"messages":[{"role":"user","content":"q"}],"system":"Kept \\ud83d\\ude00';
+    const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;
+    const system = out.find((m) => m.role === "system")!;
+    expect(system.content.split("\n\n")[0]).toBe("Kept 😀");
   });
 
   it("recovers a partial STRING system value cut mid-escape", () => {

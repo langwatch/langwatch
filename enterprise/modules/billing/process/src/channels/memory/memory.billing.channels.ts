@@ -5,6 +5,10 @@ import type { ScopedSecrets } from "@langwatch/secrets";
 import type { ConnectedStatement } from "../../features/connected-billing/services/connected-monthly-statement.service.ts";
 import type { LicenseEmailDelivery } from "../../features/license-purchase/services/license-purchase.service.ts";
 import { BillingAlertChannel, type BillingAlertMessage } from "../billing-alert.channel.ts";
+import {
+  BillingFixedEmailChannel,
+  type BillingFixedEmail,
+} from "../billing-fixed-email.channel.ts";
 import type { BillingChannels } from "../billing.channels.ts";
 import { ConnectedStatementMailChannel } from "../connected-statement-mail.channel.ts";
 import { HubspotFormChannel, type HubspotFormReceipt } from "../hubspot-form.channel.ts";
@@ -15,9 +19,14 @@ import {
 } from "../payment-recovery-email.channel.ts";
 import { UsageLimitEmailChannel } from "../usage-limit-email.channel.ts";
 import { MemoryConnectedInvoicingChannel } from "./memory.connected-invoicing.channel.ts";
+import { MemoryCreditPaymentFailedEmailChannel } from "./memory.credit-payment-failed-email.channel.ts";
+import { MemoryCreditsAutoTopUpEmailChannel } from "./memory.credits-auto-top-up-email.channel.ts";
+import { MemoryCreditsRanOutEmailChannel } from "./memory.credits-ran-out-email.channel.ts";
+import { MemoryReleaseFlagsChannel } from "./memory.release-flags.channel.ts";
 import { MemoryStripeCustomersChannel } from "./memory.stripe-customers.channel.ts";
 import { MemoryStripeInvoicesChannel } from "./memory.stripe-invoices.channel.ts";
 import { MemoryStripeMetersChannel } from "./memory.stripe-meters.channel.ts";
+import { MemoryStripePaymentsChannel } from "./memory.stripe-payments.channel.ts";
 import { MemoryStripePricesChannel } from "./memory.stripe-prices.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "./memory.stripe-subscriptions.channel.ts";
 import { MemoryStripeWebhooksChannel } from "./memory.stripe-webhooks.channel.ts";
@@ -39,6 +48,7 @@ export class MemoryBillingChannels {
             invoices: MemoryStripeInvoicesChannel.create(),
             prices: MemoryStripePricesChannel.create(),
             meters: MemoryStripeMetersChannel.create(),
+            payments: MemoryStripePaymentsChannel.create(),
             connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
           }
         : void 0,
@@ -46,11 +56,16 @@ export class MemoryBillingChannels {
     return {
       stripe,
       alerts: MemoryBillingAlertChannel.create(),
+      billingFixedEmail: MemoryBillingFixedEmailChannel.create(),
+      creditsAutoTopUpEmail: MemoryCreditsAutoTopUpEmailChannel.create(),
+      creditPaymentFailedEmail: MemoryCreditPaymentFailedEmailChannel.create(),
+      creditsRanOutEmail: MemoryCreditsRanOutEmailChannel.create(),
       hubspotForms: MemoryHubspotFormChannel.create(),
       licenseEmail: MemoryLicenseEmailChannel.create(),
       paymentRecoveryEmail: MemoryPaymentRecoveryEmailChannel.create(),
       statementMail: MemoryConnectedStatementMailChannel.create(),
       usageLimitEmail: MemoryUsageLimitEmailChannel.create(),
+      flags: MemoryReleaseFlagsChannel.create(),
     };
   }
 }
@@ -138,6 +153,25 @@ export class MemoryPaymentRecoveryEmailChannel extends PaymentRecoveryEmailChann
   }
 
   async send(input: { to: string; email: PaymentRecoveryEmail }): Promise<void> {
+    if (this.refused.has(input.to)) throw new Error("The mail provider refused the address");
+    this.sent.push(input);
+  }
+}
+
+/** Records each billing-fixed email; `refuse` names addresses the provider turns down. */
+export class MemoryBillingFixedEmailChannel extends BillingFixedEmailChannel {
+  readonly sent: { to: string; email: BillingFixedEmail }[] = [];
+  readonly refused = new Set<string>();
+
+  private constructor() {
+    super();
+  }
+
+  static create(): MemoryBillingFixedEmailChannel {
+    return new MemoryBillingFixedEmailChannel();
+  }
+
+  async send(input: { to: string; email: BillingFixedEmail }): Promise<void> {
     if (this.refused.has(input.to)) throw new Error("The mail provider refused the address");
     this.sent.push(input);
   }

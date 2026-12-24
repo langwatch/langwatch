@@ -1,7 +1,11 @@
 import type { LLMModelEntry, LLMModelPricing } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
-import { applyLitellmPreference, LITELLM_PREFERRED } from "../litellm-preferred.rules.ts";
+import {
+  applyLitellmPreference,
+  LITELLM_PREFERRED,
+  litellmDecidedIds,
+} from "../litellm-preferred.rules.ts";
 
 function model(id: string, pricing: Partial<LLMModelPricing>): LLMModelEntry {
   return {
@@ -23,6 +27,34 @@ function model(id: string, pricing: Partial<LLMModelPricing>): LLMModelEntry {
 }
 
 describe("applyLitellmPreference", () => {
+  it("takes litellm's long-context tiers with its base rates, and drops tiers litellm lacks", () => {
+    const models = {
+      "openai/gpt-5.6-sol": model("openai/gpt-5.6-sol", {
+        inputCostPerToken: 2e-6,
+        tiers: [{ promptTokensAbove: 272000, inputCostPerToken: 1e-5 }],
+      }),
+      "deepseek/deepseek-v4-pro": model("deepseek/deepseek-v4-pro", {
+        inputCostPerToken: 1e-7,
+        tiers: [{ promptTokensAbove: 128000, inputCostPerToken: 2e-7 }],
+      }),
+    };
+    const litellm = {
+      "openai/gpt-5.6-sol": {
+        inputCostPerToken: 4e-6,
+        outputCostPerToken: 2e-5,
+        tiers: [{ promptTokensAbove: 272000, inputCostPerToken: 8e-6 }],
+      },
+      "deepseek/deepseek-v4-pro": { inputCostPerToken: 1.32e-6, outputCostPerToken: 3.96e-6 },
+    };
+
+    applyLitellmPreference({ models, litellmById: litellm });
+
+    expect(models["openai/gpt-5.6-sol"].pricing.tiers).toEqual([
+      { promptTokensAbove: 272000, inputCostPerToken: 8e-6 },
+    ]);
+    expect(models["deepseek/deepseek-v4-pro"].pricing.tiers).toBeUndefined();
+  });
+
   it("takes litellm's rates for a listed model and keeps the rates litellm lacks", () => {
     const models = {
       "deepseek/deepseek-v4-flash": model("deepseek/deepseek-v4-flash", {
@@ -113,5 +145,17 @@ describe("applyLitellmPreference", () => {
     for (const [id, reason] of Object.entries(LITELLM_PREFERRED)) {
       expect(reason.length, id).toBeGreaterThan(20);
     }
+  });
+});
+
+describe("litellmDecidedIds", () => {
+  it("names the listed models litellm prices, also when its rates change nothing", () => {
+    const same = { inputCostPerToken: 1e-6, outputCostPerToken: 4e-6 };
+    const models = Object.fromEntries(
+      ["xai/grok-4.7", "deepseek/deepseek-r1", "qwen/qwen4"].map((id) => [id, model(id, same)]),
+    );
+    const litellmById = { "xai/grok-4.7": same, "qwen/qwen4": same, "openai/gpt-5.6-sol": same };
+
+    expect(litellmDecidedIds({ models, litellmById })).toEqual(["xai/grok-4.7"]);
   });
 });

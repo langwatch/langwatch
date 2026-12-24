@@ -39,7 +39,7 @@ const ON_MAIN = new Map(fixture("stock-widget-queries.before.json").map((q) => [
 const [WINDOW_BOUND] = fixture("stock-widget-queries.window-bound.json");
 
 /** Stock queries new since main, whose baseline is the rebuilt single lookup. */
-const NEW_SINCE_MAIN: readonly string[] = [];
+const NEW_SINCE_MAIN: readonly string[] = ["up-loops/repeated"];
 
 /**
  * Rows that differ by design (AC202g), by widget query and list. Both changes queries scan 90 days
@@ -121,8 +121,8 @@ describe("given the stock queries that keep traces or spans to their sources", (
     // The stock queries that read traces, spans or span_metrics with the sources parameter: 58
     // before tasks#1117 moved 15 to trace_metrics, 43 before analytics ADR-004 moved 20 more off,
     // 23 before att-change/change and att-change/units read the managed version from trace_metrics
-    // (goose 00133), 21 before data-health/fields read span_metrics for the unpriced models.
-    expect(COVERED).toHaveLength(22);
+    // (goose 00133), 21 before data-health/fields read span_metrics, 22 before up-loops/repeated.
+    expect(COVERED).toHaveLength(23);
 
     const missed = COVERED.flatMap(({ label, sql }) => {
       const { sql: before, replaced } = singleLookupForm(sql);
@@ -161,6 +161,7 @@ const PARAMETERS = {
   dashboard_context_period_start: at(PERIOD_START),
   dashboard_context_period_end: at(PERIOD_END),
   dashboard_context_granularity_seconds: 86_400,
+  dashboard_context_timezone: "UTC",
 };
 
 type Seed = { trace: string; time: number; sources: string[]; prompt?: string; score?: number };

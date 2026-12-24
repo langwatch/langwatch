@@ -22,16 +22,23 @@ const listed = ({
   id,
   name = id,
   createdById = "user-1",
+  myDashboardOfUserId = null,
+  projectId = HOME_BOARD.projectId,
 }: {
   id: string;
   name?: string;
   createdById?: string;
+  myDashboardOfUserId?: string | null;
+  /** Another project's id lists the board as one the organization shares. */
+  projectId?: string;
 }) => ({
   ...HOME_BOARD,
+  projectId,
   id,
   name,
   description: null,
   createdById,
+  myDashboardOfUserId,
   isStarred: false,
   updatedAt: new Date("2026-01-01"),
 });
@@ -176,6 +183,21 @@ describe("the Dashboards screens", () => {
       });
     });
 
+    describe("when the member renamed their My dashboard and later made a board under that name", () => {
+      /** @scenario "My dashboard can be renamed and stays the member's My dashboard" */
+      it("opens the renamed one, making no board", async () => {
+        const server = boardsServer([
+          listed({ id: "renamed", name: "Team pulse", myDashboardOfUserId: "user-1" }),
+          listed({ id: "later", name: "My dashboard" }),
+        ]);
+        const host = hostOpening({ flags: FLAG_ON });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/renamed"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
     describe("when the member has no My dashboard yet", () => {
       /** @scenario "AC160b A member with no My dashboard gets one made, pinned for them" */
       it("makes exactly one and opens it, leaving the star to the server", async () => {
@@ -205,6 +227,46 @@ describe("the Dashboards screens", () => {
       });
     });
 
+    describe("when a member who may not make boards has no My dashboard", () => {
+      const READER = ["analytics:view", "cost:view", "traces:view"];
+
+      /** @scenario "AC160f A member who cannot make boards lands on a board the project lists" */
+      it("opens the first board the project lists, making none", async () => {
+        const server = boardsServer([listed({ id: "team-1", name: "Weekly review" })]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/team-1"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160e A member who cannot make boards lands on an organization board listed" */
+      it("opens an organization board listed when the project has none of its own", async () => {
+        const server = boardsServer([
+          listed({ id: "org-1", name: "Company costs", projectId: "project-elsewhere" }),
+        ]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/org-1"]));
+        expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160d A member who cannot make boards, in a project with none, lands on a From LangWatch board" */
+      it("opens the first From LangWatch board, making none", async () => {
+        const server = boardsServer([]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() =>
+          expect(host.navigations).toEqual(["/test-project/dashboards/curated/release"]),
+        );
+        expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
     describe("when the member opens one of their own boards", () => {
       it("titles the page with the board's name", async () => {
         renderDashboards({
@@ -226,7 +288,7 @@ describe("the Dashboards screens", () => {
     });
 
     describe("when the member lands on their My dashboard", () => {
-      /** @scenario "AC3i The page the Analytics entry lands on points back to the old Analytics" */
+      /** @scenario "AC3i The page Dashboards lands on points back to the old Analytics" */
       it("asks if they look for the old Analytics and links to it", async () => {
         openBoardAmong({
           dashboardId: "mine",

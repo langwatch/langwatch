@@ -5,7 +5,7 @@
  */
 import { HandledError, remediation } from "@langwatch/handled-error";
 
-import type { AuthzDenialReason } from "./decision.ts";
+import type { AuthzDenialReason, OrganizationRole } from "./decision.ts";
 import type { ScopeTier } from "./scope-tiers.ts";
 
 /** The copy a denial carries: a capped seat is named, anything else names the scope. */
@@ -23,6 +23,7 @@ function permissionDeniedMessage({
   if (denialReason === "braids-kept-to-organisation-admins") {
     return "Your organisation keeps braids to its admins, so only they can create, change or remove them";
   }
+  if (denialReason === "personal-project-private") return "This project is private";
   return `You do not have permission to access this ${scopeType}`;
 }
 
@@ -36,6 +37,7 @@ export class PermissionDeniedError extends HandledError {
     permission,
     scope,
     denialReason,
+    role,
   }: {
     permission: string;
     /**
@@ -48,6 +50,8 @@ export class PermissionDeniedError extends HandledError {
       id: string;
     };
     denialReason: AuthzDenialReason;
+    /** The caller's own organization role, so a client can name it; never another person's. */
+    role?: OrganizationRole | null;
   }) {
     super("permission_denied", permissionDeniedMessage({ denialReason, scopeType: scope.type }), {
       httpStatus: 403,
@@ -55,6 +59,7 @@ export class PermissionDeniedError extends HandledError {
         permission,
         scopeType: scope.type,
         denialReason,
+        ...(role ? { role } : {}),
       },
     });
     this.name = "PermissionDeniedError";
@@ -103,9 +108,10 @@ export class BlankScopeIdError extends HandledError {
 export class LiteMemberRestrictedError extends HandledError {
   declare readonly code: "lite_member_restricted";
 
-  constructor(resource: string) {
+  /** `permission` is the one refused, so a client offers a full seat only where one lifts it. */
+  constructor(resource: string, permission?: string) {
     super("lite_member_restricted", "This feature is not available for your account", {
-      meta: { resource },
+      meta: permission === undefined ? { resource } : { resource, permission },
       httpStatus: 401,
     });
     this.name = "LiteMemberRestrictedError";

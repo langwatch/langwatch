@@ -1,36 +1,40 @@
 /**
- * The editor preview prints a limit failure as the reason, then the registry's remedy.
+ * A widget that failed on a limit says nothing is broken, what happened and the step that helps;
+ * the editor preview prints the reason, then the registry's remedy.
  * @see modules/analytics/specs/analytics-widget-editor.feature
+ * @see modules/analytics/specs/dashboard-widget-frame-states.feature
  */
 
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { describe, expect, it } from "vitest";
 
 import {
+  type WidgetLimitAudience,
   editorLimitError,
   isWidgetLimitFailure,
   widgetLimitWords,
+  widgetServerHint,
 } from "../widget-limit-failure.ts";
 
 describe("editorLimitError", () => {
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
-  it("prints the memory limit's reason, then the remedy", () => {
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
+  it("prints the memory limit's reason, then the editor's step", () => {
     const error: ChartQueryError = {
       code: "query_memory_exceeded",
       title: "This search was too large",
-      message: "Narrow the time range, add a filter, or select fewer fields.",
+      message: "Narrow the search so it reads less, then try again.",
     };
     expect(editorLimitError(error)).toEqual({
       code: "query_memory_exceeded",
       title: "Couldn't load",
       message:
-        "The query used more memory than a widget may use. " +
-        "Narrow the time range, add a filter, or select fewer fields.",
+        "This widget needed more memory than LangWatch allows. " +
+        "Pick a shorter time range, add a filter, or read fewer columns.",
     });
   });
 
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
-  it("prints the time limit's reason, then the remedy", () => {
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
+  it("prints the time limit's reason, then the editor's step", () => {
     const error: ChartQueryError = {
       code: "query_timeout",
       title: "This search took too long",
@@ -40,12 +44,53 @@ describe("editorLimitError", () => {
       code: "query_timeout",
       title: "Couldn't load",
       message:
-        "This query took longer than 60 s, the most a widget may take. " +
-        "Narrow the time range or add a filter, then try again.",
+        "This widget took longer than the 60 s LangWatch allows. " +
+        "Pick a shorter time range or add a filter.",
     });
   });
 
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
+  it("prints the data-read limit's reason, then the editor's step", () => {
+    const error: ChartQueryError = {
+      code: "query_scan_limit_exceeded",
+      title: "This query read too much data",
+      message: "Narrow the time range or add filters so the query reads less.",
+    };
+    expect(editorLimitError(error).message).toBe(
+      "This widget had to read more data than LangWatch allows. " +
+        "Pick a shorter time range or add a filter.",
+    );
+  });
+
+  /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+  it("prints the server's hint in place of the editor step when the refusal carries one", () => {
+    const hint =
+      "traces was read with no lower bound on OccurredAt, so it read the project's whole history.";
+    const error: ChartQueryError = {
+      code: "query_memory_exceeded",
+      title: "This search was too large",
+      message: "Narrow the search so it reads less, then try again.",
+      hint,
+    };
+    expect(editorLimitError(error).message).toBe(
+      `This widget needed more memory than LangWatch allows. ${hint}`,
+    );
+  });
+
+  /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
+  it("prints a refusal's hint in place of the registry's words", () => {
+    const hint =
+      "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= now() - INTERVAL 7 DAY.";
+    const error: ChartQueryError = {
+      code: "lwql_not_permitted",
+      title: "This query isn't allowed here",
+      message: "This endpoint runs one read-only SELECT over the analytics datasets.",
+      hint,
+    };
+    expect(editorLimitError(error)).toEqual({ ...error, message: hint });
+  });
+
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
   it("leaves any other failure unchanged", () => {
     const error: ChartQueryError = {
       code: "lwql_not_permitted",
@@ -62,21 +107,142 @@ describe("isWidgetLimitFailure", () => {
     expect(isWidgetLimitFailure("toString")).toBe(false);
     expect(isWidgetLimitFailure("query_timeout")).toBe(true);
   });
+
+  /** @scenario "An editable widget that reads too much data says so" */
+  it("counts every heavy-query limit and nothing else", () => {
+    expect(isWidgetLimitFailure("query_memory_exceeded")).toBe(true);
+    expect(isWidgetLimitFailure("query_scan_limit_exceeded")).toBe(true);
+    expect(isWidgetLimitFailure("lwql_unknown_identifier")).toBe(false);
+  });
 });
 
 describe("widgetLimitWords", () => {
-  const TOOK_TOO_LONG = "This query took longer than 60 s, the most a widget may take.";
+  const READER_STEP = "Pick a shorter time range.";
+  const EDITOR_STEP = "Pick a shorter time range or add a filter.";
+  const ASK = "Ask someone who can edit this dashboard to change the query.";
+  const BUILT_IN: WidgetLimitAudience = { kind: "built_in" };
+  const CAN_EDIT: WidgetLimitAudience = { kind: "editable", onEditCode: () => undefined };
+  const CANNOT_EDIT: WidgetLimitAudience = { kind: "editable" };
+  const words = (code: string, audience: WidgetLimitAudience | undefined) =>
+    widgetLimitWords({ code, audience });
 
-  /** @scenario "A widget whose query runs out of time says it took longer than 60 seconds" */
-  it("names the 60 s limit for an editable and a built-in widget", () => {
-    const editable = widgetLimitWords({
-      code: "query_timeout",
-      audience: { kind: "editable", onEditCode: () => undefined },
+  describe("when the query runs out of time", () => {
+    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+
+    /** @scenario "A widget whose query runs out of time says it took longer than 60 seconds" */
+    it("says nothing is broken, names the 60 s limit and the step for each reader", () => {
+      expect(words("query_timeout", CAN_EDIT)).toEqual({
+        message: `${OVER_TIME} ${EDITOR_STEP}`,
+        shortMessage: "Took longer than 60 s.",
+      });
+      expect(words("query_timeout", CANNOT_EDIT)).toEqual({
+        message: `${OVER_TIME} ${READER_STEP}`,
+        note: ASK,
+        shortMessage: "Took longer than 60 s.",
+        shortNote: "Ask someone to edit it.",
+      });
+      expect(words("query_timeout", BUILT_IN)).toEqual({ message: `${OVER_TIME} ${READER_STEP}` });
     });
-    const builtIn = widgetLimitWords({ code: "query_timeout", audience: { kind: "built_in" } });
 
-    expect(editable?.message).toBe(TOOK_TOO_LONG);
-    expect(editable?.shortMessage).toBe("Took longer than 60 s.");
-    expect(builtIn?.message).toBe(`${TOOK_TOO_LONG} This is not a problem with your data.`);
+    /** @scenario "A widget with no audience gets the built-in limit words" */
+    it("gives a card with no audience the built-in words", () => {
+      expect(words("query_timeout", undefined)).toEqual(words("query_timeout", BUILT_IN));
+    });
+  });
+
+  describe("when the query runs out of memory", () => {
+    const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
+    const MEMORY_READER_STEP = "A shorter time range may help.";
+
+    /** @scenario "An editable widget that fails on memory says its query used too much" */
+    it("tells an editor to pick a shorter time range, add a filter, or read fewer columns", () => {
+      expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
+        message: `${OVER_MEMORY} Pick a shorter time range, add a filter, or read fewer columns.`,
+        shortMessage: "Hit the memory limit.",
+      });
+    });
+
+    /** @scenario "A reader who cannot edit is told to ask someone who can" */
+    it("offers a reader who cannot edit a shorter time range as a try, then the ask", () => {
+      expect(words("query_memory_exceeded", CANNOT_EDIT)).toEqual({
+        message: `${OVER_MEMORY} ${MEMORY_READER_STEP}`,
+        note: ASK,
+        shortMessage: "Hit the memory limit.",
+        shortNote: "Ask someone to edit it.",
+      });
+    });
+
+    /** @scenario "A widget with no audience gets the built-in limit words" */
+    it("gives a built-in card and a card with no audience the same words", () => {
+      const expected = { message: `${OVER_MEMORY} ${MEMORY_READER_STEP}` };
+      expect(words("query_memory_exceeded", BUILT_IN)).toEqual(expected);
+      expect(words("query_memory_exceeded", undefined)).toEqual(expected);
+    });
+  });
+
+  describe("when the query reads too much data", () => {
+    const OVER_DATA = "Nothing is broken. This widget had to read more data than LangWatch allows.";
+
+    /** @scenario "An editable widget that reads too much data says so" */
+    it("says nothing is broken and gives the step for each reader", () => {
+      expect(words("query_scan_limit_exceeded", CAN_EDIT)).toEqual({
+        message: `${OVER_DATA} ${EDITOR_STEP}`,
+        shortMessage: "Read too much data.",
+      });
+      expect(words("query_scan_limit_exceeded", CANNOT_EDIT)).toMatchObject({
+        message: `${OVER_DATA} ${READER_STEP}`,
+        note: ASK,
+      });
+    });
+
+    /** @scenario "A widget with no audience gets the built-in limit words" */
+    it("gives a built-in card and a card with no audience the same words", () => {
+      const expected = { message: `${OVER_DATA} ${READER_STEP}` };
+      expect(words("query_scan_limit_exceeded", BUILT_IN)).toEqual(expected);
+      expect(words("query_scan_limit_exceeded", undefined)).toEqual(expected);
+    });
+  });
+
+  describe("when the failure is not a limit", () => {
+    const AUDIENCES = [BUILT_IN, CAN_EDIT, CANNOT_EDIT, undefined];
+
+    /** @scenario "A failure that is not a limit keeps its existing message" */
+    it.each(AUDIENCES)("keeps the registry's words for %o", (audience) => {
+      expect(words("lwql_unknown_identifier", audience)).toBeNull();
+    });
+  });
+});
+
+describe("widgetServerHint", () => {
+  /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+  it("reads the hint a limit refusal carries", () => {
+    expect(widgetServerHint({ meta: { hint: "Read fewer columns." } })).toBe("Read fewer columns.");
+  });
+
+  /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
+  it("reads the hint of a TIME_RANGE_REQUIRED violation", () => {
+    const meta = {
+      violations: [
+        {
+          code: "GATED_COLUMN",
+          clause: "projection",
+          message: "CapturedInput is not visible to you.",
+          hint: "Remove the field.",
+        },
+        {
+          code: "TIME_RANGE_REQUIRED",
+          clause: "filter",
+          message: "traces reads its whole history.",
+          hint: "Add a lower bound on traces.OccurredAt.",
+        },
+      ],
+    };
+    expect(widgetServerHint({ meta })).toBe("Add a lower bound on traces.OccurredAt.");
+  });
+
+  /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+  it("has none for any other refusal", () => {
+    expect(widgetServerHint({ meta: { violations: [] } })).toBeUndefined();
+    expect(widgetServerHint({ meta: { hint: 3 } })).toBeUndefined();
   });
 });

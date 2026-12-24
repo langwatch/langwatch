@@ -79,3 +79,25 @@ func TestInvalidate(t *testing.T) {
 	err = l.Allow(context.Background(), "vk_1", limits)
 	require.NoError(t, err)
 }
+
+type recordedDenial struct{ dimension, key string }
+
+type recordingDenials struct{ denials []recordedDenial }
+
+func (r *recordingDenials) RecordRateLimitDenied(dimension, key string) {
+	r.denials = append(r.denials, recordedDenial{dimension, key})
+}
+
+// The LangWatch models limit counts its denials under its own dimension, so
+// an operator can tell them from a virtual key's.
+func TestAllow_DimensionPrefix_NamesTheDenial(t *testing.T) {
+	metrics := &recordingDenials{}
+	l, err := New(Options{Metrics: metrics, DimensionPrefix: "models_org_"})
+	require.NoError(t, err)
+	limits := domain.RateLimits{RPM: 1}
+	require.NoError(t, l.Allow(context.Background(), "org_a", limits))
+
+	require.Error(t, l.Allow(context.Background(), "org_a", limits))
+
+	assert.Equal(t, []recordedDenial{{dimension: "models_org_rpm", key: "org_a"}}, metrics.denials)
+}

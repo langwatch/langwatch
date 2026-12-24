@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -9,6 +9,12 @@ from ..models.list_agents_response_200_data_item_parameters_item_type import (
     ListAgentsResponse200DataItemParametersItemType,
 )
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.list_agents_response_200_data_item_parameters_item_default_value_type_3_type_0 import (
+        ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0,
+    )
+
 
 T = TypeVar("T", bound="ListAgentsResponse200DataItemParametersItem")
 
@@ -19,7 +25,8 @@ class ListAgentsResponse200DataItemParametersItem:
     Attributes:
         name (str):
         description (str | Unset):
-        default_value (bool | float | str | Unset):
+        default_value (bool | float | list[Any] | ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0 |
+            str | Unset):
         secret (bool | Unset):
         type_ (ListAgentsResponse200DataItemParametersItemType | Unset):
         options (list[bool | float | str] | Unset):
@@ -28,20 +35,31 @@ class ListAgentsResponse200DataItemParametersItem:
 
     name: str
     description: str | Unset = UNSET
-    default_value: bool | float | str | Unset = UNSET
+    default_value: (
+        bool | float | list[Any] | ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0 | str | Unset
+    ) = UNSET
     secret: bool | Unset = UNSET
     type_: ListAgentsResponse200DataItemParametersItemType | Unset = UNSET
     options: list[bool | float | str] | Unset = UNSET
     required: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.list_agents_response_200_data_item_parameters_item_default_value_type_3_type_0 import (
+            ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0,
+        )
+
         name = self.name
 
         description = self.description
 
-        default_value: bool | float | str | Unset
+        default_value: bool | dict[str, Any] | float | list[Any] | str | Unset
         if isinstance(self.default_value, Unset):
             default_value = UNSET
+        elif isinstance(self.default_value, ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0):
+            default_value = self.default_value.to_dict()
+        elif isinstance(self.default_value, list):
+            default_value = self.default_value
+
         else:
             default_value = self.default_value
 
@@ -85,15 +103,47 @@ class ListAgentsResponse200DataItemParametersItem:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.list_agents_response_200_data_item_parameters_item_default_value_type_3_type_0 import (
+            ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0,
+        )
+
         d = dict(src_dict)
         name = d.pop("name")
 
         description = d.pop("description", UNSET)
 
-        def _parse_default_value(data: object) -> bool | float | str | Unset:
+        def _parse_default_value(
+            data: object,
+        ) -> bool | float | list[Any] | ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0 | str | Unset:
             if isinstance(data, Unset):
                 return data
-            return cast(bool | float | str | Unset, data)
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                default_value_type_3_type_0 = (
+                    ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0.from_dict(data)
+                )
+
+                return default_value_type_3_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                default_value_type_3_type_1 = cast(list[Any], data)
+
+                return default_value_type_3_type_1
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(
+                bool
+                | float
+                | list[Any]
+                | ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0
+                | str
+                | Unset,
+                data,
+            )
 
         default_value = _parse_default_value(d.pop("defaultValue", UNSET))
 

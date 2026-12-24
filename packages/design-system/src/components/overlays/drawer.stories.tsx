@@ -330,6 +330,17 @@ export const WideContentDrawer: Story = {
   },
 };
 
+/** Drag or arrow-key the left edge; double-click it to return to `size`. */
+export const Resizable: Story = {
+  args: {
+    title: "Run details",
+    size: "lg",
+    resizable: true,
+    widthKey: "storybook-resizable",
+    children: <Text>A long run transcript reads better wider.</Text>,
+  },
+};
+
 export const StudioHeaderInset: Story = {
   args: { title: "Properties", topInset: "studio-header" },
 };

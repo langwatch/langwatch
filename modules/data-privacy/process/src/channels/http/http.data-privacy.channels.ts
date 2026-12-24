@@ -1,8 +1,11 @@
 import { LambdaClient } from "@aws-sdk/client-lambda";
+import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
+import type { BoundApis } from "@langwatch/process";
 import type { ScopedSecrets } from "@langwatch/secrets";
 
+import { googleDlpLocationOf } from "../../rules/google-dlp-location.rules.ts";
 import { piiRedactionModelTargetOf } from "../../rules/pii-redaction-model.rules.ts";
 import { AwsPiiRedactionModelChannel } from "../aws.pii-redaction-model.channel.ts";
 import type { DataPrivacyChannels } from "../data-privacy.channels.ts";
@@ -16,21 +19,28 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 /** PII detection goes to the langevals Presidio endpoint, the redaction model and Google DLP. */
 export class HttpDataPrivacyChannels {
   static readonly requires = [] as const;
+  static readonly binds = { apiKeys: ApiKeyApi } as const;
 
   static async create({
     config,
     secrets,
+    bound,
   }: {
     config: DataPrivacyServerConfig;
     secrets: ScopedSecrets;
+    bound: BoundApis<typeof HttpDataPrivacyChannels.binds>;
   }): Promise<DataPrivacyChannels> {
     const dlp = await secrets.into(googleApplicationCredentials, (credential) =>
-      HttpGoogleDlpChannel.create({ credential }),
+      HttpGoogleDlpChannel.create({
+        credential,
+        location: googleDlpLocationOf(config.modelDataResidency),
+      }),
     );
     return {
       presidio: HttpPresidioChannel.create({ endpoint: config.langevalsEndpoint }),
       piiRedactionModel: piiRedactionModelChannel({ config }),
       dlp,
+      apiKeys: bound.apiKeys,
     };
   }
 }

@@ -4,6 +4,21 @@
  * the widget and drafts its prompt in Langy (AC141); "I'll build it myself" opens the editor.
  */
 
+import {
+  AGENT_KIND_CHIP_LABELS,
+  type AgentKind,
+  type CatalogueFilters,
+  filterCatalogue,
+  NO_CATALOGUE_FILTERS,
+  pickerPool,
+  type PickerQuestion,
+  type PickerSection,
+  pickerSections,
+  pickerWidgets,
+  trunkCounts,
+  type WidgetQuestion,
+  type WidgetQuestionIcon,
+} from "@langwatch/analytics-catalogue";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
@@ -22,15 +37,6 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import {
-  AGENT_KIND_CHIP_LABELS,
-  type AgentKind,
-  pickerPool,
-  type PickerQuestion,
-  type PickerSection,
-  pickerSections,
-  pickerWidgets,
-} from "../../catalogue/index.ts";
 import { useLangyAsk } from "../../langy/behavior/use-board-langy.ts";
 import {
   type BoardSubject,
@@ -40,13 +46,6 @@ import {
 import { AskField } from "../../langy/ui/blocks/ask-field.tsx";
 import { LANGY_EDGE } from "../../langy/ui/elements/ask-bar-shell.tsx";
 import type { BoardPeriod } from "../../model/board-period.ts";
-import {
-  type CatalogueFilters,
-  filterCatalogue,
-  NO_CATALOGUE_FILTERS,
-  trunkCounts,
-} from "../../model/catalogue-filter.ts";
-import type { WidgetQuestion, WidgetQuestionIcon } from "../../model/widget-questions.ts";
 import {
   AgentKindChips,
   TRUNK_ICONS,
@@ -131,6 +130,8 @@ export function BlockPickerDialog({
     langy.ask(boardQuestion({ question, board, period }));
     // A question the member put to Langy; the drafts seeded after an add send nothing.
     analytics.track(langyQuestionAsked({ surface: "add_widget" }));
+    // Closed here too, as on an add: the address that closes it can commit late.
+    setIsOpen(false);
     onClose();
   };
 

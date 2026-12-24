@@ -32,6 +32,19 @@ Feature: Dashboard icons
     Then boards.update is called with the icon null
 
   @integration
+  Scenario: Picking again while an icon is saving keeps the last pick
+    Given a member who may edit a board whose icon is "dollar-sign"
+    When they pick "Rocket" and, before it is saved, "Dollar sign" again
+    Then boards.update is called with "rocket", then with "dollar-sign", one after the other
+
+  @integration
+  Scenario: An icon picked on a new board is stored with the board, or not at all
+    Given a new board nothing has stored yet
+    When a member picks "Rocket" and the store is refused
+    Then the member is told the dashboard could not be saved, and no board is stored
+    And their next edit stores the board with the icon
+
+  @integration
   Scenario: A reader who may not edit a board sees its icon, not the button
     Given a board whose icon is "dollar-sign" and a reader who may not edit it
     Then the icon is drawn beside the title
@@ -48,6 +61,7 @@ Feature: Dashboard icons
     Given a board whose icon is "dollar-sign" and another with none
     Then the first board's sidebar row draws its icon
     And the second keeps the default glyph
+    # In Dashboards every row keeps the filled star it is listed for (dashboards-v4.feature)
 
   @integration
   Scenario: The starred list shows the board's icon

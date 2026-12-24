@@ -32,6 +32,7 @@ const FAILED = "Couldn't change who sees the dashboard";
 function useScopeCalls() {
   const host = useAnalyticsHost();
   const projectId = host.project()?.id ?? "";
+  const organizationId = host.organizationId() ?? "";
   const utils = analyticsApi.useUtils();
   const setScope = analyticsApi.boards.setScope.useMutation();
 
@@ -44,7 +45,7 @@ function useScopeCalls() {
     }
   };
 
-  /** Whether the scope was written; the lists are read again either way. */
+  /** Whether the scope was written; the lists, every area sidebar's too, are read again. */
   const write = async ({ board, to }: { board: ScopedBoard; to: DashboardScope }) => {
     const written = await reported(() =>
       setScope.mutateAsync({ projectId, dashboardId: board.id, scope: to }),
@@ -52,6 +53,7 @@ function useScopeCalls() {
     await Promise.all([
       utils.boards.getAll.invalidate({ projectId }),
       utils.boards.listStarred.invalidate({ projectId }),
+      utils.boards.listInOrganization.invalidate({ organizationId }),
     ]);
     return written !== void 0;
   };

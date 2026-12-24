@@ -3,7 +3,7 @@ import { stringifyIfObject } from "@langwatch/browser-host/markdown";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { CodePreview } from "@langwatch/design-system/code-preview";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
-import { getProxiedImageUrl } from "@langwatch/design-system/external-image";
+import { useProxiedImageUrl } from "@langwatch/design-system/external-image";
 import { chakra } from "@langwatch/design-system/primitives";
 import { createLogger } from "@langwatch/observability/browser";
 import { Children, isValidElement, memo, type ReactNode, useState } from "react";
@@ -19,16 +19,6 @@ function codeText(children: ReactNode): string {
 }
 
 const logger = createLogger("langwatch:components:Markdown");
-
-export const proxyMarkdownImageUrls = (markdown: string): string => {
-  // Matches markdown image syntax: ![description](url)
-  const imageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-
-  return markdown.replace(imageRegex, (match, description, url) => {
-    const proxiedUrl = getProxiedImageUrl(url);
-    return `![${description}](${proxiedUrl})`;
-  });
-};
 
 function MarkdownWithPluginsAndProxy({
   className,
@@ -60,7 +50,12 @@ function MarkdownWithPluginsAndProxy({
     );
   }
 
-  const urlTransform = (url: string) => (url.startsWith("data:") ? url : defaultUrlTransform(url));
+  const proxy = useProxiedImageUrl();
+  // A picture's parsed source, never its raw markdown, so a title cannot change the lookup key.
+  const urlTransform = (url: string, key: string) => {
+    const target = key === "src" ? proxy(url) : url;
+    return target.startsWith("data:") ? target : defaultUrlTransform(target);
+  };
 
   return (
     <Prose className={className} fontSize={fontSize} maxWidth="none" {...(color ? { color } : {})}>
@@ -91,7 +86,7 @@ function MarkdownWithPluginsAndProxy({
           },
         }}
       >
-        {proxyMarkdownImageUrls(stringifyIfObject(children))}
+        {stringifyIfObject(children)}
       </ReactMarkdown>
     </Prose>
   );

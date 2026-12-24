@@ -32,6 +32,13 @@ describe("given a recorded action slug", () => {
     ["governance.agent.restore_failed", "Restore failed"],
     ["governance.agent.quarantined", "Quarantined agent"],
     ["governance.agent.restored", "Restored agent"],
+    ["personal_project.view", "Looked inside a personal project"],
+    ["personal_project.right_given", "Gave the right to look inside personal projects"],
+    ["personal_project.right_taken", "Took away the right to look inside personal projects"],
+    ["overseerAccess.request", "Requested overseer access"],
+    ["staffAccess.orgCopy", "LangWatch staff started an organization setup copy"],
+    ["staffAccess.orgCopyPlanned", "LangWatch staff planned an organization setup copy"],
+    ["staffAccess.orgCopyStopped", "LangWatch staff organization setup copy stopped"],
   ])("reads %s as %s", (action, phrase) => {
     expect(auditActionPhrase(action)).toBe(phrase);
   });
@@ -205,6 +212,112 @@ describe("given a row's actor fields", () => {
   });
 });
 
+describe("given a row LangWatch staff or an operator wrote", () => {
+  const noUser = { userId: null, user: null, actorUserId: null, actorUser: null, apiKeyId: null };
+
+  it("names LangWatch Support, with the approving operator and the reason", () => {
+    expect(
+      auditActor({
+        ...noUser,
+        actorUserId: "u_o",
+        actorUser: { id: "u_o", name: "Olivia", email: "olivia@langwatch.ai" },
+        action: "staffAccess.write",
+        staffAccess: {
+          principal: "LangWatch Support",
+          reason: "fix the broken evaluator",
+          approvedBy: { id: "u_o" },
+        },
+      }),
+    ).toEqual({
+      kind: "staff",
+      principal: "LangWatch Support",
+      approvedBy: "olivia@langwatch.ai",
+      revokedBy: null,
+      reason: "fix the broken evaluator",
+    });
+  });
+
+  it("keeps a staff row's own principal and reads no approver when none resolved", () => {
+    expect(
+      auditActor({
+        ...noUser,
+        action: "staffAccess.expired",
+        staffAccess: { principal: "LangWatch Staff Read", reason: null },
+      }),
+    ).toEqual({
+      kind: "staff",
+      principal: "LangWatch Staff Read",
+      approvedBy: null,
+      revokedBy: null,
+      reason: null,
+    });
+  });
+
+  /** @scenario A revoked or expired staff access row names its approver, not whoever ended it */
+  it("reads the approver from the row's metadata and the revoker separately", () => {
+    expect(
+      auditActor({
+        userId: "u_o",
+        user: { id: "u_o", name: "Olivia", email: "olivia@langwatch.ai" },
+        actorUserId: "u_p",
+        actorUser: { id: "u_p", name: "Pedro", email: "pedro@langwatch.ai" },
+        apiKeyId: null,
+        action: "staffAccess.revoked",
+        staffAccess: {
+          principal: "LangWatch Staff Read",
+          reason: "check usage",
+          approvedBy: { id: "u_o", name: "Olivia", email: "olivia@langwatch.ai" },
+          revokedBy: { id: "u_p", name: "Pedro", email: "pedro@langwatch.ai" },
+        },
+      }),
+    ).toMatchObject({ approvedBy: "olivia@langwatch.ai", revokedBy: "pedro@langwatch.ai" });
+  });
+
+  /** @scenario A revoked or expired staff access row names its approver, not whoever ended it */
+  it("names the approver of an expired row, which has no actor", () => {
+    expect(
+      auditActor({
+        userId: "u_o",
+        user: { id: "u_o", name: "Olivia", email: "olivia@langwatch.ai" },
+        actorUserId: null,
+        actorUser: null,
+        apiKeyId: null,
+        action: "staffAccess.expired",
+        staffAccess: { principal: "LangWatch Staff Read", reason: null, approvedBy: { id: "u_o" } },
+      }),
+    ).toMatchObject({ approvedBy: "olivia@langwatch.ai", revokedBy: null });
+  });
+
+  it("names the operator who started an impersonation, with the reason", () => {
+    expect(
+      auditActor({
+        userId: "op",
+        user: { id: "op", name: "Olivia", email: "olivia@langwatch.ai" },
+        actorUserId: null,
+        actorUser: null,
+        apiKeyId: null,
+        action: "admin/impersonate",
+        args: { userIdToImpersonate: "u1", reason: "reproduce a bug report" },
+      }),
+    ).toEqual({
+      kind: "operator",
+      id: "op",
+      name: "Olivia",
+      email: "olivia@langwatch.ai",
+      reason: "reproduce a bug report",
+    });
+  });
+
+  it.each([
+    ["staffAccess.approved", "Approved LangWatch staff access"],
+    ["staffAccess.expired", "LangWatch staff access ended"],
+    ["admin/impersonate", "Started impersonating a member"],
+    ["admin/impersonate.expired", "Impersonation ended"],
+  ])("reads %s as %s", (action, phrase) => {
+    expect(auditActionPhrase(action)).toBe(phrase);
+  });
+});
+
 const row = (id: string, overrides: Record<string, unknown> = {}) => ({
   id,
   userId: "u1",
@@ -241,6 +354,24 @@ describe("given consecutive identical events", () => {
   it("never folds a failed attempt into a successful one", () => {
     const runs = groupAuditRuns([row("a"), row("b", { error: "FORBIDDEN" })]);
     expect(runs).toHaveLength(2);
+    const hidden = groupAuditRuns([row("a"), row("b", { hasFailed: true })]);
+    expect(hidden).toHaveLength(2);
+  });
+
+  /** @scenario A burst of identical events by one actor reads as one row */
+  it("keeps the looks of two keys of one person apart, and folds those of one key", () => {
+    const look = { action: "personal_project.view", projects: [{ id: "p1", name: "Olive" }] };
+    const runs = groupAuditRuns([
+      row("a", { ...look, apiKeyId: "key_1" }),
+      row("b", { ...look, apiKeyId: "key_1" }),
+      row("c", { ...look, apiKeyId: "key_2" }),
+      row("d", { ...look, apiKeyId: null }),
+    ]);
+    expect(runs.map((run) => run.entries.map((entry) => entry.id))).toEqual([
+      ["a", "b"],
+      ["c"],
+      ["d"],
+    ]);
   });
 
   /** @scenario A burst of identical events by one actor reads as one row */

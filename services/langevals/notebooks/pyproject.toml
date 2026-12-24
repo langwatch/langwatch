@@ -8,17 +8,8 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
   "pytest>=8.1.2",
   "fastapi>=0.115.11",
-  # Capped below 19.18.0: from that release phoenix declares a dataclass with
-  # a mappingproxy default, which Python 3.11 rejects at import
-  # ("mutable default <class 'mappingproxy'> ... use default_factory"). Its
-  # metadata still claims >=3.10, and this project is on 3.11 per
-  # .python-version, so the bad versions resolve happily and then break
-  # collection for the whole suite via phoenix's pytest plugin. Lift the cap
-  # once phoenix fixes that or langevals moves to 3.12.
-  "arize-phoenix>=4.9.0,<19.18.0",
   "openinference-instrumentation-dspy>=0.1.9",
   "opentelemetry-exporter-otlp>=1.25.0",
-  "hypercorn>=0.16.0",
   "pydantic>=2.4.0",
   "python-dotenv==1.2.2",
   "mangum>=0.17.0",
@@ -47,7 +38,7 @@ dependencies = [
 dev = [
   "toml>=0.10.2",
   "grevillea>=0.0.1",
-  "litellm>=1.79.0",
+  "litellm>=1.112.2", # security: GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
   "instructor>=1.2.2",
   "pytest-xdist>=3.5.0",
   "flaky>=3.8.1",

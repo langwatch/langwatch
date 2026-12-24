@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   decisionModelPickerOptions,
+  hostedDecisionModelUnavailableNote,
   isHostedDecisionModelOffered,
   rolePickerOptions,
 } from "../decision-model-options.ts";
@@ -61,13 +62,13 @@ describe("decisionModelPickerOptions", () => {
     });
 
     it("lists an own model that would run before the ones that need a key", () => {
-      const typesafe = { value: "typesafe/decisions:jev-1.14.0", label: "TypeSafe Jev 1.14" };
+      const gemini = { value: "gemini/decisions:gemini-decision-1", label: "Gemini Decision 1" };
       const own = decisionModelPickerOptions({
-        pickable: [HOSTED, typesafe],
+        pickable: [HOSTED, gemini],
         isJudgeRouted: false,
         isOwnModelEnabled: true,
       }).filter((option) => option.value !== LANGWATCH_DECISION_MODEL_ID);
-      expect(own[0]).toMatchObject({ value: typesafe.value });
+      expect(own[0]).toMatchObject({ value: gemini.value });
       expect(own[0]?.disabled).toBeFalsy();
       expect(own.slice(1).every((option) => option.disabled)).toBe(true);
     });
@@ -174,5 +175,46 @@ describe("isHostedDecisionModelOffered()", () => {
     expect(
       options.find((option) => option.label === "LangWatch Instant (preview)"),
     ).toBeUndefined();
+  });
+});
+
+describe("hostedDecisionModelUnavailableNote", () => {
+  const note = (offer: string, hostedReleased = false) =>
+    hostedDecisionModelUnavailableNote({ hostedReleased, offer });
+
+  /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
+  it.each([
+    [
+      "not_in_license",
+      /comes with a LangWatch Enterprise licence that includes it/,
+      /check the licence in Settings, License/,
+    ],
+    [
+      "switched_off",
+      /switched off for your organization/,
+      /switch it back on in Settings, Connect/,
+    ],
+    ["not_connected", /connected to LangWatch/, /whoever runs the install/i],
+    ["ask_operator", /off on this install/, /whoever runs it/],
+  ])("says why %s, and what to do about it", (offer, why, how) => {
+    const text = note(offer);
+    expect(text).toMatch(/^LangWatch Instant \(preview\)/);
+    expect(text).toMatch(why);
+    expect(text).toMatch(how);
+  });
+
+  /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
+  it("says nothing when the model is offered, released, or the answer is not a self-hosted reason", () => {
+    expect(note("enable")).toBeNull();
+    expect(note("ask_admin")).toBeNull();
+    expect(note("contact_us")).toBeNull();
+    expect(note("not_connected", true)).toBeNull();
+    expect(hostedDecisionModelUnavailableNote(undefined)).toBeNull();
+  });
+
+  it("uses no em dash and names no backend model", () => {
+    for (const offer of ["not_in_license", "switched_off", "not_connected", "ask_operator"]) {
+      expect(note(offer)).not.toMatch(/\u2014|gemini|jev|luna/i);
+    }
   });
 });

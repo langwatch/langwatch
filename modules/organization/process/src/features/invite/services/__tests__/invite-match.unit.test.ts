@@ -8,6 +8,28 @@ import { InviteService } from "../invite.service.ts";
  * set is a plain array in, a match decision out.
  */
 describe("InviteService.matchInviteToAcceptor", () => {
+  describe("given the signed-in account holds another spelling of the invited inbox", () => {
+    /** @scenario "The account that holds an inbox accepts an invitation sent to another spelling of it" */
+    it("matches through the identifier of that inbox, and not another inbox", () => {
+      const match = (inviteEmail: string, value: string) =>
+        InviteService.matchInviteToAcceptor({
+          inviteEmail,
+          sessionEmail: value,
+          matchable: [{ identifierId: "idf_kim", value }],
+        });
+
+      expect(match("kim+2@mailbox.example", "kim@mailbox.example")).toEqual({
+        matches: true,
+        viaIdentifierId: "idf_kim",
+      });
+      expect(match("K.im@googlemail.com", "kim@gmail.com")).toEqual({
+        matches: true,
+        viaIdentifierId: "idf_kim",
+      });
+      expect(match("kimberly@mailbox.example", "kim@mailbox.example").matches).toBe(false);
+    });
+  });
+
   describe("given the signed-in user holds a verified identifier for the invited address", () => {
     describe("when matching against the invite", () => {
       /** @scenario "Acceptance works through any verified identifier matching the invite" */

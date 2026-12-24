@@ -95,7 +95,7 @@ export function searchBoardIcons({ query }: { query: string }): readonly Dashboa
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return DASHBOARD_ICONS;
   return DASHBOARD_ICONS.filter((icon) => {
-    const haystack = `${icon.replaceAll("-", " ")} ${KEYWORDS[icon]}`;
+    const haystack = `${icon} ${icon.replaceAll("-", " ")} ${KEYWORDS[icon]}`;
     return words.every((word) => haystack.includes(word));
   });
 }

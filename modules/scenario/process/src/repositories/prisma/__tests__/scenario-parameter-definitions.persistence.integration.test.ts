@@ -9,7 +9,12 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { type SimulationService, type Scenario } from "@langwatch/scenario-contract";
+import {
+  MAX_RUN_PARAMETER_BYTES,
+  type SimulationService,
+  type Scenario,
+  type ScenarioParameterDefinition,
+} from "@langwatch/scenario-contract";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -79,6 +84,46 @@ let teamId = "";
 let projectId = "";
 let scenarios: ScenarioService;
 
+const fittingDefaults = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
+/** Two list defaults that each fit the cap alone and pass it together. */
+const oversizedDefaults = ["customers", "orders"].map((name) => ({
+  name,
+  defaultValue: [{ notes: "x".repeat(MAX_RUN_PARAMETER_BYTES / 2) }],
+}));
+
+/** A scenario at version 2 whose version 1 holds `parameters`. */
+async function scenarioWithFirstVersion(
+  parameters: ScenarioParameterDefinition[],
+): Promise<Scenario> {
+  const scenario = await scenarios.create({
+    projectId,
+    name: "Refund flow",
+    situation: "situation v1",
+    criteria: ["The agent helps"],
+    labels: [],
+    parameters,
+  });
+  return scenarios.update({ id: scenario.id, projectId, situation: "situation v2" });
+}
+
+/** Rewrites version 1's stored parameters, as a version saved before the cap existed would hold. */
+async function storeFirstVersionParameters({
+  scenarioId,
+  parameters,
+}: {
+  scenarioId: string;
+  parameters: ScenarioParameterDefinition[];
+}): Promise<void> {
+  const where = { scenarioId, projectId, version: 1 };
+  const { snapshot } = await database().scenarioVersion.findFirstOrThrow({ where });
+  const envelope = snapshot as { fields: Record<string, unknown> };
+  // Round-tripped so the patched envelope reads as Prisma's JSON input type.
+  const patched = JSON.parse(
+    JSON.stringify({ ...envelope, fields: { ...envelope.fields, parameters } }),
+  );
+  await database().scenarioVersion.updateMany({ where, data: { snapshot: patched } });
+}
+
 describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () => {
   beforeAll(async () => {
     const db = database();
@@ -105,6 +150,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
     const mockSimulations = {
       getScenarioSetsData: async () => [],
       findScenarioRunData: async () => null,
+      hasRemovedTrace: async () => false,
       getBatchHistoryForScenarioSet: async () => ({
         batches: [],
         hasMore: false,
@@ -122,10 +168,10 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       getRunDataForAllSuites: async () => ({ changed: false, lastUpdatedAt: 0 }),
       getLastUpdatedAt: async () => 0,
       getRunIdsForSet: async () => ({ runIds: [], reachedCap: false }),
-      getDistinctExternalSetIds: async () => new Set(),
       countRunsForExport: async () => 0,
       countUsage: async () => 0,
       countOrganizationRuns: async () => 0,
+      findRunCountsByProject: async () => [],
       listRunsForExport: async () => ({ runs: [], hasMore: false }),
       queueRun: async () => {},
       startRun: async () => {},
@@ -142,13 +188,14 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       recordRedTeamReport: async () => {},
     } satisfies SimulationService;
 
-    scenarios = ScenarioService.create({
+    const options = {
       repository: PrismaScenarioRepository.create(db, new TestSecretCipher()),
       simulations: mockSimulations,
       ids: new ScenarioIds(),
       testSuiteIds: new TestSuiteIds(),
       clock: new TestClock(),
-    });
+    };
+    scenarios = ScenarioService.create(options);
   });
 
   beforeEach(async () => {
@@ -221,5 +268,52 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
     expect(readBack.parameters).toEqual([
       { name: "api_token", description: "The billing token", secret: true },
     ]);
+  });
+
+  describe("when a version is restored", () => {
+    const restoreFirst = (service: ScenarioService, scenarioId: string) =>
+      service.restoreVersion({
+        projectId,
+        scenarioId,
+        version: 1,
+        actor: { userId: null, label: "api" },
+      });
+
+    /** @scenario "Restoring a version whose defaults pass 64 KiB together is refused" */
+    it("refuses defaults past 64 KiB together and leaves the scenario as it was", async () => {
+      const { id } = await scenarioWithFirstVersion(fittingDefaults);
+      await storeFirstVersionParameters({ scenarioId: id, parameters: oversizedDefaults });
+
+      await expect(restoreFirst(scenarios, id)).rejects.toMatchObject({
+        code: "scenario_parameter_values_too_large",
+      });
+      await expect(scenarios.getById({ id, projectId })).resolves.toMatchObject({
+        version: 2,
+        situation: "situation v2",
+        parameters: fittingDefaults,
+      });
+    });
+
+    /** @scenario "Restoring a version whose defaults pass 64 KiB together is refused" */
+    it("restores a version whose defaults fit the cap", async () => {
+      const { id } = await scenarioWithFirstVersion(fittingDefaults);
+
+      await expect(restoreFirst(scenarios, id)).resolves.toMatchObject({
+        version: 3,
+        situation: "situation v1",
+        parameters: fittingDefaults,
+      });
+    });
+
+    /** @scenario "A scenario's object default is saved without reading the project's agents" */
+    it("restores a users default whatever a stored fixture type would have said", async () => {
+      const usersWithoutEmail = [{ name: "users", defaultValue: [{ role: "ADMIN" }] }];
+      const { id } = await scenarioWithFirstVersion(usersWithoutEmail);
+
+      await expect(restoreFirst(scenarios, id)).resolves.toMatchObject({
+        version: 3,
+        parameters: usersWithoutEmail,
+      });
+    });
   });
 });

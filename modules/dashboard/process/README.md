@@ -6,7 +6,7 @@ The server half of [dashboard](../README.md). Dashboards and the graphs and save
 
 ## Installation
 
-`defineProcessModule("dashboard").withRepositories(dashboardRepositories).withApi(DashboardModule).withTransports(dashboardRest, dashboardWidgetRest, boardRest, boardProjectRest, graphRest, savedWorkbenchChartRest, dashboardTrpcTransport, boardTrpcTransport, graphTrpcTransport, savedViewTrpcTransport, savedWorkbenchChartTrpcTransport, dashboardWidgetTrpcTransport).provideMiddlewareContext(…)`, `src/dashboard.module.ts:26`.
+`defineProcessModule("dashboard").withRepositories(dashboardRepositories).withApi(DashboardModule).withTransports(dashboardRest, dashboardWidgetRest, boardRest, boardProjectRest, graphRest, savedWorkbenchChartRest, dashboardTrpcTransport, boardTrpcTransport, graphTrpcTransport, savedViewTrpcTransport, savedWorkbenchChartTrpcTransport, dashboardWidgetTrpcTransport).withMigrations(…).provideMiddlewareContext(…)`, `src/dashboard.module.ts:28`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Flat operations a door or a peer calls once the dashboard app is composed.
 
-Peers call these through the token, declared at `../contract/src/dashboard.api.ts:53`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/dashboard.api.ts:71`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -82,7 +82,7 @@ findBoards(input: { projectId: string; viewer?: DashboardViewer; includeOrganiza
 
 #### `findBoardsInOrganization`
 
-Every board the member may see across the organization, for the `/dashboards` library (ADR-002). Boards of a project with Dashboards off are left out; `dashboards_not_enabled` when no project of the organization has it on.
+Every board the member may see across the organization, for the `/dashboards` library (ADR-002), each with the member's `isStarred` (ADR-003). Boards of a project with Dashboards off are left out; `dashboards_not_enabled` when no project of the organization has it on.
 
 ```typescript
 findBoardsInOrganization(input: { organizationId: string; viewer: DashboardViewer; }): Promise<OrganizationBoard[]>;
@@ -125,15 +125,15 @@ getBoard(input: { projectId: string; dashboardId: string; viewer?: DashboardView
 A Dashboards board at `scope` (else Project) in `homeProduct` (else LLM Ops), in one write; `createdById` is its author. A member's own My dashboard starts starred at Only me (AC160b, AC170). Refuses `dashboards_not_enabled` (AC189), `dashboard_home_needs_org_scope` (ADR-002).
 
 ```typescript
-createBoard(input: { projectId: string; name: string; createdById?: string; scope?: DashboardScope; homeProduct?: DashboardHomeProduct; icon?: DashboardIcon; }): Promise<Board>;
+createBoard(input: CreateBoardInput): Promise<Board>;
 ```
 
 #### `updateBoard`
 
-The board's name, description and icon (`null` resets it), an absent field left as it is; `dashboards_not_enabled` while `release_dashboards` is off.
+The board's name and description, an absent field left as it is; `dashboards_not_enabled` while `release_dashboards` is off.
 
 ```typescript
-updateBoard(input: { projectId: string; dashboardId: string; viewer?: DashboardViewer; name?: string; description?: string | null; icon?: DashboardIcon | null; }): Promise<Board>;
+updateBoard(input: { projectId: string; dashboardId: string; viewer?: DashboardViewer; name?: string; description?: string | null; }): Promise<Board>;
 ```
 
 #### `deleteBoard`
@@ -182,6 +182,46 @@ Rewrites the member's star order from the stars given, in the order given.
 reorderStars(input: { projectId: string; userId: string; stars: DashboardStar[]; }): Promise<{ success: true }>;
 ```
 
+#### `getSidebarOrder`
+
+The member's own order of an area sidebar's boards; none stored is empty.
+
+```typescript
+getSidebarOrder(input: { organizationId: string; userId: string; homeProduct: DashboardSidebarArea; }): Promise<DashboardSidebarOrder>;
+```
+
+#### `setSidebarOrder`
+
+Replaces the member's own order of an area sidebar's boards.
+
+```typescript
+setSidebarOrder(input: { organizationId: string; userId: string; homeProduct: DashboardSidebarArea; dashboardIds: readonly string[]; }): Promise<{ success: true }>;
+```
+
+#### `getSidebarPlacements`
+
+The member's placements on every sidebar here (ADR-003, Revisions R8): their Dashboards stars on boards they may still see, and their additions to and removals from each product.
+
+```typescript
+getSidebarPlacements(input: { organizationId: string; viewer: DashboardViewer; }): Promise<DashboardSidebarPlacements>;
+```
+
+#### `addToSidebar`
+
+Stars these boards on one sidebar for the member, taking back any removal of them. Each needs only that the member may see it, as the library lists it; one they may not is not found.
+
+```typescript
+addToSidebar(input: { organizationId: string; viewer: DashboardViewer; sidebar: DashboardSidebar; dashboardIds: readonly string[]; }): Promise<{ success: true }>;
+```
+
+#### `removeFromSidebar`
+
+Un-stars a board the member may see on one sidebar, until they add it back.
+
+```typescript
+removeFromSidebar(input: { organizationId: string; viewer: DashboardViewer; sidebar: DashboardSidebar; dashboardId: string; }): Promise<{ success: true }>;
+```
+
 #### `getDashboardLinks`
 
 Where a reader opens each of these dashboards, keyed by dashboard id.
@@ -196,6 +236,22 @@ Dashboards area: the author alone changes who sees a board, in the project that 
 
 ```typescript
 setDashboardScope(input: { projectId: string; dashboardId: string; scope: DashboardScope; viewer: DashboardViewer; }): Promise<Board>;
+```
+
+#### `findDataFromSources`
+
+Dashboards area: what the member may pick in a board's Data from (ADR-003, decision 5).
+
+```typescript
+findDataFromSources(input: { organizationId: string; viewer: DashboardViewer; }): Promise<DashboardDataFromSources>;
+```
+
+#### `setBoardDataFrom`
+
+Dashboards area: where a board's widgets read; one its editor may not pick is refused.
+
+```typescript
+setBoardDataFrom(input: { projectId: string; dashboardId: string; dataFrom: DashboardDataFrom; viewer: DashboardViewer; }): Promise<Board>;
 ```
 
 #### `getDashboardScopeImpact`
@@ -288,6 +344,14 @@ With `onDashboardId`, a widget on any other board, or on none, is not found.
 
 ```typescript
 getDashboardWidget(input: { projectId: string; id: string; onDashboardId?: string; viewer?: DashboardViewer; }): Promise<DashboardWidget>;
+```
+
+#### `getDeletableDashboardWidget`
+
+As `getDashboardWidget`, but a From LangWatch widget, never deletable, is not found.
+
+```typescript
+getDeletableDashboardWidget(input: { projectId: string; id: string; onDashboardId?: string; viewer?: DashboardViewer; }): Promise<DashboardWidget>;
 ```
 
 #### `createDashboardWidget`
@@ -492,11 +556,11 @@ Permission `analytics:view`. Declared at `src/transport/board-project.rest.ts:12
 Answers at `/api/v1/projects/:projectId/analytics/dashboards`.
 
 ```typescript
-// Params: boardProjectParamsSchema, ../contract/src/board-rest.schemas.ts:52
+// Params: boardProjectParamsSchema, ../contract/src/board-rest.schemas.ts:49
 interface Params {
   projectId: string;
 }
-type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.schemas.ts:45
+type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.schemas.ts:42
 ```
 
 #### `GET /api/v1/projects/:projectId/analytics/dashboards/:dashboardId` · `getApiV1ProjectsByProjectIdAnalyticsDashboardsByDashboardId`
@@ -508,12 +572,22 @@ Permission `analytics:view`. Declared at `src/transport/board-project.rest.ts:13
 Answers at `/api/v1/projects/:projectId/analytics/dashboards/:dashboardId`.
 
 ```typescript
-// Params: boardParamsSchema, ../contract/src/board-rest.schemas.ts:59
+// Params: boardParamsSchema, ../contract/src/board-rest.schemas.ts:56
 interface Params {
   projectId: string;
   dashboardId: string;
 }
-type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:33
+// Response: boardResourceSchema, ../contract/src/board-rest.schemas.ts:30
+interface Response {
+  id: string;
+  name: string;
+  description: string | null;
+  scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
+  createdById: string | null;
+  createdAt: string;
+  updatedAt: string;
+  platformUrl: string;
+}
 ```
 
 #### `GET /api/v1/projects/:projectId/analytics/boards` · `getApiV1ProjectsByProjectIdAnalyticsBoards`
@@ -525,8 +599,8 @@ Permission `analytics:view`. Deprecated. Declared at `src/transport/board-projec
 Answers at `/api/v1/projects/:projectId/analytics/boards`.
 
 ```typescript
-type Params = z.infer<typeof boardProjectParamsSchema>; // ../contract/src/board-rest.schemas.ts:52
-type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.schemas.ts:45
+type Params = z.infer<typeof boardProjectParamsSchema>; // ../contract/src/board-rest.schemas.ts:49
+type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.schemas.ts:42
 ```
 
 #### `GET /api/v1/projects/:projectId/analytics/boards/:dashboardId` · `getApiV1ProjectsByProjectIdAnalyticsBoardsByDashboardId`
@@ -538,15 +612,15 @@ Permission `analytics:view`. Deprecated. Declared at `src/transport/board-projec
 Answers at `/api/v1/projects/:projectId/analytics/boards/:dashboardId`.
 
 ```typescript
-type Params = z.infer<typeof boardParamsSchema>; // ../contract/src/board-rest.schemas.ts:59
-type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:33
+type Params = z.infer<typeof boardParamsSchema>; // ../contract/src/board-rest.schemas.ts:56
+type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:30
 ```
 
 ### `boardRest`
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/board.rest.ts:92`             |
+| Declared at | `src/transport/board.rest.ts:90`             |
 | Base URL    | `/api/dashboards`, twin `/api/v1/dashboards` |
 | Addressing  | dated                                        |
 | Credential  | project                                      |
@@ -556,68 +630,75 @@ type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-re
 
 List dashboards
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:97`.
+Permission `analytics:view`. Declared at `src/transport/board.rest.ts:95`.
 
 Answers at `/api/dashboards`, `/api/v1/dashboards`; also, undocumented, `/api/dashboards/2026-10-26`, `/api/v1/dashboards/2026-10-26`, `/api/dashboards/latest`, `/api/v1/dashboards/latest`.
 
 ```typescript
-type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.schemas.ts:45
+type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.schemas.ts:42
 ```
 
 #### `POST /` · `postApiDashboards`
 
 Create a dashboard
 
-Permission `analytics:create`. Declared at `src/transport/board.rest.ts:123`.
+Permission `analytics:create`. Declared at `src/transport/board.rest.ts:121`.
 
 Answers at `/api/dashboards`, `/api/v1/dashboards`; also, undocumented, `/api/dashboards/2026-10-26`, `/api/v1/dashboards/2026-10-26`, `/api/dashboards/latest`, `/api/v1/dashboards/latest`.
 
 ```typescript
-type Body = z.infer<typeof createBoardSchema>; // ../contract/src/board-rest.schemas.ts:79
-type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:33
+// Body: createBoardSchema, ../contract/src/board-rest.schemas.ts:73
+interface Body {
+  name: string;
+}
+type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:30
 ```
 
 #### `GET /:dashboardId` · `getApiDashboardsByDashboardId`
 
 Get a dashboard
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:151`.
+Permission `analytics:view`. Declared at `src/transport/board.rest.ts:148`.
 
 Answers at `/api/dashboards/:dashboardId`, `/api/v1/dashboards/:dashboardId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId`, `/api/v1/dashboards/2026-10-26/:dashboardId`, `/api/dashboards/latest/:dashboardId`, `/api/v1/dashboards/latest/:dashboardId`.
 
 ```typescript
-// Params: boardIdParamsSchema, ../contract/src/board-rest.schemas.ts:65
+// Params: boardIdParamsSchema, ../contract/src/board-rest.schemas.ts:62
 interface Params {
   dashboardId: string;
 }
-type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:33
+type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:30
 ```
 
 #### `PATCH /:dashboardId` · `patchApiDashboardsByDashboardId`
 
 Update a dashboard
 
-Permission `analytics:update`. Declared at `src/transport/board.rest.ts:178`.
+Permission `analytics:update`. Declared at `src/transport/board.rest.ts:175`.
 
 Answers at `/api/dashboards/:dashboardId`, `/api/v1/dashboards/:dashboardId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId`, `/api/v1/dashboards/2026-10-26/:dashboardId`, `/api/dashboards/latest/:dashboardId`, `/api/v1/dashboards/latest/:dashboardId`.
 
 ```typescript
-type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:65
-type Body = z.infer<typeof updateBoardSchema>; // ../contract/src/board-rest.schemas.ts:95
-type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:33
+type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:62
+// Body: updateBoardSchema, ../contract/src/board-rest.schemas.ts:87
+interface Body {
+  name?: string;
+  description?: string | null;
+}
+type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-rest.schemas.ts:30
 ```
 
 #### `DELETE /:dashboardId` · `deleteApiDashboardsByDashboardId`
 
 Delete a dashboard
 
-Permission `analytics:delete`. Declared at `src/transport/board.rest.ts:212`.
+Permission `analytics:delete`. Declared at `src/transport/board.rest.ts:208`.
 
 Answers at `/api/dashboards/:dashboardId`, `/api/v1/dashboards/:dashboardId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId`, `/api/v1/dashboards/2026-10-26/:dashboardId`, `/api/dashboards/latest/:dashboardId`, `/api/v1/dashboards/latest/:dashboardId`.
 
 ```typescript
-type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:65
-// Response: dashboardDeletedResponseSchema, ../contract/src/dashboard.responses.ts:123
+type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:62
+// Response: dashboardDeletedResponseSchema, ../contract/src/dashboard.responses.ts:125
 interface Response {
   id: string;
   name: string;
@@ -628,12 +709,12 @@ interface Response {
 
 List a dashboard's widgets
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:250`.
+Permission `analytics:view`. Declared at `src/transport/board.rest.ts:246`.
 
 Answers at `/api/dashboards/:dashboardId/widgets`, `/api/v1/dashboards/:dashboardId/widgets`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets`, `/api/dashboards/latest/:dashboardId/widgets`, `/api/v1/dashboards/latest/:dashboardId/widgets`.
 
 ```typescript
-type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:65
+type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:62
 type Response = z.infer<typeof dashboardWidgetListSchema>; // ../contract/src/dashboard-widget-rest.schemas.ts:96
 ```
 
@@ -641,12 +722,12 @@ type Response = z.infer<typeof dashboardWidgetListSchema>; // ../contract/src/da
 
 Create a widget on a dashboard
 
-Permission `analytics:create`. Declared at `src/transport/board.rest.ts:276`.
+Permission `analytics:create`. Declared at `src/transport/board.rest.ts:272`.
 
 Answers at `/api/dashboards/:dashboardId/widgets`, `/api/v1/dashboards/:dashboardId/widgets`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets`, `/api/dashboards/latest/:dashboardId/widgets`, `/api/v1/dashboards/latest/:dashboardId/widgets`.
 
 ```typescript
-type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:65
+type Params = z.infer<typeof boardIdParamsSchema>; // ../contract/src/board-rest.schemas.ts:62
 type Body = z.infer<typeof createDashboardWidgetSchema>; // ../contract/src/dashboard-widget-rest.schemas.ts:30
 type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/src/dashboard-widget-rest.schemas.ts:87
 ```
@@ -655,12 +736,12 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Get a widget on a dashboard
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:313`.
+Permission `analytics:view`. Declared at `src/transport/board.rest.ts:309`.
 
 Answers at `/api/dashboards/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/:dashboardId/widgets/:widgetId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/dashboards/latest/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/latest/:dashboardId/widgets/:widgetId`.
 
 ```typescript
-// Params: boardWidgetParamsSchema, ../contract/src/board-rest.schemas.ts:72
+// Params: boardWidgetParamsSchema, ../contract/src/board-rest.schemas.ts:69
 interface Params {
   dashboardId: string;
   widgetId: string;
@@ -672,12 +753,12 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Update a widget on a dashboard
 
-Permission `analytics:update`. Declared at `src/transport/board.rest.ts:339`.
+Permission `analytics:update`. Declared at `src/transport/board.rest.ts:336`.
 
 Answers at `/api/dashboards/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/:dashboardId/widgets/:widgetId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/dashboards/latest/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/latest/:dashboardId/widgets/:widgetId`.
 
 ```typescript
-type Params = z.infer<typeof boardWidgetParamsSchema>; // ../contract/src/board-rest.schemas.ts:72
+type Params = z.infer<typeof boardWidgetParamsSchema>; // ../contract/src/board-rest.schemas.ts:69
 type Body = z.infer<typeof updateDashboardWidgetSchema>; // ../contract/src/dashboard-widget-rest.schemas.ts:50
 type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/src/dashboard-widget-rest.schemas.ts:87
 ```
@@ -686,13 +767,13 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Delete a widget on a dashboard
 
-Permission `analytics:delete`. Declared at `src/transport/board.rest.ts:376`.
+Permission `analytics:delete`. Declared at `src/transport/board.rest.ts:373`.
 
 Answers at `/api/dashboards/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/:dashboardId/widgets/:widgetId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/dashboards/latest/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/latest/:dashboardId/widgets/:widgetId`.
 
 ```typescript
-type Params = z.infer<typeof boardWidgetParamsSchema>; // ../contract/src/board-rest.schemas.ts:72
-// Response: inline, src/transport/board.rest.ts:397
+type Params = z.infer<typeof boardWidgetParamsSchema>; // ../contract/src/board-rest.schemas.ts:69
+// Response: inline, src/transport/board.rest.ts:394
 type Response = unknown;
 ```
 
@@ -700,7 +781,7 @@ type Response = unknown;
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/dashboard-widget.rest.ts:110` |
+| Declared at | `src/transport/dashboard-widget.rest.ts:126` |
 | Base URL    | none: each route's path is its address       |
 | Addressing  | literal                                      |
 | Credential  | project                                      |
@@ -709,7 +790,7 @@ type Response = unknown;
 
 List dashboard widgets
 
-Permission `analytics:view`. Declared at `src/transport/dashboard-widget.rest.ts:115`.
+Permission `analytics:view`. Declared at `src/transport/dashboard-widget.rest.ts:131`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets`.
 
@@ -725,7 +806,7 @@ type Response = z.infer<typeof dashboardWidgetListSchema>; // ../contract/src/da
 
 Create a dashboard widget
 
-Permission `analytics:create`. Declared at `src/transport/dashboard-widget.rest.ts:141`.
+Permission `analytics:create`. Declared at `src/transport/dashboard-widget.rest.ts:157`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets`.
 
@@ -739,7 +820,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Get a dashboard widget
 
-Permission `analytics:view`. Declared at `src/transport/dashboard-widget.rest.ts:181`.
+Permission `analytics:view`. Declared at `src/transport/dashboard-widget.rest.ts:197`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId`.
 
@@ -756,7 +837,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Update a dashboard widget
 
-Permission `analytics:update`. Declared at `src/transport/dashboard-widget.rest.ts:212`.
+Permission `analytics:update`. Declared at `src/transport/dashboard-widget.rest.ts:228`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId`.
 
@@ -770,7 +851,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Add a dashboard widget to a dashboard
 
-Permission `analytics:update`. Declared at `src/transport/dashboard-widget.rest.ts:253`.
+Permission `analytics:update`. Declared at `src/transport/dashboard-widget.rest.ts:269`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId/dashboard`.
 
@@ -787,13 +868,13 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Delete a dashboard widget
 
-Permission `analytics:delete`. Declared at `src/transport/dashboard-widget.rest.ts:288`.
+Permission `analytics:delete`. Declared at `src/transport/dashboard-widget.rest.ts:304`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId`.
 
 ```typescript
 type Params = z.infer<typeof dashboardWidgetParamsSchema>; // ../contract/src/dashboard-widget-rest.schemas.ts:112
-// Response: inline, src/transport/dashboard-widget.rest.ts:307
+// Response: inline, src/transport/dashboard-widget.rest.ts:327
 type Response = unknown;
 ```
 
@@ -816,7 +897,7 @@ Permission `analytics:view`. Declared at `src/transport/dashboard.rest.ts:143`.
 Answers at `/api/v1/analytics/reports`.
 
 ```typescript
-// Response: dashboardListResponseSchema, ../contract/src/dashboard.responses.ts:98
+// Response: dashboardListResponseSchema, ../contract/src/dashboard.responses.ts:100
 interface Response {
   data: {
     id: string;
@@ -839,11 +920,11 @@ Permission `analytics:create`. Declared at `src/transport/dashboard.rest.ts:157`
 Answers at `/api/v1/analytics/reports`.
 
 ```typescript
-// Body: dashboardRestNameSchema, ../contract/src/dashboard.ts:269
+// Body: dashboardRestNameSchema, ../contract/src/dashboard.ts:442
 interface Body {
   name: string;
 }
-// Response: dashboardResponseSchema, ../contract/src/dashboard.responses.ts:101
+// Response: dashboardResponseSchema, ../contract/src/dashboard.responses.ts:103
 interface Response {
   id: string;
   name: string;
@@ -863,11 +944,11 @@ Permission `analytics:update`. Declared at `src/transport/dashboard.rest.ts:172`
 Answers at `/api/v1/analytics/reports/reorder`.
 
 ```typescript
-// Body: dashboardRestReorderSchema, ../contract/src/dashboard.ts:278
+// Body: dashboardRestReorderSchema, ../contract/src/dashboard.ts:451
 interface Body {
   dashboardIds: string[];
 }
-// Response: dashboardReorderResponseSchema, ../contract/src/dashboard.responses.ts:130
+// Response: dashboardReorderResponseSchema, ../contract/src/dashboard.responses.ts:132
 interface Response {
   success: true;
 }
@@ -882,11 +963,11 @@ Permission `analytics:view`. Declared at `src/transport/dashboard.rest.ts:192`.
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-// Params: reportRestParamsSchema, ../contract/src/dashboard.ts:290
+// Params: reportRestParamsSchema, ../contract/src/dashboard.ts:463
 interface Params {
   reportId: string;
 }
-type Response = z.infer<typeof dashboardDetailResponseSchema>; // ../contract/src/dashboard.responses.ts:112
+type Response = z.infer<typeof dashboardDetailResponseSchema>; // ../contract/src/dashboard.responses.ts:114
 ```
 
 #### `PATCH /api/v1/analytics/reports/:reportId` · `patchApiV1AnalyticsReportsByReportId`
@@ -898,9 +979,9 @@ Permission `analytics:update`. Declared at `src/transport/dashboard.rest.ts:210`
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:290
-type Body = z.infer<typeof dashboardRestNameSchema>; // ../contract/src/dashboard.ts:269
-type Response = z.infer<typeof dashboardResponseSchema>; // ../contract/src/dashboard.responses.ts:101
+type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:463
+type Body = z.infer<typeof dashboardRestNameSchema>; // ../contract/src/dashboard.ts:442
+type Response = z.infer<typeof dashboardResponseSchema>; // ../contract/src/dashboard.responses.ts:103
 ```
 
 #### `DELETE /api/v1/analytics/reports/:reportId` · `deleteApiV1AnalyticsReportsByReportId`
@@ -912,8 +993,8 @@ Permission `analytics:manage`. Declared at `src/transport/dashboard.rest.ts:230`
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:290
-type Response = z.infer<typeof dashboardDeletedResponseSchema>; // ../contract/src/dashboard.responses.ts:123
+type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:463
+type Response = z.infer<typeof dashboardDeletedResponseSchema>; // ../contract/src/dashboard.responses.ts:125
 ```
 
 ### `graphRest`
@@ -939,7 +1020,7 @@ Answers at `/api/graphs`, `/api/v1/graphs`; also, undocumented, `/api/graphs/202
 interface Query {
   dashboardId?: string;
 }
-type Response = z.infer<typeof graphListRestResponseSchema>; // ../contract/src/dashboard.responses.ts:157
+type Response = z.infer<typeof graphListRestResponseSchema>; // ../contract/src/dashboard.responses.ts:159
 ```
 
 #### `GET /:id` · `getApiGraphsById`
@@ -955,7 +1036,7 @@ Answers at `/api/graphs/:id`, `/api/v1/graphs/:id`; also, undocumented, `/api/gr
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof graphRestResponseSchema>; // ../contract/src/dashboard.responses.ts:150
+type Response = z.infer<typeof graphRestResponseSchema>; // ../contract/src/dashboard.responses.ts:152
 ```
 
 #### `POST /` · `postApiGraphs`
@@ -978,7 +1059,7 @@ interface Body {
   colSpan?: number;
   rowSpan?: number;
 }
-type Response = z.infer<typeof graphRestResponseSchema>; // ../contract/src/dashboard.responses.ts:150
+type Response = z.infer<typeof graphRestResponseSchema>; // ../contract/src/dashboard.responses.ts:152
 ```
 
 #### `PATCH /:id` · `patchApiGraphsById`
@@ -997,7 +1078,7 @@ interface Body {
   graph?: Record<string, unknown>;
   filters?: Record<string, unknown>;
 }
-type Response = z.infer<typeof graphRestResponseSchema>; // ../contract/src/dashboard.responses.ts:150
+type Response = z.infer<typeof graphRestResponseSchema>; // ../contract/src/dashboard.responses.ts:152
 ```
 
 #### `DELETE /:id` · `deleteApiGraphsById`
@@ -1010,7 +1091,7 @@ Answers at `/api/graphs/:id`, `/api/v1/graphs/:id`; also, undocumented, `/api/gr
 
 ```typescript
 type Params = z.infer<typeof graphRestParamsSchema>; // ../contract/src/graph.ts:89
-// Response: graphDeletedResponseSchema, ../contract/src/dashboard.responses.ts:167
+// Response: graphDeletedResponseSchema, ../contract/src/dashboard.responses.ts:169
 interface Response {
   id: string;
   deleted: boolean;
@@ -1148,55 +1229,62 @@ type Response = unknown;
 
 ### `boards`
 
-Contract `../contract/src/board.trpc.ts:32`, router `src/transport/board.trpc.ts:10`.
+Contract `../contract/src/board.trpc.ts:39`, router `src/transport/board.trpc.ts:10`.
 
-| Procedure                   | Kind     | Gate                                               | Input                     | Output                           |
-| --------------------------- | -------- | -------------------------------------------------- | ------------------------- | -------------------------------- |
-| `boards.getAll`             | query    | Permission `analytics:view`                        | inline                    | inline                           |
-| `boards.listInOrganization` | query    | Permission `organization:view`                     | `organizationScopeSchema` | inline                           |
-| `boards.resolve`            | query    | Permission `organization:view`                     | inline                    | `organizationBoardSchema`        |
-| `boards.storeProjects`      | query    | Permission `organization:view`                     | `organizationScopeSchema` | inline                           |
-| `boards.getById`            | query    | Permission `analytics:view`                        | `boardRefSchema`          | `boardTrpcRowSchema`             |
-| `boards.create`             | mutation | Permission `analytics:create`                      | inline                    | `boardTrpcRowSchema`             |
-| `boards.createAtScope`      | mutation | Permission `analytics:create and analytics:update` | inline                    | `boardTrpcRowSchema`             |
-| `boards.update`             | mutation | Permission `analytics:update`                      | inline                    | `boardTrpcRowSchema`             |
-| `boards.move`               | mutation | Permission `analytics:update`                      | inline                    | `organizationBoardSchema`        |
-| `boards.delete`             | mutation | Permission `analytics:delete`                      | `boardRefSchema`          | `boardTrpcRowSchema`             |
-| `boards.setScope`           | mutation | Permission `analytics:update`                      | inline                    | `boardTrpcRowSchema`             |
-| `boards.scopeImpact`        | query    | Permission `analytics:view`                        | `boardRefSchema`          | `dashboardScopeImpactSchema`     |
-| `boards.scopeProjects`      | query    | Permission `analytics:view`                        | `boardRefSchema`          | `dashboardScopeProjectsSchema`   |
-| `boards.listStarred`        | query    | Permission `analytics:view`                        | `projectScopeSchema`      | inline                           |
-| `boards.star`               | mutation | Permission `analytics:view`                        | inline                    | `dashboardReorderResponseSchema` |
-| `boards.unstar`             | mutation | Permission `analytics:view`                        | inline                    | `dashboardReorderResponseSchema` |
-| `boards.reorderStars`       | mutation | Permission `analytics:view`                        | inline                    | `dashboardReorderResponseSchema` |
+| Procedure                   | Kind     | Gate                                               | Input                     | Output                             |
+| --------------------------- | -------- | -------------------------------------------------- | ------------------------- | ---------------------------------- |
+| `boards.getAll`             | query    | Permission `analytics:view`                        | inline                    | inline                             |
+| `boards.listInOrganization` | query    | Permission `organization:view`                     | `organizationScopeSchema` | inline                             |
+| `boards.resolve`            | query    | Permission `organization:view`                     | inline                    | `organizationBoardSchema`          |
+| `boards.storeProjects`      | query    | Permission `organization:view`                     | `organizationScopeSchema` | inline                             |
+| `boards.getById`            | query    | Permission `analytics:view`                        | `boardRefSchema`          | `boardTrpcRowSchema`               |
+| `boards.create`             | mutation | Permission `analytics:create`                      | inline                    | `boardTrpcRowSchema`               |
+| `boards.createAtScope`      | mutation | Permission `analytics:create and analytics:update` | inline                    | `boardTrpcRowSchema`               |
+| `boards.update`             | mutation | Permission `analytics:update`                      | inline                    | `boardTrpcRowSchema`               |
+| `boards.move`               | mutation | Permission `analytics:update`                      | inline                    | `organizationBoardSchema`          |
+| `boards.delete`             | mutation | Permission `analytics:delete`                      | `boardRefSchema`          | `boardTrpcRowSchema`               |
+| `boards.setScope`           | mutation | Permission `analytics:update`                      | inline                    | `boardTrpcRowSchema`               |
+| `boards.dataFromSources`    | query    | Permission `organization:view`                     | `organizationScopeSchema` | `dashboardDataFromSourcesSchema`   |
+| `boards.setDataFrom`        | mutation | Permission `analytics:update`                      | inline                    | `boardTrpcRowSchema`               |
+| `boards.scopeImpact`        | query    | Permission `analytics:view`                        | `boardRefSchema`          | `dashboardScopeImpactSchema`       |
+| `boards.scopeProjects`      | query    | Permission `analytics:view`                        | `boardRefSchema`          | `dashboardScopeProjectsSchema`     |
+| `boards.listStarred`        | query    | Permission `analytics:view`                        | `projectScopeSchema`      | inline                             |
+| `boards.star`               | mutation | Permission `analytics:view`                        | inline                    | `dashboardReorderResponseSchema`   |
+| `boards.unstar`             | mutation | Permission `analytics:view`                        | inline                    | `dashboardReorderResponseSchema`   |
+| `boards.reorderStars`       | mutation | Permission `analytics:view`                        | inline                    | `dashboardReorderResponseSchema`   |
+| `boards.sidebarOrder`       | query    | Permission `organization:view`                     | inline                    | `dashboardSidebarOrderSchema`      |
+| `boards.reorderSidebar`     | mutation | Permission `organization:view`                     | inline                    | `dashboardReorderResponseSchema`   |
+| `boards.sidebarPlacements`  | query    | Permission `organization:view`                     | `organizationScopeSchema` | `dashboardSidebarPlacementsSchema` |
+| `boards.addToSidebar`       | mutation | Permission `organization:view`                     | inline                    | `dashboardReorderResponseSchema`   |
+| `boards.removeFromSidebar`  | mutation | Permission `organization:view`                     | inline                    | `dashboardReorderResponseSchema`   |
 
 ```typescript
 // boards.getAll
-// Input: inline, ../contract/src/board.trpc.ts:36
+// Input: inline, ../contract/src/board.trpc.ts:43
 interface Input {
   projectId: string;
   includeOrganization?: boolean;
 }
-// Output: boardTrpcSummarySchema.array() (inline, ../contract/src/board.trpc.ts:42)
+// Output: boardTrpcSummarySchema.array() (inline, ../contract/src/board.trpc.ts:49)
 
 // boards.listInOrganization
-// Input: organizationScopeSchema, ../contract/src/board.trpc.ts:29
+// Input: organizationScopeSchema, ../contract/src/board.trpc.ts:36
 interface Input {
   organizationId: string;
 }
-// Output: organizationBoardSchema.array() (inline, ../contract/src/board.trpc.ts:50)
+// Output: organizationBoardSchema.array() (inline, ../contract/src/board.trpc.ts:57)
 
 // boards.resolve
-// Input: inline, ../contract/src/board.trpc.ts:57
+// Input: inline, ../contract/src/board.trpc.ts:64
 interface Input {
   organizationId: string;
   dashboardId: string;
 }
-type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:158
+type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:266
 
 // boards.storeProjects
-type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.trpc.ts:29
-// Output: inline, ../contract/src/board.trpc.ts:66
+type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.trpc.ts:36
+// Output: inline, ../contract/src/board.trpc.ts:73
 type Output = {
   id: string;
   name: string;
@@ -1204,57 +1292,86 @@ type Output = {
 }[];
 
 // boards.getById
-// Input: boardRefSchema, ../contract/src/board.trpc.ts:30
+// Input: boardRefSchema, ../contract/src/board.trpc.ts:37
 interface Input {
   projectId: string;
   dashboardId: string;
 }
-type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:66
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.create
-// Input: z.object({ ...projectScopeSchema.shape, name: z.string(), homeProduct: dashboardHomeProdu… (inline, ../contract/src/board.trpc.ts:78)
-type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:66
+// Input: inline, ../contract/src/board.trpc.ts:86
+interface Input {
+  projectId: string;
+  name: string;
+  homeProduct?: "llm-ops" | "me" | "gateway" | "governance";
+  starred?: boolean;
+}
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.createAtScope
-// Input: z.object({ ...projectScopeSchema.shape, name: z.string(), scope: dashboardScopeSchema, ho… (inline, ../contract/src/board.trpc.ts:94)
-type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:66
+// Input: z.object({ ...projectScopeSchema.shape, name: z.string(), scope: dashboardScopeSchema, da… (inline, ../contract/src/board.trpc.ts:102)
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.update
-// Input: z.object({ ...boardRefSchema.shape, name: dashboardNameSchema.optional(), description: da… (inline, ../contract/src/board.trpc.ts:108)
-type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:66
+// Input: inline, ../contract/src/board.trpc.ts:116
+interface Input {
+  projectId: string;
+  dashboardId: string;
+  name?: string;
+  description?: string | null;
+}
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.move
-// Input: inline, ../contract/src/board.trpc.ts:123
+// Input: inline, ../contract/src/board.trpc.ts:130
 interface Input {
   projectId: string;
   dashboardId: string;
   homeProduct: "llm-ops" | "me" | "gateway" | "governance";
 }
-type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:158
+type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:266
 
 // boards.delete
-type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:30
-type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:66
+type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:37
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.setScope
-// Input: inline, ../contract/src/board.trpc.ts:133
+// Input: inline, ../contract/src/board.trpc.ts:140
 interface Input {
   projectId: string;
   dashboardId: string;
   scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
 }
-type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:66
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
+
+// boards.dataFromSources
+type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.trpc.ts:36
+// Output: dashboardDataFromSourcesSchema, ../contract/src/dashboard.ts:284
+interface Output {
+  projects: {
+    id: string;
+    name: string;
+    slug: string;
+  }[];
+  gateway: boolean;
+  governance: boolean;
+}
+
+// boards.setDataFrom
+// Input: z.object({ ...boardRefSchema.shape, dataFrom: dashboardDataFromSchema }) (inline, ../contract/src/board.trpc.ts:154)
+type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.scopeImpact
-type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:30
-// Output: dashboardScopeImpactSchema, ../contract/src/dashboard.ts:169
+type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:37
+// Output: dashboardScopeImpactSchema, ../contract/src/dashboard.ts:295
 interface Output {
   otherStars: number;
 }
 
 // boards.scopeProjects
-type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:30
-// Output: dashboardScopeProjectsSchema, ../contract/src/dashboard.ts:180
+type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:37
+// Output: dashboardScopeProjectsSchema, ../contract/src/dashboard.ts:306
 interface Output {
   ownerProject: {
     id: string;
@@ -1269,14 +1386,14 @@ interface Output {
 }
 
 // boards.listStarred
-// Input: projectScopeSchema, ../contract/src/board.trpc.ts:28
+// Input: projectScopeSchema, ../contract/src/board.trpc.ts:35
 interface Input {
   projectId: string;
 }
-// Output: starredDashboardSchema.array() (inline, ../contract/src/board.trpc.ts:149)
+// Output: starredDashboardSchema.array() (inline, ../contract/src/board.trpc.ts:170)
 
 // boards.star
-// Input: inline, ../contract/src/board.trpc.ts:153
+// Input: inline, ../contract/src/board.trpc.ts:174
 interface Input {
   projectId: string;
   star:
@@ -1289,10 +1406,10 @@ interface Input {
         templateId: string;
       };
 }
-type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
 
 // boards.unstar
-// Input: inline, ../contract/src/board.trpc.ts:157
+// Input: inline, ../contract/src/board.trpc.ts:178
 interface Input {
   projectId: string;
   star:
@@ -1305,11 +1422,67 @@ interface Input {
         templateId: string;
       };
 }
-type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
 
 // boards.reorderStars
-// Input: z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }) (inline, ../contract/src/board.trpc.ts:162)
-type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
+// Input: z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }) (inline, ../contract/src/board.trpc.ts:183)
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
+
+// boards.sidebarOrder
+// Input: inline, ../contract/src/board.trpc.ts:189
+interface Input {
+  organizationId: string;
+  homeProduct: "dashboards" | "llm-ops" | "me" | "gateway" | "governance";
+}
+// Output: dashboardSidebarOrderSchema, ../contract/src/dashboard.ts:92
+interface Output {
+  dashboardIds: string[];
+}
+
+// boards.reorderSidebar
+// Input: inline, ../contract/src/board.trpc.ts:196
+interface Input {
+  organizationId: string;
+  homeProduct: "dashboards" | "llm-ops" | "me" | "gateway" | "governance";
+  dashboardIds: string[];
+}
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
+
+// boards.sidebarPlacements
+type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.trpc.ts:36
+type Output = z.infer<typeof dashboardSidebarPlacementsSchema>; // ../contract/src/dashboard.ts:147
+
+// boards.addToSidebar
+// Input: inline, ../contract/src/board.trpc.ts:212
+interface Input {
+  organizationId: string;
+  sidebar:
+    | {
+        area: "dashboards" | "me" | "gateway" | "governance";
+      }
+    | {
+        area: "llm-ops";
+        projectId: string;
+      };
+  dashboardIds: string[];
+}
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
+
+// boards.removeFromSidebar
+// Input: inline, ../contract/src/board.trpc.ts:223
+interface Input {
+  organizationId: string;
+  sidebar:
+    | {
+        area: "dashboards" | "me" | "gateway" | "governance";
+      }
+    | {
+        area: "llm-ops";
+        projectId: string;
+      };
+  dashboardId: string;
+}
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
 ```
 
 ### `dashboardWidgets`
@@ -1419,7 +1592,7 @@ interface Input {
   projectId: string;
   dashboardId: string;
 }
-type Output = z.infer<typeof dashboardTrpcDetailSchema>; // ../contract/src/dashboard.responses.ts:60
+type Output = z.infer<typeof dashboardTrpcDetailSchema>; // ../contract/src/dashboard.responses.ts:62
 
 // dashboards.create
 // Input: inline, ../contract/src/dashboard.trpc.ts:38
@@ -1427,7 +1600,7 @@ interface Input {
   projectId: string;
   name: string;
 }
-// Output: dashboardTrpcRowSchema, ../contract/src/dashboard.responses.ts:63
+// Output: dashboardTrpcRowSchema, ../contract/src/dashboard.responses.ts:65
 interface Output {
   id: string;
   projectId: string;
@@ -1448,11 +1621,11 @@ interface Input {
   dashboardId: string;
   name: string;
 }
-type Output = z.infer<typeof dashboardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:63
+type Output = z.infer<typeof dashboardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // dashboards.delete
 type Input = z.infer<typeof dashboardRefSchema>; // ../contract/src/dashboard.trpc.ts:18
-type Output = z.infer<typeof dashboardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:63
+type Output = z.infer<typeof dashboardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // dashboards.reorderDashboards
 // Input: inline, ../contract/src/dashboard.trpc.ts:52
@@ -1460,7 +1633,7 @@ interface Input {
   projectId: string;
   dashboardIds: string[];
 }
-type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
+type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:132
 
 // dashboards.getOrCreateFirst
 type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/dashboard.trpc.ts:17
@@ -1480,14 +1653,14 @@ type Output = {
 
 // dashboards.sourcePresence
 type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/dashboard.trpc.ts:17
-// Output: dashboardSourcePresenceSchema, ../contract/src/dashboard.ts:260
+// Output: dashboardSourcePresenceSchema, ../contract/src/dashboard.ts:433
 interface Output {
-  traces: "present" | "absent" | "failed";
-  scenarios: "present" | "absent" | "failed";
-  judges: "present" | "absent" | "failed";
-  feedback: "present" | "absent" | "failed";
-  gateway: "present" | "absent" | "failed";
-  codingAgents: "present" | "absent" | "failed";
+  traces: "present" | "absent" | "failed" | "unavailable_here";
+  scenarios: "present" | "absent" | "failed" | "unavailable_here";
+  judges: "present" | "absent" | "failed" | "unavailable_here";
+  feedback: "present" | "absent" | "failed" | "unavailable_here";
+  gateway: "present" | "absent" | "failed" | "unavailable_here";
+  codingAgents: "present" | "absent" | "failed" | "unavailable_here";
 }
 ```
 
@@ -1696,7 +1869,7 @@ interface Input {
   granularitySeconds?: 1 | 60 | 3600 | 86400 | 604800;
   onBudgetOverflow?: "refuse" | "coarsen";
 }
-type Output = z.infer<typeof langWatchQLQueryResultSchema>; // ../../analytics/contract/src/features/lwql/analytics.lwql.ts:129
+type Output = z.infer<typeof langWatchQLQueryResultSchema>; // ../../analytics/contract/src/features/lwql/analytics.lwql.ts:130
 
 // analytics.savedWorkbenchCharts.delete
 type Input = z.infer<typeof chartScopeSchema>; // ../contract/src/saved-workbench-chart.trpc.ts:17

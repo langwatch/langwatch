@@ -5,6 +5,8 @@
  */
 import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
 
+import type { DashboardDataFrom } from "./dashboard.ts";
+
 type DashboardValidationErrorSource = Readonly<{
   message: string;
   flatten(): {
@@ -59,6 +61,28 @@ export class DashboardScopeAuthorOnlyError extends HandledError {
       httpStatus: 403,
     });
     this.name = "DashboardScopeAuthorOnlyError";
+  }
+}
+
+/**
+ * A Data from the member may not pick: another member's coding agents, a project they do not
+ * read, or Gateway or Governance they may not open (ADR-003, decision 5). `aggregate`: a project
+ * they do read, but which holds no data of its own. Nothing is written.
+ */
+export class DashboardDataFromRefusedError extends HandledError {
+  declare readonly code: "dashboard_data_from_refused";
+
+  constructor(kind: DashboardDataFrom["kind"] | "aggregate") {
+    const message =
+      kind === "aggregate"
+        ? "A dashboard can't show a project that combines other projects"
+        : "You can't read that data";
+    super("dashboard_data_from_refused", message, {
+      httpStatus: 403,
+      fault: "customer",
+      meta: { kind },
+    });
+    this.name = "DashboardDataFromRefusedError";
   }
 }
 

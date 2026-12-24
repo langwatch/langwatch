@@ -11,6 +11,7 @@ import {
   INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT,
   INSTANT_EVAL_JUDGE_MODES,
   instantEvalJudgeEnabledFallbacksOf,
+  isInstantEvalJudgeLlmBackend,
   instantEvalJudgeEntryBackends,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeInputView,
@@ -18,6 +19,7 @@ import {
   type InstantEvalJudgeMode,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteEntry,
+  type InstantEvalJudgeRouteGate,
   type InstantEvalJudgeRouteSlot,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
@@ -55,6 +57,8 @@ export interface InstantEvalJudgeRoutePlan {
   readonly pairWith?: string;
   readonly escalateTo?: string;
   readonly threshold?: number;
+  /** Present when a gate picks between the primary and the escalation before either is asked. */
+  readonly gate?: InstantEvalJudgeRouteGate;
   /** Each planned backend's enabled fallbacks, in order. */
   readonly fallbacks: Readonly<Record<string, readonly string[]>>;
 }
@@ -177,6 +181,7 @@ function planForView({
     ...(entry.pairWith ? { pairWith: entry.pairWith } : {}),
     ...(entry.escalateTo ? { escalateTo: entry.escalateTo } : {}),
     ...(entry.threshold === undefined ? {} : { threshold: entry.threshold }),
+    ...(entry.gate ? { gate: entry.gate } : {}),
     fallbacks: fallbacksOf({ entry, table }),
   };
 }
@@ -254,7 +259,7 @@ function isArithmeticCall({
 }
 
 /** The requested mode's entry, else the next cheaper mode's; instant always answers. */
-function usableEntryOf({
+export function usableEntryOf({
   slot,
   requested,
   table,
@@ -436,11 +441,83 @@ export function instantEvalJudgeLegPermitOf({
 }): InstantEvalPermit {
   return {
     tokens: estimateJudgedTextTokens({ text }) + instantEvalQuestionTokens(questions),
-    tenantId: `${projectId}:${pool}`,
+    tenantId: instantEvalJudgeLimiterTenantOf({ projectId, pool }),
   };
+}
+
+/**
+ * One send of a caller's own LLM call (the scenario judge's verdict or turn decision): its system
+ * and user messages counted, on the same llm pool a routed LLM leg takes.
+ */
+export function instantEvalJudgeLlmCallPermitOf({
+  projectId,
+  system,
+  user,
+}: {
+  projectId: string;
+  system: string;
+  user: string;
+}): InstantEvalPermit {
+  return {
+    tokens: estimateJudgedTextTokens({ text: system }) + estimateJudgedTextTokens({ text: user }),
+    tenantId: instantEvalJudgeLimiterTenantOf({ projectId, pool: "llm" }),
+  };
+}
+
+/** The limiter's tenant share of a project's sends on one leg pool. */
+function instantEvalJudgeLimiterTenantOf({
+  projectId,
+  pool,
+}: {
+  projectId: string;
+  pool: "decisions" | "llm";
+}): string {
+  return `${projectId}:${pool}`;
+}
+
+/**
+ * The scenario turn decision's backend when it is switched on, then its enabled fallbacks. Boot
+ * checks these and the scenario judge asks them, so both read the same list.
+ */
+export function instantEvalJudgeScenarioDecisionBackendsOf(
+  table: InstantEvalJudgeRouteTable,
+): string[] {
+  const backend = table.scenarioDecision?.backend;
+  if (backend === undefined) return [];
+  const own = table.backends[backend]?.enabled === true ? [backend] : [];
+  return [...own, ...instantEvalJudgeEnabledFallbacksOf({ backend, table })];
 }
 
 /** A leg's own timeout or the stop it caused, as the channels and the limiter throw it. */
 export function isInstantEvalJudgeLegStop(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+/**
+ * The LLM backends that write a caller's schema: those the `llm_judge` route plan for this text
+ * reaches (escalation first, then primary and pair), then their enabled fallbacks (ADR-004 d3).
+ */
+export function instantEvalJudgeCompletionWritersOf({
+  table,
+  text,
+}: {
+  table: InstantEvalJudgeRouteTable;
+  text: string;
+}): string[] {
+  const plan = instantEvalJudgeRoutePlanOf({
+    route: { job: "llm_judge" },
+    text,
+    questions: [{ id: "answer", kind: "boolean", instructions: "" }],
+    table,
+  });
+  const isUsable = (name: string) =>
+    table.backends[name]?.enabled === true &&
+    isInstantEvalJudgeLlmBackend({ backend: name, table });
+  const planned = [plan.escalateTo, plan.primary, plan.pairWith].filter(
+    (name): name is string => name !== undefined,
+  );
+  const fallbacks = planned.flatMap((name) =>
+    instantEvalJudgeEnabledFallbacksOf({ backend: name, table }),
+  );
+  return [...new Set([...planned, ...fallbacks])].filter(isUsable);
 }

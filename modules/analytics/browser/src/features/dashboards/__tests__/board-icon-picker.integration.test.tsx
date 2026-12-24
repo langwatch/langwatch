@@ -33,7 +33,16 @@ const board = (icon: string | null) => ({
   updatedAt: new Date("2026-01-01"),
 });
 
-function openBoard({ icon, mayEdit = true }: { icon: string | null; mayEdit?: boolean }) {
+function openBoard({
+  icon,
+  mayEdit = true,
+  holdUpdate,
+}: {
+  icon: string | null;
+  mayEdit?: boolean;
+  /** Holds every `boards.update` answer until it settles. */
+  holdUpdate?: Promise<void>;
+}) {
   const calls: UiProcedureCall[] = [];
   const host = new StubAnalyticsHost({
     flags: { release_dashboards: true },
@@ -52,7 +61,9 @@ function openBoard({ icon, mayEdit = true }: { icon: string | null; mayEdit?: bo
         case "boards.getAll":
           return Promise.resolve([board(icon)]);
         case "boards.update":
-          return Promise.resolve(board((call.input as { icon?: string | null }).icon ?? null));
+          return Promise.resolve(holdUpdate).then(() =>
+            board((call.input as { icon?: string | null }).icon ?? null),
+          );
         case "boards.listStarred":
         case "boards.listInOrganization":
           return Promise.resolve([]);
@@ -122,6 +133,34 @@ describe("a board's icon picker", () => {
       await waitFor(() =>
         expect(updates(calls)).toEqual([
           { projectId: "proj-1", dashboardId: "board-1", icon: null },
+        ]),
+      );
+    });
+  });
+
+  describe("given a pick that is still being saved", () => {
+    /** @scenario "Picking again while an icon is saving keeps the last pick" */
+    it("saves the stored icon again when the member goes back to it, after the first", async () => {
+      let release = () => {};
+      const holdUpdate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { calls, user } = openBoard({ icon: "dollar-sign", holdUpdate });
+      const pick = async (name: string) => {
+        await user.click(await screen.findByRole("button", { name: "Change icon" }));
+        await user.click(await screen.findByRole("button", { name }));
+      };
+
+      await pick("Rocket");
+      await waitFor(() => expect(updates(calls)).toHaveLength(1));
+      await pick("Dollar sign");
+      expect(updates(calls)).toHaveLength(1);
+      release();
+
+      await waitFor(() =>
+        expect(updates(calls)).toEqual([
+          { projectId: "proj-1", dashboardId: "board-1", icon: "rocket" },
+          { projectId: "proj-1", dashboardId: "board-1", icon: "dollar-sign" },
         ]),
       );
     });

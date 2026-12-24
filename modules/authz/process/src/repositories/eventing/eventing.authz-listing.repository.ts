@@ -461,7 +461,15 @@ export class EventingAuthzListingRepository extends AuthzListingRepository {
         : Promise.resolve([]),
       ids.apiKey.size > 0
         ? this.database.apiKey.findMany({
-            where: { id: { in: [...ids.apiKey] }, organizationId },
+            // A system-managed key (a staff access or Langy session key) is no grant to
+            // manage, and a revoked key's leftover grant reaches nothing: listings drop both.
+            where: {
+              id: { in: [...ids.apiKey] },
+              organizationId,
+              ...(shouldDropUndecoratedPrincipals
+                ? { isSystemManaged: false, revokedAt: null }
+                : {}),
+            },
             select: ACCESS_LISTING_API_KEY_SELECT,
           })
         : Promise.resolve([]),

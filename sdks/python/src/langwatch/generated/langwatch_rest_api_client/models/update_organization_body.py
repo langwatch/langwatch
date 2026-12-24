@@ -6,6 +6,7 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.update_organization_body_directory_seat import UpdateOrganizationBodyDirectorySeat
 from ..models.update_organization_body_primary_intent_type_0 import UpdateOrganizationBodyPrimaryIntentType0
 from ..types import UNSET, Unset
 
@@ -21,6 +22,7 @@ class UpdateOrganizationBody:
         presence_enabled (bool | Unset):
         trace_sharing_enabled (bool | Unset):
         primary_intent (None | Unset | UpdateOrganizationBodyPrimaryIntentType0):
+        directory_seat (UpdateOrganizationBodyDirectorySeat | Unset):
         s_3_endpoint (None | str | Unset):
         s_3_access_key_id (None | str | Unset):
         s_3_secret_access_key (None | str | Unset):
@@ -32,6 +34,7 @@ class UpdateOrganizationBody:
     presence_enabled: bool | Unset = UNSET
     trace_sharing_enabled: bool | Unset = UNSET
     primary_intent: None | Unset | UpdateOrganizationBodyPrimaryIntentType0 = UNSET
+    directory_seat: UpdateOrganizationBodyDirectorySeat | Unset = UNSET
     s_3_endpoint: None | str | Unset = UNSET
     s_3_access_key_id: None | str | Unset = UNSET
     s_3_secret_access_key: None | str | Unset = UNSET
@@ -58,6 +61,10 @@ class UpdateOrganizationBody:
             primary_intent = self.primary_intent.value
         else:
             primary_intent = self.primary_intent
+
+        directory_seat: str | Unset = UNSET
+        if not isinstance(self.directory_seat, Unset):
+            directory_seat = self.directory_seat.value
 
         s_3_endpoint: None | str | Unset
         if isinstance(self.s_3_endpoint, Unset):
@@ -96,6 +103,8 @@ class UpdateOrganizationBody:
             field_dict["traceSharingEnabled"] = trace_sharing_enabled
         if primary_intent is not UNSET:
             field_dict["primaryIntent"] = primary_intent
+        if directory_seat is not UNSET:
+            field_dict["directorySeat"] = directory_seat
         if s_3_endpoint is not UNSET:
             field_dict["s3Endpoint"] = s_3_endpoint
         if s_3_access_key_id is not UNSET:
@@ -142,6 +151,13 @@ class UpdateOrganizationBody:
 
         primary_intent = _parse_primary_intent(d.pop("primaryIntent", UNSET))
 
+        _directory_seat = d.pop("directorySeat", UNSET)
+        directory_seat: UpdateOrganizationBodyDirectorySeat | Unset
+        if isinstance(_directory_seat, Unset):
+            directory_seat = UNSET
+        else:
+            directory_seat = UpdateOrganizationBodyDirectorySeat(_directory_seat)
+
         def _parse_s_3_endpoint(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -184,6 +200,7 @@ class UpdateOrganizationBody:
             presence_enabled=presence_enabled,
             trace_sharing_enabled=trace_sharing_enabled,
             primary_intent=primary_intent,
+            directory_seat=directory_seat,
             s_3_endpoint=s_3_endpoint,
             s_3_access_key_id=s_3_access_key_id,
             s_3_secret_access_key=s_3_secret_access_key,

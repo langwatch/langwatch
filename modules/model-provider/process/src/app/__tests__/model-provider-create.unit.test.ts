@@ -1,16 +1,19 @@
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import { sealAuthorization } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderServerConfig } from "@langwatch/model-provider-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -122,6 +125,7 @@ function createRealModelProviderApp(
     providerFallbacks?: Partial<ModelProviderServerConfig["providerFallbacks"]>;
     environment?: Record<string, string>;
     nlpServiceUrl?: string;
+    allowAmbientBedrockCredentials?: boolean;
   } = {},
 ): Promise<ModelProviderModule> {
   return ModelProviderModule.create({
@@ -130,11 +134,18 @@ function createRealModelProviderApp(
     dependencies: {
       projects: createFullModelProviderTestProjects(),
       organizations: createFullModelProviderTestOrganizations(),
-      permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
+      permissions: createApiFixture<AuthzApi>({
+        hasProjectPermission: async () => true,
+        passesOwnerOnlyRule: async () => true,
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       dataPrivacy: createModelProviderTestDataPrivacy(),
       managed: createModelProviderTestManagedProviders(),
       secrets: createModelProviderTestSecrets(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      users: createApiFixture<UserApi>({}),
+      notifications: createApiFixture<NotificationService>({}),
     },
     config: {
       blockLocalHttpCalls: true,
@@ -153,6 +164,8 @@ function createRealModelProviderApp(
         elevenlabs: undefined,
       },
       providerFallbacks: { ...NO_PROVIDER_FALLBACKS, ...deployment.providerFallbacks },
+      allowAmbientBedrockCredentials: deployment.allowAmbientBedrockCredentials ?? false,
+      modelDataResidency: "any" as const,
       codexOAuthIssuer: undefined,
     },
     resources: new ResourceScope(),
@@ -187,6 +200,7 @@ describe("ModelProviderModule.create", () => {
           provider: "openai",
           enabled: true,
           customKeys: { OPENAI_API_KEY: "sk-test" },
+          requestedBy: { apiKeyId: null, userId: null },
         }),
       ).resolves.toBeDefined();
     });
@@ -203,6 +217,7 @@ describe("ModelProviderModule.create", () => {
         provider: "openai",
         enabled: true,
         customKeys: { OPENAI_API_KEY: "sk-test" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       await expect(
@@ -215,12 +230,15 @@ describe("ModelProviderModule.create", () => {
       const app = await createRealModelProviderApp(undefined, undefined, {
         providerFallbacks: { AWS_REGION_NAME: "eu-west-1" },
         environment: { AWS_SECRET_ACCESS_KEY: "deployment-secret" },
+        // A row missing its secret is saved only on an install that opted in.
+        allowAmbientBedrockCredentials: true,
       });
       await app.upsertUnattributed({
         projectId: "project-1",
         provider: "bedrock",
         enabled: true,
         customKeys: { AWS_ACCESS_KEY_ID: "AKIATEST" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       await expect(
@@ -274,6 +292,7 @@ describe("ModelProviderModule.create", () => {
             provider: "custom",
             enabled: true,
             customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: baseUrl },
+            requestedBy: { apiKeyId: null, userId: null },
           }),
         ).rejects.toMatchObject({ code: "model_provider_invalid" });
       });
@@ -354,6 +373,7 @@ describe("ModelProviderModule.create", () => {
           provider: "openai",
           enabled: true,
           customKeys: { OPENAI_API_KEY: "sk-test" },
+          requestedBy: { apiKeyId: null, userId: null },
         });
 
         const result = await app

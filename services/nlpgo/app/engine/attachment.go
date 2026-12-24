@@ -94,7 +94,7 @@ type fetchedAttachment struct {
 // *NodeError describing a user-facing failure when the URL cannot be fetched.
 func (f *attachmentFetcher) fetch(ctx context.Context, rawURL string) (*fetchedAttachment, *NodeError) {
 	if err := httpblock.CheckURL(rawURL, f.ssrf); err != nil {
-		return nil, attachmentError(rawURL, "is blocked for security (it resolves to a private or metadata address)", 0)
+		return nil, attachmentError(rawURL, "is not allowed by the outbound address policy", 0)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -103,7 +103,7 @@ func (f *attachmentFetcher) fetch(ctx context.Context, rawURL string) (*fetchedA
 	resp, err := f.client.Do(req)
 	if err != nil {
 		if errors.Is(err, httpblock.ErrSSRFBlocked) {
-			return nil, attachmentError(rawURL, "is blocked for security (it resolves to a private or metadata address)", 0)
+			return nil, attachmentError(rawURL, "is not allowed by the outbound address policy", 0)
 		}
 		return nil, attachmentError(rawURL, "could not be reached", 0)
 	}

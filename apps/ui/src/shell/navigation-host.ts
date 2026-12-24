@@ -29,6 +29,7 @@ type NavigationHost = InstanceType<NavigationHostClass>;
 export type NavigationCommandBar = NonNullable<ReturnType<NavigationHost["commandBar"]>>;
 export type NavigationLangy = NonNullable<ReturnType<NavigationHost["langy"]>>;
 export type NavigationAccountMenu = NonNullable<ReturnType<NavigationHost["accountMenu"]>>;
+type NavigationHistoryAction = ReturnType<NavigationHost["historyAction"]>;
 
 /** Everything the shell has already read by the time the chrome draws. */
 export type BrowserNavigationReading = {
@@ -47,6 +48,7 @@ export type BrowserNavigationReading = {
   projectSlugFromAddress: string | undefined;
   catchAllPath: string;
   routePattern: string;
+  historyAction: NavigationHistoryAction;
   deployment: NavigationDeployment;
   plan: NavigationPlanReading;
   opsAccess: NavigationOpsAccess;
@@ -167,6 +169,10 @@ export function browserNavigationHosts(port: NavigationHostClass): BrowserNaviga
       return this.reading.routePattern;
     }
 
+    override historyAction(): NavigationHistoryAction {
+      return this.reading.historyAction;
+    }
+
     search(): string {
       return this.reading.search;
     }
@@ -253,8 +259,11 @@ export function browserNavigationHosts(port: NavigationHostClass): BrowserNaviga
     }
 
     /** "Check again" reloads the page, so a membership granted meanwhile is read afresh. */
-    override teamAccessWaiting({ organizationName }: { organizationName: string }): ReactNode {
-      return teamAccessWaiting({ organizationName, onCheckAccess: () => window.location.reload() });
+    override teamAccessWaiting(input: {
+      organizationName: string;
+      projectSlug?: string;
+    }): ReactNode {
+      return teamAccessWaiting({ ...input, onCheckAccess: () => window.location.reload() });
     }
 
     override organizationMfaGate(input: {

@@ -77,14 +77,15 @@ function projectDefinition(definition: LwqlAccessModelDefinition): Projection {
   };
 }
 
+/** The converged state is what the in-place ALTERs set; the CREATEs only seed a fresh server. */
 function projectDdl(statements: string[]): Projection {
-  const profileStmt = statements.find((s) => s.startsWith("CREATE SETTINGS PROFILE"));
-  const userStmt = statements.find((s) => s.startsWith("CREATE USER"));
+  const profileStmt = statements.find((s) => s.startsWith("ALTER SETTINGS PROFILE"));
+  const userStmt = statements.find((s) => s.startsWith("ALTER USER"));
   if (!profileStmt || !userStmt) throw new Error("DDL missing profile/user");
 
   const [profileHead, ...settingLines] = profileStmt.split("\n");
   if (profileHead === undefined) throw new Error("DDL profile statement empty");
-  const profileName = profileHead.replace("CREATE SETTINGS PROFILE OR REPLACE ", "").trim();
+  const profileName = profileHead.replace("ALTER SETTINGS PROFILE ", "").trim();
   const settings: Projection["profile"]["settings"] = {};
   for (const line of settingLines) {
     const match = line
@@ -103,9 +104,7 @@ function projectDdl(statements: string[]): Projection {
     };
   }
 
-  const userMatch = userStmt.match(
-    /CREATE USER OR REPLACE (\S+) IDENTIFIED WITH sha256_hash BY '([0-9a-f]+)'/,
-  );
+  const userMatch = userStmt.match(/ALTER USER (\S+) IDENTIFIED WITH sha256_hash BY '([0-9a-f]+)'/);
   const userName = userMatch?.[1];
   const userPasswordSha256Hex = userMatch?.[2];
   if (userName === undefined || userPasswordSha256Hex === undefined) {
@@ -114,9 +113,14 @@ function projectDdl(statements: string[]): Projection {
 
   const grants = statements
     .filter((s) => s.startsWith("GRANT SELECT"))
-    .map((s) => {
-      const m = s.match(/^GRANT SELECT(?:\(([^)]*)\))? ON ([^\s.]+)\.(\S+) TO /);
-      if (!m) throw new Error(`grant unparseable: ${s}`);
+    .flatMap((s) => {
+      const body = s.match(/^GRANT ([\s\S]+)\n {2}TO \S+ WITH REPLACE OPTION$/)?.[1];
+      if (body === undefined) throw new Error(`grant unparseable: ${s}`);
+      return body.split(",\n  ");
+    })
+    .map((element) => {
+      const m = element.match(/^SELECT(?:\(([^)]*)\))? ON ([^\s.]+)\.(\S+)$/);
+      if (!m) throw new Error(`grant element unparseable: ${element}`);
       const columns = m[1] ? m[1].split(", ").map((c) => c.replace(/`/g, "")) : [];
       return `${m[2]}.${m[3]}(${columns.join(",")})`;
     })
@@ -272,6 +276,26 @@ describe("LangWatchQL access-model emitter parity", () => {
     it("the named-collection fields match on both sides", () => {
       expect(fromDdl.namedCollection).toEqual(expected.namedCollection);
       expect(fromYaml.namedCollection).toEqual(expected.namedCollection);
+    });
+  });
+
+  describe("when either emitter renders the restricted user's implicit query log", () => {
+    /** @scenario "Both emitters hide the restricted user's query log under a policy of its own" */
+    it("hides system.user_query_log behind a policy admitting no row, with no grant on it", () => {
+      expect(definition.rowPolicies.filter(({ database }) => database === "system")).toEqual([
+        {
+          name: "user_query_log_hidden_langwatch_lwql",
+          database: "system",
+          table: "user_query_log",
+          predicate: "0",
+        },
+      ]);
+      expect(definition.grants.filter(({ database }) => database === "system")).toEqual([]);
+      expect(accessModelDefinition.renderDdl(definition)).toContain(
+        "CREATE ROW POLICY OR REPLACE user_query_log_hidden_langwatch_lwql ON system.user_query_log\n" +
+          "  USING 0\n  TO langwatch_lwql",
+      );
+      expect(fromYaml.policies).toContain("system.user_query_log=0");
     });
   });
 });

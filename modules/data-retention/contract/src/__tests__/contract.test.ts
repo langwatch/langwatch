@@ -8,8 +8,10 @@ describe("data-retention contract", () => {
     // Acceptance stated as acceptance. `parse(0)).toBe(0)` passed for any
     // schema that lets 0 through, which is every schema that does not reject it.
     expect(retentionDaysInputSchema.validate(0)).toBe(true);
-    expect(retentionDaysInputSchema.validate(49)).toBe(true);
-    expect(retentionDaysInputSchema.validate(42)).toBe(false);
+    expect(retentionDaysInputSchema.validate(7)).toBe(true);
+    expect(retentionDaysInputSchema.validate(42)).toBe(true);
+    expect(retentionDaysInputSchema.validate(10)).toBe(false);
+    expect(retentionDaysInputSchema.validate(1)).toBe(false);
   });
 
   /** @scenario "Resolve retention through the scope cascade" */

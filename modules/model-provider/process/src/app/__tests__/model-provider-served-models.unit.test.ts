@@ -14,6 +14,10 @@ class RecordingModelList extends ModelProviderModelList {
     super();
   }
 
+  findListedModels(): Promise<null> {
+    return Promise.resolve(null);
+  }
+
   findServedModelIds(input: {
     provider: string;
     customKeys: Record<string, unknown>;
@@ -37,11 +41,16 @@ describe("given a project with an OpenAI provider", () => {
         provider: "openai",
         enabled: true,
         customKeys: { OPENAI_API_KEY: "sk-test" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
       await settle();
 
       expect(modelList.asked).toEqual([
-        { provider: "openai", customKeys: expect.objectContaining({ OPENAI_API_KEY: "sk-test" }) },
+        {
+          provider: "openai",
+          customKeys: expect.objectContaining({ OPENAI_API_KEY: "sk-test" }),
+          privateEndpoints: [],
+        },
       ]);
     });
   });
@@ -57,6 +66,7 @@ describe("given a project with an OpenAI provider", () => {
         provider: "openai",
         enabled: true,
         customKeys: { OPENAI_API_KEY: "sk-test" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       const listed = await app.listForProjectWithServedModels({ projectId: "project-1" });

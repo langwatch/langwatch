@@ -12,8 +12,12 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
   error), so nurturing keeps no copy of that rule. Sample and Langy traces are left out, as trace
   leaves them out of a project's first trace. Each fold keeps its own row per project and UTC day
   of append (NurturingProjectTraceDayCount, keyed by project, day and source), with the event ids
-  of its last delivery, so a redelivered batch folds once; a root span stored again under a new
-  event id (a re-emitted span_received) still counts again, accepted (owner decision, issue 9378).
+  of its last delivery (a failures row: of its newest 1,000 facts), so a redelivered batch folds
+  once; a root span stored again under a new event id (a re-emitted span_received) still counts
+  again, accepted (owner decision, issue 9378). Every usage fold is keyed across owner aggregates,
+  so none rebuilds from one aggregate's log: a fact whose staging failed is re-sent, alone, by the
+  hand-off outbox to the scenario, simulation and failed-trace folds, which a repeat leaves
+  unchanged; the prompt, evaluator and spans folds' missed hand-offs still retire dead.
   The read sums a day's two rows. The folds count every project's traces, placed or not and
   whatever its organization's age, so a new project's first traces count before its placement
   copy lands; the counting window (its organization's creation plus the 14-day free window and a
@@ -108,11 +112,24 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     And a burst of one project's evaluations on one day is written as one batch
 
   @unit
+  Scenario: A reported evaluation marks its project's day
+    Given evaluation reports an evaluation of a project, and the same evaluation's settled fact also lands
+    Then nurturing's evaluation-day copy holds that day once for the project, the reported event's tenant
+    And both facts share the project and day domain key but run in separate lanes
+
+  @unit
   Scenario: The deploy replay fills the evaluation days as live delivery would
     Given evaluation's log holds settled evaluations from before the evaluation-day map existed
     When the nurturing:replay-evaluation-days step runs, and runs again
     Then nurturing's evaluation-day copy holds the days per-fact live delivery of the same facts holds
     And the second run changes no row
+
+  @unit
+  Scenario: The deploy replay restores a day known only from a reported evaluation
+    Given evaluation's log holds a project's evaluation only as a reported result, with no settled fact
+    When the nurturing:replay-evaluation-reported-days step runs, and runs again
+    Then nurturing's evaluation-day copy holds that day once for the project
+    And the replay of the settled lane alone would have left it out
 
   @unit
   Scenario: The deploy replay re-derives every day the migration copied
@@ -231,6 +248,21 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     Then both are counted, and the row keeps the newer one's time
 
   @unit @integration
+  Scenario: A trace whose id holds a NUL byte is still counted
+    Given a root span and a trace_failed whose trace id holds a NUL byte, which Postgres text refuses
+    When the trace-day folds store their rows
+    Then each row is written with the trace counted
+    And its applied event ids are stored without the NUL byte
+    # Accepted risk: a re-delivery of that one fact no longer matches its stored id, so it can count once more.
+
+  @unit
+  Scenario: A trace-day fold job that keeps failing is dead-lettered, not left blocking its project's day
+    Given a trace-day fold job whose every attempt fails
+    When its attempts are spent
+    Then it is dead-lettered, as trace's own order-insensitive folds are
+    And the project's later traces of that day still fold
+
+  @unit @integration
   Scenario: The spans and failures folds keep their own rows of a day, which the read sums
     Given a project's root spans and trace_failed facts on one UTC day
     When both trace-day folds store their rows
@@ -244,6 +276,24 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     When the same span_received is delivered again, with the same event id
     Then the day's trace count is unchanged
     And a root span stored again under a new event id counts again; accepted (issue 9378)
+
+  @unit
+  Scenario: A usage lane that missed a fact gets the one fact re-sent, not a rebuild
+    Given a scenario, simulation-run or trace_failed fact whose staging onto its usage fold failed
+    When the hand-off outbox re-drives it
+    Then the fact is re-sent onto the fold's lane and folded, and the hand-off is not retired dead
+    # The fold keys a project or a project's day across many owner aggregates, so it cannot be
+    # rebuilt from the one aggregate's log; before the re-send these hand-offs all retired dead.
+
+  @unit
+  Scenario: A usage fact re-sent after it already folded is counted once
+    Given a fact whose staging landed but reported failure, and later facts folded into its row
+    When the hand-off outbox re-sends it
+    Then the row is as if it had been delivered once: its set, its days and its failed-trace count
+    And a failed trace counts once within the row's newest 1,000 facts
+    # A failures row keeps its newest 1,000 facts' ids (MAX_APPLIED_EVENT_IDS) for this; a spans
+    # row keeps only its last delivery, so the spans fold does not take a re-send.
+    # Accepted risk: a failures row from before this deploy can count a re-sent fact once more, in the deploy window only.
 
   @unit @integration
   Scenario: A trace of a project with no placement copy yet is counted, and syncs once the copy lands

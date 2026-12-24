@@ -7,6 +7,7 @@ import type {
   TraceSummaryListQuery,
   TraceSummaryPage,
   TracesForProjectResult,
+  ThreadTraceIds,
 } from "@langwatch/trace-contract";
 
 import type { TraceLegacyRead } from "../../../services/trace-viewer.service.ts";
@@ -149,6 +150,7 @@ export class TraceContentReadService {
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpansByThreadIds({
       authorization: input.authorization,
@@ -159,8 +161,21 @@ export class TraceContentReadService {
         full: true,
         ...(input.withEditOverlay !== undefined ? { withEditOverlay: input.withEditOverlay } : {}),
         ...(input.maxTraces !== undefined ? { maxTraces: input.maxTraces } : {}),
+        ...(input.maxBytesPerThread !== undefined
+          ? { maxBytesPerThread: input.maxBytesPerThread }
+          : {}),
       },
     });
+  }
+
+  readThreadsTraceIds(input: {
+    /** The own-only proof every store read goes through (ruling TRACE-PROOF-SHARE). */
+    authorization: Authorization;
+    projectId: string;
+    threadIds: string[];
+    maxTraces?: number;
+  }): Promise<ThreadTraceIds[]> {
+    return this.read.getTraceIdsByThreadIds(input);
   }
 
   async readSampleTraces(input: {

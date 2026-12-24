@@ -1,7 +1,9 @@
 import type {
   InstantEvalJudgeLedgerSpend,
   InstantEvalJudgeLedgerSpendCopy,
+  InstantEvalJudgeSpendTotal,
 } from "@langwatch/instant-eval-judge-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
 
 import type {
   InstantEvalJudgeSpendRow,
@@ -9,11 +11,14 @@ import type {
 } from "../repositories/instant-eval-judge-spend.repository.ts";
 import type { InstantEvalJudgeUsageBilling } from "../repositories/instant-eval-judge-usage-billing.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
+import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
 
 type InstantEvalJudgeFactRepositories = Pick<
   InstantEvalJudgeRepositories,
-  "usageBilling" | "spend"
+  "usageBilling" | "spend" | "holds"
 >;
+
+const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:facts");
 
 /**
  * Folds billing's usage-billed fact and the judge's spend into its own tables, and reads them back
@@ -21,14 +26,19 @@ type InstantEvalJudgeFactRepositories = Pick<
  * to repeat: a peer event is delivered at least once and never deduplicated for a subscriber.
  */
 export class InstantEvalJudgeFactsService {
-  private constructor(private readonly repositories: InstantEvalJudgeFactRepositories) {}
+  private constructor(
+    private readonly repositories: InstantEvalJudgeFactRepositories,
+    private readonly logger: Pick<Logger, "error">,
+  ) {}
 
   static create({
     repositories,
+    logger = defaultLogger,
   }: {
     repositories: InstantEvalJudgeFactRepositories;
+    logger?: Pick<Logger, "error">;
   }): InstantEvalJudgeFactsService {
-    return new InstantEvalJudgeFactsService(repositories);
+    return new InstantEvalJudgeFactsService(repositories, logger);
   }
 
   /** Billing's usage-billing fact, real or catch-up; the newest stamp wins. */
@@ -51,9 +61,44 @@ export class InstantEvalJudgeFactsService {
     });
   }
 
-  /** One row per request; a request already recorded keeps its first row. */
-  recordSpend(row: InstantEvalJudgeSpendRow): Promise<InstantEvalJudgeSpendWrite> {
-    return this.repositories.spend.create(row);
+  /**
+   * One row per request; a request already recorded keeps its first row. Once the row counts, it
+   * is posted and the hold that stood for it released (ADR-174 decision 8).
+   */
+  async recordSpend({
+    holdId,
+    ...row
+  }: InstantEvalJudgeSpendRow & {
+    holdId?: string | undefined;
+  }): Promise<InstantEvalJudgeSpendWrite> {
+    const write = await this.repositories.spend.create(row);
+    await this.#post({ ...row, holdId });
+    return write;
+  }
+
+  /**
+   * A repeat posts again, which only counts the row twice for calls already out. A store that
+   * fails leaves the hold to lapse: never a reason to retry a row already written.
+   */
+  async #post({
+    organizationId,
+    requestId,
+    spendNanoUsd,
+    holdId,
+  }: InstantEvalJudgeSpendRow & { holdId?: string | undefined }): Promise<void> {
+    try {
+      await InstantEvalJudgeCallHoldService.post({
+        holds: this.repositories.holds,
+        organizationId,
+        nanoUsd: Number(spendNanoUsd),
+        ...(holdId === undefined ? {} : { holdId }),
+      });
+    } catch (error) {
+      this.logger.error(
+        { error, organizationId, requestId, holdId },
+        "Instant Evals spend row landed but its free budget hold was not released; it lapses",
+      );
+    }
   }
 
   /**
@@ -66,12 +111,14 @@ export class InstantEvalJudgeFactsService {
     spendNanoUsd,
     occurredAt,
   }: InstantEvalJudgeLedgerSpend): Promise<InstantEvalJudgeLedgerSpendCopy> {
-    const { outcome } = await this.repositories.spend.create({
+    const row = {
       organizationId,
       requestId,
       spendNanoUsd: BigInt(spendNanoUsd),
       occurredAtMs: occurredAt,
-    });
+    };
+    const { outcome } = await this.repositories.spend.create(row);
+    if (outcome === "recorded") await this.#post(row);
     return { outcome: outcome === "recorded" ? "copied" : "already_held" };
   }
 
@@ -85,5 +132,15 @@ export class InstantEvalJudgeFactsService {
 
   getSpendTotal({ organizationId }: { organizationId: string }): Promise<{ spendNanoUsd: bigint }> {
     return this.repositories.spend.getTotal({ organizationId });
+  }
+
+  /** The total a peer's free budget counts, in a number: far below 2^53 nano USD for any budget. */
+  async getSpendTotalNanoUsd({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<InstantEvalJudgeSpendTotal> {
+    const { spendNanoUsd } = await this.repositories.spend.getTotal({ organizationId });
+    return { spendNanoUsd: Number(spendNanoUsd) };
   }
 }

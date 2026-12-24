@@ -19,7 +19,10 @@ import { useMemo, useState } from "react";
 
 import { api } from "../../../../behavior/gateway-api.ts";
 import { useGatewayToaster } from "../../../../behavior/gateway-feedback.ts";
-import { useOrganizationTeamProject } from "../../../../behavior/gateway-session.ts";
+import {
+  useOrganizationTeamProject,
+  usePickerTeams,
+} from "../../../../behavior/gateway-session.ts";
 import { humanizeGatewayError } from "../../../../model/gateway-error-copy.ts";
 import type { GatewayTeam } from "../../../../model/gateway-host.ts";
 
@@ -405,14 +408,9 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
     { enabled: !!orgId && open, refetchOnWindowFocus: false },
   );
 
-  const teams = useMemo(
-    () => organization?.teams?.map((t) => ({ id: t.id, name: t.name })) ?? [],
-    [organization?.teams],
-  );
-  const projects = useMemo(
-    () => projectOptionsOf(organization?.teams ?? []),
-    [organization?.teams],
-  );
+  const pickerTeams = usePickerTeams();
+  const teams = useMemo(() => pickerTeams.map((t) => ({ id: t.id, name: t.name })), [pickerTeams]);
+  const projects = useMemo(() => projectOptionsOf(pickerTeams), [pickerTeams]);
   const activeKeys = useMemo(
     () => (keysQuery.data ?? []).filter((k) => k.status === "active"),
     [keysQuery.data],

@@ -56,6 +56,7 @@ func Serve(ctx context.Context, application *app.App, deps *Deps, cfg Config) er
 		DefaultExportEndpoint: cfg.CustomerTraceBridge.BaseURL + "/api/otel",
 		OTTLServer:            ottlSrv,
 		InternalSecret:        cfg.ControlPlane.InternalSecret,
+		InternalSecretPrev:    cfg.ControlPlane.InternalSecretPrev,
 		MaxRequestBodyBytes:   cfg.Server.MaxRequestBodyBytes,
 		HeartbeatInterval:     time.Duration(cfg.NonStreamingHeartbeatIntervalSeconds) * time.Second,
 		Status:                statusMon,

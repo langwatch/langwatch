@@ -25,6 +25,8 @@ class PostApiV1QueryBody:
         parameters (PostApiV1QueryBodyParameters | Unset):
         time_window (PostApiV1QueryBodyTimeWindow | Unset):
         granularity_seconds (Literal[1] | Literal[3600] | Literal[604800] | Literal[60] | Literal[86400] | Unset):
+        time_zone (str | Unset): The IANA time zone {dashboard_context_timezone:String} is bound to, such as
+            America/Los_Angeles; UTC when absent.
         project_id (str | Unset): Reads this one project, which the key must hold analytics:view on. Send projectId or
             projects, not both.
         projects (list[str] | str | Unset): The projects to read, each one the key holds analytics:view on, or the
@@ -41,6 +43,7 @@ class PostApiV1QueryBody:
     parameters: PostApiV1QueryBodyParameters | Unset = UNSET
     time_window: PostApiV1QueryBodyTimeWindow | Unset = UNSET
     granularity_seconds: Literal[1] | Literal[3600] | Literal[604800] | Literal[60] | Literal[86400] | Unset = UNSET
+    time_zone: str | Unset = UNSET
     project_id: str | Unset = UNSET
     projects: list[str] | str | Unset = UNSET
     sources: list[PostApiV1QueryBodySourcesItem] | Unset = UNSET
@@ -62,6 +65,8 @@ class PostApiV1QueryBody:
             granularity_seconds = UNSET
         else:
             granularity_seconds = self.granularity_seconds
+
+        time_zone = self.time_zone
 
         project_id = self.project_id
 
@@ -94,6 +99,8 @@ class PostApiV1QueryBody:
             field_dict["timeWindow"] = time_window
         if granularity_seconds is not UNSET:
             field_dict["granularitySeconds"] = granularity_seconds
+        if time_zone is not UNSET:
+            field_dict["timeZone"] = time_zone
         if project_id is not UNSET:
             field_dict["projectId"] = project_id
         if projects is not UNSET:
@@ -130,32 +137,19 @@ class PostApiV1QueryBody:
         ) -> Literal[1] | Literal[3600] | Literal[604800] | Literal[60] | Literal[86400] | Unset:
             if isinstance(data, Unset):
                 return data
-            granularity_seconds_type_0 = cast(Literal[1], data)
-            if granularity_seconds_type_0 != 1:
-                raise ValueError(f"granularitySeconds_type_0 must match const 1, got '{granularity_seconds_type_0}'")
-            return granularity_seconds_type_0
-            granularity_seconds_type_1 = cast(Literal[60], data)
-            if granularity_seconds_type_1 != 60:
-                raise ValueError(f"granularitySeconds_type_1 must match const 60, got '{granularity_seconds_type_1}'")
-            return granularity_seconds_type_1
-            granularity_seconds_type_2 = cast(Literal[3600], data)
-            if granularity_seconds_type_2 != 3600:
-                raise ValueError(f"granularitySeconds_type_2 must match const 3600, got '{granularity_seconds_type_2}'")
-            return granularity_seconds_type_2
-            granularity_seconds_type_3 = cast(Literal[86400], data)
-            if granularity_seconds_type_3 != 86400:
-                raise ValueError(
-                    f"granularitySeconds_type_3 must match const 86400, got '{granularity_seconds_type_3}'"
-                )
-            return granularity_seconds_type_3
-            granularity_seconds_type_4 = cast(Literal[604800], data)
-            if granularity_seconds_type_4 != 604800:
-                raise ValueError(
-                    f"granularitySeconds_type_4 must match const 604800, got '{granularity_seconds_type_4}'"
-                )
-            return granularity_seconds_type_4
+            if data in (
+                1,
+                60,
+                3600,
+                86400,
+                604800,
+            ):
+                return cast(Literal[1] | Literal[3600] | Literal[604800] | Literal[60] | Literal[86400] | Unset, data)
+            raise ValueError(f"granularitySeconds must be one of 1, 60, 3600, 86400, 604800, got '{data}'")
 
         granularity_seconds = _parse_granularity_seconds(d.pop("granularitySeconds", UNSET))
+
+        time_zone = d.pop("timeZone", UNSET)
 
         project_id = d.pop("projectId", UNSET)
 
@@ -188,6 +182,7 @@ class PostApiV1QueryBody:
             parameters=parameters,
             time_window=time_window,
             granularity_seconds=granularity_seconds,
+            time_zone=time_zone,
             project_id=project_id,
             projects=projects,
             sources=sources,

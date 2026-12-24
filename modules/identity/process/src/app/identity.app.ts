@@ -42,6 +42,9 @@ import {
   type VerifiedEmailsResolution,
   type IdentityStorageAdapterInput,
   type IdentityCeremoniesApi,
+  type AdoptionRetirement,
+  type RetireWaysInAfterAdoptionInput,
+  type VerifyProvedAddressInput,
 } from "@langwatch/identity-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 /**
@@ -49,10 +52,8 @@ import { NotificationService } from "@langwatch/notification-contract";
  * newborn sweep, join-request/SSO-connection/directory-sync guards — every
  * capability crossing a package boundary today (ADR-101, 115, 116, 117).
  */
-import { createLogger } from "@langwatch/observability";
 import { OrganizationApi, organizationApiMemberRoleSchema } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
-import { internalSlackSignupsWebhook } from "@langwatch/secrets";
 import type { SystemMigration } from "@langwatch/system-migrations";
 import { Temporal, nowInstant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
@@ -102,7 +103,6 @@ import { SignInGovernanceService } from "../features/signin/services/sign-in-gov
 import { SignUpIdentifierService } from "../features/signin/services/sign-up-identifier.service.ts";
 import { SignInAccountLookupService } from "../features/signin/services/signin-account-lookup.service.ts";
 import { SignInRouterService } from "../features/signin/services/signin-router.service.ts";
-import { SignupAnnouncementService } from "../features/signin/services/signup-announcement.service.ts";
 import {
   breakGlassHolderEligibility,
   passwordDoorMounted,
@@ -124,6 +124,7 @@ import {
 } from "../features/sso-arrival/services/sso-break-glass.service.ts";
 import { SsoIssuerDirectoryService } from "../features/sso-arrival/services/sso-issuer-directory.service.ts";
 import { SsoIssuerEndpointOriginsService } from "../features/sso-arrival/services/sso-issuer-endpoint-origins.service.ts";
+import { SsoJoinFactService } from "../features/sso-arrival/services/sso-join-fact.service.ts";
 import {
   SsoLegacyIdentityRetirementService,
   type SsoLegacyAccessRetirement,
@@ -183,6 +184,9 @@ import {
   IDENTITY_NEWBORN_ABANDONED_AFTER_MS,
   IdentityNewbornReconciliationService,
 } from "../services/identity-newborn-reconciliation.service.ts";
+import { IdentityOAuthTokenClearService } from "../services/identity-oauth-token-clear.service.ts";
+import { IdentityProofAdoptionService } from "../services/identity-proof-adoption.service.ts";
+import { IdentityRequestedAdoptionService } from "../services/identity-requested-adoption.service.ts";
 import { IdentitySecretCarryService } from "../services/identity-secret-carry.service.ts";
 import { IdentityService } from "../services/identity.service.ts";
 import { LinkProposalGuardsService } from "../services/link-proposal-guards.service.ts";
@@ -217,6 +221,8 @@ type IdentityAppParts = {
   identity: IdentityService;
   verification: VerificationCeremonyService;
   accountIdentifiers: AccountIdentifiersService;
+  /** Retires the ways in a proof's adoption removed (ADR-220 decision 6). */
+  proofAdoption: IdentityProofAdoptionService;
   sessionClaims: SessionClaimsService;
   microsoftAccountRekey: MicrosoftAccountRekeyService;
   newbornSweep: IdentityNewbornReconciliationService;
@@ -227,6 +233,8 @@ type IdentityAppParts = {
   backfillMaxQueuedJobs: number;
   secrets: IdentitySecretCarryService;
   ssoDomainOwnershipBackfill: SsoDomainOwnershipBackfillService;
+  /** Clears the OAuth tokens older releases stored, for `identity:clear-stored-oauth-tokens`. */
+  oauthTokenClear: IdentityOAuthTokenClearService;
   ssoConnectionGrandfather: SsoConnectionGrandfatherService | null;
   joinRequestGuards: JoinRequestGuardsService;
   ssoConnections: SsoConnectionService | null;
@@ -473,15 +481,8 @@ export class IdentityModule
     /** Where every mail identity sends goes out; notification owns the gateway. */
     notifications: NotificationService,
   };
-  /** LangWatch's own sign-ups Slack webhook, shared with organization, billing and auth. */
-  static readonly secrets = { internalSlackSignupsWebhook } as const;
 
   static async create(setup: IdentitySetup): Promise<IdentityModule> {
-    const signupAnnouncements = SignupAnnouncementService.create({
-      channel: setup.channels.signupAnnouncements,
-      publicBaseUrl: setup.config.publicBaseUrl,
-      logger: createLogger("langwatch:identity:signup-announcement"),
-    });
     const engineProviders = SsoEngineProviderService.create({
       credentials: setup.repositories.ssoCredentials,
       rows: setup.repositories.ssoEngineProviders,
@@ -521,7 +522,7 @@ export class IdentityModule
       store: setup.repositories.verification,
       heads: setup.repositories.heads,
       identity,
-      deps: { isLatched },
+      deps: { isLatched, latchCache: latch },
     });
     const ceremonies = IdentityCeremoniesService.create({
       heads: setup.repositories.heads,
@@ -564,22 +565,40 @@ export class IdentityModule
     const newbornSweep = IdentityNewbornReconciliationService.create({ reservations });
     const signUpIdentifiers = SignUpIdentifierService.create({ identity });
     const secrets = IdentitySecretCarryService.create(setup.repositories.secretCarry);
-    // The backfill stages without the read-your-writes wait: its proof, or the next pass, sees
-    // the fold (modules/identity/specs/identifier-backfill-throughput.feature).
+    // The fleet's backfill stages without the read-your-writes wait: the next pass sees the
+    // fold (modules/identity/specs/identifier-backfill-throughput.feature).
     const backfillLedger = IdentityLedgerStore.create({
       projectionStore: setup.repositories.identityProjection,
       heads: setup.repositories.heads,
       eventing: identityEventing,
       convergence: null,
     });
-    const backfill = IdentityBackfillService.create({
+    const backfillOver = (writes: IdentityService) =>
+      IdentityBackfillService.create({
+        reads: setup.repositories.backfill,
+        users: setup.repositories.users,
+        identity: writes,
+        secrets,
+        plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),
+        userApi: setup.dependencies.users,
+        auditLog: setup.dependencies.auditLog,
+      });
+    const backfill = backfillOver(IdentityService.create(identityGuards, backfillLedger));
+    // Waits for the fold: the address it establishes is what the detach guard then reads.
+    const proofAdoption = IdentityProofAdoptionService.create({
       reads: setup.repositories.backfill,
-      users: setup.repositories.users,
-      identity: IdentityService.create(identityGuards, backfillLedger),
+      heads: setup.repositories.heads,
+      identity,
       secrets,
-      plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),
-      userApi: setup.dependencies.users,
-      auditLog: setup.dependencies.auditLog,
+      now: () => nowInstant().epochMilliseconds,
+    });
+    // One person at a time waits for the fold, so asking for a link or arriving by single
+    // sign-on proves and latches at once, not on a later pass.
+    const waitingBackfill = backfillOver(identity);
+    const requestedAdoption = IdentityRequestedAdoptionService.create({
+      backfill: waitingBackfill,
+      latch: setup.repositories.latch,
+      latchCache: latch,
     });
     const joinRequestGuards = JoinRequestGuardsService.create({
       requests: setup.repositories.joinRequests,
@@ -590,7 +609,8 @@ export class IdentityModule
       offersPasskeys: () => setup.config.passkeysEnabled,
       issuesOwnPasswords: () => setup.config.localPasswords,
       selfHosted: () => !setup.config.isSaas,
-      mountedSocialMethodIds: () => setup.channels.authReads.findMountedSocialMethodIds(),
+      offeredSocialMethodIds: () => setup.channels.authReads.findOfferedSocialMethodIds(),
+      heldBackSocialMethodIds: () => setup.channels.authReads.findHeldBackSocialMethodIds(),
     });
     const passwordDoor = passwordDoorMounted(signInMethodPolicy);
     const holderCanWalkIn = breakGlassEligibility(
@@ -725,10 +745,13 @@ export class IdentityModule
       memberships: arrivalMemberships(setup.dependencies.organizations),
       authz: setup.dependencies.permissions,
       adoption: SsoArrivalAdoptionService.create({
-        backfill,
+        backfill: waitingBackfill,
         latch: setup.repositories.latch,
       }),
-      signups: signupAnnouncements,
+      addresses: setup.dependencies.users,
+      waysIn: proofAdoption,
+      sessions: setup.channels.authCommands,
+      joins: SsoJoinFactService.create({ eventing: identityEventing }),
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });
     const ssoTestArrival = SsoTestArrivalService.create({
@@ -806,9 +829,8 @@ export class IdentityModule
           (await setup.dependencies.entitlements.getActivePlan({ organizationId })).type,
         ),
     });
-    const resolveAuthProvider = () => setup.channels.authReads.resolveAuthProvider();
-    const mountedMethods = () =>
-      SignInMethodPolicyService.findFederatedMethods(resolveAuthProvider);
+    // Never the raw named provider: one a release flag holds back must not be dialled.
+    const mountedMethods = () => signInMethodPolicy.findDialableMethods();
     // Main's router (identity/runtime.ts): projected connections first, the legacy columns
     // when none decides, the method policy, one break-glass budget, the account lookup.
     const legacyDomainRouting = LegacySsoDomainRoutingService.create({
@@ -880,6 +902,8 @@ export class IdentityModule
       accountAddress,
       hasMailDelivery: async () =>
         (await setup.dependencies.notifications.getMailDelivery()).provider !== undefined,
+      isLatched,
+      adoption: requestedAdoption,
     });
 
     return new IdentityModule({
@@ -896,6 +920,7 @@ export class IdentityModule
         identifiers: CryptoIdentifierIdentityService.create(),
       }),
       accountIdentifiers,
+      proofAdoption,
       microsoftAccountRekey: MicrosoftAccountRekeyService.create({
         accounts: setup.repositories.accountRekey,
       }),
@@ -908,6 +933,9 @@ export class IdentityModule
       ssoDomainOwnershipBackfill: SsoDomainOwnershipBackfillService.create(
         setup.repositories.ssoDomainOwnership,
       ),
+      oauthTokenClear: IdentityOAuthTokenClearService.create({
+        migration: setup.repositories.migration,
+      }),
       ssoConnectionGrandfather,
       joinRequestGuards,
       ssoConnections,
@@ -928,6 +956,7 @@ export class IdentityModule
         admissions: joinAdmissions,
         emails,
         users: setup.dependencies.users,
+        organizations: setup.repositories.joinRequestAudience,
       }),
       ssoActivity,
       ssoMigrationCallbacks,
@@ -1098,6 +1127,14 @@ export class IdentityModule
     return this.#parts.accountIdentifiers.removeIdentifier(input);
   }
 
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
+    return this.#parts.proofAdoption.retireWaysIn(input);
+  }
+
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void> {
+    return this.#parts.proofAdoption.verifyProvedAddress(input);
+  }
+
   moveLegacyMicrosoftAccountKey(input: {
     profile: Readonly<Record<string, unknown>>;
   }): Promise<void> {
@@ -1240,6 +1277,11 @@ export class IdentityModule
     return ssoConnectionGrandfather
       ? [IdentityConnectionGrandfatherMigrationService.create(ssoConnectionGrandfather)]
       : [];
+  }
+
+  /** Declared as the `identity:clear-stored-oauth-tokens` background step. */
+  oauthTokenClear(): IdentityOAuthTokenClearService {
+    return this.#parts.oauthTokenClear;
   }
 
   /** Declared as the `identity:sso-domain-ownership-backfill` tenant step. */

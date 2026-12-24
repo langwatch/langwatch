@@ -7,16 +7,21 @@ import type {
 } from "@langwatch/enterprise-nurturing-contract";
 import type { UsageReportReceivedEventData } from "@langwatch/enterprise-saas-contract";
 import type { GuidedOnboardingTurnFailedEventData } from "@langwatch/langy-contract";
+import { nowEpochMs } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { PostHogChannel } from "../channels/posthog.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import type { NurturingErasedUserRepository } from "../repositories/nurturing-erased-user.repository.ts";
 import type { NurturingOrganizationMemberRepository } from "../repositories/nurturing-organization-member.repository.ts";
-import { fire as fireActivity } from "../rules/nurturing-activity-tracking-service.rules.ts";
 import { isClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
-import { fireCodingOrApp, isCodingOrAppSignal } from "../rules/nurturing-coding-delivery.rules.ts";
 import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
+import {
+  DELIVERED_WINDOW_SECONDS,
+  deliveredWindowSecondsOf,
+  isConfirmedAfterSend,
+  UNCONFIRMED_WINDOW_SECONDS,
+} from "../rules/nurturing-delivered-window.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
   fireExperimentRan,
@@ -54,7 +59,11 @@ import {
   integrationMethodFor,
 } from "../rules/nurturing-product-interest-service.rules.ts";
 import { firePromptCreated } from "../rules/nurturing-prompt-creation-service.rules.ts";
-import { fireSignup } from "../rules/nurturing-signup-identification-service.rules.ts";
+import { customerIoRouteOf } from "../rules/nurturing-scenario-run-cap.rules.ts";
+import {
+  fireSignup,
+  firstNameTraitOf,
+} from "../rules/nurturing-signup-identification-service.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingClaimedCallsDeliveryService } from "./nurturing-claimed-calls-delivery.service.ts";
 import { NurturingCustomerIoSenderService } from "./nurturing-customer-io-sender.service.ts";
@@ -75,9 +84,6 @@ const MEMBER_BATCH_SIZE = 100;
 
 /** The same traits for each of these people. */
 type MemberBatch = Readonly<{ userIds: readonly string[]; traits: Partial<CioPersonTraits> }>;
-
-/** How long a delivered signal is remembered against a redelivered source event. */
-const DELIVERED_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
 /**
  * Sends each recorded signal once, as main sent it: Customer.io through the
@@ -123,12 +129,7 @@ export class NurturingDeliveryService {
       joinedOrganization:
         customerIo && NurturingJoinedOrganizationService.create({ claims, customerIo }),
       claimedCalls:
-        customerIo &&
-        NurturingClaimedCallsDeliveryService.create({
-          claims,
-          customerIo,
-          windowSeconds: DELIVERED_WINDOW_SECONDS,
-        }),
+        customerIo && NurturingClaimedCallsDeliveryService.create({ claims, customerIo }),
       planSync: NurturingPlanSyncService.create({
         customerIo,
         admins: deps.memberFacts,
@@ -156,11 +157,17 @@ export class NurturingDeliveryService {
     // Before the delivered claim: a replay it stops must still send a failed joined_organization.
     await this.parts.joinedOrganization?.deliver(signal);
     const deliveredClaim = `nurturing:${key}`;
-    if (!(await this.deps.claims.claim(deliveredClaim, DELIVERED_WINDOW_SECONDS))) return;
+    const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
+    const ttlSeconds = window.kind === "never" ? null : window.seconds;
+    const confirms = isConfirmedAfterSend(signal);
+    const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : ttlSeconds;
+    if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
-    await this.toCustomerIo(signal, deliveredClaim);
+    const sent = await this.toCustomerIo({ signal, deliveredClaim, windowSeconds: ttlSeconds });
+    // Unconfirmed when nothing went, so the claim lapses in an hour and a later debit retries.
+    if (confirms && sent) await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
     this.toPostHogSafely(signal);
     await this.identifyCodingAgentMembers(signal);
     await this.parts.ownCodingDelivery?.deliver(signal);
@@ -316,13 +323,36 @@ export class NurturingDeliveryService {
     this.parts.customerIoSender?.send(calls);
   }
 
-  private async toCustomerIo(signal: NurturingSignal, deliveredClaim: string): Promise<void> {
-    if (!this.deps.customerIo) return;
-    if (isCodingOrAppSignal(signal)) return this.sendCustomerIoCalls(fireCodingOrApp(signal));
+  /** True when the signal's calls went: a claimed call only once Customer.io took it. */
+  private async toCustomerIo({
+    signal,
+    deliveredClaim,
+    windowSeconds,
+  }: Readonly<{
+    signal: NurturingSignal;
+    deliveredClaim: string;
+    windowSeconds: number | null;
+  }>): Promise<boolean> {
+    if (!this.deps.customerIo) return false;
+    const route = customerIoRouteOf(signal);
+    if (route.kind === "direct") {
+      this.sendCustomerIoCalls(route.calls);
+      return true;
+    }
     // Each call is claimed on its own; a refused one fails the delivery, so its job retries.
     if (isClaimedSignal(signal)) {
-      return this.parts.claimedCalls?.deliver({ signal, deliveredClaim });
+      return (
+        (await this.parts.claimedCalls?.deliver({ signal, deliveredClaim, windowSeconds })) ?? false
+      );
     }
+    await this.toUnclaimedCustomerIo(signal, deliveredClaim);
+    return true;
+  }
+
+  private async toUnclaimedCustomerIo(
+    signal: NurturingSignal,
+    deliveredClaim: string,
+  ): Promise<void> {
     switch (signal.kind) {
       case "scenario_created":
         return this.sendCustomerIoCalls(fireScenarioCreated(signal));
@@ -358,8 +388,6 @@ export class NurturingDeliveryService {
           ...signal,
           callsFor: (traces) => fireSsoAutoAdded({ signal, traces }),
         });
-      case "session_started":
-        return this.sendCustomerIoCalls(fireActivity(signal));
       case "integration_method_chosen":
         return this.sendCustomerIoCalls(
           fireIntegrationMethod({
@@ -446,6 +474,7 @@ export class NurturingDeliveryService {
             traits: {
               ...(user?.email ? { email: user.email } : {}),
               ...(user?.name ? { name: user.name } : {}),
+              ...firstNameTraitOf(user?.name),
               createdAt: unixSecondsOf(signal.occurredAt),
             },
           },

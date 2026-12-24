@@ -83,12 +83,17 @@ function markerIsTrue(value: unknown): boolean {
   return value === true || value === "true";
 }
 
+/** The attributes a span names its models by, the response's first. */
+export const SPAN_MODEL_ATTRIBUTES: readonly string[] = [
+  ATTR_KEYS.GEN_AI_RESPONSE_MODEL,
+  ATTR_KEYS.GEN_AI_REQUEST_MODEL,
+];
+
 /** Response model, then request model; empty strings dropped. */
 export function extractSpanModels(span: NormalizedSpan): string[] {
-  return [
-    span.spanAttributes[ATTR_KEYS.GEN_AI_RESPONSE_MODEL],
-    span.spanAttributes[ATTR_KEYS.GEN_AI_REQUEST_MODEL],
-  ].filter((m): m is string => typeof m === "string" && m !== "");
+  return SPAN_MODEL_ATTRIBUTES.map((name) => span.spanAttributes[name]).filter(
+    (m): m is string => typeof m === "string" && m !== "",
+  );
 }
 
 /**

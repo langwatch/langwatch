@@ -29,12 +29,27 @@ export type CodeEvaluatorConfig = z.infer<typeof codeEvaluatorConfigSchema>;
 export type CodeEvaluatorExecutionInput = {
   projectId: string;
   evaluatorId: string;
+  /** The version whose code runs; absent or null, the latest. */
+  version?: number | null;
   data: Record<string, unknown>;
   traceId?: string;
   parentCausalityDepth?: number;
   parentTrace?: { traceId: string; parentSpanId: string };
   /** The member the run acts as, when one started it; absent, the run key has no owner. */
   principal?: { userId: string } | undefined;
+  /** The caller stopped waiting, as a guardrail does at its deadline: no run starts after it. */
+  signal?: AbortSignal | undefined;
+  /**
+   * Run as an online evaluation's code engine (ADR-242): every variable the code declares must
+   * be supplied, the code is stopped after `timeoutMs`, and each result field must have its type.
+   * Absent, a missing variable reads as empty text and result fields are coerced, as before.
+   */
+  engineRun?: { timeoutMs: number } | undefined;
+  /**
+   * False where the caller retries a pending run key itself (a queued online run): the key is
+   * not waited for here, and its retryable refusal is thrown instead of answered as an error.
+   */
+  waitForPendingGrant?: boolean | undefined;
 };
 
 /** The fixed result fields a stored code evaluator may return. */

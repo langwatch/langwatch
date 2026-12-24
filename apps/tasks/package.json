@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@clickhouse/client": "catalog:",
+    "@langwatch/account-suspension-process": "workspace:*",
     "@langwatch/agent-process": "workspace:*",
     "@langwatch/analytics-process": "workspace:*",
     "@langwatch/annotation-process": "workspace:*",
@@ -96,6 +97,7 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/share-process": "workspace:*",
     "@langwatch/slack-process": "workspace:*",
+    "@langwatch/staff-access-process": "workspace:*",
     "@langwatch/stored-object-process": "workspace:*",
     "@langwatch/suite-process": "workspace:*",
     "@langwatch/task": "workspace:*",

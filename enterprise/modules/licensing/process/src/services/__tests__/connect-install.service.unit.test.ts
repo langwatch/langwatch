@@ -215,6 +215,31 @@ describe("one hosted service's state", () => {
       await off.service.getServiceState({ organizationId: ORGANIZATION, service: "instant_evals" }),
     ).toEqual({ isEntitled: false, isSwitchedOn: false });
   });
+
+  /** @scenario "A hosted service's access is available, or the one reason it is not" */
+  it("answers available, or the one reason managed models are not, without calling LangWatch", async () => {
+    const accessOf = ({ service }: ReturnType<typeof install>) =>
+      service.getServiceAccess({ organizationId: ORGANIZATION, service: "managed_models" });
+    const available = install({ license: licenseNaming(["managed_models"]) });
+
+    expect(await accessOf(available)).toBe("available");
+    expect(
+      await accessOf(install({ license: licenseNaming(["managed_models"]), permitted: false })),
+    ).toBe("not_connected");
+    expect(await accessOf(install({ license: licenseNaming(["instant_evals"]) }))).toBe(
+      "not_in_license",
+    );
+    expect(await accessOf(install({ license: null }))).toBe("not_in_license");
+    expect(
+      await accessOf(
+        install({
+          license: licenseNaming(["managed_models"]),
+          servicesDisabled: ["managed_models"],
+        }),
+      ),
+    ).toBe("switched_off");
+    expect(available.gateway.classifications).toEqual([]);
+  });
 });
 
 describe("switching a hosted service", () => {
@@ -386,6 +411,37 @@ describe("whether the install as a whole is connected", () => {
     activate(rows, "org-second", licenseNaming([]));
 
     expect(await service.findLicensedOrganizationIds()).toEqual(["org-second"]);
+  });
+});
+
+describe("the credential a sync starts from", () => {
+  /** @scenario "Two syncs that race to store a delivered license leave the newer one" */
+  it("names the organization's own key beside the credential it came from", async () => {
+    const own = licenseNaming(["managed_models"]);
+    const { service } = install({ license: own });
+
+    expect(await service.findHeldCredential(ORGANIZATION)).toEqual([
+      {
+        credential: { token: cryptography.getLicenseToken(own), instanceId: "instance-1" },
+        ownKey: own,
+      },
+    ]);
+  });
+
+  /** @scenario "Two syncs that race to store a delivered license leave the newer one" */
+  it("names no own key where the credential comes from the instance-wide licence", async () => {
+    const instanceLicense = licenseNaming(["managed_models"]);
+    const { service } = install({ license: null, instanceLicense });
+
+    expect(await service.findHeldCredential(ORGANIZATION)).toEqual([
+      {
+        credential: {
+          token: cryptography.getLicenseToken(instanceLicense),
+          instanceId: "instance-1",
+        },
+        ownKey: null,
+      },
+    ]);
   });
 });
 

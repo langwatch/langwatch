@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  type LangyConversationVisibility,
   type LangyCredentialSession,
   type LangyCredentials,
   type LangyMessagePart,
@@ -25,9 +26,11 @@ import type { LangyGuidedKickoffService } from "../../../services/langy-guided-k
 import type { LangyModel } from "../../../services/langy-model.service.ts";
 import type { LangyPrompt } from "../../../services/langy-prompt-registry.service.ts";
 import type { LangySkillGates } from "../../../services/langy-skill-gates.service.ts";
+import type { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationService } from "../../conversation/services/langy-conversation.service.ts";
 import type { LangySessionKey } from "../../session-key/services/langy-session-key.service.ts";
 import type { LangyUiActionSurface } from "../../ui-action/services/langy-ui-action-surface.service.ts";
+import type { LangyAttachmentService } from "./langy-attachment.service.ts";
 
 /** Supplies feature-flag-derived worker-harness selection. */
 abstract class LangyHarness {
@@ -90,18 +93,26 @@ export interface StartConversationTurnInput {
   modelOverride?: string;
   isRetry: boolean;
   turnContext: object;
+  /** Asked for a new conversation; team only where team Langy is released, else private. */
+  visibility?: LangyConversationVisibility;
   /**
    * Set for a turn nobody is watching: it reads only, holds no GitHub token, and starts a run
    * conversation under this title. `countTurn` counts it against its window, or refuses; it is
    * asked once the turn is claimed, so a replay counts nothing.
    */
-  unattended?: { title: string; countTurn: () => Promise<void> };
+  unattended?: {
+    title: string;
+    countTurn: () => Promise<void>;
+    heldKeyMinRemainingMs?: number;
+  };
   /**
    * Set for a turn CI started on a pull request Langy opened: it continues that conversation
    * with the unattended ceiling, plus a GitHub token for this one repository. The recorded user
    * message carries the pull request and commit, so the fold tells it from the person speaking.
    */
   ciFollowUp?: LangyCiFollowUpTurn;
+  /** The API key that started the turn; absent for one the person started in the app. */
+  startedByApiKeyId?: string;
 }
 
 export interface LangyTurnServiceDeps {
@@ -114,7 +125,14 @@ export interface LangyTurnServiceDeps {
   models: LangyModel;
   /** Asked the project's kind: an aggregate takes no turns (ADR-177 decision 8). */
   projects: Pick<ProjectApi, "findById">;
+  /**
+   * The release, then live membership, asked once per turn and passed to every check (ADR-232);
+   * absent, team Langy is off and every conversation private.
+   */
+  teamGate?: Pick<LangyTeamReadGateService, "ask">;
   worker: LangyWorker | null;
+  /** Checks a message's images before the turn is admitted; absent, a turn names none. */
+  attachments?: Pick<LangyAttachmentService, "assertSendable">;
   tokenBuffer: LangyTokenBufferRepository;
   permits: LangyGithubPermit;
   harness?: LangyHarness;
@@ -145,7 +163,10 @@ export type LangyTurnTechnicalMembers = {
   models: LangyModel;
   /** Asked the project's kind: an aggregate takes no turns (ADR-177 decision 8). */
   projects: Pick<ProjectApi, "findById">;
+  teamGate?: Pick<LangyTeamReadGateService, "ask">;
   worker: LangyWorker | null;
+  /** Checks a message's images before the turn is admitted; absent, a turn names none. */
+  attachments?: Pick<LangyAttachmentService, "assertSendable">;
   tokenBuffer: LangyTokenBufferRepository;
   permits: LangyGithubPermit;
   harness?: LangyHarness;
@@ -188,6 +209,23 @@ export class LangyTurnSharedService {
       .slice(0, 32);
 
     return { turnId: `langyturn_${digest}`, messageId: `langymsg_${digest}` };
+  }
+
+  /**
+   * Names an unattended run's held key by who, which run and which API key started it, never by
+   * the brief's text: a held key serves one starting key, or the app, and no other.
+   */
+  heldKeyName(input: {
+    userId: string;
+    idempotencyKey: string;
+    startedByApiKeyId?: string;
+  }): string {
+    const named = createHash("sha256")
+      .update(input.userId)
+      .update("\u0000")
+      .update(input.idempotencyKey);
+    if (input.startedByApiKeyId) named.update("\u0000").update(input.startedByApiKeyId);
+    return `langyhold_${named.digest("hex").slice(0, 32)}`;
   }
 
   composeLangyTurnPrompt({
@@ -249,6 +287,11 @@ export class LangyTurnSharedService {
       ...(credentials.egressAllowlist ? { egressAllowlist: credentials.egressAllowlist } : {}),
       ...(credentials.mirrorTier ? { mirrorTier: credentials.mirrorTier } : {}),
       ...(credentials.harness ? { harness: credentials.harness } : {}),
+      llmVirtualKeyHash: createHash("sha256").update(credentials.llmVirtualKey).digest("hex"),
+      ...(credentials.langwatchKeyRole ? { langwatchKeyRole: credentials.langwatchKeyRole } : {}),
+      ...(credentials.startedByApiKeyId
+        ? { startedByApiKeyId: credentials.startedByApiKeyId }
+        : {}),
     };
   }
 

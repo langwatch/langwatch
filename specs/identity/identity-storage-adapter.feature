@@ -196,7 +196,7 @@ Feature: The identity storage adapter - one adapter, two branches, Account retir
   Scenario: A sign-in that echoes the account's own provider back is served, not refused
     Given a finalized user "sam" with an Auth0 account on the identity branch
     When the sign-in token refresh restates "sam"'s provider alongside the new tokens
-    Then the tokens are written to the AccountCredential row
+    Then the token write reaches the AccountCredential row, which stores no provider token
     And the restated provider changes nothing
     And "sam" is signed in
 

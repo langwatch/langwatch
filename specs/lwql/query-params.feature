@@ -226,6 +226,48 @@ Feature: Every query door takes the same parameters and says what it ran with
       And REST and MCP carry the message "Project not found", and tRPC carries the code as its message
       # Evidence: the three answers quoted
 
+    @unit @integration
+    Scenario: QP09d With overseer access on, an overseer reads a member's personal project
+      Given an organization with overseer access on, a shared project "A", and the personal projects of two members
+      When a card, a widget save or a personal key names a personal project, alone or beside "A"
+      Then its owner and an organization admin read it, by name and in "all", and are offered it in the editor
+      And anybody else, a member with an organization-wide custom role included, is refused the whole run as a missing project is (QP09b), and no statement reaches the store
+      And their "all", and the projects their card's editor offers, leave it out
+      And a key's run asks once which personal projects it looks inside, never once per project
+      # ADR-272, and ADR-002 (dashboard), decision 9. QP09g is with overseer access off. Keys
+      # follow the same rule (personal-project-privacy.feature, PP02 and PP27c) and aggregates ADR-177.
+
+    @unit
+    Scenario: QP09e An organization admin's key reads no project outside its own scope
+      Given an organization admin's personal key whose scope leaves out another member's personal project
+      When it names that project
+      Then the run is refused as a missing project is (QP09b)
+      And its "all" leaves that project out
+
+    @unit
+    Scenario: QP09f An outage while asking who may read fails the run
+      Given another member's personal project, named by a card, a widget save or a personal key, or among those "all" or a card's editor would list
+      When the permission service cannot answer
+      Then the run fails with that outage, neither reading the project, nor calling it missing, nor listing the rest without it
+
+    @unit @integration
+    Scenario: QP09g With overseer access off, a personal project is read by its owner alone
+      Given an organization with overseer access off, a shared project "A", and another member's personal project
+      When a card, widget save or personal key of an organization admin, or of a member with an organization-wide role, names that personal project, alone or beside "A"
+      Then the whole run is refused as a missing project is (QP09b), and no statement reaches the store
+      And that person's "all", and the projects their card's editor offers, leave it out
+      And a key with no user is refused it by name, and its "all" leaves it out
+      And a personal project with no owner is read only by a grant on it
+      And the owner still reads their own, by name and in "all"
+      # ADR-272. The switch: personal-project-privacy.feature, PP14 to PP17.
+
+    @integration
+    Scenario: QP09h With overseer access on, the right to look reads personal projects
+      Given an organization with overseer access on, two personal projects and a shared project "A"
+      When a person holding only the right to look inside personal projects opens one, or runs over "all" there
+      Then the one they open is read, and "all" holds both personal projects and not "A"
+      And a key they made themselves reads one only where it carries analytics:view
+
     @integration
     Scenario: QP10 A hand-made request naming another organization's project is refused
       Given a member of organization "X" and a project "Z" of organization "Y"
@@ -310,6 +352,9 @@ Feature: Every query door takes the same parameters and says what it ran with
     Scenario: QP15b SQL that assigns or aliases a reserved name is refused at every door
       When a statement has "SET param_dashboard_context_projects = 'C'", "WITH 'C' AS dashboard_context_projects", or a CTE named dashboard_context_sources
       Then it is refused with the code "lwql_reserved_parameter_supplied" at tRPC, REST, MCP and the CLI
+      And an alias spelt with an escape in backticks or double quotes, as "dashboard\x5fcontext_projects", is refused the same way
+      And a double-quoted alias holding an escape that spells no reserved name, as "a\x41", is refused the same way, named as written
+      And a backslash inside a string literal, as match(TraceName, '\\d+') or LIKE 'a\\_b', is no name and runs
       And a statement that declares {dashboard_context_projects:Array(String)} and reads it is accepted
       # Evidence: the four refusals quoted for each of the three shapes
 

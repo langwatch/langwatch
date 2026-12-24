@@ -70,7 +70,7 @@ describe("GuardrailsDrawer", () => {
         await selectEvaluator(user, PII_CHECK);
 
         await waitFor(() => {
-          expect(screen.getAllByText(/pii-check-abc12/).length).toBeGreaterThan(0);
+          expect(document.body.textContent).toContain('"evaluators/pii-check-abc12"');
         });
       });
     });
@@ -112,9 +112,26 @@ describe("GuardrailsDrawer", () => {
 
       await waitFor(() => expect(container.querySelector("pre.shiki")).not.toBeNull());
       expect(container.textContent).toContain(
-        `${window.location.origin}/api/evaluations/pii-check-abc12/evaluate`,
+        `${window.location.origin}/api/evaluations/evaluators/pii-check-abc12/evaluate`,
       );
       expect(container.textContent).not.toContain("app.langwatch.ai");
+    });
+
+    /** @scenario "Every snippet language calls the saved evaluator path" */
+    it.each([
+      ["python-async", '"evaluators/pii-check-abc12"'],
+      ["python", '"evaluators/pii-check-abc12"'],
+      ["typescript", '"evaluators/pii-check-abc12"'],
+      ["go", "/api/evaluations/evaluators/pii-check-abc12/evaluate"],
+      ["bash", "/api/evaluations/evaluators/pii-check-abc12/evaluate"],
+    ])("calls the saved evaluator path in the %s snippet", async (language, expected) => {
+      const container = document.body;
+      await screen.findByText("Python (async)");
+      await user.selectOptions(container.querySelector("select")!, language);
+
+      await waitFor(() => expect(container.textContent).toContain(expected));
+      expect(container.textContent).not.toMatch(/evaluations\/pii-check-abc12\//);
+      expect(container.textContent).not.toContain('"pii-check-abc12"');
     });
 
     /** @scenario "API key placeholder in code" */

@@ -295,6 +295,25 @@ describe("extractCodingAgentLogFacts", () => {
       });
     });
 
+    /** @scenario "A claude run a tool started for its own job stays off the list" */
+    it("lifts the lineage, the auxiliary mark and the placeholder name", () => {
+      const facts = extractCodingAgentLogFacts({
+        scopeName: "langwatch.coding_agent.hook",
+        attributes: {
+          ...attributes,
+          parent_session_id: "sess-parent",
+          "langwatch.session.auxiliary": "true",
+          "langwatch.session.placeholder_name": "widgets-81",
+        },
+      });
+
+      expect(facts).toMatchObject({
+        parent_session_id: "sess-parent",
+        "langwatch.session.auxiliary": "true",
+        "langwatch.session.placeholder_name": "widgets-81",
+      });
+    });
+
     /** @scenario A langwatch session context event passes the log lift without a vendor scope */
     it("required no vendor instrumentation scope to be admitted", () => {
       // The proof that the admission is the event name and nothing else: the

@@ -31,6 +31,13 @@ Feature: Declared response kinds
     And a caller that hangs up ends the handler's own stream
 
   @integration
+  Scenario: An event stream keeps a quiet connection open
+    Given a route declaring the event-stream kind
+    When its handler sends nothing for longer than a proxy waits on a silent connection
+    Then the framework writes a keep-alive comment every 25 seconds until the next event
+    And the keep-alive stops once the stream ends or the caller hangs up
+
+  @integration
   Scenario: A negotiated route answers JSON or an event stream by what the caller accepts
     Given a route declaring the negotiated kind
     When a caller that accepts an event stream asks

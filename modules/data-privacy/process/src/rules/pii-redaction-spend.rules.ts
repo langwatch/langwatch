@@ -80,18 +80,24 @@ export function piiRedactionSpendFact({
   projectId,
   texts,
   recordKey,
-  durationMs,
+  callDurationsMs,
+  costNanoUsd,
   free,
   occurredAt,
+  onlineEvaluation,
 }: {
   key: Uint8Array;
   organizationId: string;
   projectId: string;
   texts: readonly string[];
   recordKey?: string | undefined;
-  durationMs: number;
+  /** Each model call's duration: one for a batch sent whole, one per call for a split span. */
+  callDurationsMs: readonly number[];
+  /** This record's part of the calls' cost, request fee included, when records shared them. */
+  costNanoUsd?: number | undefined;
   free: boolean;
   occurredAt: number;
+  onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }): PiiRedactionSpendPricedEventData {
   const characters = batchCharactersOf(texts);
   return {
@@ -105,6 +111,12 @@ export function piiRedactionSpendFact({
     characters,
     texts: texts.length,
     priceNanoUsd: piiRedactionPriceNanoUsd({ characters, free }),
-    costNanoUsd: piiRedactionCostNanoUsd({ durationMs }),
+    costNanoUsd:
+      costNanoUsd ??
+      callDurationsMs.reduce(
+        (total, durationMs) => total + piiRedactionCostNanoUsd({ durationMs }),
+        0,
+      ),
+    ...(onlineEvaluation ? { onlineEvaluation } : {}),
   };
 }

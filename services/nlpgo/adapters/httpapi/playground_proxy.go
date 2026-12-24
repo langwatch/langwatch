@@ -97,6 +97,14 @@ func buildPlaygroundProxyRequest(r *http.Request, catalog litellm.OutputTokensLo
 		return playgroundProxyRequest{}, false, &e
 	}
 
+	// The organization's private endpoint bindings (ADR-203) describe the
+	// caller, so they ride on the credential the dispatcher receives.
+	privateEndpoints, refused := privateEndpointsFromHeader(r, "")
+	if refused != nil {
+		return playgroundProxyRequest{}, false, refused
+	}
+	cred.PrivateEndpoints = domain.NewPrivateEndpointSet(privateEndpoints)
+
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
 		e := herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
@@ -276,16 +284,53 @@ func reasoningOverridesModelID(model, bareModel string, catalog litellm.OutputTo
 // the in-process llmexecutor path. The actual rewrite logic lives in
 // litellm.ApplyReasoningOverrides (translator.go) — this is the
 // raw-bytes-in / raw-bytes-out wrapper for the playground proxy.
+//
+// Only the top-level fields the overrides change are re-encoded; every other
+// field keeps its value and nested key order. Decoding the whole body into map[string]any sorted
+// every nested key, so a tool schema's `reasoning` property went after
+// `label` and judges answered before justifying.
 func applyReasoningOverridesToBody(body []byte, modelID string, catalog litellm.OutputTokensLookup) ([]byte, error) {
 	if len(body) == 0 {
 		return body, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(body, &generic); err != nil {
 		return nil, err
 	}
-	litellm.ApplyReasoningOverrides(modelID, generic, catalog)
-	return json.Marshal(generic)
+	if !litellm.ApplyReasoningOverrides(modelID, generic, catalog) {
+		return body, nil
+	}
+	for key := range raw {
+		if _, kept := generic[key]; !kept {
+			delete(raw, key)
+		}
+	}
+	for key, value := range generic {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		if original, ok := raw[key]; ok && jsonEqual(original, encoded) {
+			continue
+		}
+		raw[key] = encoded
+	}
+	return json.Marshal(raw)
+}
+
+// jsonEqual reports whether two encoded JSON values decode to the same value.
+func jsonEqual(a, b []byte) bool {
+	var left, right any
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil {
+		return false
+	}
+	leftCanon, errLeft := json.Marshal(left)
+	rightCanon, errRight := json.Marshal(right)
+	return errLeft == nil && errRight == nil && bytes.Equal(leftCanon, rightCanon)
 }
 
 // peekBodyMetadata reads the body once to extract the OpenAI-shape
@@ -359,10 +404,65 @@ func dispatchFailure(ctx context.Context, err error, reason string) herr.E {
 	return herr.New(ctx, nlpgodomain.ErrGatewayUnavailable, herr.M{"reason": reason}, err)
 }
 
+// wroteProviderRefusal answers a failed dispatch the provider itself refused
+// (a rejected key, an unknown model, a rate limit) with its status and words,
+// and reports whether it did: as gateway_unavailable the caller would retry
+// it and never learn the cause.
+func wroteProviderRefusal(ctx context.Context, w http.ResponseWriter, err error) bool {
+	var upstream *domain.UpstreamError
+	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusBadRequest {
+		return false
+	}
+	clog.Get(ctx).Info("provider_refused",
+		zap.String("fault", "provider"),
+		zap.Int("status", upstream.StatusCode),
+		zap.String("provider", upstream.Provider))
+	for name, value := range upstream.Headers {
+		w.Header().Set(name, value)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(upstream.StatusCode)
+	_, _ = w.Write(upstreamErrorBody(upstream))
+	return true
+}
+
+// upstreamErrorBody is the provider's own error body, or its message in the
+// envelope both OpenAI and Anthropic clients read.
+func upstreamErrorBody(upstream *domain.UpstreamError) []byte {
+	if len(upstream.Body) > 0 && json.Valid(upstream.Body) {
+		return upstream.Body
+	}
+	detail := map[string]string{"type": "provider_error", "message": upstream.Message}
+	if upstream.ErrorType != "" {
+		detail["type"] = upstream.ErrorType
+	}
+	if upstream.ErrorCode != "" {
+		detail["code"] = upstream.ErrorCode
+	}
+	body, err := json.Marshal(map[string]any{"type": "error", "error": detail})
+	if err != nil {
+		return []byte(`{"type":"error","error":{"type":"provider_error"}}`)
+	}
+	return body
+}
+
 func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProxy, req playgroundProxyRequest) {
 	resp, err := proxy.Dispatch(ctx, req)
 	if err != nil {
-		writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_error"))
+		if !wroteProviderRefusal(ctx, w, err) {
+			writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_error"))
+		}
+		return
+	}
+	// A typed route answers in its own OpenAI or Anthropic shape, never with a
+	// redirect: a caller's SDK follows one and would carry the headers it sent
+	// here (the engine credential among them) to wherever the upstream points.
+	// Passthrough keeps the provider's answer verbatim.
+	typed := req.Type != domain.RequestTypePassthrough
+	if typed && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrGatewayUnavailable,
+			herr.M{"reason": "upstream_redirect", "upstream_status": resp.StatusCode},
+			fmt.Errorf("upstream answered with a redirect (%d)", resp.StatusCode)))
 		return
 	}
 	// Forward the upstream content-type so the playground sees JSON as JSON.
@@ -371,6 +471,10 @@ func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProx
 		switch strings.ToLower(k) {
 		case "content-length", "transfer-encoding", "connection":
 			continue
+		case "location":
+			if typed {
+				continue
+			}
 		}
 		for _, v := range vv {
 			w.Header().Add(k, v)
@@ -390,7 +494,9 @@ func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProx
 func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProxy, req playgroundProxyRequest) {
 	iter, err := proxy.DispatchStream(ctx, req)
 	if err != nil {
-		writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_stream_error"))
+		if !wroteProviderRefusal(ctx, w, err) {
+			writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_stream_error"))
+		}
 		return
 	}
 	defer func() { _ = iter.Close() }()
@@ -601,6 +707,10 @@ func (a *shimAdapter) DispatchStream(ctx context.Context, req playgroundProxyReq
 //     reaches here, and this list is a denylist over everything else, so
 //     leaving it out would hand our own internal secret to whichever
 //     provider or customer-configured endpoint the call fans out to.
+//   - X-LangWatch-Private-Endpoints and X-LangWatch-Project-Id — the
+//     organization's signed private endpoint bindings and the project they
+//     are checked against, already parsed onto the credential. They name
+//     addresses inside our network and must never reach a provider.
 //   - Hop-by-hop headers per RFC 7230 §6.1.
 //   - Host (the upstream provider sets its own).
 //   - Content-Length (the dispatcher recomputes this for the outbound
@@ -631,6 +741,12 @@ func filterPassthroughHeaders(in http.Header) map[string]string {
 			continue
 		}
 		if strings.EqualFold(lk, InternalSecretHeader) {
+			continue
+		}
+		// The bindings name staff-owned addresses and are consumed above;
+		// they never go to a provider.
+		if strings.EqualFold(lk, domain.PrivateEndpointsHeader) ||
+			strings.EqualFold(lk, domain.PrivateEndpointsProjectHeader) {
 			continue
 		}
 		switch lk {

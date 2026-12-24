@@ -146,6 +146,9 @@ func (a *App) candidateChain(ctx context.Context, call *pipeline.Call) ([]domain
 	if err := refuseUnentitledManagedModels(ctx, call.Bundle); err != nil {
 		return nil, err
 	}
+	if err := refuseLangWatchModelsKey(ctx, call.Bundle, call.Request.Model); err != nil {
+		return nil, err
+	}
 	creds, err := routableChain(ctx, call.Bundle, call.Request)
 	if err != nil {
 		return nil, err
@@ -265,12 +268,10 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 	return provider, model
 }
 
-// dispatchedSlotID returns the id of the last credential slot the walk
-// actually dispatched against: the one that served the request on success,
-// the last one tried on failure. Slots the walk skipped without dialing
-// (open circuit, exhausted attempt budget, canceled context) do not count:
-// reporting one would attribute spend to a provider that never saw the
-// request.
+// dispatchedSlotID returns the last credential slot the walk dispatched
+// against. Slots skipped or ended without dialing (open circuit, exhausted
+// budget, canceled context, refused before dialing) never count: naming one
+// would attribute spend to a provider that never saw the request.
 func dispatchedSlotID(el *retry.EventLog) string {
 	events := el.Events()
 	for i := len(events) - 1; i >= 0; i-- {
@@ -279,7 +280,7 @@ func dispatchedSlotID(el *retry.EventLog) string {
 			continue
 		}
 		switch e.Reason {
-		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone:
+		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone, retry.ReasonNotDialed:
 			continue
 		default:
 			return e.SlotID
@@ -290,17 +291,13 @@ func dispatchedSlotID(el *retry.EventLog) string {
 
 // dispatchProvider names the provider this request went to. An explicit
 // or aliased model resolves its own provider; an implicit one does not, so
-// fall back to the credential that was actually dispatched against.
+// it names the provider of dispatchedSlotID, the slot the trace names too.
 func (a *App) dispatchProvider(call *pipeline.Call, creds []domain.Credential, el *retry.EventLog) string {
 	if call.Request.Resolved != nil && call.Request.Resolved.ProviderID != "" {
 		return string(call.Request.Resolved.ProviderID)
 	}
-	events := el.Events()
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].SlotID == "" {
-			continue
-		}
-		return string(findCredential(creds, events[i].SlotID).ProviderID)
+	if slotID := dispatchedSlotID(el); slotID != "" {
+		return string(findCredential(creds, slotID).ProviderID)
 	}
 	if len(creds) > 0 {
 		return string(creds[0].ProviderID)
@@ -420,6 +417,10 @@ func classifyProviderError(err error) retry.Reason {
 		// terminal 4xx, which recordBreaker credits as proof the slot is alive;
 		// crediting that here would force an open breaker closed on a provider
 		// that is genuinely down.
+		return retry.ReasonNotDialed
+	case herr.IsCode(err, domain.ErrUnsupportedParameter), herr.IsCode(err, domain.ErrBadRequest):
+		// The gateway refused or could not build the request before dialing,
+		// so the slot's health is unknown: no fallback, breaker untouched.
 		return retry.ReasonNotDialed
 	case herr.IsCode(err, domain.ErrRequestAbandoned):
 		// The caller went away. Says nothing about the slot, so it neither

@@ -58,10 +58,10 @@ Feature: Data retention policy configuration
     And experiments for "web-app" are kept for 49 days
 
   @unit
-  Scenario: Minimum retention enforced at 49 days
-    When an admin attempts to set traces retention to 14 days at any scope
+  Scenario: Minimum retention enforced at 7 days
+    When an admin attempts to set traces retention to 3 days at any scope
     Then the request is rejected with a validation error
-    And the error indicates the minimum retention is 49 days
+    And the error indicates the minimum retention is 7 days
 
   @unit
   Scenario: Retention must be a whole number of weeks

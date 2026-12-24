@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./judge-trace-child-messages": {
+      "types": "./dist/features/execution/judge-trace-child-messages.d.ts",
+      "default": "./src/features/execution/judge-trace-child-messages.ts"
     }
   },
   "scripts": {
@@ -21,7 +25,7 @@
     "test:repo": "vitest run --config vitest.repo.config.ts"
   },
   "dependencies": {
-    "@ag-ui/core": "~0.0.57",
+    "@ag-ui/core": "^1.0.5",
     "@langwatch/agent-contract": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
     "@langwatch/config": "workspace:*",

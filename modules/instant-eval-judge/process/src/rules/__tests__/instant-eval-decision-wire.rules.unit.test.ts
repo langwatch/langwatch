@@ -255,6 +255,24 @@ describe("decisionFailureOf", () => {
     expect(decisionFailureOf({ status, isOwnModel: false })).toEqual({ kind, reason });
   });
 
+  describe("when the AI gateway meters the model", () => {
+    it.each([
+      [401, false, "final", "classifier_key_invalid"],
+      [402, true, "final", "classifier_rate_limited"],
+      [402, false, "final", "classifier_key_invalid"],
+      [404, false, "final", "classifier_failed"],
+      [429, false, "retry", "classifier_rate_limited"],
+      [503, false, "retry", "classifier_provider_unavailable"],
+    ] as const)(
+      "maps %i (budget refusal: %s) to a %s %s",
+      (status, isBudgetExceeded, kind, reason) => {
+        expect(
+          decisionFailureOf({ status, isOwnModel: true, isGatewayMetered: true, isBudgetExceeded }),
+        ).toEqual({ kind, reason });
+      },
+    );
+  });
+
   /** @scenario "A model or deployment the account does not hold is skipped as not configured" */
   it("maps an own model's 404 to a final classifier_not_configured, not a failure", () => {
     expect(decisionFailureOf({ status: 404, isOwnModel: true })).toEqual({

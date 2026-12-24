@@ -3,6 +3,7 @@
  * @see specs/features/agent-testing/run-dialog.feature
  */
 
+import { parameterValueText } from "@langwatch/scenario-contract";
 import type {
   RunConfigurationEntryResponse,
   RunParameterValues,
@@ -190,7 +191,7 @@ function factsOf({
       fallbackLabel: removedLabel,
     }).join(" vs "),
     parameters: parameterNames
-      .map((name) => `${name}=${entry.runParameters[name] ?? ""}`)
+      .map((name) => `${name}=${parameterValueText(entry.runParameters[name] ?? "")}`)
       .join(", "),
     repeat: configuration.repeatCount > 1 ? `${configuration.repeatCount} runs each` : "",
     models,

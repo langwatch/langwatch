@@ -4,11 +4,16 @@
  * provider row, so the debit writer charges every budget it falls under (ADR-193).
  */
 import type { GatewayProviderUsage, SpendUsage } from "@langwatch/gateway-contract";
-import type { ModelProviderApi, ModelProviderExecution } from "@langwatch/model-provider-contract";
+import {
+  llmModels,
+  type ModelProviderApi,
+  type ModelProviderExecution,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
@@ -71,10 +76,12 @@ function serviceOver({
   withPipeline = true,
   project = PROJECT,
   servingRowId = "mp_serving",
+  rating,
 }: {
   withPipeline?: boolean;
   project?: typeof PROJECT | null;
   servingRowId?: string | null;
+  rating?: GatewayInternalSpendPipeline["rating"];
 } = {}) {
   const sent: Record<string, unknown>[] = [];
   const rated: { model: string; usage: SpendUsage }[] = [];
@@ -86,7 +93,7 @@ function serviceOver({
         },
       },
     },
-    rating: {
+    rating: rating ?? {
       rate: ({ model, usage }) => {
         rated.push({ model, usage });
         return { costNanoUsd: 130_000_000, rateVersion: "registry@test" };
@@ -173,5 +180,57 @@ describe("recordProviderUsage", () => {
 
     expect(await service.recordProviderUsage(EMBEDDINGS)).toEqual({ status: "unavailable" });
     expect(sent).toEqual([]);
+  });
+});
+
+describe("given an entry summing an evaluator run's Claude Haiku 5.5 calls to 150,000 input tokens", () => {
+  /** @scenario "A provider usage entry summing several calls is priced at the base rates" */
+  it("rates it at the base input rate, because the entry cannot say one call's prompt", async () => {
+    const { sent, service } = serviceOver({
+      rating: ModelCatalogGatewaySpendRatingService.create(),
+    });
+
+    await service.recordProviderUsage({
+      ...EMBEDDINGS,
+      requestId: "langevals:run-1:0",
+      model: "anthropic/claude-haiku-5-5",
+      requestType: "evaluation",
+      usage: { input_tokens: 150_000 },
+    });
+
+    const { inputCostPerToken, tiers } = llmModels.models["anthropic/claude-haiku-5-5"]!.pricing;
+    expect(tiers![0]!.inputCostPerToken).toBeGreaterThan(inputCostPerToken);
+    expect(sent[0]).toMatchObject({ cost_nano_usd: Math.round(150_000 * inputCostPerToken * 1e9) });
+  });
+});
+
+describe("given a judge call priced by the project's own cost rule (10986)", () => {
+  /** @scenario A platform call carrying the project's own price is written at that price */
+  it("writes the project's price and its rate version instead of rating the quantities", async () => {
+    const { sent, rated, service } = serviceOver();
+
+    await service.recordProviderUsage({
+      ...EMBEDDINGS,
+      requestId: "platform:evaluator.create_default:chatcmpl-1",
+      model: "azure/acme-judge-prod",
+      requestType: "platform",
+      usage: { input_tokens: 200_000, output_tokens: 20_000 },
+      projectPrice: { costNanoUsd: 900_000_000, rateVersion: "project-cost-rule" },
+    });
+
+    expect(rated).toEqual([]);
+    expect(sent[0]).toMatchObject({
+      cost_nano_usd: 900_000_000,
+      rate_version: "project-cost-rule",
+    });
+  });
+
+  it("still rates a call that carries no project price from the registry", async () => {
+    const { sent, rated, service } = serviceOver();
+
+    await service.recordProviderUsage({ ...EMBEDDINGS, requestType: "platform" });
+
+    expect(rated).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ cost_nano_usd: 130_000_000, rate_version: "registry@test" });
   });
 });

@@ -57,6 +57,8 @@ export interface SessionContextAgent {
   projectDirVar?: string;
   /** The `langwatch ingest guidance` argument its SessionStart entry also runs, if any. */
   sessionStartGuidance?: string;
+  /** Whether its hook also runs on SessionEnd, the only event after a failed model call. */
+  hasSessionEndHook?: boolean;
   hookTarget: HookTarget;
 }
 
@@ -96,6 +98,7 @@ export const SESSION_CONTEXT_AGENTS = {
     sessionIdVar: "CLAUDE_CODE_SESSION_ID",
     projectDirVar: "CLAUDE_PROJECT_DIR",
     sessionStartGuidance: "claude-code",
+    hasSessionEndHook: true,
     hookTarget: {
       kind: "entries",
       resolve: () => {

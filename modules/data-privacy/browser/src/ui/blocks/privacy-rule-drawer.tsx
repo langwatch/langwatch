@@ -15,7 +15,10 @@ import {
   configToFormState,
   inheritedBaselineForScope,
   inheritFormState,
+  restrictsContentCategory,
   type RuleFormState,
+  teamBaselineForProject,
+  withDispositions,
 } from "../../model/data-privacy-rule-config.ts";
 import {
   formHasInvalidPatterns,
@@ -49,10 +52,13 @@ export function PrivacyRuleDrawer({
   available,
   audienceOptions,
   effectiveTeam,
+  effectiveTeams = {},
+  effectiveProjects = {},
   effectiveOrganization,
   projectId,
   isSaving,
   piiRedactionModelOffer = null,
+  piiRedactionModelAwaitsAcceptance = false,
   onSave,
   scopePicker,
 }: {
@@ -62,11 +68,18 @@ export function PrivacyRuleDrawer({
   available: DataPrivacyScopeAvailable;
   audienceOptions: DataPrivacyAudienceOptions;
   effectiveTeam: ResolvedDataPrivacy | null;
+  /** Each writable team's baseline, so a project rule inherits from that project's team. */
+  effectiveTeams?: Readonly<Record<string, ResolvedDataPrivacy>>;
+  /** What a rule at each writable project inherits, department and personal tiers included. */
+  effectiveProjects?: Readonly<Record<string, ResolvedDataPrivacy>>;
   effectiveOrganization: ResolvedDataPrivacy | null;
-  projectId: string;
+  /** The project the page was opened from; null when it was opened at the organization. */
+  projectId: string | null;
   isSaving: boolean;
   /** Shows what the PII level runs and its example; null hides them. */
   piiRedactionModelOffer?: PiiRedactionModelOffer;
+  /** No organization admin accepted the model's price yet, so Strict is rule-based. */
+  piiRedactionModelAwaitsAcceptance?: boolean;
   onSave: (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => void;
   /** Renders the scope picker in add mode, wired to `value` and `onChange`. */
   scopePicker: (props: {
@@ -93,9 +106,16 @@ export function PrivacyRuleDrawer({
 
   // The policy a left-on-inherit field resolves to, so each control can show the
   // value it inherits. Keyed off the scope being edited (or the first picked).
+  const baselineScope = editingRule ?? scopes[0];
   const inheritedBaseline = inheritedBaselineForScope({
-    scopeType: editingRule?.scopeType ?? scopes[0]?.scopeType ?? "PROJECT",
-    effectiveTeam,
+    scopeType: baselineScope?.scopeType ?? "PROJECT",
+    effectiveTeam: teamBaselineForProject({
+      projectId: baselineScope ? baselineScope.scopeId : (projectId ?? undefined),
+      projects: available.projects,
+      effectiveProjects,
+      effectiveTeams,
+      effectiveTeam,
+    }),
     effectiveOrganization,
   });
 
@@ -135,6 +155,7 @@ export function PrivacyRuleDrawer({
     <Drawer
       open={open}
       onClose={onClose}
+      busy={isSaving}
       title={editingRule ? "Edit privacy rule" : "Add privacy rule"}
       size="md"
       footer={{ primaryAction: { label: "Save", onClick: trySave, loading: isSaving } }}
@@ -171,7 +192,7 @@ export function PrivacyRuleDrawer({
         <ContentDispositionFields
           dispositions={form.dispositions}
           inheritedBaseline={inheritedBaseline}
-          onChange={(dispositions) => update({ dispositions })}
+          onChange={(dispositions) => setForm((current) => withDispositions(current, dispositions))}
         />
 
         <CustomAttributeRules
@@ -187,6 +208,7 @@ export function PrivacyRuleDrawer({
             <AudiencePicker
               audience={form.audience}
               options={audienceOptions}
+              offerApiKeys={restrictsContentCategory(form.dispositions)}
               onChange={(audience) => update({ audience })}
             />
             <Text fontSize="xs" color="fg.muted">
@@ -201,6 +223,7 @@ export function PrivacyRuleDrawer({
           form={form}
           inheritedLevel={inheritedBaseline.pii.level}
           piiRedactionModelOffer={piiRedactionModelOffer}
+          piiRedactionModelAwaitsAcceptance={piiRedactionModelAwaitsAcceptance}
           onChange={update}
         />
 
@@ -222,7 +245,7 @@ function initialScopes({
 }: {
   editingRule: DataPrivacyRule | null;
   available: DataPrivacyScopeAvailable;
-  projectId: string;
+  projectId: string | null;
 }): PrivacyScopeEntry[] {
   if (editingRule) {
     return [
@@ -233,7 +256,11 @@ function initialScopes({
       },
     ];
   }
-  return available.projects.some((project) => project.id === projectId)
-    ? [{ scopeType: "PROJECT", scopeId: projectId }]
+  if (projectId && available.projects.some((project) => project.id === projectId)) {
+    return [{ scopeType: "PROJECT", scopeId: projectId }];
+  }
+  // Opened at the organization: a new rule starts at the organization when it may.
+  return !projectId && available.organization
+    ? [{ scopeType: "ORGANIZATION", scopeId: available.organization.id }]
     : [];
 }

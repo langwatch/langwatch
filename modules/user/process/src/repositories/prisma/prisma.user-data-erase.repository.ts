@@ -334,6 +334,7 @@ export class PrismaGdprUserDataEraseRepository implements GdprUserDataEraseRepos
                 occurredAt,
                 organizationIds,
                 fullSeatOrganizationIds,
+                erasedProjectIds: projectIds,
               },
             },
           ],

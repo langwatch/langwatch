@@ -30,7 +30,7 @@ import {
 import { shouldShowPlanLimits } from "../../model/plan-management-url.ts";
 import type { RetentionEstimateState } from "../../model/retention-choice.ts";
 import { billedSeatsWhileKept } from "../../model/seat-change-summary.ts";
-import type { SeatPrice } from "../../model/seat-purchase.ts";
+import { memberAddress, type SeatPrice } from "../../model/seat-purchase.ts";
 import {
   billingSeatCounts,
   type FixedSeats,
@@ -52,6 +52,7 @@ import { UpgradePlanBlock } from "../../ui/blocks/upgrade-plan-block.tsx";
 import { UpgradeSeatsDialog } from "../../ui/blocks/upgrade-seats-dialog.tsx";
 import { SeatLimitCallout } from "../../ui/elements/seat-limit-callout.tsx";
 import { ContactSalesBlock } from "./contact-sales/index.ts";
+import { CreditsSection } from "./credits-section.tsx";
 import { CurrentPlanBlock } from "./current-plan-block.tsx";
 import { InvoicesBlock } from "./invoices-block.tsx";
 import { PayOpenInvoiceButton } from "./pay-open-invoice-button.tsx";
@@ -592,6 +593,13 @@ export function SubscriptionPage() {
           fixedSeatsContactUrl={CONTACT_SALES_URL}
         />
 
+        <CreditsSection
+          organizationId={organization.id}
+          planName={currentPlanName}
+          currency={effectiveCurrency}
+          canBuy={session?.hasOrganizationPermission("subscription:manage") ?? false}
+        />
+
         {offersGrowth && (
           <UpgradePlanBlock
             planName={
@@ -627,6 +635,7 @@ export function SubscriptionPage() {
       </VStack>
 
       <UserManagementDrawer
+        organizationName={organization.name}
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         users={users}
@@ -640,6 +649,9 @@ export function SubscriptionPage() {
         onInvite={seatPurchase.invite}
         onUpgrade={handleUpgrade}
         onCommit={seatPurchase.commit}
+        humanCheck={seatPurchase.humanCheck}
+        onBeforeConfirm={seatPurchase.reserveCheck}
+        onOpenMember={(userId) => host.navigate(memberAddress(userId))}
         isUpgradeLoading={isUpgradeLoading}
       />
 

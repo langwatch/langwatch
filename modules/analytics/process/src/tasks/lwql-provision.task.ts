@@ -4,8 +4,20 @@
  * @see specs/lwql/api.feature
  */
 
-import { parseConnectionUrl } from "@langwatch/clickhouse-migrations";
+import { createHash } from "node:crypto";
+
+import {
+  APP_READER_ENFORCING_NAMES,
+  APP_READER_NAMES,
+  APP_WRITER_NAMES,
+  type AppWriterInput,
+  parseConnectionUrl,
+  renderAppReaderDdl,
+  resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
+} from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
+import { clickhouseRoutesOf, privateRouteNameOf } from "@langwatch/process-stores";
 import { PROJECT_ID_PAGE_LIMIT, type ProjectApi } from "@langwatch/project-contract";
 import { Task } from "@langwatch/task";
 
@@ -16,14 +28,17 @@ import {
   readAppFunctionStoreProbe,
 } from "../features/app-functions/rules/langwatch-ql-app-function-store.rules.ts";
 import {
+  LWQL_PROJECT_KEYS_VIEW,
   LWQL_SCOPED_READER_GROUP,
   LWQL_SCOPED_SCHEMA,
 } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
   LangWatchQLCollectionBindingService,
+  LWQL_RENDERED_NAMED_COLLECTION,
   type LwqlAccessModelMode,
   type LwqlCollectionProbe,
 } from "../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
+import { LangWatchQLFilledJoinsService } from "../features/provisioning/services/langwatch-ql-filled-joins.service.ts";
 import {
   LangWatchQLPostgresGapsService,
   type LwqlPostgresGap,
@@ -32,10 +47,12 @@ import {
   LangWatchQLProductionProvisioningService,
   LWQL_POSTGRES_READER_ROLE,
 } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
+import { LangWatchQLRemovalsGrantService } from "../features/provisioning/services/langwatch-ql-removals-grant.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   type LwqlAppOwnedDrift,
   type LwqlSelfProvisionRequest,
+  LwqlPrivateCollectionAbsentError,
 } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LwqlProvisioningDatabase } from "../repositories/langwatch-ql-postgres.repository.ts";
@@ -55,15 +72,34 @@ import {
 } from "../rules/langwatch-ql-config-store.rules.ts";
 import {
   classifyLwqlSetupFailure,
-  LWQL_CREDENTIAL_SECRETS,
+  findKeyPeppers,
+  type LwqlSecretFamilyLookup,
+  type LwqlSecretLookup,
   resolveLwqlSource,
+  withChainedSecrets,
+  withLwqlDefaultCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
+import {
+  type LwqlKeyMapMode,
+  parsePrivateKeyMapModes,
+} from "../rules/lwql-private-key-map-mode.rules.ts";
+import { parsePrivateReaderPasswords } from "../rules/lwql-private-reader.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
+import type { LangWatchQLFilledJoin } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
+import {
+  assertRenderedPrivateServer,
+  type LwqlPrivateEndpoint,
+  LwqlPrivateReplicasUnreachableError,
+  provisionLwqlPrivateTargets,
+  readPushedKeyMapTable,
+} from "./lwql-private-targets.task.ts";
 
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
+const removalsGrant = LangWatchQLRemovalsGrantService.create();
+const filledJoins = LangWatchQLFilledJoinsService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const postgresGaps = LangWatchQLPostgresGapsService.create();
 
@@ -79,8 +115,12 @@ const logger = createLogger("langwatch:task:lwql-provision");
 type LwqlProjectKeys = Pick<ProjectApi, "listLwqlKeys">;
 
 /** Every project's LangWatchQL key, read from the project module a page at a time. */
-async function allLwqlKeys({ projects }: { projects: LwqlProjectKeys }) {
-  const keys = [];
+async function allLwqlKeys({
+  projects,
+}: {
+  projects: LwqlProjectKeys;
+}): Promise<{ id: string; lwqlKey: string }[]> {
+  const keys: { id: string; lwqlKey: string }[] = [];
   let after: string | undefined;
   do {
     const page = await projects.listLwqlKeys({ after, limit: PROJECT_ID_PAGE_LIMIT });
@@ -213,6 +253,83 @@ async function appFunctionsProvisionable(
     );
     return false;
   }
+}
+
+/** Whether the reader holds the removals grant (ADR-217 §4); an unread grant counts as absent. */
+async function traceRemovalsGrantedOn({
+  repository,
+  names,
+  sourceDatabase,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  sourceDatabase: string;
+}): Promise<boolean> {
+  try {
+    return await repository.holdsSelectGrant(
+      removalsGrant.traceRemovalsGrant({ names, sourceDatabase }),
+    );
+  } catch (error) {
+    logger.warn(
+      { error: clickHouseErrorSummary(error), ...clickHouseErrorCodeFields(error) },
+      "lwql could not read the reader's trace_removals grant, so the views keep bodies that read no removals until a later pass",
+    );
+    return false;
+  }
+}
+
+/** Whether the copy's mark is on this server; throws when unread, a missing copy included. */
+function holdsFillMarkOn({
+  repository,
+  join,
+  sourceDatabase,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  join: LangWatchQLFilledJoin;
+  sourceDatabase: string;
+}): Promise<boolean> {
+  return repository.holdsFillMark(filledJoins.markOf({ join, sourceDatabase }));
+}
+
+/** The filled copies marked on this server; an unread mark keeps its join on the old table. */
+async function filledTablesOn({
+  repository,
+  sourceDatabase,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  sourceDatabase: string;
+}): Promise<ReadonlySet<string>> {
+  const marked = new Set<string>();
+  for (const join of filledJoins.filledJoins()) {
+    try {
+      if (await holdsFillMarkOn({ repository, join, sourceDatabase })) marked.add(join.table);
+    } catch (error) {
+      logger.warn(
+        { error: clickHouseErrorSummary(error), table: join.table },
+        "lwql could not read a filled copy's mark, so its join keeps reading the original table until a later pass",
+      );
+    }
+  }
+  return marked;
+}
+
+/** A sql-mode run writes the grant after its views: once it shows, rerun the removal readers. */
+async function upgradeOnceGranted({
+  repository,
+  names,
+  sourceDatabase,
+  granted,
+  rerun,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  sourceDatabase: string;
+  /** Whether the grant was held before the run. */
+  granted: boolean;
+  rerun: (reading: string[]) => Promise<SkippedProvisioningStatement[]>;
+}): Promise<SkippedProvisioningStatement[]> {
+  if (granted || !(await traceRemovalsGrantedOn({ repository, names, sourceDatabase }))) return [];
+  return rerun(removalsGrant.removalReadingViews({ names, sourceDatabase }));
 }
 
 /**
@@ -423,7 +540,13 @@ async function convergeClickHouse({
         ? collectionBinding.renderedCollectionCandidates({ names })
         : [collectionBinding.namedCollection({ names, mode })],
   });
-  const render = ({ collectionLoaded, only: drifted }: LwqlEngineTableGate) =>
+  // Until the reader holds this grant, a view body reading the removals is refused (ADR-217 §4).
+  const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
+  const filledTables = await filledTablesOn({ repository, sourceDatabase });
+  const render = (
+    { collectionLoaded, only: drifted }: LwqlEngineTableGate,
+    traceRemovalsGranted = granted,
+  ) =>
     selfProvisioning.clickHouseStatements({
       names,
       restrictedPassword: request.connection.password,
@@ -434,6 +557,8 @@ async function convergeClickHouse({
       mode,
       server,
       collectionLoaded,
+      traceRemovalsGranted,
+      filledTables,
       ...(drifted === undefined ? {} : { only: drifted }),
     });
   const run = async (statements: readonly string[]) =>
@@ -462,6 +587,14 @@ async function convergeClickHouse({
     const unwritten = split === 0 || head.some((s) => isNamedCollectionKind(s.kind));
     gate = unwritten ? await gateByProbe() : unprobed;
     skipped = [...head, ...(await run(render(gate).slice(split)))];
+    const upgraded = await upgradeOnceGranted({
+      repository,
+      names,
+      sourceDatabase,
+      granted,
+      rerun: (reading) => run(render({ ...gate, only: reading }, true)),
+    });
+    skipped.push(...upgraded);
   } else {
     gate = await gateByProbe();
     skipped = await run(render(gate));
@@ -487,6 +620,8 @@ export interface LwqlConvergencePlan {
   readonly sourceDatabase: () => string;
   readonly schema: string;
   readonly connectionLimit?: number;
+  /** A private server's organisation's key map mode; the shared server has none. */
+  readonly keyMapMode?: LwqlKeyMapMode;
   /** `LWQL_ACCESS_MODEL_MODE`, `LWQL_ACCESS_MODEL_SQL_SINGLE_NODE` and `CLICKHOUSE_CLUSTER`. */
   readonly settings: Readonly<Record<string, string | undefined>>;
   readonly openRepository: () => LangWatchQLProvisioningRepository;
@@ -542,7 +677,12 @@ function postgresStatements({
           schema,
         }),
       ],
-      scoped: [...lwqlProvisioning.postgresScopedViewStatements({ schema }), ...scopedGrants],
+      scoped: [
+        ...lwqlProvisioning.postgresScopedViewStatements({ schema }),
+        ...scopedGrants,
+        // After the group's grants: a failure in the new view must not skip them.
+        ...lwqlProvisioning.postgresProjectKeysStatements({ schema }),
+      ],
     };
   }
   const shared = postgresGaps.sharedGaps({ gaps });
@@ -568,6 +708,9 @@ function postgresStatements({
         views: views(postgresGaps.scopedCopiesToRebuild({ gaps })),
       }),
       ...scopedGrants,
+      ...(postgresGaps.needsProjectKeys({ gaps })
+        ? lwqlProvisioning.postgresProjectKeysStatements({ schema })
+        : []),
     ],
   };
 }
@@ -587,7 +730,7 @@ async function warnScopedReaderGaps({
     const state = await PrismaLangWatchQLPostgresRepository.create(database).findScopedViewState({
       appSchema: schema,
       group: LWQL_SCOPED_READER_GROUP,
-      views: selfProvisioning.approvedPostgresViews(),
+      views: [...selfProvisioning.approvedPostgresViews(), LWQL_PROJECT_KEYS_VIEW],
     });
     if (!state.groupExists) return;
     if (state.scopedSchema === "absent") {
@@ -728,20 +871,27 @@ function warnDerivedSetupFailure({ error }: { error: unknown }): void {
  * (ADR-159). `failOnError` rethrows so the upgrade run fails (Alex, 2026-10-09), except under
  * derived passwords, which only warn; `only`, the reconvergence check's drift, logs at warn.
  */
-export async function convergeLwqlAccessModel({
-  database,
-  plan,
-  failOnError = false,
-  isDerived = false,
-  only,
-}: {
+export async function convergeLwqlAccessModel(input: LwqlConvergenceInput): Promise<void> {
+  await attemptLwqlConvergence(input);
+}
+
+export interface LwqlConvergenceInput {
   database: LwqlProvisioningDatabase;
   plan: LwqlConvergencePlan;
   failOnError?: boolean;
   /** The passwords came from the key pepper, not from the operator: a failure only warns. */
   isDerived?: boolean;
   only?: LwqlAppOwnedDrift;
-}): Promise<void> {
+}
+
+/** {@link convergeLwqlAccessModel}, saying whether the model converged (false: it was logged). */
+async function attemptLwqlConvergence({
+  database,
+  plan,
+  failOnError = false,
+  isDerived = false,
+  only,
+}: LwqlConvergenceInput): Promise<boolean> {
   const { names } = plan;
   try {
     const sourceDatabase = plan.sourceDatabase();
@@ -755,10 +905,11 @@ export async function convergeLwqlAccessModel({
       fn: () => convergeLocked({ database, plan, only, sourceDatabase }),
     });
     logger.info("LangWatchQL self-provisioning complete");
+    return true;
   } catch (error) {
     if (isDerived) {
       warnDerivedSetupFailure({ error });
-      return;
+      return false;
     }
     if (only) {
       logger.warn(
@@ -772,6 +923,7 @@ export async function convergeLwqlAccessModel({
       );
     }
     if (failOnError) throw error;
+    return false;
   }
 }
 
@@ -794,7 +946,7 @@ async function readPostgresGaps({
     const scoped = await repository.findScopedViewState({
       appSchema: schema,
       group: LWQL_SCOPED_READER_GROUP,
-      views,
+      views: [...views, LWQL_PROJECT_KEYS_VIEW],
     });
     return postgresGaps.findGaps({ found, scoped });
   } catch (error) {
@@ -817,6 +969,67 @@ async function expectedAppFunctions({
   const declared = lwqlAppFunctionNames();
   if (declared.every((name) => held.includes(name))) return declared;
   return canProvisionAppFunctions(await readAppFunctionLayout(repository)) ? declared : [];
+}
+
+/** The views that disagree with the reader's removals grant, to replace. Throws when unread. */
+async function removalDriftOn({
+  repository,
+  names,
+  present,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  present: readonly string[];
+}): Promise<string[]> {
+  // The LangWatchQL views live in the application's own database (ADR-159).
+  const sourceDatabase = names.database;
+  const reading = removalsGrant.removalReadingViews({ names, sourceDatabase });
+  const grant = removalsGrant.traceRemovalsGrant({ names, sourceDatabase });
+  const granted = await repository.holdsSelectGrant(grant);
+  const naming = await repository.findViewsNaming({
+    database: names.database,
+    views: reading,
+    relation: grant.table,
+  });
+  return removalsGrant.removalDrift({ granted, reading, present, naming });
+}
+
+/**
+ * The views on the wrong side of each filled copy's mark, to replace. A mark it cannot read
+ * leaves that copy's views as they are, whichever body they have.
+ */
+async function filledDriftOn({
+  repository,
+  names,
+  present,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  present: readonly string[];
+}): Promise<string[]> {
+  // The LangWatchQL views live in the application's own database (ADR-159).
+  const sourceDatabase = names.database;
+  const drifted: string[] = [];
+  for (const join of filledJoins.filledJoins()) {
+    let marked: boolean;
+    try {
+      marked = await holdsFillMarkOn({ repository, join, sourceDatabase });
+    } catch (error) {
+      logger.warn(
+        { error: clickHouseErrorSummary(error), table: join.table },
+        "lwql reconvergence check could not read a filled copy's mark; it checks again in 5 minutes",
+      );
+      continue;
+    }
+    const reading = filledJoins.readingViews({ names, sourceDatabase, table: join.table });
+    const naming = await repository.findViewsNaming({
+      database: names.database,
+      views: reading,
+      relation: join.table,
+    });
+    drifted.push(...filledJoins.filledDrift({ marked, reading, present, naming }));
+  }
+  return drifted;
 }
 
 /**
@@ -846,17 +1059,511 @@ export async function findLwqlAppOwnedDrift({
         functions: lwqlAppFunctionNames(),
       });
       const functions = await expectedAppFunctions({ repository, held: found.functions });
-      return selfProvisioning.findDrift({
+      const drift = selfProvisioning.findDrift({
         names,
         relations,
         functions,
         found,
         credentialFingerprint,
       });
+      const removals = await removalDriftOn({ repository, names, present: found.relations });
+      const filled = await filledDriftOn({ repository, names, present: found.relations });
+      const objects = [...new Set([...drift.objects, ...removals, ...filled])];
+      return { ...drift, objects };
     },
   });
   const postgres = await readPostgresGaps({ database, schema: plan.schema });
   return { clickHouse: clickHouse.objects, postgres, isKeyMapMissing: clickHouse.isKeyMapMissing };
+}
+
+/** The stores' route families: the system's, the reader's and the writer's. */
+const SYSTEM_ROUTE_PREFIX = "CLICKHOUSE_URL__";
+const READER_ROUTE_PREFIX = "CLICKHOUSE_READER_URL__";
+const WRITER_ROUTE_PREFIX = "CLICKHOUSE_WRITER_URL__";
+/** The enforce switch (ADR-272 Rollout 4): the shared server's, and each route's by its suffix. */
+const TENANCY_ENFORCE_VARIABLE = "CLICKHOUSE_TENANCY_ENFORCE";
+const TENANCY_ENFORCE_ROUTE_PREFIX = `${TENANCY_ENFORCE_VARIABLE}__`;
+export const SHARED_APP_READER_TARGET = "shared";
+
+/** The app identities a config store may already define, for the statements to yield to. */
+const APP_READER_IDENTITY_NAMES = [
+  APP_READER_NAMES,
+  APP_READER_ENFORCING_NAMES,
+  APP_WRITER_NAMES,
+].map((names) => ({ restrictedUser: names.user, settingsProfile: names.settingsProfile }));
+
+/** One server the app reader is provisioned on (ADR-272 Decided 6). */
+export interface AppReaderTarget {
+  /** `shared`, or the organization a private route serves. */
+  readonly target: string;
+  readonly adminUrl: string;
+  readonly readerPassword: string;
+  /** The shadow sampler's reader: the shared server only. */
+  readonly enforcingPassword?: string;
+  /** The api's insert-only writer (ADR-272 Decided 12), provisioned beside the reader. */
+  readonly writerPassword?: string;
+  /** Its enforce switch; off keeps the reader in shadow (ADR-272 Decided 4). */
+  readonly enforce: boolean;
+  /** The shared server follows `LWQL_ACCESS_MODEL_MODE`; a private route is always `sql`. */
+  readonly mode: LwqlAccessModelMode;
+}
+
+/** Why a server is left out, so the log says what really happens there. */
+type UnprovisionedReason = "reader-missing" | "writer-missing" | "switch-unreadable" | "conflict";
+
+interface UnprovisionedAppReader {
+  readonly target: string;
+  readonly variable: string;
+  readonly reason: UnprovisionedReason;
+}
+
+export interface AppReaderWalk {
+  readonly targets: readonly AppReaderTarget[];
+  /** A server the walk cannot provision, by the variable that would let it. */
+  readonly unprovisioned: readonly UnprovisionedAppReader[];
+}
+
+interface AppReaderCandidate {
+  readonly target: AppReaderTarget;
+  readonly variable: string;
+  /** The admin URL's variable, which names the server and the database. */
+  readonly serverVariable: string;
+  readonly enforceVariable: string;
+  readonly writerVariable: string;
+}
+
+type TenancySwitch = "enforce" | "shadow" | "unreadable";
+
+/** `true` or `1` enforces; `false`, `0` or unset keeps shadow; anything else is unreadable. */
+function tenancySwitchOf(value: string | undefined): TenancySwitch {
+  const normalised = (value ?? "").trim().toLowerCase();
+  if (normalised === "true" || normalised === "1") return "enforce";
+  if (normalised === "" || normalised === "false" || normalised === "0") return "shadow";
+  return "unreadable";
+}
+
+/** The organization a route variable names: the suffix after its last `__`, as the router reads. */
+function routeOrganizationOf({ prefix, variable }: { prefix: string; variable: string }): string {
+  const suffix = variable.slice(prefix.length);
+  const separator = suffix.lastIndexOf("__");
+  return separator >= 0 ? suffix.slice(separator + 2) : suffix;
+}
+
+/** Each route's `CLICKHOUSE_TENANCY_ENFORCE__<label>__<orgId>`: the enforced and the unreadable. */
+function routeEnforceOf({ source }: { source: Readonly<Record<string, string | undefined>> }): {
+  enforced: ReadonlySet<string>;
+  unreadable: ReadonlyMap<string, string>;
+} {
+  const enforced = new Set<string>();
+  const unreadable = new Map<string, string>();
+  for (const [variable, value] of Object.entries(source)) {
+    if (!variable.startsWith(TENANCY_ENFORCE_ROUTE_PREFIX)) continue;
+    const organizationId = routeOrganizationOf({ prefix: TENANCY_ENFORCE_ROUTE_PREFIX, variable });
+    const tenancySwitch = tenancySwitchOf(value);
+    if (tenancySwitch === "unreadable") unreadable.set(organizationId, variable);
+    else if (tenancySwitch === "enforce") enforced.add(organizationId);
+  }
+  return { enforced, unreadable };
+}
+
+function passwordOf(url: string | undefined): string {
+  try {
+    return url ? decodeURIComponent(new URL(url).password) : "";
+  } catch {
+    return "";
+  }
+}
+
+/** One family's routes by organization, parsed by the stores' own parser under its prefix. */
+function routesOf({
+  source,
+  prefix,
+}: {
+  source: Readonly<Record<string, string | undefined>>;
+  prefix: string;
+}): ReadonlyMap<string, { readonly url: string; readonly label?: string }> {
+  const family = new Map(
+    Object.entries(source).flatMap(([name, value]): [string, string][] =>
+      name.startsWith(prefix) && value
+        ? [[`${SYSTEM_ROUTE_PREFIX}${name.slice(prefix.length)}`, value]]
+        : [],
+    ),
+  );
+  return new Map(clickhouseRoutesOf(family).map((route) => [route.organizationId, route]));
+}
+
+function variableOf({
+  prefix,
+  organizationId,
+  label,
+}: {
+  prefix: string;
+  organizationId: string;
+  label: string | undefined;
+}): string {
+  return `${prefix}${label ?? "<label>"}__${organizationId}`;
+}
+
+/** The writer's password where a writer variable is set; one set but unreadable is named. */
+function writerOf({
+  url,
+  variable,
+  target,
+}: {
+  url: string | undefined;
+  variable: string;
+  target: string;
+}): { writerPassword?: string; unprovisioned: UnprovisionedAppReader[] } {
+  if (!url) return { unprovisioned: [] };
+  const writerPassword = passwordOf(url);
+  return writerPassword
+    ? { writerPassword, unprovisioned: [] }
+    : { unprovisioned: [{ target, variable, reason: "writer-missing" }] };
+}
+
+function sharedReader({ source }: { source: Readonly<Record<string, string | undefined>> }): {
+  candidates: AppReaderCandidate[];
+  unprovisioned: UnprovisionedAppReader[];
+} {
+  if (!source.CLICKHOUSE_READER_URL) {
+    // The writer is provisioned beside the reader, never alone (ADR-272 Decided 12, 14).
+    const unprovisioned = source.CLICKHOUSE_WRITER_URL
+      ? [
+          {
+            target: SHARED_APP_READER_TARGET,
+            variable: "CLICKHOUSE_READER_URL",
+            reason: "reader-missing" as const,
+          },
+        ]
+      : [];
+    return { candidates: [], unprovisioned };
+  }
+  const readerPassword = passwordOf(source.CLICKHOUSE_READER_URL);
+  if (!source.CLICKHOUSE_URL || !readerPassword) {
+    const variable = source.CLICKHOUSE_URL ? "CLICKHOUSE_READER_URL" : "CLICKHOUSE_URL";
+    return {
+      candidates: [],
+      unprovisioned: [{ target: SHARED_APP_READER_TARGET, variable, reason: "reader-missing" }],
+    };
+  }
+  const tenancySwitch = tenancySwitchOf(source[TENANCY_ENFORCE_VARIABLE]);
+  if (tenancySwitch === "unreadable") {
+    return {
+      candidates: [],
+      unprovisioned: [
+        {
+          target: SHARED_APP_READER_TARGET,
+          variable: TENANCY_ENFORCE_VARIABLE,
+          reason: "switch-unreadable",
+        },
+      ],
+    };
+  }
+  const enforcingPassword = passwordOf(source.CLICKHOUSE_ENFORCING_READER_URL);
+  const writerVariable = "CLICKHOUSE_WRITER_URL";
+  const writer = writerOf({
+    url: source.CLICKHOUSE_WRITER_URL,
+    variable: writerVariable,
+    target: SHARED_APP_READER_TARGET,
+  });
+  const target: AppReaderTarget = {
+    target: SHARED_APP_READER_TARGET,
+    adminUrl: source.CLICKHOUSE_URL,
+    readerPassword,
+    ...(enforcingPassword ? { enforcingPassword } : {}),
+    ...(writer.writerPassword ? { writerPassword: writer.writerPassword } : {}),
+    enforce: tenancySwitch === "enforce",
+    // As the LangWatchQL converge resolves it: a derived install provisions in sql mode.
+    mode: selfProvisioning.accessModelMode({ source: withLwqlDefaultCredentials(source) }),
+  };
+  const variable = "CLICKHOUSE_READER_URL";
+  return {
+    candidates: [
+      {
+        target,
+        variable,
+        serverVariable: "CLICKHOUSE_URL",
+        enforceVariable: TENANCY_ENFORCE_VARIABLE,
+        writerVariable,
+      },
+    ],
+    unprovisioned: writer.unprovisioned,
+  };
+}
+
+function routedReaders({
+  system,
+  reader,
+  writer,
+  writerHeld,
+  enforce,
+}: {
+  system: ReturnType<typeof routesOf>;
+  reader: ReturnType<typeof routesOf>;
+  writer: ReturnType<typeof routesOf>;
+  /** A writer variable is set, so every routed server needs the writer too. */
+  writerHeld: boolean;
+  enforce: ReturnType<typeof routeEnforceOf>;
+}): { candidates: AppReaderCandidate[]; unprovisioned: UnprovisionedAppReader[] } {
+  const candidates: AppReaderCandidate[] = [];
+  const unprovisioned: UnprovisionedAppReader[] = [];
+  for (const [organizationId, { url, label }] of system) {
+    const variable = variableOf({ prefix: READER_ROUTE_PREFIX, organizationId, label });
+    const readerPassword = passwordOf(reader.get(organizationId)?.url);
+    const unreadable = enforce.unreadable.get(organizationId);
+    if (!readerPassword) {
+      unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
+    } else if (unreadable) {
+      unprovisioned.push({
+        target: organizationId,
+        variable: unreadable,
+        reason: "switch-unreadable",
+      });
+    } else {
+      const writerVariable = variableOf({ prefix: WRITER_ROUTE_PREFIX, organizationId, label });
+      const writerPassword = passwordOf(writer.get(organizationId)?.url);
+      if (writerHeld && !writerPassword) {
+        unprovisioned.push({
+          target: organizationId,
+          variable: writerVariable,
+          reason: "writer-missing",
+        });
+      }
+      const target: AppReaderTarget = {
+        target: organizationId,
+        adminUrl: url,
+        readerPassword,
+        ...(writerPassword ? { writerPassword } : {}),
+        enforce: enforce.enforced.has(organizationId),
+        mode: "sql",
+      };
+      const enforceVariable = variableOf({
+        prefix: TENANCY_ENFORCE_ROUTE_PREFIX,
+        organizationId,
+        label,
+      });
+      const serverVariable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
+      candidates.push({ target, variable, serverVariable, enforceVariable, writerVariable });
+    }
+  }
+  for (const [organizationId, { label }] of new Map([...writer, ...reader])) {
+    if (system.has(organizationId)) continue;
+    const variable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
+    unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
+  }
+  return { candidates, unprovisioned };
+}
+
+/** The server an admin URL reaches (protocol, host and port) and the database it names. */
+function serverOf(adminUrl: string): { server: string; database: string } {
+  try {
+    const url = new URL(adminUrl);
+    return { server: `${url.protocol}//${url.host}`, database: url.pathname.replace(/^\//, "") };
+  } catch {
+    return { server: adminUrl, database: "" };
+  }
+}
+
+/** The variables on which a second route differs from the one holding its server's reader. */
+function differingVariables({
+  held,
+  candidate,
+}: {
+  held: AppReaderTarget;
+  candidate: AppReaderCandidate;
+}): string[] {
+  const { target } = candidate;
+  return [
+    [
+      serverOf(held.adminUrl).database !== serverOf(target.adminUrl).database,
+      candidate.serverVariable,
+    ] as const,
+    [held.readerPassword !== target.readerPassword, candidate.variable] as const,
+    [held.enforce !== target.enforce, candidate.enforceVariable] as const,
+    [held.writerPassword !== target.writerPassword, candidate.writerVariable] as const,
+  ].flatMap(([differs, variable]) => (differs ? [variable] : []));
+}
+
+/**
+ * One server holds one reader and one profile, and its grant replaces every earlier one: a
+ * second database, password or switch on that server would take the first one's away.
+ */
+function onePerServer(candidates: readonly AppReaderCandidate[]): AppReaderWalk {
+  const targets: AppReaderTarget[] = [];
+  const unprovisioned: UnprovisionedAppReader[] = [];
+  for (const candidate of candidates) {
+    const { server } = serverOf(candidate.target.adminUrl);
+    const held = targets.find((other) => serverOf(other.adminUrl).server === server);
+    if (!held) {
+      targets.push(candidate.target);
+      continue;
+    }
+    const [variable] = differingVariables({ held, candidate });
+    if (variable !== undefined) {
+      unprovisioned.push({ target: candidate.target.target, variable, reason: "conflict" });
+    }
+  }
+  return { targets, unprovisioned };
+}
+
+/**
+ * Every server the router knows, as goose walks them: the shared one and each private route,
+ * once per server, the writer beside each reader. A process holding neither a reader nor a
+ * writer walks none, so its upgrade is unchanged.
+ */
+export function planAppReaderWalk({
+  source,
+}: {
+  source: Readonly<Record<string, string | undefined>>;
+}): AppReaderWalk {
+  const reader = routesOf({ source, prefix: READER_ROUTE_PREFIX });
+  const writer = routesOf({ source, prefix: WRITER_ROUTE_PREFIX });
+  const writerHeld = Boolean(source.CLICKHOUSE_WRITER_URL) || writer.size > 0;
+  if (!source.CLICKHOUSE_READER_URL && reader.size === 0 && !writerHeld) {
+    return { targets: [], unprovisioned: [] };
+  }
+  const shared = sharedReader({ source });
+  const routed = routedReaders({
+    system: routesOf({ source, prefix: SYSTEM_ROUTE_PREFIX }),
+    reader,
+    writer,
+    writerHeld,
+    enforce: routeEnforceOf({ source }),
+  });
+  const walk = onePerServer([...shared.candidates, ...routed.candidates]);
+  return {
+    targets: walk.targets,
+    unprovisioned: [...shared.unprovisioned, ...routed.unprovisioned, ...walk.unprovisioned],
+  };
+}
+
+function sha256Hex(password: string): string {
+  return createHash("sha256").update(password).digest("hex");
+}
+
+/** The definition service's reader input for one target: the hashes and the enforce switch. */
+export function appReaderInputOf(target: AppReaderTarget): {
+  passwordSha256Hex: string;
+  enforce: boolean;
+  enforcing?: { passwordSha256Hex: string };
+} {
+  return {
+    passwordSha256Hex: sha256Hex(target.readerPassword),
+    enforce: target.enforce,
+    ...(target.enforcingPassword
+      ? { enforcing: { passwordSha256Hex: sha256Hex(target.enforcingPassword) } }
+      : {}),
+  };
+}
+
+/** The definition service's writer input for one target: its hash, where it holds a writer. */
+export function appWriterInputOf(target: AppReaderTarget): { appWriter?: AppWriterInput } {
+  return target.writerPassword
+    ? { appWriter: { passwordSha256Hex: sha256Hex(target.writerPassword) } }
+    : {};
+}
+
+/** The reader's DDL on one server, in shadow unless its switch is on (ADR-272 Decided 4). */
+async function convergeAppReaderTarget({
+  target,
+  source,
+  open,
+}: {
+  target: AppReaderTarget;
+  source: Readonly<Record<string, string | undefined>>;
+  open: (url: string) => LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  if (target.mode === "rendered") {
+    logger.info({ target: target.target }, "app reader is delivered by the rendered access config");
+    return;
+  }
+  const shared = target.target === SHARED_APP_READER_TARGET;
+  const { database: sourceDatabase } = parseConnectionUrl({
+    connectionUrl: target.adminUrl,
+    clusterName: shared ? source.CLICKHOUSE_CLUSTER : undefined,
+  });
+  const statements = renderAppReaderDdl({
+    sourceDatabase,
+    appReader: appReaderInputOf(target),
+    ...appWriterInputOf(target),
+  });
+  await withProvisioningRepository({
+    open: () => open(target.adminUrl),
+    fn: async (repository) => {
+      // The single-node bypass is the shared server's; a private route is judged by its topology.
+      await clusterGuard.assertSafe({
+        query: (sql) => repository.queryRows(sql),
+        source: shared ? { ...source } : {},
+      });
+      const configStoreEntities = (
+        await Promise.all(
+          APP_READER_IDENTITY_NAMES.map((names) => repository.inventoryConfigStore({ names })),
+        )
+      ).flat();
+      await repository.runStatements({ configStoreEntities, failureLevel: "error", statements });
+    },
+  });
+  logger.info(
+    {
+      target: target.target,
+      sourceDatabase,
+      enforce: target.enforce,
+      writer: target.writerPassword !== undefined,
+    },
+    target.enforce ? "app reader provisioned, enforcing" : "app reader provisioned in shadow",
+  );
+}
+
+const UNPROVISIONED_MESSAGES: Record<Exclude<UnprovisionedReason, "switch-unreadable">, string> = {
+  "reader-missing":
+    "app reader not provisioned on this server; its reader reads are refused by name until the variable is set and the upgrade runs again",
+  "writer-missing":
+    "app writer not provisioned on this server; its reader is provisioned and reads work, but the api's inserts there are refused by name until the variable is set and the upgrade runs again",
+  conflict:
+    "app reader on this server already belongs to another route, which differs in the named variable; this route is not provisioned, so its reader reads fail or follow the other route's reader until the variable matches",
+};
+
+function logUnprovisioned(entry: UnprovisionedAppReader): void {
+  if (entry.reason === "switch-unreadable") {
+    logger.error(
+      entry,
+      "enforce switch is neither true nor false; nothing is provisioned on this server, a reader provisioned earlier keeps its old switch, and the upgrade fails until the variable is fixed",
+    );
+    return;
+  }
+  logger.warn(entry, UNPROVISIONED_MESSAGES[entry.reason]);
+}
+
+/**
+ * Provisions the app reader on every server the walk finds and never throws; returns the servers
+ * it failed on, an unreadable enforce switch included. A server it cannot reach by configuration
+ * is named with the variable to set and why (clickhouse-identities.ts refuses by the same name).
+ */
+export async function convergeAppReaders({
+  source,
+  open = (url) => ClickHouseLangWatchQLProvisioningRepository.open({ url }),
+}: {
+  source: Readonly<Record<string, string | undefined>>;
+  open?: (url: string) => LangWatchQLProvisioningRepository;
+}): Promise<readonly string[]> {
+  const walk = planAppReaderWalk({ source });
+  const failed: string[] = [];
+  for (const { target, variable, reason } of walk.unprovisioned) {
+    if (reason === "switch-unreadable") failed.push(target);
+    logUnprovisioned({ target, variable, reason });
+  }
+  for (const target of walk.targets) {
+    try {
+      await convergeAppReaderTarget({ target, source, open });
+    } catch (error) {
+      failed.push(target.target);
+      logger.error(
+        { target: target.target, error: clickHouseErrorSummary(error) },
+        "app reader provisioning failed on this server; its reader reads fail closed until a later upgrade converges",
+      );
+    }
+  }
+  return failed;
 }
 
 /** The pool size `DATABASE_URL` names, as plan fields: empty where it names none. */
@@ -869,30 +1576,54 @@ function connectionLimitFields(databaseUrl: string | undefined): { connectionLim
   }
 }
 
-/** Reads one secret through the runner's chain: the sources the api and worker boot with. */
-export type LwqlSecretLookup = (id: string) => Promise<string | undefined>;
-
-/** The environment with each credential secret the chain answers laid over it. */
-async function withChainedSecrets({
-  environment,
-  lookup,
+/**
+ * The private and staged routes, or none: a malformed route variable warns and never fails the
+ * upgrade. A staged server is provisioned before cut-over, so its first routed query finds it
+ * ready.
+ */
+export function lwqlProvisioningEndpointsOf({
+  source,
 }: {
-  environment: Record<string, string | undefined>;
-  lookup: LwqlSecretLookup | undefined;
-}): Promise<Record<string, string | undefined>> {
-  if (!lookup) return environment;
-  const resolved = { ...environment };
-  for (const id of LWQL_CREDENTIAL_SECRETS) {
-    const value = await lookup(id);
-    if (value !== undefined) resolved[id] = value;
-  }
-  return resolved;
+  source: Record<string, string | undefined>;
+}): readonly LwqlPrivateEndpoint[] {
+  return [
+    ...endpointsOrNone({
+      read: () => resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints,
+      family: "private",
+    }),
+    ...endpointsOrNone({
+      read: () => resolveStagedClickHouseEndpoints({ ...source }),
+      family: "staged",
+    }),
+  ];
 }
 
+/** One route family, or none: a broken staged family never drops the live private routes. */
+function endpointsOrNone({
+  read,
+  family,
+}: {
+  read: () => readonly LwqlPrivateEndpoint[];
+  family: "private" | "staged";
+}): readonly LwqlPrivateEndpoint[] {
+  try {
+    return read();
+  } catch (error) {
+    // The error name only: a route's text can carry its credentials.
+    logger.warn(
+      { error: error instanceof Error ? error.name : typeof error, family },
+      "LangWatchQL provisioning skipped a route family: its ClickHouse route variables could not be read",
+    );
+    return [];
+  }
+}
+
+/** The app reader on every server, then LangWatchQL; a reader failure fails the upgrade too. */
 async function runLwqlProvisioningTask({
   database,
   source: environment,
   lookup,
+  lookupFamily,
   failOnError,
 }: {
   database: LwqlProvisioningDatabase;
@@ -900,10 +1631,27 @@ async function runLwqlProvisioningTask({
   /** The environment the launching process was configured with. */
   source: Record<string, string | undefined>;
   lookup: LwqlSecretLookup | undefined;
+  lookupFamily: LwqlSecretFamilyLookup | undefined;
 }): Promise<void> {
-  const { source, isDerived } = resolveLwqlSource(
-    await withChainedSecrets({ environment, lookup }),
-  );
+  const chained = await withChainedSecrets({ environment, lookup, lookupFamily });
+  const readersFailed = await convergeAppReaders({ source: chained });
+  await runLangWatchQLProvisioning({ database, source: chained, failOnError });
+  if (failOnError && readersFailed.length > 0) {
+    throw new Error(`app reader provisioning failed on: ${readersFailed.join(", ")}`);
+  }
+}
+
+async function runLangWatchQLProvisioning({
+  database,
+  source: chained,
+  failOnError,
+}: {
+  database: LwqlProvisioningDatabase;
+  failOnError: boolean;
+  /** The launching environment with the runner's secrets chained in. */
+  source: Record<string, string | undefined>;
+}): Promise<void> {
+  const { source, isDerived } = resolveLwqlSource(chained);
   const selfProvision = selfProvisioning.request({ source });
   if (!selfProvision.requested) {
     logger.info("LWQL not configured, skipping");
@@ -917,24 +1665,165 @@ async function runLwqlProvisioningTask({
     return;
   }
 
-  await convergeLwqlAccessModel({
+  const plan: LwqlConvergencePlan = {
+    request: selfProvision,
+    names: lwqlProvisioning.names({ connection: selfProvision.connection }),
+    sourceDatabase: () =>
+      parseConnectionUrl({
+        connectionUrl: source.CLICKHOUSE_URL,
+        clusterName: source.CLICKHOUSE_CLUSTER,
+      }).database,
+    schema: lwqlProvisioning.postgresSchemaFromDatabaseUrl(source.DATABASE_URL),
+    ...connectionLimitFields(source.DATABASE_URL),
+    settings: source,
+    openRepository: () =>
+      ClickHouseLangWatchQLProvisioningRepository.open({ url: source.CLICKHOUSE_URL }),
+  };
+  const isConverged = await attemptLwqlConvergence({ database, failOnError, isDerived, plan });
+  if (!isConverged) {
+    logger.warn("LangWatchQL private provisioning skipped: the shared converge did not complete");
+    return;
+  }
+  await provisionLwqlPrivateTargets({
+    endpoints: lwqlProvisioningEndpointsOf({ source }),
+    sharedUrl: source.CLICKHOUSE_URL,
+    keyPepper: findKeyPeppers(source)[0],
+    readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
+    keyMapModes: parsePrivateKeyMapModes({ source, nameOf: privateRouteNameOf }),
+    shared: plan,
+    converge: (privatePlan) => convergeLwqlPrivateClickHouse({ database, plan: privatePlan }),
+  });
+}
+
+/**
+ * One private server's ClickHouse half, after the shared converge and under its lock, so two
+ * replicas never interleave; no PostgreSQL work. In postgres mode config's `lwql_postgres` holds
+ * the login, and a server without it stays refused. The access model follows the shared run's.
+ */
+export async function convergeLwqlPrivateClickHouse({
+  database,
+  plan,
+}: {
+  database: LwqlProvisioningDatabase;
+  plan: LwqlConvergencePlan;
+}): Promise<void> {
+  await withSelfProvisionLock({
     database,
-    failOnError,
-    isDerived,
-    plan: {
-      request: selfProvision,
-      names: lwqlProvisioning.names({ connection: selfProvision.connection }),
-      sourceDatabase: () =>
-        parseConnectionUrl({
-          connectionUrl: source.CLICKHOUSE_URL,
-          clusterName: source.CLICKHOUSE_CLUSTER,
-        }).database,
-      schema: lwqlProvisioning.postgresSchemaFromDatabaseUrl(source.DATABASE_URL),
-      ...connectionLimitFields(source.DATABASE_URL),
-      settings: source,
-      openRepository: () =>
-        ClickHouseLangWatchQLProvisioningRepository.open({ url: source.CLICKHOUSE_URL }),
-    },
+    connectionLimit: plan.connectionLimit,
+    fn: () =>
+      withProvisioningRepository({
+        open: plan.openRepository,
+        fn: (repository) => convergeLwqlPrivateRepository({ repository, plan }),
+      }),
+  });
+}
+
+/**
+ * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
+ * list proves nothing; a read of the project-keys view through it, on every replica, proves it.
+ * Refuses replicas its widest cluster misses; a failed read throws the absent error caused by it.
+ */
+async function proveRenderedCollectionUsable({
+  repository,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  // Each replica mounts its own collection; the cluster name is infra's, not the database's.
+  const query = (sql: string) => repository.queryRows(sql);
+  const own = await clusterGuard.widestOwnCluster(query);
+  // system.replicas can see replicas system.clusters does not;
+  // a read through fewer hosts would skip them.
+  const replicaCount = await clusterGuard.maxReplicaHostCount(query);
+  const reached = own.cluster === undefined ? 1 : own.hosts;
+  if (replicaCount > reached) {
+    throw new LwqlPrivateReplicasUnreachableError({ replicaCount, reached });
+  }
+  try {
+    await repository.probePostgresCollection({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      relation: LWQL_PROJECT_KEYS_VIEW,
+      schema: LWQL_SCOPED_SCHEMA,
+      cluster: own.cluster,
+    });
+  } catch (error) {
+    throw new LwqlPrivateCollectionAbsentError({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      cause: error,
+    });
+  }
+}
+
+/**
+ * In pushed mode the server reads no PostgreSQL: its collection is neither sought nor proven, and
+ * its key map is a local table on the database's own engine, swapped where it holds another.
+ */
+export async function convergeLwqlPrivateRepository({
+  repository,
+  plan,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  plan: LwqlConvergencePlan;
+}): Promise<void> {
+  const { names, request } = plan;
+  const isPushed = plan.keyMapMode === "pushed";
+  if (!isPushed) {
+    const server = await repository.readCollectionState({
+      database: names.database,
+      candidates: [LWQL_RENDERED_NAMED_COLLECTION],
+    });
+    if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
+      await proveRenderedCollectionUsable({ repository });
+    }
+  }
+  const configStoreEntities = await repository.inventoryConfigStore({ names });
+  const includeAppFunctions = await appFunctionsProvisionable(repository);
+  // Rendered: the reader comes from the server's users.d, so no access entity is written here.
+  const mode = selfProvisioning.accessModelMode({ source: plan.settings });
+  if (mode === "sql") {
+    await clusterGuard.assertSafe({
+      query: (sql) => repository.queryRows(sql),
+      source: plan.settings,
+    });
+  } else {
+    await assertRenderedPrivateServer({ repository, names });
+  }
+  const sourceDatabase = plan.sourceDatabase();
+  const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
+  const filledTables = await filledTablesOn({ repository, sourceDatabase });
+  const pushedKeyMap = isPushed ? await readPushedKeyMapTable({ repository, names }) : undefined;
+  const render = ({
+    only,
+    traceRemovalsGranted,
+  }: {
+    only?: string[];
+    traceRemovalsGranted: boolean;
+  }) =>
+    selfProvisioning.clickHouseStatements({
+      names,
+      restrictedPassword: request.connection.password,
+      sourceDatabase,
+      postgres: { endpoint: request.endpoint, readerPassword: "" },
+      // The scoped copies are the only relation the per-customer login reads.
+      schema: LWQL_SCOPED_SCHEMA,
+      includeAppFunctions,
+      mode,
+      ...(pushedKeyMap === undefined
+        ? { externalCollection: LWQL_RENDERED_NAMED_COLLECTION, postgresKeyMap: true }
+        : { pushedKeyMap }),
+      traceRemovalsGranted,
+      filledTables,
+      ...(only === undefined ? {} : { only }),
+    });
+  const run = async (statements: readonly string[]) =>
+    (await repository.runStatements({ configStoreEntities, failureLevel: "error", statements }))
+      .skipped;
+  await run(render({ traceRemovalsGranted: granted }));
+  await upgradeOnceGranted({
+    repository,
+    names,
+    sourceDatabase,
+    granted,
+    rerun: (only) => run(render({ only, traceRemovalsGranted: true })),
   });
 }
 
@@ -952,6 +1841,7 @@ export class LwqlProvisionTask extends Task {
       database: () => LwqlProvisioningDatabase;
       source: Record<string, string | undefined>;
       lookup: LwqlSecretLookup | undefined;
+      lookupFamily: LwqlSecretFamilyLookup | undefined;
       skipped: boolean;
       failOnError: boolean;
     },
@@ -968,6 +1858,7 @@ export class LwqlProvisionTask extends Task {
     database,
     source,
     lookup,
+    lookupFamily,
     skipped = false,
     failOnError = false,
   }: {
@@ -976,11 +1867,20 @@ export class LwqlProvisionTask extends Task {
     source: Record<string, string | undefined>;
     /** The runner's secrets chain, so the passwords match what the api and worker derive. */
     lookup?: LwqlSecretLookup;
+    /** The same chain's families, so each private reader's own password is the api's. */
+    lookupFamily?: LwqlSecretFamilyLookup;
     skipped?: boolean;
     /** The upgrade's reconciler fails its run on a refusal; boot keeps the default. */
     failOnError?: boolean;
   }): LwqlProvisionTask {
-    return new LwqlProvisionTask({ database, source, lookup, skipped, failOnError });
+    return new LwqlProvisionTask({
+      database,
+      source,
+      lookup,
+      lookupFamily,
+      skipped,
+      failOnError,
+    });
   }
 
   async run(_input: { args: readonly string[]; signal: AbortSignal }): Promise<void> {
@@ -992,6 +1892,7 @@ export class LwqlProvisionTask extends Task {
       database: this.inputs.database(),
       source: this.inputs.source,
       lookup: this.inputs.lookup,
+      lookupFamily: this.inputs.lookupFamily,
       failOnError: this.inputs.failOnError,
     });
   }

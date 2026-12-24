@@ -62,6 +62,14 @@ export const { nodeEnvironment } = Config.define((c) => ({
   nodeEnvironment: c.env("NODE_ENV", z.string().optional()),
 }));
 
+/**
+ * The deployment's name (`ENVIRONMENT`: production, staging, local): telemetry tags it, and the
+ * studio hands it to the per-project functions it creates on the hosted product.
+ */
+export const { deploymentEnvironment } = Config.define((c) => ({
+  deploymentEnvironment: c.env("ENVIRONMENT", z.string().min(1).default("local")),
+}));
+
 /** The port the worker's raw-socket doors listen on (VOICE_WS_PORT); voice media dials here. */
 export const { rawSocketPort } = Config.define((c) => ({
   rawSocketPort: c.env("VOICE_WS_PORT", z.coerce.number().int().min(0).max(65535).default(3300)),
@@ -246,6 +254,15 @@ export const { nlpServiceUrl } = Config.define((c) => ({
   ),
 }));
 
+/**
+ * Where the deployment's own model calls may be processed. `eu` (set on LangWatch Cloud) keeps
+ * the platform's provider chain and DLP in the EU; `any`, the default, leaves them as configured.
+ * @see modules/model-provider/specs/model-provider-eu-residency.feature
+ */
+export const { modelDataResidency } = Config.define((c) => ({
+  modelDataResidency: c.env("MODEL_DATA_RESIDENCY", z.enum(["any", "eu"]).default("any")),
+}));
+
 /** The terminal fallback for a target that names no model; blank is not a model. */
 export const { langwatchDefaultModel } = Config.define((c) => ({
   langwatchDefaultModel: c.env(
@@ -300,6 +317,7 @@ export const signInProviders = Config.define((c) => ({
   gitlabClientId: c.env("GITLAB_CLIENT_ID", publicProviderField),
   azureAdClientId: c.env("AZURE_AD_CLIENT_ID", publicProviderField),
   azureAdTenantId: c.env("AZURE_AD_TENANT_ID", publicProviderField),
+  claudeClientId: c.env("CLAUDE_CLIENT_ID", publicProviderField),
   auth0ClientId: c.env("AUTH0_CLIENT_ID", publicProviderField),
   auth0Issuer: c.env("AUTH0_ISSUER", publicProviderField),
   oktaClientId: c.env("OKTA_CLIENT_ID", publicProviderField),

@@ -9,37 +9,10 @@ import type {
 const SETTINGS_ID = "singleton";
 
 export class PrismaDigestAudienceRepository
-  extends PrismaRepository.for("DigestCohortOrganization", "DigestSubscription", "DigestSettings")
+  extends PrismaRepository.for("DigestSubscription", "DigestSettings")
   implements DigestAudienceRepository
 {
   static readonly create = this.factory((prisma) => new PrismaDigestAudienceRepository(prisma));
-
-  async findEnrolled(): Promise<string[]> {
-    const rows = await this.prisma.digestCohortOrganization.findMany({
-      select: { organizationId: true },
-    });
-    return rows.map((row) => row.organizationId);
-  }
-
-  async setEnrolled({
-    organizationId,
-    enrolled,
-    by,
-  }: {
-    organizationId: string;
-    enrolled: boolean;
-    by: string;
-  }): Promise<void> {
-    if (!enrolled) {
-      await this.prisma.digestCohortOrganization.deleteMany({ where: { organizationId } });
-      return;
-    }
-    await this.prisma.digestCohortOrganization.upsert({
-      where: { organizationId },
-      create: { organizationId, enrolledBy: by },
-      update: {},
-    });
-  }
 
   async findUnsubscribed({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
     const rows = await this.prisma.digestSubscription.findMany({
@@ -79,15 +52,7 @@ export class PrismaDigestAudienceRepository
 
   async getSettings(): Promise<DigestSettingsRecord> {
     const row = await this.prisma.digestSettings.findUnique({ where: { id: SETTINGS_ID } });
-    return { armed: row?.armed ?? false, lastPlannedWeek: row?.lastPlannedWeek ?? null };
-  }
-
-  async setArmed({ armed }: { armed: boolean }): Promise<void> {
-    await this.prisma.digestSettings.upsert({
-      where: { id: SETTINGS_ID },
-      create: { id: SETTINGS_ID, armed },
-      update: { armed },
-    });
+    return { lastPlannedWeek: row?.lastPlannedWeek ?? null };
   }
 
   async markPlanned({ isoWeek }: { isoWeek: string }): Promise<void> {

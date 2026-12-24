@@ -5,6 +5,7 @@ import {
   ExperimentTypeMismatchError,
   ExperimentVersionNotFoundError,
   type Experiment,
+  type ExperimentKind,
   type ExperimentType,
   type ExperimentUsageCount,
   type SaveExperimentInput,
@@ -30,7 +31,7 @@ import {
  */
 export type ExperimentDatabase = Pick<
   PrismaClient,
-  "experiment" | "experimentVersion" | "$transaction"
+  "experiment" | "experimentVersion" | "$transaction" | "$executeRaw"
 >;
 
 const mapExperiment = (row: unknown): Experiment =>
@@ -108,6 +109,21 @@ export class PrismaExperimentRepository extends ExperimentRepository {
     return { experiments, ...(first ? { firstExperimentAt: first.createdAt.getTime() } : {}) };
   }
 
+  async findKinds({
+    projectId,
+    slug,
+  }: {
+    projectId: string;
+    slug?: string;
+  }): Promise<ExperimentKind[]> {
+    const rows = await this.database.experiment.findMany({
+      where: { projectId, archivedAt: null, ...(slug === undefined ? {} : { slug }) },
+      select: { id: true, type: true },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(({ id, type }) => ({ id, type }));
+  }
+
   async findLatest(input: { projectId: string }): Promise<Experiment | null> {
     const row = await this.database.experiment.findFirst({
       where: { projectId: input.projectId, archivedAt: null },
@@ -156,6 +172,16 @@ export class PrismaExperimentRepository extends ExperimentRepository {
     }
 
     throw new ExperimentNotFoundError(input.slugOrId);
+  }
+
+  async touch(input: { projectId: string; id: string }): Promise<void> {
+    await this.database.$executeRaw`
+      UPDATE "Experiment"
+         SET "updatedAt" = (now() AT TIME ZONE 'UTC')
+       WHERE "id" = ${input.id}
+         AND "projectId" = ${input.projectId}
+         AND "archivedAt" IS NULL
+    `;
   }
 
   async findRowState(input: { projectId: string; id: string }): Promise<ExperimentRowState | null> {

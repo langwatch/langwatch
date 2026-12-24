@@ -1,10 +1,12 @@
 import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type {
+  CancelScenarioBatchInput,
   EvaluatorAttachment,
   RunActor,
   ScenarioActor,
   ScenarioCaller,
+  ScenarioCancelBatchRunResult,
   ScenarioTestSuite,
   ScenarioTestSuiteCreateInput,
   ScenarioTestSuiteIdInput,
@@ -20,6 +22,7 @@ import type {
   RecordSuiteRunItemStartedCommandData,
   RegradeSuiteRunItemCommandData,
   RunPlanWire,
+  ShadowedEvaluator,
   Suite,
   SuiteArchivedNamesInput,
   SuiteIdInput,
@@ -31,7 +34,13 @@ import type {
   SuiteRunPlanResult,
   UpdateSuiteCommand,
 } from "./index.ts";
-import type { AppliedSuiteTemplate, ApplySuiteTemplateTrpcInput, SuiteTemplate } from "./suite.ts";
+import type { HeldBackRunsTrpcInput } from "./suite-trpc.schemas.ts";
+import type {
+  AppliedSuiteTemplate,
+  ApplySuiteTemplateTrpcInput,
+  SuiteRunHeldBackRun,
+  SuiteTemplate,
+} from "./suite.ts";
 
 /** Callable capability exposed by the composed Suite application. */
 export interface SuiteApi {
@@ -89,9 +98,18 @@ export interface SuiteApi {
    * evaluators attached to it. Send only what changes.
    */
   updateTestSuite(input: ScenarioTestSuiteUpdateInput): Promise<ScenarioTestSuite>;
-  run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string }>;
+  run(
+    input: Omit<SuiteRunInput, "organizationId">,
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }>;
   runAll(input: Omit<SuiteRunAllInput, "organizationId">): Promise<SuiteRunAllResult>;
   runPlan(input: Omit<SuiteRunPlanInput, "organizationId">): Promise<SuiteRunPlanResult>;
+  /**
+   * Stops a suite run: cancels its runs in flight and tells the suite run to queue no more, so a
+   * capped suite run between two runs stops too.
+   */
+  cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult>;
+  /** The runs this plan's capped suite runs hold back, and those they closed before queueing. */
+  getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]>;
   getOrganizationId(projectId: string): Promise<string>;
   /** A scenario run of a suite set started: sent on `suite_run_processing`. */
   recordSuiteRunItemStarted(input: RecordSuiteRunItemStartedCommandData): Promise<void>;

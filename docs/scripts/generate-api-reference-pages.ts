@@ -78,6 +78,9 @@ const UNDOCUMENTED_SAVED_WORKBENCH_CHARTS =
 const UNDOCUMENTED_CHECKUP =
   "Not yet documented in the API reference: the checkup routes back Settings, Checkup and langwatch doctor on a self-hosted install, and the CLI documentation covers that flow.";
 
+const UNDOCUMENTED_STAFF_ACCESS =
+  "Live surface, intentionally undocumented: LangWatch platform operators' agent access on LangWatch Cloud (ADR-202), used only by langwatch ops access, not an API for integrations.";
+
 const RETIRED_LEGACY_AGENTS =
   "Retired surface, intentionally undocumented: superseded by /api/v1/agents (see the Agents family below); this bare form answers every request with a deprecation notice naming the successor.";
 
@@ -93,6 +96,9 @@ const UNDOCUMENTED_CLI_AUTH =
 const UNDOCUMENTED_LANGY_CONVERSATIONS =
   "Not yet documented in the API reference: the Langy conversation routes have no reference pages yet.";
 
+const UNDOCUMENTED_INSIGHTS =
+  "Not yet documented in the API reference: the routes that read your own insights by personal API key are live behind the release_insight_actions flag and have no reference pages yet.";
+
 /**
  * Spec paths that deliberately get no reference page, each with the reason it
  * is excluded. Every other spec path has to be owned by an ENDPOINT_GROUPS
@@ -107,6 +113,21 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/docs-session":
     "Live surface, intentionally undocumented: the docs playground's own revoke call for its session key (ADR-185), not an API for integrations.",
   "/api/checkup": UNDOCUMENTED_CHECKUP,
+  "/api/v1/staff-access/functions": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/functions/{functionName}": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/copies": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/feature-flag-rules": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/organizations": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/organizations/{organization}/usage": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/queues": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/banned-email-domains": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/plus-address-domains": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/suspensions": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/requests": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/requests/{requestId}": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/requests/{requestId}/end": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/requests/{requestId}/redeem": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/requests/{requestId}/withdraw": UNDOCUMENTED_STAFF_ACCESS,
   "/api/checkup/run": UNDOCUMENTED_CHECKUP,
   "/api/gateway/v1/providers": RETIRED_GATEWAY_PROVIDER_BINDINGS,
   "/api/gateway/v1/providers/{id}": RETIRED_GATEWAY_PROVIDER_BINDINGS,
@@ -168,6 +189,9 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/v1/auth/cli/virtual-key": UNDOCUMENTED_CLI_AUTH,
   "/api/v1/langy/conversations": UNDOCUMENTED_LANGY_CONVERSATIONS,
   "/api/v1/langy/conversations/{conversationId}/messages": UNDOCUMENTED_LANGY_CONVERSATIONS,
+  "/api/v1/insights": UNDOCUMENTED_INSIGHTS,
+  "/api/v1/insights/{insightId}": UNDOCUMENTED_INSIGHTS,
+  "/api/v1/insights/{insightId}/reactions": UNDOCUMENTED_INSIGHTS,
   "/api/v1/stored-objects/{storedObjectId}": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads/{storedObjectId}/confirmation": UNDOCUMENTED_STORED_OBJECTS,
@@ -442,6 +466,13 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
       "Manage model provider configurations (API keys for OpenAI, Anthropic, etc.) used across the platform.",
   },
   {
+    name: "Credits",
+    dirName: "credits",
+    pathPrefixes: ["/api/credits"],
+    overviewDescription:
+      "Read the organization's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit.",
+  },
+  {
     name: "Projects",
     dirName: "projects",
     pathPrefixes: ["/api/v1/projects"],
@@ -469,7 +500,14 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
     // own, so they carry longer prefixes below and win ownership of their paths.
     pathPrefixes: ["/api/organization"],
     overviewDescription:
-      "Read and update the organization the calling credential belongs to: its name, support contact, presence and trace sharing settings, and its stored-object storage.",
+      "Read and update the organization the calling credential belongs to: its name, support contact, presence and trace sharing settings, the seat new directory members land on, and its stored-object storage.",
+  },
+  {
+    name: "Data Privacy",
+    dirName: "data-privacy",
+    pathPrefixes: ["/api/data-privacy"],
+    overviewDescription:
+      "Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with.",
   },
   {
     name: "Members",

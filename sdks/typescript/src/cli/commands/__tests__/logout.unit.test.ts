@@ -12,7 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { appSettingsTargetFor, installAppEnv } from "@/cli/utils/governance/app-settings";
 import type * as deviceFlow from "@/cli/utils/governance/device-flow";
-import { logout as serverRevokeLogout } from "@/cli/utils/governance/device-flow";
+import {
+  LogoutUnfinishedError,
+  logout as serverRevokeLogout,
+} from "@/cli/utils/governance/device-flow";
 import {
   buildScopedToolFunction,
   persistBlockToRc,
@@ -132,6 +135,19 @@ describe("logoutCommand", () => {
 
       expect(serverRevokeLogout).toHaveBeenCalledWith(expect.anything(), undefined, "lw_at_pasted");
       expect(fs.existsSync(cfgPath)).toBe(false);
+    });
+  });
+
+  describe("when the server could not retire every key yet", () => {
+    /** @scenario "A logout that cannot retire every key keeps the session to try again" */
+    it("keeps the local session so running logout again finishes it", async () => {
+      const cfgPath = process.env.LANGWATCH_CLI_CONFIG!;
+      fs.writeFileSync(cfgPath, JSON.stringify({ access_token: "at", refresh_token: "rt" }));
+      vi.mocked(serverRevokeLogout).mockRejectedValueOnce(new LogoutUnfinishedError("stuck"));
+
+      await logoutCommand({ yes: true });
+
+      expect(fs.existsSync(cfgPath)).toBe(true);
     });
   });
 

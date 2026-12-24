@@ -1,10 +1,15 @@
 /**
  * The agent registry door over the real governance application and memory repositories:
- * access, paging, filters and the change feed. Spec: specs/agent-registry.feature
+ * access, paging, filters, the change feed and the settings. Spec: specs/agent-registry.feature,
+ * specs/cloud-agent-discovery.feature
  */
 import type { Agent, AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  canonicalErrorResponse,
+  createRestRuntime,
+  recordOrganizationCredential,
+} from "@langwatch/api/rest";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -18,6 +23,7 @@ import { HandledError } from "@langwatch/handled-error";
 import type { LogApi } from "@langwatch/log-contract";
 import type { MetricApi } from "@langwatch/metric-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -34,6 +40,11 @@ import { GovernanceModule } from "../../app/governance.app.ts";
 import type { RegistryDraft } from "../../features/registry/rules/registry-entry.rules.ts";
 import { planRegistryChanges } from "../../features/registry/rules/registry-reconcile.rules.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
+import {
+  type PersonalProjects,
+  personalProjectsAuthz,
+  type RecordedLooks,
+} from "../../services/__tests__/personal-projects.fixture.ts";
 import { agentRegistryRest } from "../agent-registry.rest.ts";
 
 const ORG = "org-1";
@@ -58,6 +69,10 @@ function draft(name: string): RegistryDraft {
     source: "langwatch",
     management: "managed",
     shadow: false,
+    dormant: false,
+    platform: null,
+    labels: {},
+    owner_label: null,
     kind: "signature",
     name,
     description: null,
@@ -106,13 +121,24 @@ function planOfType(type: string): Plan {
 async function buildApi({
   grants = ["governance:view"],
   planType = "ENTERPRISE",
-}: { grants?: string[]; planType?: string } = {}) {
+  personal,
+  closed,
+  looks,
+}: {
+  grants?: string[];
+  planType?: string;
+  personal?: PersonalProjects;
+  closed?: boolean;
+  /** Every look the registry asks authz to record, in order. */
+  looks?: RecordedLooks;
+} = {}) {
   const repositories = MemoryGovernanceRepositories.create();
   const app = await GovernanceModule.create({
     config: void 0,
     repositories,
     dependencies: {
       webhooks: createApiFixture<WebhookApi>(),
+      notifications: createApiFixture<NotificationService>(),
       agents: createApiFixture<AgentApi>({
         list: async () => ({
           data: [AGENT],
@@ -132,7 +158,7 @@ async function buildApi({
       organizations: createApiFixture<OrganizationApi>({
         findMembersWithDepartments: async () => [],
       }),
-      permissions: createApiFixture<AuthzApi>(),
+      permissions: createApiFixture<AuthzApi>(personalProjectsAuthz({ personal, closed, looks })),
       scim: createApiFixture<ScimApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>(),
       traces: createApiFixture<TraceApi>({ findAgentsSeen: async () => [] }),
@@ -160,6 +186,12 @@ async function buildApi({
           throw new TestCredentialError();
         }
         if (!grants.includes(permission)) throw new TestKeyPermissionError();
+        recordOrganizationCredential(request, {
+          type: "apiKey-org",
+          apiKeyId: request.headers.get("X-Test-Key") ?? "key-service",
+          userId: null,
+          organizationId: ORG,
+        });
         return { actor: null, scope: { tier: "organization", id: ORG } as const };
       },
     },
@@ -190,15 +222,48 @@ async function buildApi({
       baselineAt: Temporal.Instant.from(at),
     });
 
-  const get = (path: string) => hono.request(path, { headers: { Authorization: `Bearer ${KEY}` } });
-  const post = (path: string, body: unknown) =>
+  /** `as` is the API key the door resolves; a key with no user unless a test names one. */
+  const get = (path: string, as = "key-service") =>
+    hono.request(path, { headers: { Authorization: `Bearer ${KEY}`, "X-Test-Key": as } });
+  const post = (path: string, body: unknown, as = "key-service") =>
     hono.request(path, {
       method: "POST",
+      headers: {
+        Authorization: `Bearer ${KEY}`,
+        "Content-Type": "application/json",
+        "X-Test-Key": as,
+      },
+      body: JSON.stringify(body),
+    });
+
+  const put = (path: string, body: unknown) =>
+    hono.request(path, {
+      method: "PUT",
       headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
 
-  return { app, repositories, seed, get, post };
+  /** Seeds one entry per posture, as a reconcile would write them. */
+  const seedPostures = () =>
+    repositories.agentRegistry.applyChanges({
+      organizationId: ORG,
+      plan: (stored) => {
+        let next = 0;
+        return planRegistryChanges({
+          stored,
+          drafts: [
+            draft("governed-bot"),
+            { ...draft("shadow-bot"), source: "traffic", management: "observed", shadow: true },
+            { ...draft("dormant-bot"), dormant: true },
+          ],
+          now: Temporal.Instant.from("2026-11-10T00:00:00Z"),
+          newId: () => `posture-${++next}`,
+        });
+      },
+      baselineAt: Temporal.Instant.from("2026-11-10T00:00:00Z"),
+    });
+
+  return { app, repositories, seed, seedPostures, get, post, put };
 }
 
 describe("the agent registry REST family", () => {
@@ -375,6 +440,227 @@ describe("the agent registry REST family", () => {
         limit: 100,
       });
       expect(entries.map((entry) => entry.name)).toEqual(["Field agent"]);
+    });
+  });
+
+  describe("given a governed, a shadow and a dormant entry", () => {
+    /** @scenario "The registry list filters by posture" */
+    it("returns only the entries of the asked posture", async () => {
+      const { seedPostures, get } = await buildApi();
+      await seedPostures();
+
+      const answers = await Promise.all(
+        ["dormant", "shadow", "governed"].map(async (posture) => {
+          const response = await get(`/api/governance/registry/agents?posture=${posture}`);
+          const body = (await response.json()) as { data: { name: string; posture: string }[] };
+          return body.data.map((entry) => [entry.name, entry.posture]);
+        }),
+      );
+
+      expect(answers).toEqual([
+        [["dormant-bot", "dormant"]],
+        [["shadow-bot", "shadow"]],
+        [["governed-bot", "governed"]],
+      ]);
+    });
+  });
+
+  describe("given an organisation that never set a dormancy window", () => {
+    /** @scenario "The dormancy window is read and saved per organisation" */
+    it("reads 30 days, then the 14 days the admin saved", async () => {
+      const { get, put } = await buildApi({
+        grants: ["governance:view", "ingestionSources:manage"],
+      });
+
+      const before = await get("/api/governance/registry/settings");
+      expect(before.status).toBe(200);
+      expect(await before.json()).toEqual({ data: { dormant_after_days: 30 } });
+
+      const saved = await put("/api/governance/registry/settings", { dormant_after_days: 14 });
+      expect(saved.status).toBe(200);
+
+      const after = await get("/api/governance/registry/settings");
+      expect(await after.json()).toEqual({ data: { dormant_after_days: 14 } });
+    });
+  });
+
+  describe("when an admin saves a dormancy window of 0 days", () => {
+    /** @scenario "A dormancy window outside 1 to 365 days is refused" */
+    it("refuses it as a validation error and keeps 30 days", async () => {
+      const { get, put } = await buildApi({
+        grants: ["governance:view", "ingestionSources:manage"],
+      });
+
+      const refused = await put("/api/governance/registry/settings", { dormant_after_days: 0 });
+      const body = (await refused.json()) as { code: string };
+
+      expect(refused.status).toBe(422);
+      expect(body.code).toBe("validation_error");
+      expect(await (await get("/api/governance/registry/settings")).json()).toEqual({
+        data: { dormant_after_days: 30 },
+      });
+    });
+  });
+
+  describe("given a member holding only governance:view", () => {
+    /** @scenario "Saving the dormancy window needs ingestionSources:manage" */
+    it("refuses the save as forbidden", async () => {
+      const { put } = await buildApi({ grants: ["governance:view"] });
+
+      const refused = await put("/api/governance/registry/settings", { dormant_after_days: 14 });
+      const body = (await refused.json()) as { code: string };
+
+      expect(refused.status).toBe(403);
+      expect(body.code).toBe("forbidden");
+    });
+  });
+
+  describe("given an agent of Olive's personal project", () => {
+    const REGISTRY = "/api/governance/registry";
+    const SECRET = "heron lands at noon";
+    const DETAILS = {
+      description: `Says when the ${SECRET}`,
+      instructions: `Say when the ${SECRET}.`,
+      model: { provider: "openai", model: "gpt-5-mini", parameters: { temperature: 0.2 } },
+      labels: { bird: "heron" },
+      endpoints: [{ kind: "invoke" as const, url: "https://heron.acme.test", protocol: "https" }],
+      capabilities: ["signature", "find_heron"],
+      tools: [{ name: "find_heron", description: SECRET, input_schema: {}, output_schema: null }],
+    };
+    const BLANK = {
+      description: null,
+      instructions: null,
+      model: null,
+      labels: {},
+      endpoints: [],
+      capabilities: ["signature"],
+      tools: [],
+    };
+
+    async function registryOf({ closed }: { closed: boolean }) {
+      const looks: RecordedLooks = [];
+      const api = await buildApi({ closed, personal: { "project-olive": ["key-olive"] }, looks });
+      let next = 0;
+      await api.repositories.agentRegistry.applyChanges({
+        organizationId: ORG,
+        plan: (stored) =>
+          planRegistryChanges({
+            stored,
+            drafts: [
+              draft("shop-helper"),
+              {
+                ...draft("heron-watcher"),
+                ...DETAILS,
+                project_id: "project-olive",
+                owner: { user_id: "olive", name: "Olive" },
+              },
+            ],
+            now: Temporal.Instant.from("2026-11-10T00:00:00Z"),
+            newId: () => `private-${++next}`,
+          }),
+        baselineAt: Temporal.Instant.from("2026-11-10T00:00:00Z"),
+      });
+      const entries = await api.repositories.agentRegistry.findEntries({
+        organizationId: ORG,
+        limit: 10,
+      });
+      const olives = entries.find(({ name }) => name === "heron-watcher");
+      if (!olives) throw new Error("no entry for Olive's agent");
+      const reads = [
+        `${REGISTRY}/agents`,
+        `${REGISTRY}/agents/${olives.id}`,
+        `${REGISTRY}/agents/${olives.id}/versions`,
+        `${REGISTRY}/events`,
+        `${REGISTRY}/ard.json`,
+      ];
+      const readAs = (key: string) =>
+        Promise.all(reads.map(async (path) => (await api.get(path, key)).text()));
+      return { ...api, olives, readAs, looks };
+    }
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it.each(["key-adam", "key-ada", "key-fay", "key-made-for-olive", "key-service"])(
+      "shows %s its name, owner and status in every read once closed, and no details",
+      async (key) => {
+        const { get, olives, readAs } = await registryOf({ closed: true });
+
+        for (const answer of await readAs(key)) {
+          expect(answer).toContain("heron-watcher");
+          expect(answer).toContain('"owner":{"user_id":"olive","name":"Olive"}');
+          expect(answer).toContain('"status":"active"');
+          for (const detail of [SECRET, "gpt-5-mini", "find_heron", "heron.acme.test", '"bird"']) {
+            expect(answer).not.toContain(detail);
+          }
+        }
+        const { data } = (await (await get(`${REGISTRY}/agents/${olives.id}`, key)).json()) as {
+          data: unknown;
+        };
+        expect(data).toEqual({ ...olives, ...BLANK });
+      },
+    );
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it("finds nothing for a word of its instructions once closed", async () => {
+      const { post } = await registryOf({ closed: true });
+
+      const response = await post(`${REGISTRY}/ard/search`, { query: { text: "noon" } });
+
+      expect(await response.json()).toEqual({ results: [] });
+    });
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it("shows Olive's own key the whole entry once closed", async () => {
+      const { get, olives } = await registryOf({ closed: true });
+
+      const response = await get(`${REGISTRY}/agents/${olives.id}`, "key-olive");
+
+      expect(await response.json()).toEqual({ data: olives });
+      expect(olives.instructions).toContain(SECRET);
+    });
+
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it("shows an admin's own key every detail with overseer access on", async () => {
+      const { readAs } = await registryOf({ closed: false });
+
+      for (const answer of await readAs("key-adam")) expect(answer).toContain(SECRET);
+    });
+
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it.each(["key-fay", "key-service"])(
+      "still shows %s no detail with overseer access on",
+      async (key) => {
+        const { readAs } = await registryOf({ closed: false });
+
+        for (const answer of await readAs(key)) expect(answer).not.toContain(SECRET);
+      },
+    );
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records a look into her project for each read that shows its details, naming the key", async () => {
+      const { post, readAs, looks } = await registryOf({ closed: false });
+
+      const answers = await readAs("key-adam");
+      await post(`${REGISTRY}/ard/search`, { query: { text: "noon" } }, "key-adam");
+
+      expect(looks).toHaveLength(answers.length + 1);
+      for (const look of looks) {
+        expect(look).toMatchObject({
+          organizationId: ORG,
+          principal: { type: "apiKey", id: "key-adam" },
+          permission: "project:view",
+          impersonatorId: null,
+        });
+        expect(look.projectIds).toContain("project-olive");
+      }
+    });
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records no look into her project for a read that hides its details", async () => {
+      const { readAs, looks } = await registryOf({ closed: false });
+
+      await readAs("key-fay");
+
+      expect(looks.flatMap(({ projectIds }) => projectIds)).not.toContain("project-olive");
     });
   });
 });
