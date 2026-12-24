@@ -251,6 +251,34 @@ describe("given the router answered instant_eval", () => {
     expect(mutations.start.mutate).toHaveBeenCalledTimes(1);
   });
 
+  /** @scenario "A run starts held to the maximum the dialog showed" */
+  it("sends the maximum the estimate showed with the start, confirmed or started on its own", () => {
+    for (const priceUsd of [0.1, 0.6249]) {
+      mutations.start.mutate.mockClear();
+      const { result } = renderHook(() => useInstantEvalRoute({ isInstantEvalAvailable: true }));
+      act(() => result.current.onInstantEvalRoute(payload));
+      const estimate = { rows: 120, isRowsCapped: false, priceUsd, isPriceMaximum: true };
+      act(() => estimateCallbacks().onSuccess?.(estimate));
+      if (result.current.confirmation) act(() => result.current.confirmRun());
+
+      expect(mutations.start.mutate.mock.calls[0]?.[0]).toMatchObject({
+        confirmedMaxPriceUsd: priceUsd,
+      });
+    }
+  });
+
+  /** @scenario "A run starts held to the maximum the dialog showed" */
+  it("sends no maximum for an estimate that showed a typical price", () => {
+    const { result } = renderHook(() => useInstantEvalRoute({ isInstantEvalAvailable: true }));
+    act(() => result.current.onInstantEvalRoute(payload));
+    act(() => estimateCallbacks().onSuccess?.({ rows: 1, isRowsCapped: false, priceUsd: 0.5 }));
+    act(() => result.current.confirmRun());
+
+    expect(mutations.start.mutate.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      "confirmedMaxPriceUsd",
+    );
+  });
+
   /** @scenario "An Instant Eval route starts a run" */
   it("still rebuilds the chip beside the other terms for a routed sentence", () => {
     const { result } = renderHook(() => useInstantEvalRoute({ isInstantEvalAvailable: true }));

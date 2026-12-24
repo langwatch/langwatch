@@ -68,6 +68,7 @@ export const LANGY_UNREFRESHED_RESOURCES: ReadonlySet<string> = new Set([
   "gateway-budgets",
   "webhooks",
   "spend-events",
+  "models",
   "governance",
   "roles",
   "role-bindings",

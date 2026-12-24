@@ -651,6 +651,93 @@ describe("an operator sending themself another person's digests", () => {
     });
   });
 
+  describe("when they ask for a feed member's simple stats email", () => {
+    /** @scenario "Staff send themselves a person's simple stats email" */
+    it("mails the operator one stats test per organization and the person nothing", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const answer = await testsFor({ email: emailOf(MEMBER), template: "stats" });
+
+      expect(answer.organizations).toEqual([
+        expect.objectContaining({ organizationId: ORGANIZATION, templateId: "digest-traces-week" }),
+        expect.objectContaining({
+          organizationId: OTHER_ORGANIZATION,
+          templateId: "digest-traces-week",
+        }),
+      ]);
+      expect(digest.mail.map((mail) => [mail.to, mail.templateId])).toEqual([
+        [emailOf(OPERATOR), "digest-traces-week"],
+        [emailOf(OPERATOR), "digest-traces-week"],
+      ]);
+      expect(
+        digest.mail.every((mail) => mail.test && mail.email.subject.startsWith("[Test] ")),
+      ).toBe(true);
+    });
+
+    /** @scenario "Staff send a person their simple stats email" */
+    it("mails the person their stats tests at their own address and the operator nothing", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const answer = await testsFor({
+        email: emailOf(MEMBER),
+        template: "stats",
+        deliverTo: "person",
+      });
+
+      expect(answer.organizations.map((each) => each.outcome)).toEqual(["sent", "sent"]);
+      expect(digest.mail.map((mail) => [mail.to, mail.templateId])).toEqual([
+        [emailOf(MEMBER), "digest-traces-week"],
+        [emailOf(MEMBER), "digest-traces-week"],
+      ]);
+      expect(
+        digest.mail.every((mail) => mail.test && mail.email.subject.startsWith("[Test] ")),
+      ).toBe(true);
+    });
+  });
+
+  describe("when they deliver a person's every-row tests to the person", () => {
+    /** @scenario "Staff send a person their every-row digests" */
+    it("mails the person their feed tests at their own address and the operator nothing", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const answer = await testsFor({
+        email: emailOf(MEMBER),
+        template: "every-row",
+        deliverTo: "person",
+      });
+
+      expect(answer.organizations.map((each) => each.outcome)).toEqual(["sent", "sent"]);
+      expect(digest.mail.map((mail) => [mail.to, mail.templateId])).toEqual([
+        [emailOf(MEMBER), "digest-week"],
+        [emailOf(MEMBER), "digest-week"],
+      ]);
+      expect(
+        digest.mail.every((mail) => mail.test && mail.email.subject.startsWith("[Test] ")),
+      ).toBe(true);
+    });
+  });
+
+  describe("when they ask for the simple stats email where the person has no traces", () => {
+    /** @scenario "A stats test where no visible project had traces is skipped, not sent" */
+    it("sends the stats email where there are traces and skips the organization with none", async () => {
+      await memberInBothOrganizationsThisMonday();
+      digest.world.traceNumbers.delete(`${OTHER_PROJECT}:${SENT_WEEK}`);
+
+      const answer = await testsFor({ email: emailOf(MEMBER), template: "stats" });
+
+      expect(answer.organizations).toEqual([
+        expect.objectContaining({ organizationId: ORGANIZATION, templateId: "digest-traces-week" }),
+        {
+          outcome: "skipped",
+          organizationId: OTHER_ORGANIZATION,
+          organizationName: `Org ${OTHER_ORGANIZATION}`,
+          reason: "no_data_for_template",
+        },
+      ]);
+      expect(digest.mail.map((mail) => mail.templateId)).toEqual(["digest-traces-week"]);
+    });
+  });
+
   describe("when no account has the address", () => {
     /** @scenario "Sending a person's digests to an address no account has is refused" */
     it("is refused as a person not found and mails no one", async () => {

@@ -4,6 +4,7 @@
  * `governance_*` from the materialised-view internals).
  */
 
+import { LWQL_HISTORY_DEBT_ISSUE } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
@@ -15,7 +16,11 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain:
       "one row per (TenantId, Day, CostSource, IngestionSourceId, Provider, Model, AgentId, CurrencyCode, RawActorId)",
     timeColumn: "Day",
-    dedup: { versionColumn: "EventTimestamp" },
+    dedup: {
+      versionColumn: "EventTimestamp",
+      // Stable: Day is in the dedup key (clickhouse.governance-cost-rollup.repository.ts, upsert).
+      floorKind: "stable",
+    },
   },
   governance_cost_rollup_restatement_index: {
     description:
@@ -23,13 +28,20 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "internal_governance project; visible only to a caller whose project " +
       "set includes it.",
     grain: "one row per (TenantId, RestatementKey)",
-    // `Day` is a `Date` column, not `DateTime` — defaultTimeColumn() only
-    // recognizes the `DateTime` prefix, so without this override it falls
-    // back to the sort key's first column (TenantId, a String), and the
-    // generated example query compares TenantId to a DateTime, which
-    // ClickHouse rejects (no supertype for String and DateTime).
-    timeColumn: "Day",
-    dedup: { versionColumn: "EventTimestamp" },
+    dedup: {
+      versionColumn: "EventTimestamp",
+      // Stable: written once per key, whose hash holds the period start
+      // (clickhouse.governance-cost-rollup.repository.ts, recordRestatementKeys).
+      floorKind: "stable",
+      historyExemption: {
+        kind: "debt",
+        reason:
+          "ordered by restatement key and unpartitioned: a bound on Day prunes no granule, so " +
+          "the floor bounds the dedup's memory only",
+        issue: LWQL_HISTORY_DEBT_ISSUE,
+        waives: "rowsRead",
+      },
+    },
   },
   governance_kpis: {
     description:
@@ -38,7 +50,12 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "set includes it.",
     grain: "one row per (TenantId, SourceId, HourBucket, TraceId)",
     timeColumn: "HourBucket",
-    dedup: { versionColumn: "LastEventOccurredAt" },
+    dedup: {
+      versionColumn: "LastEventOccurredAt",
+      // Stable: HourBucket is in the dedup key (clickhouse.anomaly-spend.repository.ts,
+      // insertContribution).
+      floorKind: "stable",
+    },
   },
   governance_ocsf_events: {
     description:
@@ -47,6 +64,10 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "set includes it.",
     grain: "one row per (TenantId, EventId)",
     timeColumn: "EventTime",
-    dedup: { versionColumn: "LastUpdatedAt" },
+    dedup: {
+      // Keyed (the default): a trace's row takes the summary's occurredAt, a running minimum
+      // (governance-trace-facts.service.ts, ocsfEvent; span-timing-fold.ts).
+      versionColumn: "LastUpdatedAt",
+    },
   },
 };

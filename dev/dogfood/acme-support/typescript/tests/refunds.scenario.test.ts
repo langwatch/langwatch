@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { answerTurn } from "../src/agent.ts";
 import { acmeSupport } from "../src/server.ts";
 
-const judgeModel = openai("gpt-5-mini");
+const judgeModel = openai("gpt-6-luna");
 
 /**
  * The support turn on the free account. The connected agent works on one

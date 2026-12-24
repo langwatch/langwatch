@@ -55,6 +55,20 @@ Feature: Creating an evaluator asks only for the models its type needs
     When I create an evaluator of type "ragas/response_relevancy" over the API
     Then the request fails with code "model_not_configured"
 
+  @unit
+  Scenario: A type that calls no model is created in a project with no default model
+    Given a project with no default model and no embeddings model configured
+    When I create an evaluator of type "presidio/pii_detection", "lingua/language_detection" or "openai/moderation"
+    Then the evaluator is created
+    And it records no default model
+
+  @unit
+  Scenario: A type that calls a model still refuses when no default model is configured
+    Given a project with no default model configured
+    When I create an evaluator of type "ragas/faithfulness"
+    Then the request fails with code "model_not_configured"
+    And no evaluator is written
+
   # ============================================================================
   # The refusal names where to set the model
   # ============================================================================

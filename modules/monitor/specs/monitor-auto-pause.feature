@@ -2,7 +2,9 @@ Feature: A monitor whose evaluations mostly fail pauses itself
   Evaluation records that a monitor's error rate was exceeded as its own fact
   (modules/evaluation/specs/monitor-error-rate.feature). Monitor reacts from its own side:
   it disables the monitor, records why and when on the monitor row, and emails the
-  organization's admins once. Evaluation holds no write on the monitor table (ARCHITECTURE.md §9).
+  organization's admins once. In a closed personal project their email leaves the error out, and the
+  owner is emailed as well, with it (personal-project-readers.feature, PP11). Evaluation holds no
+  write on the monitor table (ARCHITECTURE.md §9).
 
   @unit
   Scenario: A monitor is paused when its error rate is exceeded
@@ -19,7 +21,7 @@ Feature: A monitor whose evaluations mostly fail pauses itself
 
   @unit
   Scenario: The organization's admins are emailed once
-    Given an enabled on-message monitor at revision R in a project whose organization has two active admins
+    Given an enabled on-message monitor at revision R in a shared project whose organization has two active admins
     When the same error rate fact is delivered twice
     Then each admin is sent one email naming the monitor, the failure rate, the most common error and a link to the monitor
     And the second delivery sends no email
@@ -35,6 +37,25 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     Given a monitor that paused itself
     When the user enables it again
     Then the monitor no longer records a pause reason or time
+
+  @unit
+  Scenario: Saving the settings of a paused monitor turns it back on
+    Given a monitor that paused itself
+    When the user saves its settings in the editor without naming whether it is on
+    Then the monitor is enabled again
+    And it no longer records a pause reason or time
+
+  @unit
+  Scenario: Saving the settings of a monitor turned off by hand keeps it off
+    Given a monitor the user turned off
+    When the user saves its settings in the editor
+    Then the monitor stays disabled
+
+  @unit
+  Scenario: A partial update of a paused monitor keeps it paused
+    Given a monitor that paused itself
+    When an API client changes only its name
+    Then the monitor stays disabled with its pause reason
 
   @integration
   Scenario: The pause reason is stored on the monitor row
@@ -54,3 +75,23 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     Given a monitor that paused itself
     When the online evaluations list renders
     Then its row shows a "Paused automatically" badge whose tooltip carries the reason
+
+  @integration
+  Scenario: The online evaluation page says why it paused and offers to turn it back on
+    Given a monitor that paused itself
+    When its results page renders
+    Then it shows that the evaluation paused itself, with the reason
+    And a button turns the evaluation back on
+
+  @integration
+  Scenario: The monitor list says a monitor paused because its free evals are used up
+    Given a monitor that paused itself because the organization's free Instant Evals are used up
+    When the online evaluations list renders
+    Then its row shows "Paused: free evals used up" instead of "Paused automatically"
+
+  @integration
+  Scenario: The online evaluation page offers to upgrade when the free evals are used up
+    Given a monitor that paused itself because the organization's free Instant Evals are used up
+    When its results page renders
+    Then the notice reads "Paused: your free Instant Evals budget is used up" and says why
+    And an "Upgrade plan" button opens Plan & billing, next to "Turn back on"

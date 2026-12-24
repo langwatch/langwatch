@@ -277,7 +277,8 @@ func (r *BifrostRouter) buildConverseInput(
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
-	system, messages, err := mapBedrockMessages(bfReq.Input)
+	traits := converseModelFor(model, bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(ctx, bfReq.Input, traits)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -294,7 +295,7 @@ func (r *BifrostRouter) buildConverseInput(
 		Messages:                     messages,
 		System:                       system,
 		InferenceConfig:              mapBedrockInferenceConfig(bfReq.Params),
-		ToolConfig:                   mapBedrockToolConfig(bfReq.Params),
+		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, traits.cache),
 		AdditionalModelRequestFields: additional,
 	}
 	return input, dropped, nil
@@ -520,38 +521,62 @@ func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
 // right after them joins that message too. System and developer messages are
 // hoisted to the system prompt wherever they appear, and a message with no
 // content is dropped, which can leave two same-side messages adjacent; they
-// merge the same way.
-func mapBedrockMessages(in []bfschemas.ChatMessage) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
-	var system []brtypes.SystemContentBlock
-	var messages []brtypes.Message
-
+// merge the same way. Images lifted out of tool results follow the last result
+// of their turn, before anything the user says next.
+func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, model converseModel) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
+	conversation := &converseConversation{model: model, attached: newAttachments(ctx, model.toolMedia)}
 	for _, m := range in {
-		if m.Role == bfschemas.ChatMessageRoleSystem || m.Role == bfschemas.ChatMessageRoleDeveloper {
-			for _, text := range messageTexts(m) {
-				system = append(system, &brtypes.SystemContentBlockMemberText{Value: text})
-			}
-			continue
-		}
-		role, content, err := converseTurn(m)
-		if err != nil {
+		if err := conversation.add(m); err != nil {
 			return nil, nil, err
 		}
-		messages = appendConverseTurn(messages, role, content)
 	}
-
-	return system, messages, nil
+	conversation.flushLifted()
+	textForDocuments(conversation.messages)
+	return conversation.system, conversation.messages, nil
 }
 
-// converseTurn maps one non-system message to the Converse side it lands on
-// and the content blocks it carries there.
-func converseTurn(m bfschemas.ChatMessage) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+// converseConversation is the request under construction. lifted holds the
+// attachments that wait for the last tool result of their turn.
+type converseConversation struct {
+	model    converseModel
+	attached *attachments
+	system   []brtypes.SystemContentBlock
+	messages []brtypes.Message
+	lifted   []brtypes.ContentBlock
+}
+
+func (c *converseConversation) add(m bfschemas.ChatMessage) error {
 	switch m.Role {
+	case bfschemas.ChatMessageRoleSystem, bfschemas.ChatMessageRoleDeveloper:
+		c.system = append(c.system, systemContentBlocks(c.attached.asText(m), c.model.cache)...)
+		return nil
 	case bfschemas.ChatMessageRoleTool:
-		return brtypes.ConversationRoleUser, toolResultBlocks(m), nil
+		result, lifted := toolResultBlocks(m, c.attached, c.model.cache)
+		c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, result)
+		c.lifted = append(c.lifted, lifted...)
+		return nil
+	default:
+		c.flushLifted()
+		role, content, err := c.turn(m)
+		c.messages = appendConverseTurn(c.messages, role, content)
+		return err
+	}
+}
+
+func (c *converseConversation) flushLifted() {
+	c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, c.lifted)
+	c.lifted = nil
+}
+
+// turn maps one user or assistant message to the Converse side it lands on
+// and the content blocks it carries there.
+func (c *converseConversation) turn(m bfschemas.ChatMessage) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+	switch m.Role {
 	case bfschemas.ChatMessageRoleUser:
-		return brtypes.ConversationRoleUser, userContentBlocks(m), nil
+		content, err := userContentBlocks(m, c.attached, c.model.cache)
+		return brtypes.ConversationRoleUser, content, err
 	case bfschemas.ChatMessageRoleAssistant:
-		return brtypes.ConversationRoleAssistant, assistantContentBlocks(m), nil
+		return brtypes.ConversationRoleAssistant, assistantContentBlocks(c.attached.asText(m), c.model.cache), nil
 	default:
 		return "", nil, fmt.Errorf("unsupported chat message role %q", m.Role)
 	}
@@ -571,45 +596,11 @@ func appendConverseTurn(messages []brtypes.Message, role brtypes.ConversationRol
 	return append(messages, brtypes.Message{Role: role, Content: content})
 }
 
-// messageTexts returns the plain-text fragments of a message content
-// (the ContentStr scalar or the text of each text content block).
-func messageTexts(m bfschemas.ChatMessage) []string {
-	if m.Content == nil {
-		return nil
-	}
-	if m.Content.ContentStr != nil {
-		s := *m.Content.ContentStr
-		if s == "" {
-			return nil
-		}
-		return []string{s}
-	}
-	var out []string
-	for _, b := range m.Content.ContentBlocks {
-		if b.Type == bfschemas.ChatContentBlockTypeText && b.Text != nil && *b.Text != "" {
-			out = append(out, *b.Text)
-		}
-	}
-	return out
-}
-
-// userContentBlocks maps a user message's text into Bedrock content blocks.
-func userContentBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
-	var blocks []brtypes.ContentBlock
-	for _, text := range messageTexts(m) {
-		blocks = append(blocks, &brtypes.ContentBlockMemberText{Value: text})
-	}
-	return blocks
-}
-
 // assistantContentBlocks maps an assistant message's text + tool calls into
 // Bedrock content blocks. Tool call arguments (a JSON string) are parsed into a
 // document so Bedrock receives structured tool input.
-func assistantContentBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
-	var blocks []brtypes.ContentBlock
-	for _, text := range messageTexts(m) {
-		blocks = append(blocks, &brtypes.ContentBlockMemberText{Value: text})
-	}
+func assistantContentBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.ContentBlock {
+	blocks := textContentBlocks(m, policy)
 	if m.ChatAssistantMessage == nil {
 		return blocks
 	}
@@ -626,34 +617,6 @@ func assistantContentBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
 		blocks = append(blocks, &brtypes.ContentBlockMemberToolUse{Value: use})
 	}
 	return blocks
-}
-
-// toolResultBlocks maps a tool-role message into a Bedrock ToolResult content
-// block. The tool call id is read from the embedded ChatToolMessage and the
-// result text from the message content.
-func toolResultBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
-	var toolUseID string
-	if m.ChatToolMessage != nil && m.ToolCallID != nil {
-		toolUseID = *m.ToolCallID
-	}
-	var resultContent []brtypes.ToolResultContentBlock
-	for _, text := range messageTexts(m) {
-		resultContent = append(resultContent, &brtypes.ToolResultContentBlockMemberText{Value: text})
-	}
-	if len(resultContent) == 0 && toolUseID == "" {
-		return nil
-	}
-	if len(resultContent) == 0 {
-		resultContent = []brtypes.ToolResultContentBlock{&brtypes.ToolResultContentBlockMemberText{Value: ""}}
-	}
-	return []brtypes.ContentBlock{
-		&brtypes.ContentBlockMemberToolResult{
-			Value: brtypes.ToolResultBlock{
-				ToolUseId: aws.String(toolUseID),
-				Content:   resultContent,
-			},
-		},
-	}
 }
 
 // mapBedrockInferenceConfig maps the neutral chat params to Bedrock's
@@ -697,7 +660,7 @@ func mapBedrockInferenceConfig(params *bfschemas.ChatParameters) *brtypes.Infere
 // tool_choice silently. Model received the synthetic lw_so_* tool with no
 // pin → free to ignore it and reply with text → engine prose-fallback
 // dumped the entire reasoning into the first declared output field.
-func mapBedrockToolConfig(params *bfschemas.ChatParameters) *brtypes.ToolConfiguration {
+func mapBedrockToolConfig(params *bfschemas.ChatParameters, policy converseCache) *brtypes.ToolConfiguration {
 	if params == nil || len(params.Tools) == 0 {
 		return nil
 	}
@@ -717,6 +680,9 @@ func mapBedrockToolConfig(params *bfschemas.ChatParameters) *brtypes.ToolConfigu
 			spec.Description = t.Function.Description
 		}
 		tools = append(tools, &brtypes.ToolMemberToolSpec{Value: spec})
+		if point := bedrockCachePoint(t.CacheControl, policy); point != nil {
+			tools = append(tools, &brtypes.ToolMemberCachePoint{Value: *point})
+		}
 	}
 	if len(tools) == 0 {
 		return nil
@@ -849,30 +815,6 @@ func mapStopReason(reason brtypes.StopReason) string {
 		return "stop"
 	default:
 		return "stop"
-	}
-}
-
-// bedrockUsage maps Bedrock TokenUsage to the gateway's neutral usage struct.
-func bedrockUsage(usage *brtypes.TokenUsage) domain.Usage {
-	if usage == nil {
-		return domain.Usage{}
-	}
-	return domain.Usage{
-		PromptTokens:     int32Value(usage.InputTokens),
-		CompletionTokens: int32Value(usage.OutputTokens),
-		TotalTokens:      int32Value(usage.TotalTokens),
-	}
-}
-
-// bedrockLLMUsage maps Bedrock TokenUsage onto the Bifrost response usage block.
-func bedrockLLMUsage(usage *brtypes.TokenUsage) *bfschemas.BifrostLLMUsage {
-	if usage == nil {
-		return nil
-	}
-	return &bfschemas.BifrostLLMUsage{
-		PromptTokens:     int32Value(usage.InputTokens),
-		CompletionTokens: int32Value(usage.OutputTokens),
-		TotalTokens:      int32Value(usage.TotalTokens),
 	}
 }
 
@@ -1236,15 +1178,4 @@ func derefStr(p *string) *string {
 	}
 	v := *p
 	return &v
-}
-
-// usagePtr packs a neutral usage struct back into the int32-pointer shape the
-// Bedrock TokenUsage mapper expects, so the streaming usage chunk reuses the
-// same conversion as the non-streaming path.
-func usagePtr(u domain.Usage) *brtypes.TokenUsage {
-	return &brtypes.TokenUsage{
-		InputTokens:  int32Ptr(u.PromptTokens),
-		OutputTokens: int32Ptr(u.CompletionTokens),
-		TotalTokens:  int32Ptr(u.TotalTokens),
-	}
 }

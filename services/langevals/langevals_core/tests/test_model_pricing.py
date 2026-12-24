@@ -74,6 +74,65 @@ class TestToLitellmCostMap:
 
         assert list(cost_map) == ["acme/embed"]
 
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_skips_a_router_priced_at_minus_one(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "acme/router": model("acme/router", -1, -1),
+                "acme/priced": model("acme/priced", 0.001, 0.002, inputCacheReadPerToken=-1),
+            }
+        )
+
+        assert list(cost_map) == ["acme/priced"]
+        assert "cache_read_input_token_cost" not in cost_map["acme/priced"]
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_skips_a_negative_rate_in_a_long_context_tier(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "acme/tiered": model(
+                    "acme/tiered",
+                    1e-7,
+                    5e-7,
+                    tiers=[
+                        {
+                            "promptTokensAbove": 100000,
+                            "inputCostPerToken": -1,
+                            "outputCostPerToken": 2.5e-6,
+                        }
+                    ],
+                )
+            }
+        )
+
+        entry = cost_map["acme/tiered"]
+        assert "input_cost_per_token_above_100000_tokens" not in entry
+        assert entry["output_cost_per_token_above_100000_tokens"] == 2.5e-6
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_the_app_catalog_registers_no_negative_rate(self, monkeypatch):
+        monkeypatch.delenv(PRICING_DIR_ENV, raising=False)
+        directory = pricing_dir()
+        assert directory is not None, "the app catalog should be found in a checkout"
+        catalog = load_catalog(directory)
+        routers = [
+            model_id
+            for model_id, entry in catalog.items()
+            if entry["pricing"].get("inputCostPerToken", 0) < 0
+        ]
+        assert routers, "the app catalog should list at least one router"
+
+        cost_map = to_litellm_cost_map(catalog)
+
+        assert not set(routers) & set(cost_map)
+        negative = [
+            f"{model_id}.{field}"
+            for model_id, entry in cost_map.items()
+            for field, rate in entry.items()
+            if isinstance(rate, (int, float)) and rate < 0
+        ]
+        assert negative == []
+
 
 class TestRegisterLangwatchModelPricing:
     # @scenario "LangEvals prices model calls from the LangWatch model catalog"

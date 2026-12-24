@@ -39,13 +39,89 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
-        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:manage" },
+        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:create" },
+        "evaluations.testOnlineEvaluation": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
+        "evaluations.previewOnlineEvaluationTest": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
         "evaluations.warmupLambda": { kind: "permission", permission: "evaluations:view" },
         "evaluations.getMonitorPerformanceForProject": {
           kind: "permission-all",
           permissions: ["evaluations:view", "analytics:view"],
         },
         "evaluations.getEvaluationInputs": { kind: "permission", permission: "traces:view" },
+        "evaluations.estimateOnlineEvaluationCost": {
+          kind: "permission-all",
+          permissions: ["evaluations:view", "traces:view"],
+        },
+        "evaluations.listOnlineEvaluationSummaries": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.getOnlineEvaluationResults": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationLatestResults": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationBatches": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationTopics": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+      });
+    });
+
+    /** @scenario "Reading the batches needs the editor flag and evaluations:view" */
+    it("asks the batches read for evaluations:view", () => {
+      expect(declaredAccess()["evaluations.listOnlineEvaluationBatches"]).toEqual({
+        kind: "permission",
+        permission: "evaluations:view",
+      });
+    });
+
+    /** @scenario "The estimate asks for the viewer's trace read permission" */
+    it("asks the cost estimate for both evaluations:view and traces:view", () => {
+      expect(declaredAccess()["evaluations.estimateOnlineEvaluationCost"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:view", "traces:view"],
+      });
+    });
+
+    /** @scenario "Both reads ask only for evaluations:view" */
+    it("asks the list, the Results tab and its latest results for evaluations:view alone", () => {
+      const declared = declaredAccess();
+      for (const procedure of [
+        "evaluations.listOnlineEvaluationSummaries",
+        "evaluations.getOnlineEvaluationResults",
+        "evaluations.listOnlineEvaluationLatestResults",
+      ]) {
+        expect(declared[procedure]).toEqual({ kind: "permission", permission: "evaluations:view" });
+      }
+    });
+
+    /** @scenario "Testing needs both managing evaluations and viewing traces" */
+    it("asks both evaluations:manage and traces:view before a draft test runs", () => {
+      expect(declaredAccess()["evaluations.testOnlineEvaluation"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
+      });
+    });
+
+    /** @scenario "Previewing needs the same permissions as testing" */
+    it("asks the preview for evaluations:manage and traces:view, as the test", () => {
+      expect(declaredAccess()["evaluations.previewOnlineEvaluationTest"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
       });
     });
 

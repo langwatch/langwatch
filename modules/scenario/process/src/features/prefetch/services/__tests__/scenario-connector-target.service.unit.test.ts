@@ -196,17 +196,6 @@ describe("ScenarioConnectorTargetService", () => {
     });
   });
 
-  describe("given a connector saved with a fixtures dataset", () => {
-    it("ignores the deprecated dataset and reads no rows from it", async () => {
-      const { read } = serviceWith({ agent: connectorAgent({ fixturesDatasetId: "dataset_1" }) });
-
-      const data = await read();
-
-      expect(data).not.toHaveProperty("rows");
-      expect(data).not.toHaveProperty("refusal");
-    });
-  });
-
   describe("given an agent that is gone or is not a connector", () => {
     it("throws target not found", async () => {
       const notFound = { code: "scenario_target_not_found" };

@@ -78,7 +78,6 @@ const STORED: Record<AgentType, Record<string, unknown>> = {
     setup: { language: "python", code: "def execute(input):\n    return {'state': {}}\n" },
     teardown: { language: "python", code: "def execute(input):\n    return {}\n" },
     secretNames: ["SHOP_ADMIN_KEY"],
-    fixturesDatasetId: "dataset_1",
     timeoutMs: 30_000,
   },
 };

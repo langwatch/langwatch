@@ -17,6 +17,7 @@ import { LangWatchQLViewStatementsService } from "../features/provisioning/servi
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
 import { flooredViewNames } from "../rules/lwql-dedup-floor.rules.ts";
 import { traceIdsViewNames } from "../rules/lwql-dedup-trace-ids.rules.ts";
+import { unjoinedViewNames } from "../rules/lwql-unused-join.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLAccessModelService,
@@ -38,6 +39,7 @@ const viewStatements = LangWatchQLViewStatementsService.create();
 const LWQL_CUSTOM_SETTINGS_PREFIX = "custom_";
 const LWQL_USERS_D_RELATIVE_PATH = "users.d/lwql-access.yaml";
 const LWQL_CONFIG_D_RELATIVE_PATH = "config.d/lwql-named-collection.yaml";
+const LWQL_UNFILTERED_VIEWS_RELATIVE_PATH = "lwql-unfiltered-views.txt";
 
 const LWQL_USER_NETWORKS_IP = "::/0";
 
@@ -281,6 +283,29 @@ export class LangWatchQLAccessModelDefinitionService {
     return { relativePath: LWQL_USERS_D_RELATIVE_PATH, contents: this.renderUsersD(definition) };
   }
 
+  /**
+   * The views granted with no row policy of their own: each filters through the policed tables
+   * it reads.
+   */
+  unfilteredViewNames({
+    views = LWQL_VIEW_CATALOG,
+  }: { views?: readonly LangWatchQLViewDefinition[] } = {}): string[] {
+    return [
+      ...flooredViewNames(views),
+      ...traceIdsViewNames(views),
+      ...unjoinedViewNames(views),
+      ...views.map((view) => view.name),
+    ];
+  }
+
+  /** One name per line, sorted, so a deploy check can allow exactly these unpoliced grants. */
+  renderUnfilteredViewsFile({
+    views = LWQL_VIEW_CATALOG,
+  }: { views?: readonly LangWatchQLViewDefinition[] } = {}): RenderedConfigFile {
+    const names = [...new Set(this.unfilteredViewNames({ views }))].toSorted();
+    return { relativePath: LWQL_UNFILTERED_VIEWS_RELATIVE_PATH, contents: `${names.join("\n")}\n` };
+  }
+
   renderUsersD(definition: LwqlAccessModelDefinition): string {
     const settings: Record<string, YamlValue> = {};
     const constraints: Record<string, YamlValue> = {};
@@ -359,6 +384,15 @@ export class LangWatchQLAccessModelDefinitionService {
           ...new Set([...view.join.sourceColumns, ...(view.join.onSourceColumns?.joined ?? [])]),
         ],
       });
+      const { filled } = view.join;
+      // Granted before it is marked filled, so the switch to it needs no new grant.
+      if (filled) {
+        grants.push({
+          database: sourceDatabase,
+          table: filled.table,
+          columns: [...filled.sourceColumns],
+        });
+      }
     }
     if (views.some((view) => removedTraces.readsTraceRemovals(view))) {
       grants.push({
@@ -367,12 +401,9 @@ export class LangWatchQLAccessModelDefinitionService {
         columns: [...TRACE_REMOVAL_READ_COLUMNS],
       });
     }
-    // Before the views, so the views stay the trailing block their catalogue test reads.
-    for (const name of [...flooredViewNames(views), ...traceIdsViewNames(views)]) {
+    // Twins before the views, so the views stay the trailing block their catalogue test reads.
+    for (const name of this.unfilteredViewNames({ views })) {
       grants.push({ database: names.database, table: name });
-    }
-    for (const view of views) {
-      grants.push({ database: names.database, table: view.name });
     }
     return grants;
   }

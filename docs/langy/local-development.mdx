@@ -29,7 +29,9 @@ Langy asks which way to use the first time a request needs a code change. Reques
     npx langwatch@latest langy --share-control
     ```
 
-    This signs you in if you are not signed in yet, then shows the request from your conversation. Press Enter to approve it. The request expires after 15 minutes.
+    This signs you in if you are not signed in yet, then shows the request from your conversation. Press Enter to approve it.
+
+    The request expires after 30 minutes. If it runs out while the card is on screen, the card opens a new one for you, for up to four hours. If the terminal says the request expired, look at the card first. If the card shows a countdown, run the command again to pick up the new request. If the card says the request expired, select **Get a new command** and run the command again.
 
     The command acts as you, so the only credential it uses is your `langwatch login` on this machine. A `LANGWATCH_API_KEY` in the folder's `.env` or in your shell is never used here and is left as it is. When the login is missing or no longer valid, the command runs the browser sign-in first and then continues.
   </Step>
@@ -104,7 +106,7 @@ The same choice is visible in **Settings > Integrations**, next to the GitHub co
 
 - The connection is outbound only, from your machine to LangWatch. The CLI opens no listening port and accepts no inbound connection.
 - The CLI receives a key scoped to the one conversation. Ctrl-C ends it. You can also disconnect from the chat.
-- A command stops after 5 minutes unless Langy asks for a longer limit, up to 15 minutes.
+- A command stops after 5 minutes unless Langy asks for a longer limit, up to 60 minutes.
 - Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path.
 - Processes Langy starts in the background, such as a development server, keep running after the CLI exits. Langy reports the process id and the log path.
 - You do not install the CLI globally: `npx langwatch@latest` runs it through npm.

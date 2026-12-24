@@ -1,0 +1,81 @@
+import {
+  type EvaluatorUnavailability,
+  evaluatorUnavailabilitySchema,
+} from "@langwatch/evaluation-contract";
+/**
+ * What the PII body reads besides the draft: whether the PII model runs for this project (from the
+ * evaluator catalogue, as the evaluator drawer reads it) and the project's PII redaction level from
+ * Data privacy, with the action that turns redaction on (modules/data-privacy/adrs/002).
+ */
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+
+import { useMonitorHost } from "../model/monitor-host.ts";
+import type { PiiRedactionLevel } from "../model/online-evaluation-pii.ts";
+import { monitorApi } from "./monitor-api.ts";
+
+/** Where the Data privacy settings live, where the Turn on redaction action lands. */
+export const DATA_PRIVACY_SETTINGS_PATH = "/settings/data-privacy";
+
+/** Why the PII model cannot run for this project; undefined while unknown or when it can. */
+export function usePiiModelUnavailability({
+  projectId,
+  enabled,
+}: {
+  projectId: string;
+  enabled: boolean;
+}): EvaluatorUnavailability | undefined {
+  const catalogue = monitorApi.evaluations.availableEvaluators.useQuery({ projectId }, { enabled });
+  const read = evaluatorUnavailabilitySchema.safeParse(
+    catalogue.data?.[PII_DETECTION_EVALUATOR]?.unavailable,
+  );
+  return read.success ? read.data : undefined;
+}
+
+export type PiiRedaction =
+  | Readonly<{ status: "loading" }>
+  /** The level could not be read; the body shows no note. */
+  | Readonly<{ status: "unknown" }>
+  | Readonly<{
+      status: "ready";
+      level: PiiRedactionLevel;
+      /** Whether this member may write the project's rule, which Turn on redaction asks. */
+      canManage: boolean;
+      isTurningOn: boolean;
+      /** Writes Essential, then lands in Data privacy; a refusal shows a notice and stays. */
+      turnOn: () => void;
+    }>;
+
+export function usePiiRedaction({
+  projectId,
+  enabled,
+}: {
+  projectId: string;
+  enabled: boolean;
+}): PiiRedaction {
+  const host = useMonitorHost();
+  const utils = monitorApi.useUtils();
+  const read = monitorApi.dataPrivacy.getPiiRedactionLevel.useQuery({ projectId }, { enabled });
+  const turnOn = monitorApi.dataPrivacy.turnOnPiiRedaction.useMutation();
+  if (read.isError && !read.data) return { status: "unknown" };
+  if (!read.data) return { status: "loading" };
+  return {
+    status: "ready",
+    level: read.data.level,
+    canManage: host.hasPermission("project:manage"),
+    isTurningOn: turnOn.isPending,
+    turnOn: () =>
+      turnOn.mutate(
+        { projectId },
+        {
+          onSuccess: () => {
+            void utils.dataPrivacy.getPiiRedactionLevel.invalidate({ projectId });
+            void utils.dataPrivacy.getSnapshot.invalidate();
+            void utils.dataPrivacy.getOrganizationSnapshot.invalidate();
+            host.navigate(DATA_PRIVACY_SETTINGS_PATH);
+          },
+          onError: (error) =>
+            host.failed({ error, fallbackTitle: "Couldn't turn on PII redaction" }),
+        },
+      ),
+  };
+}

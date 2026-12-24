@@ -7,7 +7,7 @@ import {
   type LangyTurnOutcomeCounts,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import { LANGY_ID_RESOURCES } from "../../../eventing/langy-conversation-process.schemas.ts";
 import type { LangyConversationProcessingEvent } from "../../../eventing/langy-conversation-state.projection.ts";
@@ -47,6 +47,8 @@ export interface LangyConversationRuntime {
 
 /** The most turns one outcome read folds: a window past it answers floors, marked truncated. */
 const TURN_OUTCOME_SCAN_LIMIT = 50_000;
+/** Run conversations one read answers, newest first: far above what a project's jobs start. */
+const RUN_CONVERSATION_LIMIT = 1_000;
 
 const defaultRuntime: LangyConversationRuntime = {
   now: () => nowInstant().epochMilliseconds,
@@ -199,11 +201,6 @@ export class LangyConversationService {
     return { counts: countTurnOutcomes(rows), truncated };
   }
 
-  /** Whether the project holds the conversation, archived or not. */
-  conversationExists(input: { projectId: string; conversationId: string }): Promise<boolean> {
-    return this.repository.conversationExists(input);
-  }
-
   /** @throws {LangyConversationNotFoundError} when the project holds no such conversation */
   async getTurnFacts(input: {
     projectId: string;
@@ -221,6 +218,22 @@ export class LangyConversationService {
     input: Parameters<LangyConversationReadService["getPage"]>[0],
   ): ReturnType<LangyConversationReadService["getPage"]> {
     return this.reads.getPage(input);
+  }
+
+  /** Conversations a module started since the instant, archived ones included. */
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.repository.findRunConversationIds({
+      projectId: input.projectId,
+      sinceMs: input.since.epochMilliseconds,
+      limit: RUN_CONVERSATION_LIMIT,
+    });
+  }
+
+  /** For a reader already decided to be on the team; asks no team question. */
+  findRecentTeamConversationIds(
+    input: Parameters<LangyConversationReadService["findRecentTeamConversationIds"]>[0],
+  ): ReturnType<LangyConversationReadService["findRecentTeamConversationIds"]> {
+    return this.reads.findRecentTeamConversationIds(input);
   }
 
   ensureConversation(
@@ -247,10 +260,10 @@ export class LangyConversationService {
     return this.lifecycle.findRunToken(input);
   }
 
-  recordUserMessage(
-    input: Parameters<LangyConversationTurnService["recordUserMessage"]>[0],
-  ): ReturnType<LangyConversationTurnService["recordUserMessage"]> {
-    return this.turns.recordUserMessage(input);
+  recordSystemNotice(
+    input: Parameters<LangyConversationTurnService["recordSystemNotice"]>[0],
+  ): ReturnType<LangyConversationTurnService["recordSystemNotice"]> {
+    return this.turns.recordSystemNotice(input);
   }
 
   acceptTurn(

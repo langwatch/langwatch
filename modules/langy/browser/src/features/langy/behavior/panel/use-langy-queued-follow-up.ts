@@ -75,6 +75,7 @@ function sendFollowUp({
 export function useLangyQueuedFollowUp({
   projectId,
   isBusy,
+  holdsFirstMessage,
   failed,
   recovering,
   send,
@@ -82,6 +83,8 @@ export function useLangyQueuedFollowUp({
   /** No project, no send: the queue stays put until there is one. */
   projectId: string | undefined;
   isBusy: boolean;
+  /** `LangyTeamPanel.holdsFirstMessage`: a new chat's queue waits to start as the right kind. */
+  holdsFirstMessage: boolean;
   /** The last turn ended in an error the person sees. */
   failed: boolean;
   /** An automatic retry is pending or running; it owns the next turn. */
@@ -97,7 +100,11 @@ export function useLangyQueuedFollowUp({
   useQueueFollowsAdoptedConversation(conversationId);
   useQueueHeldOnFailure({ conversationId, failed });
 
-  const sendQueued = () => sendFollowUp({ projectId, conversationId, send });
+  // Taking the queue and then refusing would lose it: while the first message waits, nothing goes.
+  const sendQueued = () => {
+    if (holdsFirstMessage) return;
+    sendFollowUp({ projectId, conversationId, send });
+  };
 
   // The hold is read from the store, not this render: a failure holds it in the same commit.
   const idle = !isBusy && turnPhase === "idle";
@@ -112,6 +119,8 @@ export function useLangyQueuedFollowUp({
     /** The queue waits for the person: the last turn failed or was stopped. */
     paused: waiting && idle && (held || failed) && !recovering,
     sendNow: sendQueued,
+    /** Send now waits while a new chat's first message waits for team access. */
+    canSendNow: !holdsFirstMessage,
   };
 }
 

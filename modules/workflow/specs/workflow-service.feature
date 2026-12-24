@@ -57,6 +57,20 @@ Feature: Workflow service boundary
     Then the autosaved version is still numbered 1
 
   @unit
+  Scenario: Committing a version number the workflow already holds is refused as a conflict
+    Given a workflow with a committed version numbered 2
+    When a version is committed whose graph is also numbered 2
+    Then the commit fails with code "workflow_version_taken" and status 409
+    And the refusal names the workflow and the version number
+    And the workflow still has its one version numbered 2
+
+  @unit
+  Scenario: A concurrent commit that takes the number first is refused as the same conflict
+    Given the database refuses a version write on the workflow's unique version number
+    When the version is written
+    Then the write fails with code "workflow_version_taken" and status 409
+
+  @unit
   Scenario: Published version selection is tenant scoped
     Given a workflow with a published version in a project
     When the service resolves its published version
@@ -408,6 +422,15 @@ Feature: Workflow service boundary
     And a key with at least 5 minutes left is reused, and never lent to a narrower or different run
 
   @unit
+  Scenario: A run waits out a run key whose grants have not landed yet
+    Given the run key's mint answers authz_grant_not_confirmed marked retryable, as during a deploy
+    When the run is prepared
+    Then the mint is tried again after the wait the error asks for, until its grants land
+    And no mint starts once 45 seconds of retries have passed, and the run fails with the last authz_grant_not_confirmed
+    And any other mint failure fails the run at once, without a retry
+    And a studio send is answered at once with the pending refusal, since the studio resends it itself
+
+  @unit
   Scenario: The run's key stops working after the run ends
     Given a workflow run carrying its own minted key
     Then the key expires 15 minutes after it was minted
@@ -569,3 +592,45 @@ Feature: Workflow service boundary
     When it fails with a handled error the customer can act on, such as no model configured
     Then the failure is logged as a warning
     And a failure that is ours or a provider's is still logged as an error
+
+  # Walkthrough feedback, 2026-12: Workflows showed in the menu of projects whose only workflows
+  # were the graphs behind agents and evaluators. The menu asks this before it lists Workflows.
+  @unit
+  Scenario: A project holds a standalone workflow when one is neither an evaluator nor an agent's graph
+    Given a project whose live workflows include one no agent runs and not flagged as an evaluator
+    When the menu asks whether the project has a standalone workflow
+    Then the answer is yes
+
+  @unit
+  Scenario: A project whose workflows all back agents or evaluators has no standalone workflow
+    Given a project whose every live workflow is flagged as an evaluator or run by an agent
+    When the menu asks whether the project has a standalone workflow
+    Then the answer is no
+    And no workflow is changed or archived
+
+  @unit
+  Scenario: A project with no workflows has no standalone workflow
+    Given a project with no live workflow
+    When the menu asks whether the project has a standalone workflow
+    Then the answer is no
+    And no agent is asked
+
+  @unit
+  Scenario: The standalone-workflow answer reads the agent links once per project
+    Given a project with many live workflows that agents run
+    When the menu asks whether the project has a standalone workflow
+    Then Agent is asked once for every workflow its live agents run in that project
+    And the answer is no
+
+  @unit
+  Scenario: The standalone-workflow answer goes stale on every write that can change it
+    Given the menu has read whether the project has a standalone workflow
+    When a workflow in that project is created, copied in, archived, restored, or flagged as an evaluator or not, or an agent in that project changes or is archived
+    Then that read is refreshed for that project only
+
+  @unit
+  Scenario: A copy, a restore or an evaluator flag change records the workflow's changed fact
+    Given a workflow in a project
+    When it is copied into another project, brought back from the archive, or flagged as an evaluator or not
+    Then a changed fact is recorded for the project the workflow now sits in
+    And the created fact stays for workflows created from scratch

@@ -27,7 +27,10 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
-import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
+import {
+  DEFAULT_SCHEDULED_AT_SLACK_MS,
+  DEFAULT_TRACE_LOOKBACK_DAYS,
+} from "../../rules/evaluation-run-lookup.rules.ts";
 import type {
   EvaluationInputsRead,
   EvaluationRunFloorLookup,
@@ -37,7 +40,7 @@ import type { ClickHouseEvaluationRunRecord } from "./evaluation-run-write.repos
 
 const TABLE_NAME = "evaluation_runs" as const;
 const RESOLVER_RECENT_WINDOW_MS = 35 * 24 * 60 * 60 * 1000;
-const TRACE_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long before its last event a finished run may have been scheduled and still be paged. */
 const OUTCOME_SCHEDULE_SLACK_MS = 24 * 60 * 60 * 1000;
 const outcomeFlagSchema = z.union([z.boolean(), z.number(), z.string()]);
@@ -60,9 +63,9 @@ const inputsRowsSchema = z.array(inputsRowSchema);
 const logger = createLogger("langwatch:evaluation:clickhouse.evaluation-run-read");
 
 /**
- * The columns goose 00122 (attempts), 00131 (IdLayout), 00137 (EvaluatorVersion) and 00141
- * (result columns) add, each with the default it reads as until the tenant's target has it
- * (`ClickHouseColumns.select`, NO-HOLDS, ARCHITECTURE.md section 7). NULL IdLayout: "v1-legacy".
+ * Columns goose 00122, 00131, 00137, 00141 and 00144 add, each with the default it reads as
+ * until the tenant's target has it (`ClickHouseColumns.select`, ARCHITECTURE.md section 7).
+ * NULL IdLayout: "v1-legacy".
  */
 const LATE_COLUMNS = {
   Attempts: "toUInt16(0)",
@@ -77,6 +80,8 @@ const LATE_COLUMNS = {
   Reason: "CAST(NULL AS Nullable(String))",
   ConversationId: "CAST(NULL AS Nullable(String))",
   CostUsd: "CAST(NULL AS Nullable(Float64))",
+  JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
+  JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
 } as const;
 
 /** The attempt moments in epoch ms, read off the attempt columns' aliases. */
@@ -310,7 +315,9 @@ export class EvaluationRunClickHouseReadRepository {
   async findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
+    const lookbackDays = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
     try {
       const client = this.options.clickhouse.as(input.authorization, { reads: "traces" });
       const attempts = await this.attemptColumns({
@@ -332,25 +339,25 @@ export class EvaluationRunClickHouseReadRepository {
             toUnixTimestamp64Milli(${RUNS}.LastEventOccurredAt) AS LastEventOccurredAt
           FROM ${TABLE_NAME} AS ${RUNS}
           WHERE ${tenantSet()}
-            AND ${RUNS}.ScheduledAt >= now() - INTERVAL 7 DAY
+            AND ${RUNS}.ScheduledAt >= now() - INTERVAL {lookbackDays:UInt32} DAY
             AND ${RUNS}.TraceId = {traceId:String}
             {{idBound:evaluation_runs.TraceId:traceId:${RUNS}}}
             AND (${RUNS}.TenantId, ${RUNS}.EvaluationId, ${RUNS}.UpdatedAt) IN (
               SELECT TenantId, EvaluationId, max(UpdatedAt)
               FROM ${TABLE_NAME}
               WHERE ${tenantScope("ScheduledAt")}
-                AND ScheduledAt >= now() - INTERVAL 7 DAY
+                AND ScheduledAt >= now() - INTERVAL {lookbackDays:UInt32} DAY
                 AND TraceId = {traceId:String}
                 {{idBound:evaluation_runs.TraceId:traceId}}
               GROUP BY TenantId, EvaluationId
             )
           ORDER BY ${RUNS}.UpdatedAt DESC
         `,
-        query_params: { traceId: input.traceId },
+        query_params: { traceId: input.traceId, lookbackDays },
         format: "JSONEachRow",
         idBound: {
           occurredAtHint: nowInstant().epochMilliseconds,
-          windowMs: TRACE_LOOKBACK_MS,
+          windowMs: lookbackDays * DAY_MS,
           fallback: "none",
         },
       });
@@ -657,6 +664,8 @@ export class EvaluationRunClickHouseReadRepository {
       reason: row.Reason ?? null,
       conversationId: row.ConversationId ?? null,
       costUsd: row.CostUsd == null ? null : Number(row.CostUsd),
+      judgeInputTokens: toNumberOrNull(row.JudgeInputTokens ?? null),
+      judgeCacheReadTokens: toNumberOrNull(row.JudgeCacheReadTokens ?? null),
     });
   }
 }

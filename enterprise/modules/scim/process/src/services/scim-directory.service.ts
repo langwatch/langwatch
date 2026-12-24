@@ -22,6 +22,7 @@ import {
   ScimGroupMembershipService,
   type ScimGroupMembershipRepository,
 } from "./scim-group-membership.service.ts";
+import { ScimTokenCeilingService } from "./scim-token-ceiling.service.ts";
 
 /**
  * Handles SCIM 2.0 Group resources backed by the Group / GroupMembership tables.
@@ -55,6 +56,7 @@ export class ScimDirectoryService {
   private readonly grants: ScimGrantsService;
   private readonly membership: ScimGroupMembershipService;
   private readonly identities: ScimGroupMemberAuthority;
+  private readonly ceiling: ScimTokenCeilingService;
 
   private constructor({
     prisma,
@@ -74,6 +76,11 @@ export class ScimDirectoryService {
       repository: prisma,
       grants,
       provenOffboarding,
+    });
+    this.ceiling = ScimTokenCeilingService.create({
+      repository: prisma,
+      grants,
+      membership: this.membership,
     });
   }
 
@@ -212,11 +219,14 @@ export class ScimDirectoryService {
     organizationId,
     connectionId = null,
     request,
+    withheld = [],
   }: {
     externalScimId: string;
     organizationId: string;
     connectionId?: string | null;
     request: ScimReplaceGroupRequest;
+    /** Permissions the presenting token may not confer by adding someone to this group. */
+    withheld?: readonly string[];
   }): Promise<ScimGroup> {
     const group = await this.findWritableGroup({ externalScimId, organizationId, connectionId });
     if (!group) {
@@ -233,15 +243,18 @@ export class ScimDirectoryService {
         ...(request.members ?? []).map((member) => member.value),
       ],
     });
+    const memberIds = (request.members ?? []).map((member) => member.value);
+    const { addsAllowed } = await this.ceiling.allowReplace({
+      organizationId,
+      groupId: group.id,
+      withheld,
+      memberIds,
+    });
     if (request.displayName !== group.name) {
       await this.prisma.renameGroup({ id: group.id, name: request.displayName });
     }
 
-    await this.membership.replace({
-      group,
-      organizationId,
-      memberIds: (request.members ?? []).map((member) => member.value),
-    });
+    await this.membership.replace({ group, organizationId, memberIds, addsAllowed });
 
     const updatedGroup = (await this.findGroup({ externalScimId, organizationId, connectionId }))!;
     const members = await this.prisma.findGroupMembers({ groupId: group.id });
@@ -254,11 +267,13 @@ export class ScimDirectoryService {
     organizationId,
     connectionId = null,
     patchRequest,
+    withheld = [],
   }: {
     externalScimId: string;
     organizationId: string;
     connectionId?: string | null;
     patchRequest: ScimPatchRequest;
+    withheld?: readonly string[];
   }): Promise<ScimGroup> {
     const group = await this.findWritableGroup({ externalScimId, organizationId, connectionId });
     if (!group) {
@@ -275,9 +290,15 @@ export class ScimDirectoryService {
         operations: patchRequest.Operations,
       }),
     });
+    const { addsAllowed } = await this.ceiling.allowPatch({
+      organizationId,
+      groupId: group.id,
+      withheld,
+      operations: patchRequest.Operations,
+    });
 
     for (const operation of patchRequest.Operations) {
-      await this.membership.applyPatch({ group, operation, organizationId });
+      await this.membership.applyPatch({ group, operation, organizationId, addsAllowed });
     }
 
     const updatedGroup = (await this.findGroup({ externalScimId, organizationId, connectionId }))!;

@@ -46,6 +46,11 @@ export function isInstantEvalJudgeLlmKind(
   return kind !== undefined && (INSTANT_EVAL_JUDGE_LLM_KINDS as readonly string[]).includes(kind);
 }
 
+/** A decisions model with this prefix is Gemini's: its wire, to the gateway's Gemini surface. */
+export function isInstantEvalGeminiDecisionsModel(model: string | undefined): boolean {
+  return model !== undefined && model.startsWith("gemini-");
+}
+
 /** A Gemini model id rides in the request path, so it is held to the characters an id uses. */
 const GEMINI_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -457,6 +462,13 @@ function backendKindIssues({
     issues.push(`backend ${name}: a gemini_generate_content model is a bare model id`);
   }
   if (
+    backend.kind === "decisions" &&
+    isInstantEvalGeminiDecisionsModel(backend.model) &&
+    !GEMINI_MODEL_ID.test(backend.model ?? "")
+  ) {
+    issues.push(`backend ${name}: a Gemini decisions model is a bare model id`);
+  }
+  if (
     backend.reasoningEffort !== undefined &&
     !KINDS_TAKING_A_REASONING_EFFORT.includes(backend.kind)
   ) {
@@ -713,6 +725,15 @@ export interface InstantEvalJudgeRouteRequestSchema extends Named<
 export const instantEvalJudgeRouteRequestSchema: InstantEvalJudgeRouteRequestSchema =
   instantEvalJudgeRouteRequestSchemaDefinition;
 export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteRequestSchema>;
+
+/**
+ * The route every routed Instant call sends: the search job, no mode. A mode would change the
+ * kept-result key, so a call carrying one would stop matching the answers queries already keep.
+ */
+export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
+
+/** A short text for a table read: whether search routes does not depend on the text. */
+export const INSTANT_EVAL_ROUTING_PROBE_TEXT = "x";
 
 /** How a routed judgement was answered; never a provider's error text. */
 export interface InstantEvalJudgeRouting {

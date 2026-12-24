@@ -24,6 +24,28 @@ export interface LwqlClickHouseRows {
     readonly CreatedAt: "DateTime64(3)";
     readonly UpdatedAt: "DateTime64(3)";
   };
+  readonly coding_agent_session_declarations: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly coding_agent_session_declarations_mv: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly coding_agent_session_events: {
     readonly TenantId: "String";
     readonly SessionId: "String";
@@ -197,6 +219,7 @@ export interface LwqlClickHouseRows {
     readonly AgentReportedCostUsd: "Float64";
     readonly Auxiliary: "Bool";
     readonly UsageByContext: "Array(Tuple(String, String, String, String, UInt64, UInt64, UInt64, UInt64, Float64))";
+    readonly GitBranchRepositories: "Array(Tuple(String, String, String, String))";
   };
   readonly coding_agent_sessions_id_index: {
     readonly TenantId: "String";
@@ -274,6 +297,54 @@ export interface LwqlClickHouseRows {
     readonly _retention_days: "UInt16";
   };
   readonly eval_results: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly eval_results_by_question: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly eval_results_by_question_mv: {
     readonly TenantId: "String";
     readonly TraceId: "String";
     readonly SpanId: "String";
@@ -398,6 +469,9 @@ export interface LwqlClickHouseRows {
     readonly Reason: "Nullable(String)";
     readonly ConversationId: "Nullable(String)";
     readonly CostUsd: "Nullable(Float64)";
+    readonly JudgeInputTokens: "Nullable(UInt64)";
+    readonly JudgeCacheReadTokens: "Nullable(UInt64)";
+    readonly BatchPeriodEnd: "Nullable(DateTime64(3))";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";
@@ -1462,6 +1536,15 @@ export interface LwqlClickHouseRows {
     readonly MetadataPromptVersion: "String";
     readonly Sign: "Int8";
     readonly Revision: "UInt64";
+    readonly _retention_days: "UInt16";
+  };
+  readonly trace_labels: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly Label: "String";
+    readonly Source: "String";
+    readonly Removed: "UInt8";
+    readonly UpdatedAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
   };
   readonly trace_removals: {

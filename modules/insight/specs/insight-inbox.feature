@@ -256,6 +256,46 @@ Feature: The insights inbox
       When the line under the chart is written
       Then it names the first and the last day, the period and the parameter with its value
 
+    # Axis titles: a reader never wrote the query, so a raw column name such as p95_seconds
+    # tells them little. A dashboard's widgets keep the titles they have today.
+    @integration
+    Scenario: A chart shows Langy's axis label
+      Given an insight whose window carries the axis label "Slowest answers (seconds)"
+      When a member opens the card
+      Then the chart's value axis reads "Slowest answers (seconds)"
+
+    @integration
+    Scenario: A chart without a label shows the measure in words
+      Given an insight whose query returns a column "p95_seconds" and whose window carries no label
+      When a member opens the card
+      Then the chart's value axis reads "p95 (seconds)"
+
+    @integration
+    Scenario: The time axis has no title
+      Given an insight whose query returns an hourly "bucket" column
+      When a member opens the card
+      Then the time axis shows its dates and no title
+
+    @unit
+    Scenario: A chart's axis title is short plain words
+      Given a file request whose window carries an axis label
+      When the request is validated
+      Then a label of up to 40 characters is kept on one line, trimmed
+      And a label that is longer, blank or holds a link is refused with a field error on that label
+
+    @unit
+    Scenario: An insight filed before axis titles existed still reads
+      Given an insight event stored before windows carried axis labels
+      When it is read
+      Then it reads as a window with no label
+
+    @unit
+    Scenario: A chart's axis titles are kept in the window's JSON, with no new column
+      Given an insight whose window carries axis labels
+      When its row is written
+      Then the labels sit beside the values in force in the window's JSON
+      And reading the row back gives the same labels
+
   Rule: Folders are derived per reader, at read time
 
     @unit
@@ -310,6 +350,31 @@ Feature: The insights inbox
       Then both are marked seen
       And a second visit sends no new seen event
 
+    @integration
+    Scenario: More unseen insights than one call takes are marked in batches
+      Given 401 unseen insights in the inbox
+      When the reader opens the Inbox folder
+      Then every one of them is sent exactly once, at most 200 in a call
+
+    @integration
+    Scenario: A refused seen write is not sent again by itself
+      Given 201 unseen insights in the inbox and a server that refuses every seen write
+      When the reader opens the Inbox folder and the page reads its insights again
+      Then each batch is sent once and no more
+      And the insights still count as unseen
+
+    @integration
+    Scenario: A new unseen insight is marked seen after a refused write
+      Given an insight whose seen write was refused
+      When a new unseen insight arrives while the page is open
+      Then the new insight alone is sent
+
+    @integration
+    Scenario: Changing feed does not send a refused seen write again
+      Given an insight whose seen write was refused
+      When the reader switches from Mine to Team and back
+      Then its seen write is not sent again
+
   Rule: Refusals
 
     @integration
@@ -343,6 +408,20 @@ Feature: The insights inbox
       Given a member without analytics:view on the project
       When they ask for their insights
       Then the request is refused before the handler runs
+
+  Rule: The folder follows the address
+
+    @integration
+    Scenario: Opening Insights from the side menu while in Archived shows the Inbox folder
+      Given the reader opened the Archived folder
+      When they choose Insights in the side menu, whose address names no folder
+      Then the Inbox folder shows
+
+    @integration
+    Scenario: The browser's back button brings back the folder its address names
+      Given the reader went from the Archived folder to the Inbox through the side menu
+      When they press the browser's back button
+      Then the Archived folder shows
 
   Rule: The inbox page
 
@@ -400,9 +479,9 @@ Feature: The insights inbox
       And it is back in their Inbox folder
 
   Rule: The Insights entry in the side menu
-    The LLM Ops side menu carries the one Insights entry, first under Home, with the grey
-    unread pill; no other product's side menu carries it (#8998 keeps it where it was).
-    Governance's own Insights item opens a different page, /governance/insights.
+    The LLM Ops side menu carries the Insights entry, first under Home, with the grey unread
+    pill. Governance, Coding agents and the Dashboards area carry it too, in the same place,
+    and it opens this same page (product-sidebars.feature); Gateway does not carry it.
     The bell, the page and a board's Daily insights share insight's one rule: release_insights
     answered on, analytics:view, and a project that is not an aggregate.
 
@@ -414,9 +493,9 @@ Feature: The insights inbox
       And the entry opens the project's Insights page
 
     @integration
-    Scenario: No other product's side menu holds the Insights entry
+    Scenario: The Gateway side menu holds no Insights entry
       Given the release_insights flag is on and a member with analytics:view
-      When they look at the Dashboards or the Gateway side menu
+      When they look at the Gateway side menu
       Then it holds no entry that opens the project's Insights page
 
     @integration
@@ -546,10 +625,3 @@ Feature: The insights inbox
       When a member reads their inbox
       Then it carries the project's 500 newest team insights
       And their own personal insights beside them
-
-    @unit @unimplemented
-    Scenario: A team insight is filed only by its schedule's run
-      Given a member with analytics:view on the project
-      When they file an insight through the filing route
-      Then it is filed as their own personal insight
-      And it does not show in the team feed

@@ -12,7 +12,10 @@ import {
   evaluationTraceSpanSchema,
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
+  LATE_TRACE_LIMIT_MS,
   type SpanTreeCursor,
+  type TraceMatchSpans,
+  type TraceQuerySpanRow,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -139,6 +142,10 @@ const evaluationSpanRowsSchema = z.array(evaluationSpanRowSchema);
 
 type EvaluationSpanRow = z.infer<typeof evaluationSpanRowSchema>;
 
+const matchSpanRowsSchema = z.array(
+  z.looseObject({ SpanName: chString, SpanType: chString, StatusCode: numeric.nullable() }),
+);
+
 const evaluationEventRowSchema = z.looseObject({
   EventType: chString,
   Attributes: chStringMap,
@@ -161,9 +168,19 @@ const occurredAtRowSchema = z.looseObject({ occurredAtMs: numeric.nullable() });
 
 const occurredAtRowsSchema = z.array(occurredAtRowSchema);
 
-/** An evaluation read's bound: its time first, else the stored_spans index once ready. */
+/** The latest a judged trace may start before it arrives, and a day for clocks and later spans. */
+const EVALUATION_READ_WINDOW_MS = LATE_TRACE_LIMIT_MS + 24 * 60 * 60 * 1000;
+
+/**
+ * An evaluation read's bound: its time first, else the stored_spans index once ready. Its time
+ * is the trace's arrival, so the window reaches back past the start of a trace that arrived late.
+ */
 function evaluationBound(input: { occurredAtMs?: number | undefined }): IdBoundOptions {
-  return { occurredAtHint: input.occurredAtMs ?? null, fallback: "unbounded" };
+  return {
+    occurredAtHint: input.occurredAtMs ?? null,
+    windowMs: EVALUATION_READ_WINDOW_MS,
+    fallback: "unbounded",
+  };
 }
 
 /** Concrete, tenant-scoped span-tree persistence for ClickHouse. */
@@ -204,6 +221,39 @@ export class ClickHouseTraceSpanRepository extends TraceProjectedReadRepository 
     return evaluationTraceSpansSchema.parse(
       rows.map((row) => ClickHouseTraceSpanRepository.mapEvaluationSpan(row)),
     );
+  }
+
+  async findEvaluationMatchSpans(input: {
+    authorization: Authorization;
+    traceId: string;
+    occurredAtMs?: number;
+  }): Promise<TraceMatchSpans> {
+    const client = this.clickhouse.as(input.authorization, { reads: "traces" });
+    const result = await client.query({
+      query: `
+        SELECT
+          SpanName,
+          SpanAttributes['langwatch.span.type'] AS SpanType,
+          StatusCode
+        FROM ${STORED_SPANS_TABLE}
+        WHERE ${tenantScope("StartTime")}
+          AND TraceId = {traceId:String}
+          ${STORED_SPANS_ID_BOUND}
+          AND ${fencedDedupInTuple(STORED_SPANS_ID_BOUND)}
+        ORDER BY StartTime ASC
+        LIMIT ${MAX_LIGHT_SPAN_READ_ROWS + 1}
+      `,
+      query_params: { traceId: input.traceId },
+      format: "JSONEachRow",
+      idBound: evaluationBound(input),
+    });
+    const rows = matchSpanRowsSchema.parse(await result.json());
+    const spans = rows.slice(0, MAX_LIGHT_SPAN_READ_ROWS).map((row): TraceQuerySpanRow => ({
+      name: row.SpanName,
+      statusCode: row.StatusCode === null ? null : Number(row.StatusCode),
+      attributes: row.SpanType ? { "langwatch.span.type": row.SpanType } : {},
+    }));
+    return { spans, complete: rows.length <= MAX_LIGHT_SPAN_READ_ROWS };
   }
 
   async findEvaluationEvents(input: {

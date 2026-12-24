@@ -15,7 +15,11 @@ export const AUDIT_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "Test suite execution results with completion and pass counts",
     grain: "one row per (ScenarioSetId, BatchRunId)",
     timeColumn: "StartedAt",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      // Keyed (the default): an event folded before Started stores the fold's clock, and Started
+      // then moves StartedAt earlier (suite-run-state.projection.ts, handleSuiteRunStarted).
+      versionColumn: "UpdatedAt",
+    },
   },
   ...LWQL_CLICKHOUSE_EVENT_TABLES.overrides,
 };
@@ -27,13 +31,22 @@ const LANGY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "Langy conversation turns, one row per message.",
     grain: "one row per (TenantId, ConversationId, MessageId)",
     timeColumn: "CreatedAt",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      // Keyed (the default): no module writes the table now, so no writer shows the time holds
+      // (clickhouse-table-ownership.ts).
+      versionColumn: "UpdatedAt",
+    },
   },
   langy_analytics_events: {
     description: "Langy usage telemetry: tool calls, outcomes and durations.",
     grain: "one row per (TenantId, OccurredAt, EventId)",
     timeColumn: "OccurredAt",
-    dedup: { versionColumn: "ProjectedAt" },
+    dedup: {
+      versionColumn: "ProjectedAt",
+      // Stable: OccurredAt is in the dedup key (clickhouse.langy-analytics-event.repository.ts,
+      // toClickHouseRecord).
+      floorKind: "stable",
+    },
     columnUnits: {
       DurationMs: "ms",
     },

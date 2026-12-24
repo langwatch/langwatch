@@ -101,6 +101,7 @@ describe("the five subscriber lanes the personal-project and traced-project maps
     const pipeline = buildNurturingPipeline({
       deliver: async () => undefined,
       organizationMembers: async () => [],
+      projectOrganization: async () => null,
       guidedTurnFailed: async () => undefined,
       usageReportReceived: async () => undefined,
       evaluationsCompleted: async () => undefined,
@@ -165,6 +166,13 @@ describe("the replay steps nurturing declares for these copies", () => {
         customerIoBaseUrl: void 0,
         posthogKey: void 0,
         posthogHost: void 0,
+        emailVerifiedSync: {
+          enabled: false,
+          scope: "list",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
       },
       repositorySelection: { tier: "memory", members: {} },
       role: "worker",

@@ -985,6 +985,21 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And every grant is a SELECT, with no POSTGRES or NAMED COLLECTION grant
 
   @unit
+  Scenario: The private render target lists its unpoliced views from the image
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID names an organization and a key pepper is set
+    When lwql-render-access-config runs
+    Then it also writes lwql-unfiltered-views.txt at the root of LWQL_RENDER_OUT_DIR, owner-only
+    And the file names, sorted and one per line, exactly the reader's grants that carry no row policy
+    And the shared target writes no such file
+
+  @unit
+  Scenario: The unpoliced views list is pinned in a golden file
+    Given the default view catalog
+    When the unpoliced views file is rendered
+    Then it equals the checked-in golden file, name for name
+    And a new name, such as a new __floor twin, fails it until the golden file names it, as the deploy allow-list must before rollout
+
+  @unit
   Scenario: The private render target fails by name without a key pepper
     Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID is set
     And none of API_KEY_PEPPER, CREDENTIALS_SECRET or NEXTAUTH_SECRET is set, nor a password hash or the organization's own password
@@ -2265,6 +2280,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
       When the readable project set is resolved
       Then it holds exactly the projects the key grants analytics:view on
       And a project whose analytics:view permission is withheld is excluded
+      And a person's key excludes other members' personal projects, unless overseer access is on, that person is an overseer who made the key, and it holds analytics:view there (query-params.feature, QP09d and QP09g)
       And a project API key resolves to exactly its own project
 
     @unit

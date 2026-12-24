@@ -23,6 +23,7 @@ import type {
   ConnectedRenewRequest,
 } from "./connected-billing.schemas.ts";
 import type { RenewalCompletion } from "./connected-billing.ts";
+import type { CreditPayerRead, ModelCallPayerRead } from "./credits.ts";
 import type { RetentionStorageOutcome, RetentionStorageReport } from "./growth-seat-event.ts";
 import type { SubscriptionWrite } from "./one-live-plan.ts";
 import type { Currency } from "./pricing.ts";
@@ -182,6 +183,23 @@ export interface BillingApi {
    * @throws {BillingFactsUnavailableError} off LangWatch Cloud or with no payment provider
    */
   findStripePriceFacts(): Promise<BillingStripePriceFact[]>;
+  /**
+   * Who pays for the organization's billable Strict checks now (ADR-250): credits, the monthly
+   * bill, or nobody. A failed balance read is `unknown` (`monthly_bill` when usage-billed), never
+   * a throw; it throws only when the organization itself cannot be read.
+   */
+  getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead>;
+  /**
+   * Strict routing found nobody paying: emails the organization's admins and Billing members
+   * once per newest purchase when billing also reads `none` (ADR-250 decision 7). Never throws.
+   */
+  noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
+  /**
+   * Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a
+   * usage-billed organisation, nobody, `unknown` when the balance could not be read, or the
+   * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
+   */
+  getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
 }
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

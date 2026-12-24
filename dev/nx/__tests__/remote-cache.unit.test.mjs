@@ -132,12 +132,12 @@ const withGate = async (run) => {
 };
 
 describe("Nx remote cache", () => {
-  /** @scenario "Main reads and writes only CI namespaces" */
-  it("gives main the CI namespaces only", () => {
+  /** @scenario "Main reads and writes only its own namespace" */
+  it("gives main its own namespace only", () => {
     const scope = cacheScope({
       env: ci({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }),
     });
-    assert.deepEqual(prefixes(scope), ["main/", "pr/"]);
+    assert.deepEqual(prefixes(scope), ["main/"]);
     assert.equal(scope.write, "main/");
     assert.ok(!prefixes(scope).some((p) => p.startsWith("branch/")));
   });

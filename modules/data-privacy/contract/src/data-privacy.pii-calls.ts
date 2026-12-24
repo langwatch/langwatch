@@ -13,6 +13,8 @@ const piiCallInputSchemaDefinition = z.object({
   text: z.string(),
   /** Entity types to look for; absent, the model's own set. */
   entities: z.array(z.string().min(1)).optional(),
+  /** A Models Playground run: billing must name a payer and the free list never applies. */
+  paidOnly: z.boolean().optional(),
 });
 export interface PiiCallInputSchema extends Named<typeof piiCallInputSchemaDefinition> {}
 export const piiCallInputSchema: PiiCallInputSchema = piiCallInputSchemaDefinition;

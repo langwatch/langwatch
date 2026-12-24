@@ -669,7 +669,12 @@ export const CountTiles = ({ tiles }: { tiles: readonly { label: string; value: 
         {tiles.map((tile) => (
           <td
             key={tile.label}
-            style={{ width: `${Math.floor(100 / tiles.length)}%`, verticalAlign: "top" }}
+            style={{
+              width: `${Math.floor(100 / tiles.length)}%`,
+              verticalAlign: "top",
+              paddingRight: `${SPACE.row}px`,
+              overflowWrap: "break-word",
+            }}
           >
             <Text
               className="lw-text"

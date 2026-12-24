@@ -27,7 +27,6 @@ describe("formFromAgent", () => {
           setup: { language: "python", code: "setup()" },
           teardown: { language: "python", code: "teardown()" },
           secretNames,
-          fixturesDatasetId: "dataset_1",
           timeoutMs: 30_000,
           description: "kept as stored",
         },
@@ -41,7 +40,7 @@ describe("formFromAgent", () => {
         secretNames,
         timeoutSeconds: "30",
         runParameters: { rows: [], touched: false },
-        kept: { fixturesDatasetId: "dataset_1", description: "kept as stored" },
+        kept: { description: "kept as stored" },
       });
       expect(form.callCode).not.toBe(CALL_STARTER);
     });
@@ -105,7 +104,7 @@ describe("checkConnectorForm", () => {
   });
 });
 
-describe("given a connector saved with fixture types", () => {
+describe("given a connector saved with fixture types and a fixtures dataset", () => {
   const call = { language: "python", code: "call()" };
   const users = {
     name: "users",
@@ -117,15 +116,15 @@ describe("given a connector saved with fixture types", () => {
     config: { call, secretNames: [], fixtureTypes: [users, "unreadable"], fixturesDatasetId: "d1" },
   };
 
-  /** @scenario "The connector editor form writes a saved connector's fixture types back unchanged" */
-  it("keeps the stored fixture types out of the form and writes them back unchanged", () => {
+  /** @scenario "The connector editor form drops a saved connector's fixture types on save" */
+  it("loads the connector and saves it without either key", () => {
     const form = formFromAgent(saved);
 
-    expect(form.kept).toEqual({ fixtureTypes: saved.config.fixtureTypes, fixturesDatasetId: "d1" });
-    expect(checkConnectorForm(form)).toEqual({ ok: true, config: saved.config });
+    expect(form.kept).toEqual({});
+    expect(checkConnectorForm(form)).toEqual({ ok: true, config: { call, secretNames: [] } });
   });
 
-  /** @scenario "The connector editor form writes a saved connector's fixture types back unchanged" */
+  /** @scenario "The connector editor form drops a saved connector's fixture types on save" */
   it("saves no fixtureTypes key for a new connector", () => {
     const check = checkConnectorForm(formFromAgent({ name: "New", config: { call } }));
 

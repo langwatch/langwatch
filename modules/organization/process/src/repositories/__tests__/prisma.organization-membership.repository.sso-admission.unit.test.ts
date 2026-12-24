@@ -104,6 +104,7 @@ describe("given an organization whose joiner seat is Developer", () => {
           role: OrganizationUserRole.DEVELOPER,
           disabledAt: null,
           seatPendingSince: null,
+          seatPendingLite: false,
           fullSeatSince: null,
           pendingSsoGrantId: null,
         },

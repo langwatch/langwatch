@@ -52,6 +52,13 @@ type LangyConversationLifecycleOptions = {
   askTeam: (input: { projectId: string; userId: string }) => Promise<LangyTeamReadAnswer>;
 };
 
+/** Where a send lands: an existing conversation says its visibility; a new one has none yet. */
+export type LangyEnsuredConversation = {
+  id: string;
+  isNew: boolean;
+  visibility?: LangyConversationVisibility;
+};
+
 export class LangyConversationLifecycleService {
   static create(deps: LangyConversationLifecycleOptions): LangyConversationLifecycleService {
     return new LangyConversationLifecycleService(deps);
@@ -77,7 +84,7 @@ export class LangyConversationLifecycleService {
     adoptUnknownId?: boolean;
     /** The turn's one team answer (ADR-232); absent, the gate is asked here. */
     team?: AskTeam;
-  }): Promise<{ id: string; isNew: boolean; visibility?: LangyConversationVisibility }> {
+  }): Promise<LangyEnsuredConversation> {
     if (!conversationId) {
       return { id: this.deps.runtime.generateId("conversation"), isNew: true };
     }
@@ -96,7 +103,7 @@ export class LangyConversationLifecycleService {
 
     if (ownership === "owned_team" || ownership === "other_team") {
       // Fails closed: anyone but a team member, its starter included once they leave or the
-      // release is off, gets a missing conversation's answer, so the id confirms nothing.
+      // release is off, is refused as not found.
       if ((await team()) !== LANGY_TEAM_READ.MEMBER) {
         throw new LangyConversationNotFoundError(conversationId);
       }
@@ -200,27 +207,13 @@ export class LangyConversationLifecycleService {
       ...(source.origin === LANGY_CONVERSATION_ORIGIN.RUN ? { origin: source.origin } : {}),
     });
 
-    const importedMessages: LangyMessageRow[] = [];
-    for (const [index, sourceMessage] of sourceMessages.entries()) {
-      const messageId = this.deps.runtime.generateId("message");
-      const occurredAt = startedAt + index + 1;
-      await this.deps.commands.importMessage({
-        tenantId: projectId,
-        occurredAt,
-        conversationId,
-        sourceConversationId: id,
-        sourceMessageId: sourceMessage.id,
-        messageId,
-        role: sourceMessage.role,
-        parts: sourceMessage.parts,
-      });
-      importedMessages.push({
-        id: messageId,
-        role: sourceMessage.role,
-        parts: sourceMessage.parts,
-        createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt),
-      });
-    }
+    const importedMessages = await this.importMessages({
+      projectId,
+      conversationId,
+      sourceConversationId: id,
+      sourceMessages,
+      startedAt,
+    });
 
     const lastActivityAt = Temporal.Instant.fromEpochMilliseconds(
       startedAt + sourceMessages.length,
@@ -248,9 +241,48 @@ export class LangyConversationLifecycleService {
         // The fork's projection has not landed yet, so there is no snapshot
         // position to seed from — the client folds from the start.
         eventCursor: null,
+        ownerUserId: userId,
       },
       messages: importedMessages,
     };
+  }
+
+  /** Replays each source message into the fork, one tick after the last, in source order. */
+  private async importMessages({
+    projectId,
+    conversationId,
+    sourceConversationId,
+    sourceMessages,
+    startedAt,
+  }: {
+    projectId: string;
+    conversationId: string;
+    sourceConversationId: string;
+    sourceMessages: LangyMessageRow[];
+    startedAt: number;
+  }): Promise<LangyMessageRow[]> {
+    const imported: LangyMessageRow[] = [];
+    for (const [index, sourceMessage] of sourceMessages.entries()) {
+      const messageId = this.deps.runtime.generateId("message");
+      const occurredAt = startedAt + index + 1;
+      await this.deps.commands.importMessage({
+        tenantId: projectId,
+        occurredAt,
+        conversationId,
+        sourceConversationId,
+        sourceMessageId: sourceMessage.id,
+        messageId,
+        role: sourceMessage.role,
+        parts: sourceMessage.parts,
+      });
+      imported.push({
+        id: messageId,
+        role: sourceMessage.role,
+        parts: sourceMessage.parts,
+        createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt),
+      });
+    }
+    return imported;
   }
 
   /**

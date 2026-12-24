@@ -82,6 +82,13 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
     app.instantEvals().getOptInAccess({ projectId: input.projectId, userId: actor.id }),
   )
 
+  .procedure("freeAllowance")
+  // Project members already read the figure from the estimate.
+  .withPermission("organization:view")
+  .handle(({ app, input }) =>
+    app.instantEvals().getFreeAllowance({ organizationId: input.organizationId }),
+  )
+
   .procedure("enable")
   // Main's row names the organization whose consent this is, not the project.
   .withAudit({ target: "organization", via: "projectId" })

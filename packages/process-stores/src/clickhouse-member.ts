@@ -330,6 +330,7 @@ export function buildClickHouse(options: {
       cluster: route.organizationId,
     })),
     malformedPrivateRoutes: config.malformedRoutes ?? [],
+    retiredPrivateRoutes: config.retiredRoutes ?? [],
     ...(config.poolSizing === undefined ? {} : { poolSizing: config.poolSizing }),
   });
 

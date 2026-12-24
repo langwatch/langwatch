@@ -2,6 +2,9 @@
  * @vitest-environment node
  */
 
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
+import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -27,7 +30,7 @@ describe("WorkflowEvaluationService.run", () => {
           inputs: {},
         });
 
-        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: true }));
+        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: true }), {});
       });
     });
 
@@ -48,8 +51,25 @@ describe("WorkflowEvaluationService.run", () => {
           },
         });
 
-        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: false }));
+        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: false }), {});
       });
+    });
+  });
+
+  describe("given an online evaluation runs the workflow", () => {
+    /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+    it("names the evaluation to the workflow module, which writes its nodes' spend", async () => {
+      const onlineEvaluation = { id: "monitor-1", name: "Tone of voice" };
+      const run = vi.fn().mockResolvedValue({ result: { status: "processed" }, status: "success" });
+
+      await WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+        onlineEvaluation,
+      });
+
+      expect(run).toHaveBeenCalledWith(expect.anything(), { onlineEvaluation });
     });
   });
 
@@ -83,6 +103,50 @@ describe("WorkflowEvaluationService.run", () => {
     });
   });
 
+  describe("given the workflow fails because its model provider refused the key", () => {
+    /** @scenario "Each failure cause lands in its own category with a plain message" */
+    it("reports the cause's plain sentence and none of the caught text", async () => {
+      const workflows = stubWorkflows(() =>
+        Promise.reject(new Error("Error code: 401 - Incorrect API key provided: sk-ab**yz")),
+      );
+
+      const outcome = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(outcome.result).toMatchObject({
+        status: "error",
+        details: evaluatorFailureHintOf("evaluator_credential_invalid"),
+      });
+      expect(JSON.stringify(outcome)).not.toContain("sk-ab");
+    });
+  });
+
+  describe("given a failed node answers an error naming a rate limit and no result", () => {
+    /** @scenario "Each failure cause lands in its own category with a plain message" */
+    it("reports the cause's plain sentence from the answer's own error", async () => {
+      const workflows = stubWorkflows(() =>
+        Promise.resolve({
+          status: "error",
+          error: { message: "Error code: 429 - Rate limit reached for requests" },
+        } as never),
+      );
+
+      const outcome = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(outcome.result).toMatchObject({
+        status: "error",
+        details: evaluatorFailureHintOf("evaluator_rate_limited"),
+      });
+    });
+  });
+
   describe("given the caller has already stopped waiting", () => {
     /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
     it("starts no workflow run and answers an error result", async () => {
@@ -99,6 +163,72 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect(outcome.status).toBe("error");
       expect(run).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a run that is still going when the caller stops waiting", () => {
+    /** @scenario "A test stops starting calls once its time is up" */
+    /** @scenario "a workflow evaluator's engine call stops at the guardrail deadline" */
+    it("hands the run the caller's signal, so aborting it stops the engine call", async () => {
+      const caller = new AbortController();
+      const run = vi.fn<WorkflowApi["run"]>(
+        (_input, opts) =>
+          new Promise((_resolve, reject) => {
+            opts?.signal?.addEventListener("abort", () => reject(opts.signal?.reason));
+          }),
+      );
+
+      const outcome = WorkflowEvaluationService.create(createApiFixture<WorkflowApi>({ run })).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+        signal: caller.signal,
+      });
+      caller.abort();
+
+      expect((await outcome).status).toBe("error");
+      expect(run).toHaveBeenCalledWith(expect.anything(), { signal: caller.signal });
+    });
+  });
+});
+
+describe("WorkflowEvaluationService.run when the run key's grants have not landed", () => {
+  const input = { workflowId: "workflow-1", projectId: "project-1", inputs: {} };
+
+  /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+  /** @scenario "A queued online run waits for its run key in one place only" */
+  it("throws the retryable refusal so the queued run is tried again, with no wait inside", async () => {
+    const refusal = new AuthzGrantNotConfirmedError({ retryable: true });
+    const run = vi.fn<WorkflowApi["run"]>().mockRejectedValue(refusal);
+
+    await expect(
+      WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        ...input,
+        waitForPendingGrant: false,
+      }),
+    ).rejects.toBe(refusal);
+    expect(run).toHaveBeenCalledWith(expect.anything(), { waitForPendingGrant: false });
+  });
+
+  /** @scenario "A run outside the queue waits for its run key inside the run, then ends as an error" */
+  it("answers an error result once the workflow module's own wait gave up", async () => {
+    const refusal = new AuthzGrantNotConfirmedError({ retryable: true });
+    const run = vi.fn<WorkflowApi["run"]>().mockRejectedValue(refusal);
+
+    await expect(
+      WorkflowEvaluationService.create(stubWorkflows(run)).run(input),
+    ).resolves.toMatchObject({ status: "error", result: { error_type: "WORKFLOW_ERROR" } });
+    expect(run).toHaveBeenCalledWith(expect.anything(), {});
+  });
+
+  /** @scenario "A run key refused for any other reason still ends as an error result" */
+  it("answers an error result when a retry would not help", async () => {
+    const refusal = new AuthzGrantNotConfirmedError({ retryable: false });
+    const workflows = stubWorkflows(vi.fn().mockRejectedValue(refusal));
+
+    await expect(WorkflowEvaluationService.create(workflows).run(input)).resolves.toMatchObject({
+      status: "error",
+      result: { status: "error", error_type: "WORKFLOW_ERROR" },
     });
   });
 });

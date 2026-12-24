@@ -10,9 +10,13 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryLangyRepositories } from "../memory/memory.langy.repositories.ts";
 
-function contextFor(conversationId: string, key?: string): ProjectionStoreContext {
+function contextFor(
+  conversationId: string,
+  key?: string,
+  projectId = "proj_1",
+): ProjectionStoreContext {
   return {
-    tenantId: createTenantId("proj_1"),
+    tenantId: createTenantId(projectId),
     aggregateId: conversationId,
     ...(key ? { key } : {}),
   };
@@ -52,6 +56,7 @@ async function storeConversation(
   repositories: ReturnType<typeof MemoryLangyRepositories.create>,
   conversationId: string,
   state: Partial<LangyConversationStateData>,
+  projectId = "proj_1",
 ): Promise<void> {
   await repositories.conversationState.store(
     {
@@ -62,7 +67,7 @@ async function storeConversation(
       updatedAt: 1_000,
       version: "v1",
     },
-    contextFor(conversationId),
+    contextFor(conversationId, undefined, projectId),
   );
 }
 
@@ -94,6 +99,65 @@ describe("given the memory tier's database rows", () => {
           userId: "user_1",
         }),
       ).toBe("other");
+    });
+  });
+
+  describe("when a fold stores an archived conversation", () => {
+    it("still answers that the conversation is held, as archived rather than missing", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      await storeConversation(repositories, "conv_archived", { ArchivedAt: 2_000 });
+
+      expect(
+        await repositories.conversations.findOwnership({
+          id: "conv_archived",
+          projectId: "proj_1",
+          userId: "user_1",
+        }),
+      ).toBe("archived");
+    });
+  });
+
+  describe("when the project's recent team conversations are asked for", () => {
+    it("holds the project's open team conversations only, latest activity first, nulls last, then id descending", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      const team = { Visibility: "team" } as const;
+      await storeConversation(repositories, "conv_old", { ...team, LastActivityAt: 1 });
+      await storeConversation(repositories, "conv_new", { ...team, LastActivityAt: 9 });
+      await storeConversation(repositories, "conv_tie_a", { ...team, LastActivityAt: 5 });
+      await storeConversation(repositories, "conv_tie_b", { ...team, LastActivityAt: 5 });
+      await storeConversation(repositories, "conv_quiet", { ...team, LastActivityAt: null });
+      await storeConversation(repositories, "conv_private", { LastActivityAt: 99 });
+      await storeConversation(repositories, "conv_archived", {
+        ...team,
+        LastActivityAt: 98,
+        ArchivedAt: 2_000,
+      });
+      await storeConversation(
+        repositories,
+        "conv_elsewhere",
+        { ...team, LastActivityAt: 97 },
+        "proj_2",
+      );
+
+      expect(
+        await repositories.conversations.findRecentTeamConversationIds({
+          projectId: "proj_1",
+          limit: 10,
+        }),
+      ).toEqual(["conv_new", "conv_tie_b", "conv_tie_a", "conv_old", "conv_quiet"]);
+    });
+
+    it("stops at the limit", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      await storeConversation(repositories, "conv_a", { Visibility: "team", LastActivityAt: 1 });
+      await storeConversation(repositories, "conv_b", { Visibility: "team", LastActivityAt: 2 });
+
+      expect(
+        await repositories.conversations.findRecentTeamConversationIds({
+          projectId: "proj_1",
+          limit: 1,
+        }),
+      ).toEqual(["conv_b"]);
     });
   });
 
@@ -156,6 +220,7 @@ describe("given the memory tier's database rows", () => {
         ConversationId: "conv_a",
         Role: "user" as const,
         Parts: [{ type: "text" as const, text: "hello" }],
+        UserId: null,
         SourceEventId: "evt_1",
         OccurredAt: 1,
         AcceptedAt: 1,
@@ -176,6 +241,49 @@ describe("given the memory tier's database rows", () => {
       });
 
       expect(messages.map((message) => message.id)).toEqual(["msg_1", "msg_2"]);
+    });
+
+    it("is read back with who sent it, and no one for Langy's answer", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      const base = {
+        ConversationId: "conv_a",
+        Parts: [{ type: "text" as const, text: "hello" }],
+        OccurredAt: 1,
+        AcceptedAt: 1,
+        UpdatedAt: 1,
+      };
+      await repositories.messageStorage.append(
+        {
+          ...base,
+          MessageId: "msg_1",
+          Role: "user",
+          UserId: "user_2",
+          SourceEventId: "evt_1",
+          CreatedAt: 10,
+        },
+        contextFor("conv_a"),
+      );
+      await repositories.messageStorage.append(
+        {
+          ...base,
+          MessageId: "msg_2",
+          Role: "assistant",
+          UserId: null,
+          SourceEventId: "evt_2",
+          CreatedAt: 20,
+        },
+        contextFor("conv_a"),
+      );
+
+      const messages = await repositories.messages.findAllByConversation({
+        conversationId: "conv_a",
+        projectId: "proj_1",
+      });
+
+      expect(messages.map(({ id, userId }) => ({ id, userId }))).toEqual([
+        { id: "msg_1", userId: "user_2" },
+        { id: "msg_2", userId: null },
+      ]);
     });
   });
 });

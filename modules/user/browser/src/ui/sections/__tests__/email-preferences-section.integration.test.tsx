@@ -304,7 +304,7 @@ describe("given the email preferences band and the staff send of a person's dige
       await userEvent.type(screen.getByTestId("send-test-for-email"), " sam@acme.test ");
       await userEvent.selectOptions(
         screen.getByTestId("send-test-for-template"),
-        "Every row with data",
+        "Feed, every row with data",
       );
       await userEvent.click(screen.getByTestId("send-test-for-button"));
 
@@ -314,7 +314,7 @@ describe("given the email preferences band and the staff send of a person's dige
       ]);
       expect(screen.getByText("For Sam Lee (sam@acme.test)")).toBeTruthy();
       expect(results.textContent).toContain("Sent: Weekly digest");
-      expect(results.textContent).toContain("Skipped: no row has data here");
+      expect(results.textContent).toContain("Skipped: nothing for this version here");
     });
   });
 
@@ -337,9 +337,31 @@ describe("given the email preferences band and the staff send of a person's dige
     });
   });
 
+  describe("when staff choose the simple stats email and Send to them", () => {
+    /** @scenario "Staff send a person's simple stats email from their settings" */
+    it("asks for the stats version, delivered to the person", async () => {
+      renderWithPersonalWorkspaceHost(<EmailPreferencesSection />, {
+        host: fakePersonalWorkspaceHost({ permissions: ["ops:manage"] }),
+      });
+
+      await userEvent.type(screen.getByTestId("send-test-for-email"), "sam@acme.test");
+      await userEvent.selectOptions(
+        screen.getByTestId("send-test-for-template"),
+        "Simple stats email",
+      );
+      await userEvent.selectOptions(screen.getByTestId("send-test-for-deliver-to"), "Send to them");
+      await userEvent.click(screen.getByTestId("send-test-for-button"));
+
+      await screen.findByTestId("send-test-for-results");
+      expect(stored.sendTestForCalls).toEqual([
+        { email: "sam@acme.test", template: "stats", deliverTo: "person" },
+      ]);
+    });
+  });
+
   describe("when no address is entered", () => {
     /** @scenario "Staff send themselves a person's digests from their settings" */
-    it("offers What they'd get and keeps the button off", () => {
+    it("offers the feed as they'd get it and keeps the button off", () => {
       renderWithPersonalWorkspaceHost(<EmailPreferencesSection />, {
         host: fakePersonalWorkspaceHost({ permissions: ["ops:manage"] }),
       });
@@ -347,7 +369,7 @@ describe("given the email preferences band and the staff send of a person's dige
       expect(
         (screen.getByTestId("send-test-for-template") as HTMLSelectElement).selectedOptions[0]
           ?.textContent,
-      ).toBe("What they'd get");
+      ).toBe("Feed, as they'd get it");
       expect((screen.getByTestId("send-test-for-button") as HTMLButtonElement).disabled).toBe(true);
     });
   });

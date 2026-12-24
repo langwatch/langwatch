@@ -120,6 +120,7 @@ export class LangyLocalControlRuntimeService implements LocalControlRuntime {
       ...clock,
       ...(offlineWaitMs !== undefined ? { offlineWaitMs } : {}),
       ...polling,
+      settlePermissionWait: (waitId) => this.waits.settleExpiry(waitId),
     });
     const dispatcher = this.dispatcher;
     this.waits = UserWaitService.create({
