@@ -8,9 +8,8 @@ export type FeatureToggles = {
   // PII detection evaluator: ~670MB model. Default OFF.
   isPresidioEnabled: boolean;
   /**
-   * The language detection evaluator. Costs ~95MB of language models.
-   * Default OFF for the same reason as the PII detector: a niche evaluator
-   * should not tax every install that never runs it.
+   * The Python language detection package: ~95MB of language models.
+   * Default OFF: the NLP service answers that evaluator without it.
    */
   isLinguaEnabled: boolean;
 };

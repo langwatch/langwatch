@@ -62,6 +62,7 @@
   "devDependencies": {
     "@langwatch/entitlement-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
+    "@langwatch/span-normalisation": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@trpc/server": "catalog:",
