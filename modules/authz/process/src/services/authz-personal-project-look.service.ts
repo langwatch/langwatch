@@ -19,7 +19,8 @@ import {
   AuthzReadAuditWindowService,
   READ_AUDIT_WINDOW_MS,
 } from "../features/read-audit/services/authz-read-audit-window.service.ts";
-import type { AuthzAuditTrailRepository } from "../repositories/authz-audit-trail.repository.ts";
+import type { AuthzAuditRow } from "../repositories/authz-audit-trail.repository.ts";
+import type { AuthzLookRecordRepository } from "../repositories/authz-look-record.repository.ts";
 import type { AuthzReadRepository } from "../repositories/authz-read.repository.ts";
 
 export const PERSONAL_PROJECT_VIEW_ACTION = "personal_project.view";
@@ -53,16 +54,16 @@ type LookForOneReason = Omit<PersonalProjectLookTaken, "principal"> &
   }>;
 
 type AuthzPersonalProjectLookOptions = Readonly<{
-  auditTrail: AuthzAuditTrailRepository;
+  records: AuthzLookRecordRepository;
   reads: Pick<AuthzReadRepository, "findApiKeyName" | "findNewestAuditRowAt">;
   now?: () => number;
   logger?: Pick<Logger, "warn" | "error">;
 }>;
 
 /**
- * ADR-272, decision 7: a look inside someone else's personal project writes one audit row per
- * asker, reason, staff member, set of projects and window, awaited before the answer is given. The
- * row id carries its slot of time, so a look finds the row another process wrote for it.
+ * ADR-272, decision 7: a look in someone else's personal project writes one audit row per asker,
+ * reason, staff member, project set and window, awaited before the answer. Its id carries its time
+ * slot: a look finds another process's row for it a slot before or, if that clock is ahead, after.
  */
 export class AuthzPersonalProjectLookService {
   static create({
@@ -162,10 +163,9 @@ export class AuthzPersonalProjectLookService {
     const now = this.deps.now();
     const slot = Math.floor(now / READ_AUDIT_WINDOW_MS);
     const idIn = (index: number) => `authz-personal-project-view-${key}-${index}`;
-    const written = await this.deps.reads.findNewestAuditRowAt({
-      organizationId,
-      ids: [idIn(slot), idIn(slot - 1)],
-    });
+    const ids = [idIn(slot + 1), idIn(slot), idIn(slot - 1)];
+    // Asked first without the lock: most looks find the row another process wrote.
+    const written = await this.deps.reads.findNewestAuditRowAt({ organizationId, ids });
     if (written && now - written.epochMilliseconds < READ_AUDIT_WINDOW_MS) {
       return written.epochMilliseconds;
     }
@@ -174,7 +174,7 @@ export class AuthzPersonalProjectLookService {
     const ownerUserIds = [
       ...new Set(opened.flatMap(({ ownerUserId }) => (ownerUserId === null ? [] : [ownerUserId]))),
     ].toSorted();
-    await this.deps.auditTrail.insert({
+    const row: AuthzAuditRow = {
       id: idIn(slot),
       createdAt: Temporal.Instant.fromEpochMilliseconds(now),
       userId: auditUserIdOf(look),
@@ -190,8 +190,10 @@ export class AuthzPersonalProjectLookService {
         ...(impersonatorId ? { impersonatorId } : {}),
         ...(principal.type === "apiKey" ? await this.keyFactsOf(look) : {}),
       },
-    });
-    return now;
+    };
+    const since = Temporal.Instant.fromEpochMilliseconds(now - READ_AUDIT_WINDOW_MS);
+    const standing = await this.deps.records.insertOnce({ key, row, ids, since });
+    return standing.epochMilliseconds;
   }
 
   /** The key a row names; a staff access key goes under our one label, never its approver's. */

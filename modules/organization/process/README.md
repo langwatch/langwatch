@@ -2338,7 +2338,7 @@ type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/orga
 type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:116
 
 // invite.acceptInvite
-// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:275
+// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:283
 interface Input {
   inviteCode: string;
   captchaToken?: string;
@@ -2599,7 +2599,7 @@ interface Output {
 }
 
 // organization.updateTeamMemberRole
-// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:340
+// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:348
 interface Input {
   teamId: string;
   userId: string;
@@ -2619,7 +2619,7 @@ type Output = {
 }[];
 
 // organization.updateMemberRole
-// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:299
+// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:307
 interface Input {
   userId: string;
   organizationId: string;
@@ -2714,7 +2714,7 @@ interface Input {
 type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getAuditLogs
-// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:364
+// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:372
 interface Input {
   organizationId: string;
   projectId?: string;
@@ -2748,7 +2748,7 @@ interface Output {
 
 ### `overseerAccess`
 
-Contract `../contract/src/organization.trpc.ts:278`, router `src/transport/overseer-access.trpc.ts:11`.
+Contract `../contract/src/organization.trpc.ts:280`, router `src/transport/overseer-access.trpc.ts:11`.
 
 | Procedure                | Kind     | Gate                             | Input                              | Output                       |
 | ------------------------ | -------- | -------------------------------- | ---------------------------------- | ---------------------------- |
@@ -2758,15 +2758,15 @@ Contract `../contract/src/organization.trpc.ts:278`, router `src/transport/overs
 ```typescript
 // overseerAccess.status
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:259
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:261
 
 // overseerAccess.request
-// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:270
+// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:272
 interface Input {
   organizationId: string;
   reason?: string;
 }
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:259
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:261
 ```
 
 ### `personalWorkspaceFeatures`

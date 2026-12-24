@@ -104,6 +104,7 @@
     "ioredis": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/account-suspension-contract": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/clickhouse-migrations": "workspace:*",
@@ -126,6 +127,7 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/system-migrations": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",

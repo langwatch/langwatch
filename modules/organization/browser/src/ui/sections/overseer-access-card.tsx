@@ -93,6 +93,14 @@ function Standing({
   if (access.status === "requested") {
     const by = access.requestedBy ? ` by ${access.requestedBy}` : "";
     const requested = `Requested${by} on ${formatDay(access.requestedAt)}.`;
+    if (!access.isStaffTold && !access.hasStaffChannel) {
+      return (
+        <Text fontSize="sm" color="fg.muted" maxWidth="72ch">
+          {requested} Your request is saved. Ask whoever runs your LangWatch installation to turn on
+          overseer access.
+        </Text>
+      );
+    }
     if (!access.isStaffTold) {
       // The stored request keeps its reason, so sending it again asks for none.
       return (

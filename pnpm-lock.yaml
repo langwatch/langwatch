@@ -450,8 +450,8 @@ catalogs:
       specifier: ^3.1.3
       version: 3.1.3
     hono:
-      specifier: 4.13.27
-      version: 4.13.27
+      specifier: 4.13.28
+      version: 4.13.28
     hono-openapi:
       specifier: ^1.3.1
       version: 1.3.1
@@ -690,8 +690,8 @@ catalogs:
       specifier: ^3.6.7
       version: 3.6.7
     ws:
-      specifier: ^8.23.2
-      version: 8.23.2
+      specifier: ^8.23.4
+      version: 8.23.4
     yaml:
       specifier: ^2.6.0
       version: 2.9.1
@@ -737,8 +737,10 @@ overrides:
   '@opentelemetry/instrumentation@0.301.1': 0.301.2
   '@opentelemetry/exporter-prometheus@<0.217.0': '>=0.217.0'
   '@opentelemetry/otlp-transformer@0.55.0>@opentelemetry/sdk-trace-base': npm:@opentelemetry/sdk-trace@3.1.1
+  '@opentelemetry/otlp-transformer@0.55.0>@opentelemetry/sdk-logs': 0.220.0
+  '@opentelemetry/otlp-transformer@0.55.0>@opentelemetry/sdk-metrics': 2.9.0
   '@opentelemetry/propagator-jaeger@<2.9.0': '>=2.9.0'
-  '@opentelemetry/resources@>=2.0.0 <2.12.1': '>=2.12.1 <3'
+  '@opentelemetry/resources@<2.12.1': '>=2.12.1 <3'
   '@opentelemetry/sdk-node@<0.217.0': '>=0.217.0'
   '@opentelemetry/web-common@0.301.1': 0.301.2
   '@tiptap/core@<3.30.4': '>=3.30.4 <4'
@@ -765,12 +767,14 @@ overrides:
   fast-xml-builder@<1.1.7: '>=1.1.7'
   fast-xml-parser@>=4.1.3 <4.5.4: '>=4.5.4 <5'
   fast-xml-parser@>=5.0.0 <5.12.0: '>=5.12.0 <6'
+  fflate@<0.8.4: '>=0.8.4 <0.9'
   file-type@>=13.0.0 <21.3.1: '>=21.3.1 <22'
+  find-my-way@>=6.0.0 <9.10.1: '>=9.10.1 <10'
   flatted@<3.6.1: '>=3.6.1 <4'
   follow-redirects@<1.16.2: '>=1.16.2 <2'
   form-data@<4.0.7: '>=4.0.7'
   glob: ^15.0.5
-  hono@<4.13.27: '>=4.13.27 <4.13.28'
+  hono@<4.13.28: '>=4.13.28 <4.13.29'
   domutils@<4.1.0: '>=4.1.0 <5'
   ip-address@<10.7.1: '>=10.7.1 <11'
   js-yaml@>=3.0.0 <3.15.2: '>=3.15.2 <4'
@@ -829,7 +833,7 @@ overrides:
   vite@>=8.0.0 <8.3.7: '>=8.3.7 <8.4.0'
   vitest@<4.1.0: '>=4.1.0'
   ws@>=7.0.0 <7.5.14: '>=7.5.14 <8'
-  ws@>=8.0.0 <8.23.2: '>=8.23.2 <9'
+  ws@>=8.0.0 <8.23.4: '>=8.23.4 <9'
   zod@>=4.0.0 <4.6.6: '>=4.6.6 <5'
 
 packageExtensionsChecksum: sha256-e5N5Ba4Bx3dE0pPtNbBHAB9bDDqeAwl5hO7n+ivTx0U=
@@ -1133,7 +1137,7 @@ importers:
         version: link:../../modules/workflow/process
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -2554,6 +2558,9 @@ importers:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
     devDependencies:
+      '@langwatch/account-suspension-contract':
+        specifier: workspace:*
+        version: link:../../modules/account-suspension/contract
       '@langwatch/automation-contract':
         specifier: workspace:*
         version: link:../../modules/automation/contract
@@ -2620,6 +2627,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness
+      '@langwatch/topic-contract':
+        specifier: workspace:*
+        version: link:../../modules/topic/contract
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../modules/trace/contract
@@ -2976,7 +2986,7 @@ importers:
         version: 5.0.202607010001
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -3791,10 +3801,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       hyparquet:
         specifier: 'catalog:'
         version: 1.32.0
@@ -4675,10 +4685,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -5426,7 +5436,7 @@ importers:
         version: 8.18.1
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
@@ -5435,7 +5445,7 @@ importers:
         version: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
       ws:
         specifier: 'catalog:'
-        version: 8.23.2(bufferutil@4.1.0)
+        version: 8.23.4(bufferutil@4.1.0)
 
   modules/analytics/browser:
     dependencies:
@@ -5881,10 +5891,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -6134,10 +6144,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -6414,10 +6424,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -6858,7 +6868,7 @@ importers:
         version: 1.7.28(patch_hash=8a4084431115aa9863fd0eab09b7879afc36145beee51729129d565b5b0311e7)(@opentelemetry/api@1.10.0)(@prisma/client@7.10.0(prisma@7.10.0(@types/node@26.2.0)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(mysql2@3.26.6(@types/node@26.2.0))(pg@8.22.0)(prisma@7.10.0(@types/node@26.2.0)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.0.5)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -7131,7 +7141,7 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -7476,10 +7486,10 @@ importers:
         version: 10.0.1
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -7717,10 +7727,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -8578,10 +8588,10 @@ importers:
         version: 6.0.217(zod@4.6.7)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -8811,6 +8821,9 @@ importers:
       '@langwatch/dataset-contract':
         specifier: workspace:*
         version: link:../../dataset/contract
+      '@langwatch/entitlement-contract':
+        specifier: workspace:*
+        version: link:../../entitlement/contract
       '@langwatch/evaluation-contract':
         specifier: workspace:*
         version: link:../contract
@@ -8906,10 +8919,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       safe-regex2:
         specifier: 'catalog:'
         version: 5.1.1
@@ -8965,6 +8978,12 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
         version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@types/js-yaml':
+        specifier: 'catalog:'
+        version: 4.0.9
+      js-yaml:
+        specifier: 'catalog:'
+        version: 5.5.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
@@ -9309,10 +9328,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       safe-regex2:
         specifier: 'catalog:'
         version: 5.1.1
@@ -9742,10 +9761,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -10204,6 +10223,9 @@ importers:
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/billing/contract
+      '@langwatch/enterprise-connect-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/connect/contract
       '@langwatch/enterprise-governance-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/governance/contract
@@ -10299,10 +10321,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -10489,7 +10511,7 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       jsonwebtoken:
         specifier: 'catalog:'
         version: 9.0.3
@@ -10602,7 +10624,7 @@ importers:
         version: 1.10.0
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -11249,10 +11271,10 @@ importers:
         version: link:../../../packages/upgrade
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -11761,7 +11783,7 @@ importers:
         version: 6.0.217(zod@4.6.7)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -11770,7 +11792,7 @@ importers:
         version: 6.0.0
       ws:
         specifier: 'catalog:'
-        version: 8.23.2(bufferutil@4.1.0)
+        version: 8.23.4(bufferutil@4.1.0)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -11895,7 +11917,7 @@ importers:
         version: 0.55.0(@opentelemetry/api@1.10.0)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -11999,7 +12021,7 @@ importers:
         version: 0.55.0(@opentelemetry/api@1.10.0)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -12318,10 +12340,10 @@ importers:
         version: 6.0.217(zod@4.6.7)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       safe-regex2:
         specifier: 'catalog:'
         version: 5.1.1
@@ -12371,6 +12393,9 @@ importers:
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
+      '@langwatch/entitlement-contract':
+        specifier: workspace:*
+        version: link:../../entitlement/contract
       '@langwatch/error-views':
         specifier: workspace:*
         version: link:../../../packages/error-views
@@ -13662,7 +13687,7 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -14038,10 +14063,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -14172,7 +14197,7 @@ importers:
         version: 1.10.0
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -14608,10 +14633,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -14945,10 +14970,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -15651,10 +15676,10 @@ importers:
         version: 6.0.217(zod@4.6.7)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -16435,6 +16460,9 @@ importers:
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
+      '@langwatch/workflow-contract':
+        specifier: workspace:*
+        version: link:../../workflow/contract
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -16463,9 +16491,6 @@ importers:
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
-      '@langwatch/workflow-contract':
-        specifier: workspace:*
-        version: link:../../workflow/contract
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -16601,7 +16626,7 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -16793,7 +16818,7 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
@@ -16824,7 +16849,7 @@ importers:
         version: link:../../../packages/test-harness
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
@@ -17589,10 +17614,10 @@ importers:
         version: 6.0.217(zod@4.6.7)
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -17907,10 +17932,10 @@ importers:
         version: 6.0.0
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -18054,10 +18079,10 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -18440,6 +18465,9 @@ importers:
       '@langwatch/plans':
         specifier: workspace:*
         version: link:../../../packages/plans
+      '@langwatch/prisma-client':
+        specifier: workspace:*
+        version: link:../../../packages/prisma-client
       '@langwatch/process':
         specifier: workspace:*
         version: link:../../../packages/process
@@ -18484,10 +18512,10 @@ importers:
         version: 9.0.0
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       monacopilot:
         specifier: 'catalog:'
         version: 1.2.12(monaco-editor@0.55.1)
@@ -18498,9 +18526,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@langwatch/prisma-client':
-        specifier: workspace:*
-        version: link:../../../packages/prisma-client
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
@@ -18515,7 +18540,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 'catalog:'
-        version: 2.1.13(hono@4.13.27)
+        version: 2.1.13(hono@4.13.28)
       '@langwatch/authorization':
         specifier: workspace:*
         version: link:../authorization
@@ -18551,16 +18576,16 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       hono-openapi:
         specifier: 'catalog:'
-        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3)
+        version: 1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3)
       react:
         specifier: ^19.2.7
         version: 19.2.8
       ws:
         specifier: 'catalog:'
-        version: 8.23.2(bufferutil@4.1.0)
+        version: 8.23.4(bufferutil@4.1.0)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -19748,7 +19773,7 @@ importers:
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
       hono:
         specifier: 'catalog:'
-        version: 4.13.27
+        version: 4.13.28
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -20311,7 +20336,7 @@ importers:
         version: 0.17.0
       ws:
         specifier: 'catalog:'
-        version: 8.23.2(bufferutil@4.1.0)
+        version: 8.23.4(bufferutil@4.1.0)
       xksuid:
         specifier: ^0.0.4
         version: 0.0.4
@@ -20324,16 +20349,16 @@ importers:
         version: 9.39.5
       '@langchain/classic':
         specifier: ^1.0.0
-        version: 1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))
+        version: 1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
       '@langchain/core':
         specifier: '>=1.5.4 <2'
-        version: 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+        version: 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       '@langchain/langgraph':
         specifier: ^1.0.0
-        version: 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
+        version: 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
       '@langchain/openai':
         specifier: ^1.0.0
-        version: 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))
+        version: 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
       '@langwatch/e2e-stack':
         specifier: workspace:*
         version: link:../../dev/tests/e2e-stack
@@ -20402,7 +20427,7 @@ importers:
         version: 3.3.1
       langchain:
         specifier: ^1.0.0
-        version: 1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.2(bufferutil@4.1.0))
+        version: 1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.4(bufferutil@4.1.0))
       msw:
         specifier: ^2.10.4
         version: 2.15.0(@types/node@26.2.0)(typescript@6.0.3)
@@ -20444,10 +20469,10 @@ importers:
     dependencies:
       '@earendil-works/pi-ai':
         specifier: 0.84.2
-        version: 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+        version: 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
         specifier: 0.84.2
-        version: 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+        version: 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       typebox:
         specifier: 1.3.7
         version: 1.3.7
@@ -20833,20 +20858,12 @@ packages:
     resolution: {integrity: sha512-2a20A/IdNOwUvaDq91iqqS7BA0XlNMfW3iLGZGZLJv0EbUqhSxB0PIx4rQQqssvWj1uXImb3/UCCdHz/+1dOiA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/credential-provider-env@3.972.70':
-    resolution: {integrity: sha512-H404B7dJl2mCrBqahDEYsanB0xhdDp6tXnXcTUnXmmpy2Q3J0Ho0bUajZ2jr/RdwzCyS59Gi8xXIFwPLGBl6Uw==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/credential-provider-env@3.972.84':
     resolution: {integrity: sha512-akZJetiMVeLRHsKzYh3LamDCo74ZUCeo0XoyRKMEMZT5qP7ReM6LhpioBCyuqKP5Vav5gEOeCmaQV0VVQr1Meg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-http@3.972.70':
     resolution: {integrity: sha512-0yRem2Fs52r/Nn6UAqIlpjexfaYj8ziEozOe9tamtAVT/5bzFLKx8O2r7MaRqgS3hGKHIa1Jij9nKHSsNnb04A==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/credential-provider-http@3.972.72':
-    resolution: {integrity: sha512-X98zYOrVOeuosCX+6ktf29FC2N2GHPLia7qv6mzPzTc+RPAuHWCDS++Z6JK7eGYqb/v6uaW7bAXaOvDBfol+0w==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-http@3.972.86':
@@ -20857,20 +20874,12 @@ packages:
     resolution: {integrity: sha512-2M39DE02XpYYaSWYk/4AsImXYUU/1L2xmTMLUpMMWq7DfLv191/vCRy3baKtdr45AkJQyVgSjmuVOLm15SwrRQ==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/credential-provider-ini@3.973.15':
-    resolution: {integrity: sha512-Rykg6s5ceBuynMOGWgoowO4N+27JfnqXAnVaSunZl0hOO1XodSrxGNz6sCEbnmS0lAfQZDKyb3fbr46gSuv6Sg==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/credential-provider-ini@3.973.30':
     resolution: {integrity: sha512-r6r6499GWoGN943NA5YEhBEQ6TEOGTf7tTOBhHd/zw0UbNvSzd1/zPCNcDkPmRarA+e24X7KgxutqxjoWcskBg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-login@3.972.75':
     resolution: {integrity: sha512-jaTESuJlQsoUZ44f/i2puyPt8VlF/dMMJ9HM3cStYtk7eKX4N9UWi83OLixUkoOJH3BwWlPLCq9YIK9nfWhVBg==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/credential-provider-login@3.972.77':
-    resolution: {integrity: sha512-Jb59xfEISoN5mmbnA+HYqdtrSX3CgCtJoof+V5D8/TgUI56W63GEEd5Y58WijU3Ou6+WEgaLD1feVzaRXV5IDQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-login@3.972.92':
@@ -20893,10 +20902,6 @@ packages:
     resolution: {integrity: sha512-nLP3Pda2MQTFJ25hKBMmUuB9Uv+bTZQNlufbeCwklP549Vwnkd8bRLJoCKp5k6xjmdyptrPrOfGOhN0mKuca8A==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/credential-provider-process@3.972.70':
-    resolution: {integrity: sha512-2ry03fGRJr4sV3jI+ocjj5JqALnFD6ymM5KiNCDZMvq8bX2GSbE0vji4aM43TVCl2nXqqLRZaUxdq/KeWRAY4Q==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/credential-provider-process@3.972.84':
     resolution: {integrity: sha512-199C6OpNejd0nq9GFAkEFIKids1FL0R6LJtL9c1OTiDOXki7S1OduuPxW4+hE0LwndcYJ7YHOuYTlqScfpCocA==}
     engines: {node: '>=20.0.0'}
@@ -20905,20 +20910,12 @@ packages:
     resolution: {integrity: sha512-EmgyyHn+f9WCcelp3L/vci+LGbX8GigWaVphRArjVo5Pktkr9YnLy/mQ6VDkDyBD72dtfRNTgHmD2ts4rTDXKQ==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/credential-provider-sso@3.973.14':
-    resolution: {integrity: sha512-jkhg/8ocAAoc0RFyLMhCw+/zZh7gystQgd4F4hznNa8P4Cc501PQmxd+jGLiMHodPJ+7Zv/3znM62gZojyasmA==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/credential-provider-sso@3.973.28':
     resolution: {integrity: sha512-bGg7wH8wVDJQIcJggO9lg1ZYbG7l+PbLwHuM3Bi/e1TlCZhU712JS1W3tdRpyptdJD1UGyhBNGO/YrhrQCHKbg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-web-identity@3.972.74':
     resolution: {integrity: sha512-0YfczxGXF3RjGj8z7QG/Ho2HnLGKDHfPSHiTs47UU1U/+mmwISDN+rvGKt2zh+3FX8NdT4xd95LGBGyhQw2dgQ==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/credential-provider-web-identity@3.972.76':
-    resolution: {integrity: sha512-d3AGyVu759PGr35mEB2s22xxlNEA5rpdxtSPJthfPFJvoQ8dt357iVPECqWfUxXp1toJAvKmbtcIYVGigaGsCA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-web-identity@3.972.90':
@@ -20953,10 +20950,6 @@ packages:
     resolution: {integrity: sha512-XWRyon2MTHXD/zMoo0Mbge6Vwf+iE0qQaM/RyGO6NfZ9WukCFiQL27nQVZjYy2JwSIg+iXZxKOX95OBXqlSM4w==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/nested-clients@3.997.44':
-    resolution: {integrity: sha512-NhEgryjlBF9w38ZXqGymQV28IhkYa1mKhlbYnqIis57AYwWGVYfUPgg/qC2rLRqOUfblxx++irvju10kVTa8Vw==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/nested-clients@3.998.3':
     resolution: {integrity: sha512-acHTTzMB13CU6dU4sxABYExMI3PQM2zStWH2MiUwJp/7QKTrLg2f7mbzSXoegW2kYOk2tdqQYagsZrWB8Xv7eA==}
     engines: {node: '>=20.0.0'}
@@ -20979,10 +20972,6 @@ packages:
 
   '@aws-sdk/token-providers@3.1108.0':
     resolution: {integrity: sha512-rI80zxDxGJ6904eC/YbjkdjY6JdaZvQ01kOmrMvw7cFQGIHo27fhnIVbMSVDS4T6foQImjxYSRoOu/uSJscXDw==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/token-providers@3.1116.0':
-    resolution: {integrity: sha512-ygIivKqh8aHzNkucOCXHyIBgBpLPfrSI0mCqXF+vLBsPTUKqj0VSqAY0GFPe7lQl4HntjOcQ+KSyS7oUV2C54Q==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/token-providers@3.1166.0':
@@ -21728,9 +21717,6 @@ packages:
   '@better-auth/utils@0.5.1':
     resolution: {integrity: sha512-WETqw5vQ52uQ/xwWR4E8rTgT6fDEr/wnS+otDNkBCa/69281FCF32OKDdQUcahMCnjsvqXBNiEvAQHFB0EVRRg==}
 
-  '@better-fetch/fetch@1.3.2':
-    resolution: {integrity: sha512-Gs7n99b5tqUC6cQAPbV0uED3IraHB6xQbHLQ/C3l7ZFafHScOx9pQ+DYmP5blbLFShVWLqxNUlI9wi4xU/X+ow==}
-
   '@better-fetch/fetch@1.3.3':
     resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
 
@@ -22269,13 +22255,13 @@ packages:
     resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: '>=4.13.27 <4.13.28'
+      hono: '>=4.13.28 <4.13.29'
 
   '@hono/standard-validator@0.2.3':
     resolution: {integrity: sha512-bp9vHu6Va6SfMHC3D4ZLBbT/woi+AZ9CRdTXQu3kLJuLh2W/Gb9UO4hijS+BQAGFXi4EGpXdetxpzwTAawSVeg==}
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
-      hono: '>=4.13.27 <4.13.28'
+      hono: '>=4.13.28 <4.13.29'
 
   '@hookform/resolvers@5.4.0':
     resolution: {integrity: sha512-EIsqr/t/qbinPIhGjMdtvutIN1Kk4uwbROE9/UQ93CAVGR7GkA7Y92+fX80OzXi/OB67jVFYwKGO1WzkxmkFZw==}
@@ -23119,12 +23105,6 @@ packages:
     resolution: {integrity: sha512-LwhsURMcyCigjnQHni9RAt0ezrVRxcb6kIE2UTbVI1cxxteeH8mTpPV7xBOVEG2GEm1GniEPLeVkXFHgiIw3xg==}
     engines: {node: '>=22.15.0'}
 
-  '@opentelemetry/resources@1.28.0':
-    resolution: {integrity: sha512-cIyXSVJjGeTICENN40YSvLDAq4Y2502hGK3iN7tfdynQLKWb3XWZQEkPc+eSx47kiy11YeFAlYkEfXwR1w8kfw==}
-    engines: {node: '>=14'}
-    peerDependencies:
-      '@opentelemetry/api': ~1.10.0
-
   '@opentelemetry/resources@2.12.1':
     resolution: {integrity: sha512-IwrNcuLCvnJAnNLkXxx0Uw+rjBkVW6VGQrhd7PanNf0LavOzkTk9sDAjdqegM7p/VdxefNRrii6d+wBRJfz35g==}
     engines: {node: ^18.19.0 || >=20.6.0}
@@ -23143,21 +23123,9 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/sdk-logs@0.55.0':
-    resolution: {integrity: sha512-TSx+Yg/d48uWW6HtjS1AD5x6WPfLhDWLl/WxC7I2fMevaiBuKCuraxTB8MDXieCNnBI24bw9ytyXrDCswFfWgA==}
-    engines: {node: '>=14'}
-    peerDependencies:
-      '@opentelemetry/api': ~1.10.0
-
   '@opentelemetry/sdk-logs@3.1.1':
     resolution: {integrity: sha512-Z2V826tjNXRaCP7EtaJGzNuk16o8rq8OWnYBS60tfCkGyUv3Eugrz3GIj7AiXb5MAyeeOR2PJ9EC8WjeGeAgbg==}
     engines: {node: '>=22.15.0'}
-    peerDependencies:
-      '@opentelemetry/api': ~1.10.0
-
-  '@opentelemetry/sdk-metrics@1.28.0':
-    resolution: {integrity: sha512-43tqMK/0BcKTyOvm15/WQ3HLr0Vu/ucAl/D84NO7iSlv6O4eOprxSHa3sUtmYkaZWHqdDJV0AHVz/R6u4JALVQ==}
-    engines: {node: '>=14'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
@@ -23184,10 +23152,6 @@ packages:
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
-
-  '@opentelemetry/semantic-conventions@1.27.0':
-    resolution: {integrity: sha512-sAay1RrB+ONOem0OZanAR1ZI/k7yDpnOQSQmTMuGImUQb2y8EbSaCJ94FQluM74xoU03vlb2d2U90hZluL6nQg==}
-    engines: {node: '>=14'}
 
   '@opentelemetry/semantic-conventions@1.43.0':
     resolution: {integrity: sha512-eSYWTm620tTk45EKSedaUL8MFYI8hW164hIXsgIHyxu3VobUB3fFCu5t0hQby6OoWRPsG1KkKUG2M5UadiLiVg==}
@@ -27790,8 +27754,8 @@ packages:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
 
-  es-toolkit@1.51.0:
-    resolution: {integrity: sha512-zC2lQGkM7QX+Gm6iM3+WIdZJzthsEd14LvRNJneSO2hzyz/zNBENR8+YXWo1cKxgPBtV6ksPYHELbcwBRzmdCw==}
+  es-toolkit@1.54.0:
+    resolution: {integrity: sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==}
 
   esast-util-from-estree@2.0.0:
     resolution: {integrity: sha512-4CyanoAudUSBAn5K13H4JhsMH6L9ZP7XbLVe/dKybkxMO7eDyLsT8UHl9TRNrU2Gr9nz+FovfSIjuXWJ81uVwQ==}
@@ -28044,11 +28008,8 @@ packages:
     resolution: {integrity: sha512-jhoL20wGNAbTKbF9hp5eQU90ngMxvHZPaXjZPXEi+a0N3Z740q7GL9/V1IakI4riN7R+OR+pbtjRJI0mZO64ag==}
     engines: {node: '>=16.0.0'}
 
-  fflate@0.4.9:
-    resolution: {integrity: sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==}
-
-  fflate@0.8.3:
-    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   ffmpeg-static@5.3.0:
     resolution: {integrity: sha512-H+K6sW6TiIX6VGend0KQwthe+kaceeH/luE8dIZyOP35ik7ahYojDuqlTV1bOrtEwl01sy2HFNGQfi5IDJvotg==}
@@ -28073,8 +28034,8 @@ packages:
     resolution: {integrity: sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==}
     engines: {node: '>= 18.0.0'}
 
-  find-my-way@9.7.0:
-    resolution: {integrity: sha512-f2JHn75x2JlwUwLenZypgczR7YWMb/uO9BvUXtus+JMgkbIkLADd38cI4EiV+OQqrGo1Zlq6V8wnqMJ8e62wUQ==}
+  find-my-way@9.10.2:
+    resolution: {integrity: sha512-gbLMuTm2FV5QiRh/eM0uhL4nyOvbSqqa2K3mASAtkIqxvY8ZmoLOCLMd2syLWT/SyhrvOR7GPxOKj/kcV6o8bg==}
     engines: {node: '>=20'}
 
   find-root@1.1.0:
@@ -28345,7 +28306,7 @@ packages:
       '@standard-community/standard-json': ^0.3.5
       '@standard-community/standard-openapi': ^0.2.9
       '@types/json-schema': ^7.0.15
-      hono: '>=4.13.27 <4.13.28'
+      hono: '>=4.13.28 <4.13.29'
       openapi-types: ^12.1.3
     peerDependenciesMeta:
       '@hono/standard-validator':
@@ -28353,8 +28314,8 @@ packages:
       hono:
         optional: true
 
-  hono@4.13.27:
-    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@9.0.3:
@@ -29626,7 +29587,7 @@ packages:
   openai@6.40.0:
     resolution: {integrity: sha512-MWtTjd/gQt4jpbji61NTgFWJLoY/PdRJ6wG9/ZDRMYNMlBKrCrSlkLI+KgHP1vR1qT6LKSAyAqIxno6lcK9JiA==}
     peerDependencies:
-      ws: '>=8.23.2 <9'
+      ws: '>=8.23.4 <9'
       zod: '>=4.6.6 <5'
     peerDependenciesMeta:
       ws:
@@ -29640,7 +29601,7 @@ packages:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
-      ws: '>=8.23.2 <9'
+      ws: '>=8.23.4 <9'
       zod: '>=4.6.6 <5'
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -29661,7 +29622,7 @@ packages:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
-      ws: '>=8.23.2 <9'
+      ws: '>=8.23.4 <9'
       zod: '>=4.6.6 <5'
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -29684,7 +29645,7 @@ packages:
       '@smithy/signature-v4': '>=5.4.0 <6'
       google-auth-library: '>=9.15.1 <12'
       undici: '>=6.29.2 <7'
-      ws: '>=8.23.2 <9'
+      ws: '>=8.23.4 <9'
       zod: '>=4.6.6 <5'
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -31885,8 +31846,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.2:
-    resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -32465,14 +32426,6 @@ snapshots:
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
-  '@aws-sdk/credential-provider-env@3.972.70':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
   '@aws-sdk/credential-provider-env@3.972.84':
     dependencies:
       '@aws-sdk/core': 3.981.0
@@ -32482,16 +32435,6 @@ snapshots:
       tslib: 2.8.1
 
   '@aws-sdk/credential-provider-http@3.972.70':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/fetch-http-handler': 5.7.2
-      '@smithy/node-http-handler': 4.11.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
-  '@aws-sdk/credential-provider-http@3.972.72':
     dependencies:
       '@aws-sdk/core': 3.977.9
       '@aws-sdk/types': 3.974.5
@@ -32527,22 +32470,6 @@ snapshots:
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
-  '@aws-sdk/credential-provider-ini@3.973.15':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/credential-provider-env': 3.972.70
-      '@aws-sdk/credential-provider-http': 3.972.72
-      '@aws-sdk/credential-provider-login': 3.972.77
-      '@aws-sdk/credential-provider-process': 3.972.70
-      '@aws-sdk/credential-provider-sso': 3.973.14
-      '@aws-sdk/credential-provider-web-identity': 3.972.76
-      '@aws-sdk/nested-clients': 3.997.44
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/credential-provider-imds': 4.5.0
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
   '@aws-sdk/credential-provider-ini@3.973.30':
     dependencies:
       '@aws-sdk/core': 3.981.0
@@ -32563,15 +32490,6 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.977.9
       '@aws-sdk/nested-clients': 3.997.42
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
-  '@aws-sdk/credential-provider-login@3.972.77':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/nested-clients': 3.997.44
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/types': 4.17.2
@@ -32602,16 +32520,16 @@ snapshots:
 
   '@aws-sdk/credential-provider-node@3.972.81':
     dependencies:
-      '@aws-sdk/credential-provider-env': 3.972.70
-      '@aws-sdk/credential-provider-http': 3.972.72
-      '@aws-sdk/credential-provider-ini': 3.973.15
-      '@aws-sdk/credential-provider-process': 3.972.70
-      '@aws-sdk/credential-provider-sso': 3.973.14
-      '@aws-sdk/credential-provider-web-identity': 3.972.76
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/credential-provider-imds': 4.5.0
-      '@smithy/types': 4.17.2
+      '@aws-sdk/credential-provider-env': 3.972.84
+      '@aws-sdk/credential-provider-http': 3.972.86
+      '@aws-sdk/credential-provider-ini': 3.973.30
+      '@aws-sdk/credential-provider-process': 3.972.84
+      '@aws-sdk/credential-provider-sso': 3.973.28
+      '@aws-sdk/credential-provider-web-identity': 3.972.90
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.40.0
+      '@smithy/credential-provider-imds': 4.5.2
+      '@smithy/types': 4.20.0
       tslib: 2.8.1
 
   '@aws-sdk/credential-provider-node@3.972.97':
@@ -32629,14 +32547,6 @@ snapshots:
       tslib: 2.8.1
 
   '@aws-sdk/credential-provider-process@3.972.68':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
-  '@aws-sdk/credential-provider-process@3.972.70':
     dependencies:
       '@aws-sdk/core': 3.977.9
       '@aws-sdk/types': 3.974.5
@@ -32662,16 +32572,6 @@ snapshots:
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
-  '@aws-sdk/credential-provider-sso@3.973.14':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/nested-clients': 3.997.44
-      '@aws-sdk/token-providers': 3.1116.0
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
   '@aws-sdk/credential-provider-sso@3.973.28':
     dependencies:
       '@aws-sdk/core': 3.981.0
@@ -32686,15 +32586,6 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.977.9
       '@aws-sdk/nested-clients': 3.997.42
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
-  '@aws-sdk/credential-provider-web-identity@3.972.76':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/nested-clients': 3.997.44
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/types': 4.17.2
@@ -32779,17 +32670,6 @@ snapshots:
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
-  '@aws-sdk/nested-clients@3.997.44':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/signature-v4-multi-region': 3.996.46
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/fetch-http-handler': 5.7.2
-      '@smithy/node-http-handler': 4.11.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
   '@aws-sdk/nested-clients@3.998.3':
     dependencies:
       '@aws-sdk/core': 3.981.0
@@ -32837,15 +32717,6 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.977.9
       '@aws-sdk/nested-clients': 3.997.42
-      '@aws-sdk/types': 3.974.5
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
-  '@aws-sdk/token-providers@3.1116.0':
-    dependencies:
-      '@aws-sdk/core': 3.977.9
-      '@aws-sdk/nested-clients': 3.997.44
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/types': 4.17.2
@@ -33690,17 +33561,17 @@ snapshots:
   '@babel/template@7.29.7':
     dependencies:
       '@babel/code-frame': 7.29.7
-      '@babel/parser': 7.29.8
-      '@babel/types': 7.29.8
+      '@babel/parser': 7.29.15
+      '@babel/types': 7.29.15
 
   '@babel/traverse@7.29.8(supports-color@10.2.2)':
     dependencies:
       '@babel/code-frame': 7.29.7
       '@babel/generator': 7.29.16
       '@babel/helper-globals': 7.29.7
-      '@babel/parser': 7.29.8
+      '@babel/parser': 7.29.15
       '@babel/template': 7.29.7
-      '@babel/types': 7.29.8
+      '@babel/types': 7.29.15
       debug: 4.4.3(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
@@ -33797,8 +33668,6 @@ snapshots:
   '@better-auth/utils@0.5.1':
     dependencies:
       '@noble/hashes': 2.4.0
-
-  '@better-fetch/fetch@1.3.2': {}
 
   '@better-fetch/fetch@1.3.3': {}
 
@@ -33919,9 +33788,9 @@ snapshots:
       react: 19.2.8
       tslib: 2.8.1
 
-  '@earendil-works/pi-agent-core@0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@earendil-works/pi-agent-core@0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-ai': 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@earendil-works/pi-ai': 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@earendil-works/pi-telemetry': 0.84.2
       diff: 8.0.4
       ignore: 7.0.5
@@ -33935,7 +33804,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@earendil-works/pi-ai@0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.91.1(zod@4.6.7)
       '@aws-sdk/client-bedrock-runtime': 3.1048.0
@@ -33945,7 +33814,7 @@ snapshots:
       '@smithy/node-http-handler': 4.7.3
       http-proxy-agent: 7.0.2(supports-color@10.2.2)
       https-proxy-agent: 7.0.6(supports-color@10.2.2)
-      openai: 6.40.0(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 6.40.0(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       partial-json: 0.1.7
       typebox: 1.3.7
     transitivePeerDependencies:
@@ -33960,10 +33829,10 @@ snapshots:
     dependencies:
       '@earendil-works/pi-protocol': 0.84.2
 
-  '@earendil-works/pi-coding-agent@0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@earendil-works/pi-coding-agent@0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-agent-core': 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
-      '@earendil-works/pi-ai': 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@earendil-works/pi-agent-core': 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
+      '@earendil-works/pi-ai': 0.84.2(@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@earendil-works/pi-client': 0.84.2
       '@earendil-works/pi-protocol': 0.84.2
       '@earendil-works/pi-tui': 0.84.2
@@ -34025,7 +33894,7 @@ snapshots:
     dependencies:
       command-exists: 1.2.9
       node-fetch: 2.7.0(encoding@0.1.13)
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -34374,7 +34243,7 @@ snapshots:
       google-auth-library: 10.6.2(supports-color@10.2.2)
       p-retry: 4.6.2
       protobufjs: 7.6.6
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
@@ -34403,14 +34272,14 @@ snapshots:
 
   '@hexagon/base64@1.1.28': {}
 
-  '@hono/node-server@2.1.13(hono@4.13.27)':
+  '@hono/node-server@2.1.13(hono@4.13.28)':
     dependencies:
-      hono: 4.13.27
+      hono: 4.13.28
 
-  '@hono/standard-validator@0.2.3(@standard-schema/spec@1.1.0)(hono@4.13.27)':
+  '@hono/standard-validator@0.2.3(@standard-schema/spec@1.1.0)(hono@4.13.28)':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      hono: 4.13.27
+      hono: 4.13.28
     optional: true
 
   '@hookform/resolvers@5.4.0(react-hook-form@7.80.0(react@19.2.8))':
@@ -34599,7 +34468,7 @@ snapshots:
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
       '@jridgewell/trace-mapping': 0.3.31
 
   '@jridgewell/remapping@2.3.5':
@@ -34616,7 +34485,7 @@ snapshots:
   '@jridgewell/trace-mapping@0.3.31':
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
@@ -34634,11 +34503,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@langchain/classic@1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))':
+  '@langchain/classic@1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
-      '@langchain/openai': 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))
-      '@langchain/textsplitters': 1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/openai': 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/textsplitters': 1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
       handlebars: 4.7.10
       js-yaml: 5.5.0
       jsonpointer: 5.0.1
@@ -34646,7 +34515,7 @@ snapshots:
       yaml: 2.9.1
       zod: 4.6.7
     optionalDependencies:
-      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
       - '@opentelemetry/api'
@@ -34659,12 +34528,12 @@ snapshots:
       - undici
       - ws
 
-  '@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))':
+  '@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))':
     dependencies:
       '@cfworker/json-schema': 4.1.7
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.7
@@ -34675,13 +34544,13 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))':
+  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
 
-  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       '@langchain/protocol': 0.0.21
       '@types/json-schema': 7.0.15
       p-queue: 9.3.5
@@ -34690,11 +34559,11 @@ snapshots:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
-  '@langchain/langgraph@1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)':
+  '@langchain/langgraph@1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))
-      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
+      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
@@ -34702,11 +34571,11 @@ snapshots:
       - react
       - react-dom
 
-  '@langchain/openai@1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))':
+  '@langchain/openai@1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       js-tiktoken: 1.0.21
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -34718,16 +34587,16 @@ snapshots:
 
   '@langchain/protocol@0.0.21': {}
 
-  '@langchain/textsplitters@1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))':
+  '@langchain/textsplitters@1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       js-tiktoken: 1.0.21
 
   '@langwatch/scenario@file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(vitest@5.0.5)':
     dependencies:
       '@ag-ui/core': 1.0.5(zod@4.6.7)
       '@ai-sdk/openai': 3.0.79(zod@4.6.7)
-      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/context-async-hooks': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
@@ -34737,10 +34606,10 @@ snapshots:
       fft.js: 4.0.4
       langwatch: link:sdks/typescript
       open: 11.0.1
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       rxjs: 7.8.2
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       xksuid: 0.0.4
       zod: 4.6.7
     optionalDependencies:
@@ -34759,7 +34628,7 @@ snapshots:
     dependencies:
       '@ag-ui/core': 1.0.5(zod@4.6.7)
       '@ai-sdk/openai': 3.0.79(zod@4.6.7)
-      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/context-async-hooks': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
@@ -34769,10 +34638,10 @@ snapshots:
       fft.js: 4.0.4
       langwatch: link:sdks/typescript
       open: 11.0.1
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       rxjs: 7.8.2
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       xksuid: 0.0.4
       zod: 4.6.7
     optionalDependencies:
@@ -34791,7 +34660,7 @@ snapshots:
     dependencies:
       '@ag-ui/core': 1.0.5(zod@4.6.7)
       '@ai-sdk/openai': 3.0.79(zod@4.6.7)
-      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/context-async-hooks': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
@@ -34801,10 +34670,10 @@ snapshots:
       fft.js: 4.0.4
       langwatch: link:sdks/typescript
       open: 11.0.1
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       rxjs: 7.8.2
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@6.0.3))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       xksuid: 0.0.4
       zod: 4.6.7
     optionalDependencies:
@@ -34951,7 +34820,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.27)
+      '@hono/node-server': 2.1.13(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -34961,7 +34830,7 @@ snapshots:
       eventsource-parser: 3.1.0
       express: 5.2.1(supports-color@10.2.2)
       express-rate-limit: 8.7.6(express@5.2.1(supports-color@10.2.2))(supports-color@10.2.2)
-      hono: 4.13.27
+      hono: 4.13.28
       jose: 6.2.3
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -35159,11 +35028,11 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
-  '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       debug: 4.4.3(supports-color@10.2.2)
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
     optionalDependencies:
       '@modelcontextprotocol/client': 2.3.1
       zod: 4.6.7
@@ -35176,11 +35045,11 @@ snapshots:
       - undici
       - ws
 
-  '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       debug: 4.4.3(supports-color@10.2.2)
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
     optionalDependencies:
       '@modelcontextprotocol/client': 2.3.1
       zod: 4.6.7
@@ -35193,11 +35062,11 @@ snapshots:
       - undici
       - ws
 
-  '@openai/agents-openai@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@openai/agents-openai@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
-      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       debug: 4.4.3(supports-color@10.2.2)
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -35208,11 +35077,11 @@ snapshots:
       - undici
       - ws
 
-  '@openai/agents-openai@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@openai/agents-openai@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
-      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       debug: 4.4.3(supports-color@10.2.2)
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -35225,10 +35094,10 @@ snapshots:
 
   '@openai/agents-realtime@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(zod@4.6.7)':
     dependencies:
-      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@types/ws': 8.18.1
       debug: 4.4.3(supports-color@10.2.2)
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -35242,10 +35111,10 @@ snapshots:
 
   '@openai/agents-realtime@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(zod@4.6.7)':
     dependencies:
-      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@types/ws': 8.18.1
       debug: 4.4.3(supports-color@10.2.2)
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -35257,13 +35126,13 @@ snapshots:
       - undici
       - utf-8-validate
 
-  '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
-      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
-      '@openai/agents-openai': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-openai': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@openai/agents-realtime': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(zod@4.6.7)
       debug: 4.4.3(supports-color@10.2.2)
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -35276,13 +35145,13 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)':
+  '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
-      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
-      '@openai/agents-openai': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-openai': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       '@openai/agents-realtime': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(zod@4.6.7)
       debug: 4.4.3(supports-color@10.2.2)
-      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -35497,19 +35366,13 @@ snapshots:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/resources': 1.28.0(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-logs': 0.55.0(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-metrics': 1.28.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 2.12.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-logs': 0.220.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-metrics': 2.9.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace-base': '@opentelemetry/sdk-trace@3.1.1(@opentelemetry/api@1.10.0)'
       protobufjs: 7.6.6
 
   '@opentelemetry/redis-common@0.39.0': {}
-
-  '@opentelemetry/resources@1.28.0(@opentelemetry/api@1.10.0)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/semantic-conventions': 1.27.0
 
   '@opentelemetry/resources@2.12.1(@opentelemetry/api@1.10.0)':
     dependencies:
@@ -35531,25 +35394,12 @@ snapshots:
       '@opentelemetry/resources': 2.12.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.43.0
 
-  '@opentelemetry/sdk-logs@0.55.0(@opentelemetry/api@1.10.0)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-      '@opentelemetry/api-logs': 0.55.0
-      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/resources': 1.28.0(@opentelemetry/api@1.10.0)
-
   '@opentelemetry/sdk-logs@3.1.1(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.43.0
-
-  '@opentelemetry/sdk-metrics@1.28.0(@opentelemetry/api@1.10.0)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/resources': 1.28.0(@opentelemetry/api@1.10.0)
 
   '@opentelemetry/sdk-metrics@2.9.0(@opentelemetry/api@1.10.0)':
     dependencies:
@@ -35576,8 +35426,6 @@ snapshots:
       '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.43.0
-
-  '@opentelemetry/semantic-conventions@1.27.0': {}
 
   '@opentelemetry/semantic-conventions@1.43.0': {}
 
@@ -36319,7 +36167,7 @@ snapshots:
       '@prisma/get-platform': 7.2.0
       '@prisma/query-plan-executor': 7.2.0
       '@prisma/streams-local': 0.1.11
-      find-my-way: 9.7.0
+      find-my-way: 9.10.2
       foreground-child: 3.3.1
       get-port-please: 3.2.0
       pathe: 2.0.3
@@ -36955,8 +36803,8 @@ snapshots:
 
   '@smithy/credential-provider-imds@4.5.2':
     dependencies:
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
+      '@smithy/core': 3.40.0
+      '@smithy/types': 4.20.0
       tslib: 2.8.1
 
   '@smithy/fetch-http-handler@5.7.2':
@@ -36995,8 +36843,8 @@ snapshots:
 
   '@smithy/signature-v4@5.7.0':
     dependencies:
-      '@smithy/core': 3.33.3
-      '@smithy/types': 4.17.2
+      '@smithy/core': 3.40.0
+      '@smithy/types': 4.20.0
       tslib: 2.8.1
 
   '@smithy/signature-v4@5.7.5':
@@ -38077,7 +37925,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.2.0
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@6.0.3))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -38096,7 +37944,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.2.0
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@6.0.3))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.1))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -38115,7 +37963,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.2.0
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -38133,7 +37981,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.2.0
       vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.1))
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -38226,7 +38074,7 @@ snapshots:
   '@vitest/ui@5.0.5(vitest@5.0.5)':
     dependencies:
       '@vitest/utils': 5.0.5
-      fflate: 0.8.3
+      fflate: 0.8.4
       flatted: 3.6.1
       pathe: 2.0.3
       sirv: 3.0.2
@@ -39220,7 +39068,7 @@ snapshots:
   better-call@1.4.6(zod@4.6.7):
     dependencies:
       '@better-auth/utils': 0.5.1
-      '@better-fetch/fetch': 1.3.2
+      '@better-fetch/fetch': 1.3.3
       rou3: 0.9.2
       set-cookie-parser: 3.1.2
     optionalDependencies:
@@ -40139,7 +39987,7 @@ snapshots:
       has-tostringtag: 1.0.2
       hasown: 2.0.4
 
-  es-toolkit@1.51.0: {}
+  es-toolkit@1.54.0: {}
 
   esast-util-from-estree@2.0.0:
     dependencies:
@@ -40484,9 +40332,7 @@ snapshots:
       ts-toolbelt: 9.6.0
       tslib: 2.8.1
 
-  fflate@0.4.9: {}
-
-  fflate@0.8.3: {}
+  fflate@0.8.4: {}
 
   ffmpeg-static@5.3.0(supports-color@10.2.2):
     dependencies:
@@ -40522,7 +40368,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  find-my-way@9.7.0:
+  find-my-way@9.10.2:
     dependencies:
       fast-deep-equal: 3.1.3
       fast-querystring: 1.1.2
@@ -40868,17 +40714,17 @@ snapshots:
     dependencies:
       react-is: 19.2.7
 
-  hono-openapi@1.3.1(@hono/standard-validator@0.2.3(hono@4.13.27))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.27)(openapi-types@12.1.3):
+  hono-openapi@1.3.1(@hono/standard-validator@0.2.3(hono@4.13.28))(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(@standard-community/standard-openapi@0.2.9(@standard-community/standard-json@0.3.5(@types/json-schema@7.0.15)(zod@4.6.7))(openapi-types@12.1.3)(zod@4.6.7))(@types/json-schema@7.0.15)(hono@4.13.28)(openapi-types@12.1.3):
     dependencies:
       '@standard-community/standard-json': 0.3.5(@standard-schema/spec@1.1.0)(@types/json-schema@7.0.15)(effect@3.22.4)(quansync@0.2.11)(typebox@1.3.7)(valibot@1.4.2(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
       '@standard-community/standard-openapi': 0.2.9(@standard-community/standard-json@0.3.5(@standard-schema/spec@1.1.0)(@types/json-schema@7.0.15)(effect@3.22.4)(quansync@0.2.11)(typebox@1.3.7)(valibot@1.4.2(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7))(@standard-schema/spec@1.1.0)(effect@3.22.4)(openapi-types@12.1.3)(typebox@1.3.7)(valibot@1.4.2(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(zod-openapi@4.2.4(zod@4.6.7))(zod@4.6.7)
       '@types/json-schema': 7.0.15
       openapi-types: 12.1.3
     optionalDependencies:
-      '@hono/standard-validator': 0.2.3(@standard-schema/spec@1.1.0)(hono@4.13.27)
-      hono: 4.13.27
+      '@hono/standard-validator': 0.2.3(@standard-schema/spec@1.1.0)(hono@4.13.28)
+      hono: 4.13.28
 
-  hono@4.13.27: {}
+  hono@4.13.28: {}
 
   hosted-git-info@9.0.3:
     dependencies:
@@ -41346,12 +41192,12 @@ snapshots:
 
   kysely@0.28.20: {}
 
-  langchain@1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.2(bufferutil@4.1.0)):
+  langchain@1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.4(bufferutil@4.1.0)):
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
-      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)))
-      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       zod: 4.6.7
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -41362,14 +41208,14 @@ snapshots:
       - react-dom
       - ws
 
-  langsmith@0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.2(bufferutil@4.1.0)):
+  langsmith@0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/exporter-trace-otlp-proto': 0.301.1(@opentelemetry/api@1.10.0)
-      openai: 7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7)
-      ws: 8.23.2(bufferutil@4.1.0)
+      openai: 7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
+      ws: 8.23.4(bufferutil@4.1.0)
 
   launder@1.7.3:
     dependencies:
@@ -41625,8 +41471,8 @@ snapshots:
 
   magicast@0.5.5:
     dependencies:
-      '@babel/parser': 7.29.8
-      '@babel/types': 7.29.8
+      '@babel/parser': 7.29.15
+      '@babel/types': 7.29.15
       source-map-js: 1.2.2
 
   markdown-extensions@2.0.0: {}
@@ -41842,7 +41688,7 @@ snapshots:
       dagre-d3-es: 7.0.14
       dayjs: 1.11.23
       dompurify: 3.5.0
-      es-toolkit: 1.51.0
+      es-toolkit: 1.54.0
       katex: 0.18.10
       khroma: 2.1.0
       marked: 16.4.2
@@ -42592,42 +42438,42 @@ snapshots:
       powershell-utils: 0.2.1
       wsl-utils: 1.0.0
 
-  openai@6.40.0(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7):
+  openai@6.40.0(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7):
     optionalDependencies:
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
 
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7):
+  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.81
       '@smithy/signature-v4': 5.7.0
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
 
-  openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7):
+  openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.81
       '@smithy/signature-v4': 5.7.0
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
     optional: true
 
-  openai@7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7):
+  openai@7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.81
       '@smithy/signature-v4': 5.7.0
       google-auth-library: 10.6.2(supports-color@10.2.2)
       undici: 6.29.2
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
 
-  openai@7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.2(bufferutil@4.1.0))(zod@4.6.7):
+  openai@7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.81
       '@smithy/signature-v4': 5.7.0
       google-auth-library: 10.6.2(supports-color@10.2.2)
       undici: 8.14.1
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       zod: 4.6.7
 
   openapi-fetch@0.17.0:
@@ -43169,7 +43015,7 @@ snapshots:
       '@posthog/types': 1.402.3
       core-js: 3.50.0
       dompurify: 3.5.0
-      fflate: 0.4.9
+      fflate: 0.8.4
       preact: 10.29.8
       query-selector-shadow-dom: 1.0.1
       web-vitals: 5.3.0
@@ -43393,7 +43239,7 @@ snapshots:
       devtools-protocol: 0.0.1717327
       typed-query-selector: 2.12.3
       webdriver-bidi-protocol: 1.0.2
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     transitivePeerDependencies:
       - bufferutil
       - proxy-agent
@@ -43687,7 +43533,7 @@ snapshots:
       '@reduxjs/toolkit': 2.12.0(react-redux@9.3.0(@types/react@19.2.18)(react@19.2.8)(redux@5.0.1))(react@19.2.8)
       clsx: 2.1.1
       decimal.js-light: 2.5.1
-      es-toolkit: 1.51.0
+      es-toolkit: 1.54.0
       eventemitter3: 5.0.4
       immer: 11.1.8
       react: 19.2.8
@@ -44299,7 +44145,7 @@ snapshots:
       recast: 0.23.21
       semver: 7.8.6
       use-sync-external-store: 1.6.0(react@19.2.8)
-      ws: 8.23.2(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
     optionalDependencies:
       '@types/react': 19.2.18
       prettier: 3.9.6
@@ -45515,7 +45361,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.2(bufferutil@4.1.0):
+  ws@8.23.4(bufferutil@4.1.0):
     optionalDependencies:
       bufferutil: 4.1.0
 

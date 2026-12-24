@@ -9,6 +9,7 @@ import {
   LangWatchQLInvalidQueryError,
   LangWatchQLUnknownIdentifierError,
 } from "@langwatch/analytics-contract";
+import { INSIGHT_DAILY_RUN_MAX_ATTEMPTS } from "@langwatch/insight-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -133,6 +134,47 @@ describe("given a board with one broken widget", () => {
     });
     installed.world.readers.add(MEMBER);
     expect(await lastRunOf()).toMatchObject({ filedCount: 1 });
+  });
+
+  describe("when the attempt that filed its card then died", () => {
+    const payloadOfDeadAttempt = async (): Promise<unknown> => {
+      installed.world.langy.startError = new Error("pod lost");
+      await expect(schedule.runDay({ day: 0 })).rejects.toThrow("pod lost");
+      return (await installed.intentsOf()).at(-1)?.payload;
+    };
+
+    /** @scenario "A retry counts the cards an earlier attempt filed" */
+    it("counts the card when the retry is refused, since the person lost access", async () => {
+      const payload = await payloadOfDeadAttempt();
+      installed.world.readers.delete(MEMBER);
+      await installed.carryOut(payload, { attempt: 2 });
+      installed.world.readers.add(MEMBER);
+
+      expect(await lastRunOf()).toMatchObject({
+        outcome: "skipped",
+        reason: "no_access",
+        filedCount: 1,
+      });
+    });
+
+    /** @scenario "A retry counts the cards an earlier attempt filed" */
+    it("counts the card when the retry's board check cannot read the actions flag", async () => {
+      const payload = await payloadOfDeadAttempt();
+      Object.defineProperty(installed.world, "actionsOn", {
+        get: () => {
+          throw new Error("the flags are down");
+        },
+      });
+      await expect(
+        installed.carryOut(payload, { attempt: INSIGHT_DAILY_RUN_MAX_ATTEMPTS }),
+      ).rejects.toThrow("the flags are down");
+
+      expect(await lastRunOf()).toMatchObject({
+        outcome: "failed",
+        reason: "error",
+        filedCount: 1,
+      });
+    });
   });
 
   /** @scenario "Langy is not told of the board check's cards" */

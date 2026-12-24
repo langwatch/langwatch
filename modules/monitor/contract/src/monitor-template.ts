@@ -98,3 +98,6 @@ export function templateSpanPickOf(
   const [only, ...rest] = names;
   return only && rest.length === 0 ? { kind: "fill", span: only.name } : { kind: "open_editor" };
 }
+
+/** The model an LLM judge runs on until a member picks one, in the editor and in templates. */
+export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";

@@ -10,8 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { ClickHouseError } from "@clickhouse/client";
 import { Pool } from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readImageCodeSteps } from "../../gate/image-code-steps.ts";
 import { inProcessUpgrade } from "../../gate/in-process-upgrade.ts";
@@ -26,6 +27,7 @@ import {
   isMigrationStep,
   type MigrationStep,
 } from "../../step/migration-step.ts";
+import { sqlReader } from "../image-upgrade.ts";
 import type { UpgradeReadHint } from "../run-hint.ts";
 import type { UpgradeRunPhase } from "../run-phases.ts";
 import { UpgradeRunnerRepository } from "../runner-ledger.repository.ts";
@@ -1309,6 +1311,83 @@ describe.skipIf(!DB_URL)("the upgrade runner", () => {
       expect(await statusOf("dataset:copy-keys")).not.toBe("not-needed");
       const base = (await ledger().findSteps()).find((s) => s.id === "prisma:20261001000000_base");
       expect(base).toMatchObject({ status: "done", inferred: true });
+    });
+  });
+});
+
+describe.skipIf(!DB_URL)("the upgrade runner waiting for a busy ClickHouse", () => {
+  /** Refuses the first read as busy, loses the lease during the wait, answers any later read. */
+  function busyUntilLost({ lease }: { lease: AbortController }) {
+    const query = vi
+      .fn()
+      .mockResolvedValue({ json: async () => [{ present: 1, version_id: 1, is_applied: 1 }] })
+      .mockImplementationOnce(async () => {
+        setTimeout(() => lease.abort(new Error("lease lost")), 20);
+        throw new ClickHouseError({
+          message: "Too many simultaneous queries. Maximum: 16.",
+          code: "202",
+          type: "TOO_MANY_SIMULTANEOUS_QUERIES",
+        });
+      });
+    return { query, clickhouse: sqlReader({ client: { query } }) };
+  }
+
+  const upgradeRuns = async () =>
+    (await ledger().findRuns()).filter((each) => each.kind === "upgrade");
+
+  describe("when the lease is lost while the shared read waits", () => {
+    /** @scenario "A run that loses its lease while a busy ClickHouse is waited for seeds nothing" */
+    it.each([{ ledgerState: "empty" }, { ledgerState: "seeded" }])(
+      "ends lease_lost and writes no step or run when the ledger is $ledgerState",
+      async ({ ledgerState }) => {
+        await createLedgerTables({ postgres: scratch.postgres });
+        if (ledgerState === "seeded") {
+          await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
+        }
+        await scratch.postgres.query(
+          `INSERT INTO "_prisma_migrations" ("migration_name", "finished_at")
+           VALUES ('20261002000000_add', now())`,
+        );
+        const before = { steps: await ledger().findSteps(), runs: await upgradeRuns() };
+        const lease = new AbortController();
+        const { query, clickhouse } = busyUntilLost({ lease });
+        const applier = fakeApplier({ release: "3.21.0" });
+
+        const outcome = await runnerFor({ release: "3.21.0", applier, clickhouse }).run({
+          signal: lease.signal,
+        });
+
+        expect(outcome).toMatchObject({ code: "lease_lost", exitCode: 1 });
+        expect(query).toHaveBeenCalledTimes(1);
+        expect({ steps: await ledger().findSteps(), runs: await upgradeRuns() }).toEqual(before);
+        expect(applier.calls).toEqual([]);
+      },
+    );
+  });
+
+  describe("when the lease is lost while the last shared read is being answered", () => {
+    it("ends lease_lost and writes no step or run", async () => {
+      await scratch.postgres.query(
+        `INSERT INTO "_prisma_migrations" ("migration_name", "finished_at")
+         VALUES ('20261002000000_add', now())`,
+      );
+      const lease = new AbortController();
+      const clickhouse: UpgradeClickHouse = {
+        async queryRows<Row>() {
+          lease.abort(new Error("lease lost"));
+          return [] as Row[];
+        },
+      };
+      const applier = fakeApplier({ release: "3.21.0" });
+
+      const outcome = await runnerFor({ release: "3.21.0", applier, clickhouse }).run({
+        signal: lease.signal,
+      });
+
+      expect(outcome).toMatchObject({ code: "lease_lost", exitCode: 1 });
+      expect(await ledger().findSteps()).toEqual([]);
+      expect(await upgradeRuns()).toEqual([]);
+      expect(applier.calls).toEqual([]);
     });
   });
 });

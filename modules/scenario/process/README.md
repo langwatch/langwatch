@@ -591,7 +591,7 @@ Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts
 Answers at `/api/scenario-events`, `/api/v1/scenario-events`; also, undocumented, `/api/scenario-events/2026-08-07`, `/api/v1/scenario-events/2026-08-07`, `/api/scenario-events/latest`, `/api/v1/scenario-events/latest`.
 
 ```typescript
-type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:528
+type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:530
 // Response: inline, src/transport/scenario-event.rest.ts:37
 interface Response {
   success: boolean;

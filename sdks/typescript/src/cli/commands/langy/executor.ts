@@ -125,6 +125,30 @@ export function commandEnvironment(source: NodeJS.ProcessEnv = process.env): Nod
   }
   return kept;
 }
+
+/**
+ * The git settings a command that ran without a card runs under: no hooks, no
+ * repository git was not pointed at, no `ext::` remote and no repository in a
+ * folder. Each lets an edit in the folder name a program git runs. See ADR-129.
+ */
+export const UNASKED_GIT_SETTINGS: readonly (readonly [string, string])[] = [
+  ["core.hooksPath", "/dev/null"],
+  ["safe.bareRepository", "explicit"],
+  ["protocol.ext.allow", "never"],
+  ["protocol.file.allow", "never"],
+];
+
+/** The environment of a command: an unasked one carries `UNASKED_GIT_SETTINGS`. */
+export function environmentFor({ answered }: { answered: boolean }): NodeJS.ProcessEnv {
+  const environment = commandEnvironment();
+  if (answered) return environment;
+  environment.GIT_CONFIG_COUNT = String(UNASKED_GIT_SETTINGS.length);
+  UNASKED_GIT_SETTINGS.forEach(([key, value], index) => {
+    environment[`GIT_CONFIG_KEY_${index}`] = key;
+    environment[`GIT_CONFIG_VALUE_${index}`] = value;
+  });
+  return environment;
+}
 export interface RunningCommand {
   /** The process group leader, undefined when the spawn failed. */
   pid: number | undefined;
@@ -142,6 +166,8 @@ export interface StartCommandInput {
   /** Seconds, as the tool asks for them. */
   timeout?: number;
   background?: boolean;
+  /** True when a person answered the card for this call; git then runs as their own does. */
+  answered?: boolean;
 }
 
 /** The longest limit a command may ask for, in whole seconds. */
@@ -282,6 +308,7 @@ export function startCommand({
   callId,
   timeout,
   background = false,
+  answered = false,
 }: StartCommandInput): RunningCommand {
   const logPath = logPathFor({ root, callId });
   try {
@@ -297,9 +324,10 @@ export function startCommand({
   excludeLogDirFromGit(root);
 
   const startedAt = Date.now();
+  const env = environmentFor({ answered });
   return background
-    ? startBackground({ command, root, logPath, startedAt })
-    : startForeground({ command, root, logPath, startedAt, timeout });
+    ? startBackground({ command, root, logPath, startedAt, env })
+    : startForeground({ command, root, logPath, startedAt, timeout, env });
 }
 
 /**
@@ -312,18 +340,20 @@ function startBackground({
   root,
   logPath,
   startedAt,
+  env,
 }: {
   command: string;
   root: string;
   logPath: string;
   startedAt: number;
+  env: NodeJS.ProcessEnv;
 }): RunningCommand {
   const fd = fs.openSync(logPath, "a");
   let child;
   try {
     child = spawn(...SHELL_ARGS(command), {
       cwd: root,
-      env: commandEnvironment(),
+      env,
       detached: true,
       stdio: ["ignore", fd, fd],
     });
@@ -362,12 +392,14 @@ function startForeground({
   logPath,
   startedAt,
   timeout,
+  env,
 }: {
   command: string;
   root: string;
   logPath: string;
   startedAt: number;
   timeout?: number;
+  env: NodeJS.ProcessEnv;
 }): RunningCommand {
   const log = fs.createWriteStream(logPath, { flags: "a" });
   // The log is a convenience, never the answer: the shared folder can be moved
@@ -376,7 +408,7 @@ function startForeground({
   log.on("error", () => undefined);
   const child = spawn(...SHELL_ARGS(command), {
     cwd: root,
-    env: commandEnvironment(),
+    env,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });

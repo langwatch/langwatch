@@ -896,7 +896,11 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
@@ -2430,9 +2434,7 @@ const presentations = {
     describe: (error) => {
       const held = roleAssignments(error);
       const inUse = held ? `It has ${held}.` : "Somebody still has it.";
-      return strEq(error, "attempted", "edit")
-        ? `${inUse} Take it away from everyone in Roles & access first. Then you can change whether it looks inside other people's personal projects.`
-        : `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
+      return `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
     },
   },
   custom_role_id_required: {
@@ -3521,8 +3523,10 @@ const presentations = {
     // that can't hold them. The wire meta varies per rejection, so the copy
     // stays general; the admin UI narrates specifics inline (stage D).
     title: "That role change isn't valid",
-    describe: () =>
-      "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
+    describe: (error) =>
+      strEq(error, "reason", "viewer-right-fixed")
+        ? "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them."
+        : "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
   },
   health_check_failed: {
     // Raised by /api/health/* probes when the canary work they exercise
@@ -8063,9 +8067,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

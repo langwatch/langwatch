@@ -8,6 +8,11 @@ Feature: Mistral model provider
   on the provider replaces that endpoint, the same way it does for OpenAI and
   Anthropic.
 
+  Evaluators and topic clustering call Mistral through langevals, whose
+  litellm would pick the global api.mistral.ai on its own. The app hands
+  langevals the EU endpoint as the base URL whenever the provider has none
+  saved, so these calls keep the same promise as the gateway's.
+
   The model catalog prices Mistral 5 Nano and Mistral 5 Flash at the EU
   endpoint rate, which is Mistral's list price plus 10 percent.
 
@@ -92,3 +97,54 @@ Feature: Mistral model provider
     When the gateway streams a chat completion from it
     Then the caller receives every word of the reply, the first ones included
     And the thinking text arrives as reasoning, not as reply content
+
+  @unit
+  Scenario: A streamed Mistral reply keeps its first words on the Responses and Messages routes
+    Given Mistral streams a reply whose first chunks carry the content as a list of thinking and text parts
+    And the credential is the stock Mistral provider or has its own base URL
+    When the gateway streams the reply on /v1/responses or /v1/messages
+    Then the caller receives every word of the reply, the first ones included
+    And the usage and the finish reason are those Mistral reported
+    And a tool call still streams back as a tool call
+
+  @unit
+  Scenario: A Mistral base URL gets the same address checks on every stream route
+    Given a Mistral credential whose base URL names a customer host
+    When the gateway streams a call with it on /v1/chat/completions, /v1/responses or /v1/messages
+    Then a host that resolves to a refused address at connect time is not reached
+    And a plain HTTP base URL is refused when HTTPS is required
+    And a redirect is not followed, so the API key never reaches another host
+    And a host bound to a private endpoint is reached at its registered address and never looked up in DNS
+
+  @unit
+  Scenario: A Mistral stream on /v1/messages that cannot open says why in Anthropic's shape
+    Given a Mistral credential
+    When the caller hangs up while the stream opens, or the connection to Mistral fails
+    Then a caller who hung up keeps its own error and never counts against the credential
+    And a failed connection answers 502 with a readable sentence, never the dial error
+
+  @unit
+  Scenario: A langevals call for a Mistral provider without a base URL goes to the EU endpoint
+    Given a Mistral model provider saved with an API key and no base URL, or an empty one
+    When an evaluator or topic clustering call to a Mistral chat or embeddings model is prepared for langevals
+    Then the call's base URL is "https://api.eu.mistral.ai/v1"
+    And the same holds when the provider is addressed by its own id
+
+  @unit
+  Scenario: A langevals call for a Mistral provider keeps its saved base URL
+    Given a Mistral model provider saved with an API key and a base URL
+    When an evaluator or topic clustering call is prepared for langevals
+    Then the call's base URL is the saved one
+
+  @unit
+  Scenario: A langevals call to a bound Mistral EU host goes through nlpgo
+    Given a Mistral model provider without a base URL
+    And the project's organization bound the host api.eu.mistral.ai as a private endpoint
+    When a langevals call is prepared for it
+    Then the call goes to nlpgo's proxy with the EU endpoint in the signed parameters
+
+  @unit
+  Scenario: A langevals call for another provider is left as it was
+    Given an OpenAI model provider saved with an API key and no base URL
+    When a langevals call is prepared for it
+    Then the call carries no base URL

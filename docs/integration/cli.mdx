@@ -608,7 +608,7 @@ langwatch <resource> delete <id>
 Available resources include:
 
 - **`evaluator`**, create and version evaluators (answer correctness, faithfulness, custom LLM judges)
-- **`monitor`**, online evaluations that score production traces automatically
+- **`monitor`**, online evaluations that judge production traces, conversations or scheduled batches (see [Online evaluations](#online-evaluations))
 - **`dataset`**, evaluation datasets (upload CSV, download, manage columns)
 - **`agent`**, agent definitions used by scenarios and monitors (see [Manage agents](#manage-agents))
 - **`dashboard`** and **`graph`**, custom analytics dashboards
@@ -619,6 +619,16 @@ Available resources include:
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Online evaluations
+
+```bash
+langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor update <id> --daily-cap 5
+```
+
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 

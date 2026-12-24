@@ -20,6 +20,7 @@ import {
   createMonitorTestApp,
   createMonitorTestRepositories,
   FakeMonitorEvaluators,
+  FakeRecoverySwitch,
 } from "../../app/__tests__/monitor.fixture.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 
@@ -86,7 +87,8 @@ function profile(input: {
 function factEvent({
   id = "event-1",
   topError = FACT.topError,
-}: { id?: string; topError?: string | null } = {}): Event {
+  topCause,
+}: { id?: string; topError?: string | null; topCause?: string } = {}): Event {
   return {
     id,
     aggregateId: `monitor:${FACT.monitorId}:${FACT.monitorRevision}`,
@@ -96,7 +98,7 @@ function factEvent({
     occurredAt: FACT.occurredAt,
     type: EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
     version: "2026-09-30",
-    data: { ...FACT, topError },
+    data: { ...FACT, topError, ...(topCause === undefined ? {} : { topCause }) },
   };
 }
 
@@ -107,10 +109,19 @@ function autoPauseLane({
   seed = [monitorRow()],
   failSends = false,
   personal,
-}: { seed?: MonitorWithEvaluator[]; failSends?: boolean; personal?: Personal } = {}) {
+  hasEditor = false,
+}: {
+  seed?: MonitorWithEvaluator[];
+  failSends?: boolean;
+  personal?: Personal;
+  hasEditor?: boolean;
+} = {}) {
+  const recoverySwitch = new FakeRecoverySwitch();
+  recoverySwitch.onlineEvaluationsEditor = hasEditor;
   const repository = MemoryMonitorRepository.create({ seed });
   const sent: SendEmailCommand[] = [];
   const app = createMonitorTestApp({
+    recoverySwitch,
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1"]),
     permissions: createApiFixture<AuthzApi>({
@@ -172,6 +183,31 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.autoPausedReason).toBe(
         "95% of evaluations failed in the last hour (114 of 120). Most common error: Evaluator timed out",
       );
+    });
+  });
+
+  describe("when evaluation reports the cause of the most common error", () => {
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores the cause, and clears it once the monitor is turned back on", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      const key = { id: "monitor-1", projectId: "project-1" };
+
+      await definition.handle(factEvent({ topCause: "evaluator_timeout" }), CONTEXT);
+      expect((await repository.findById(key))?.autoPausedCause).toBe("evaluator_timeout");
+
+      await app.toggle({ ...key, enabled: true });
+      expect((await repository.findById(key))?.autoPausedCause ?? null).toBeNull();
+    });
+
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores none for a fact from a release that names no cause", async () => {
+      const { definition, repository } = autoPauseLane();
+
+      await definition.handle(factEvent(), CONTEXT);
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+      expect(monitor?.autoPausedCause ?? null).toBeNull();
     });
   });
 
@@ -262,6 +298,24 @@ describe("monitor's auto-pause peer lane", () => {
       expect(deduplication.makeId(factEvent())).toBe(
         deduplication.makeId(factEvent({ id: "redelivered" })),
       );
+    });
+  });
+
+  describe("when the monitor has a query", () => {
+    /** @scenario "The email about an evaluation with a query opens a page the project has" */
+    it.each([
+      [true, "/support-agent/online-evaluations/monitor-1"],
+      [
+        false,
+        "/support-agent/online-evaluations?drawer.open=onlineEvaluation&amp;drawer.monitorId=monitor-1",
+      ],
+    ])("links the page the project has with the editor on: %s", async (hasEditor, path) => {
+      const seed = [monitorRow({ query: "SELECT TraceId FROM traces" })];
+      const { definition, sent } = autoPauseLane({ seed, hasEditor });
+
+      await definition.handle(factEvent(), CONTEXT);
+
+      expect(sent[0]?.html).toContain(`https://app.langwatch.test${path}"`);
     });
   });
 

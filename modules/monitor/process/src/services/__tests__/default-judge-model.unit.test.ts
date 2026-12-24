@@ -3,9 +3,8 @@
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
+import { DEFAULT_LLM_JUDGE_MODEL } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
-
-import { DEFAULT_LLM_JUDGE_MODEL } from "../monitor-template.service.ts";
 
 /** Models their provider no longer serves: a call answers 404, so no default may name one. */
 const RETIRED_MODEL_IDS = ["openai/gpt-5-mini", "openai/gpt-5-nano"];
