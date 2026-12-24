@@ -17634,6 +17634,66 @@ func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) 
 	}
 }
 
+// Defines values for GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind.
+const (
+	GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0KindBoolean GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind enum.
+func (e GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind) Valid() bool {
+	switch e {
+	case GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind.
+const (
+	GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1KindScore GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind enum.
+func (e GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind) Valid() bool {
+	switch e {
+	case GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind.
+const (
+	GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2KindCategory GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind enum.
+func (e GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind) Valid() bool {
+	switch e {
+	case GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen.
+const (
+	GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen = "fail"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen enum.
+func (e GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
+	switch e {
+	case GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiEvaluatorsJSONBodyDecisionAsksQuestions0Kind.
 const (
 	PostApiEvaluatorsJSONBodyDecisionAsksQuestions0KindBoolean PostApiEvaluatorsJSONBodyDecisionAsksQuestions0Kind = "boolean"
@@ -17709,6 +17769,66 @@ func (e PostApiEvaluatorsJSONBodyType) Valid() bool {
 	case PostApiEvaluatorsJSONBodyTypeEvaluator:
 		return true
 	case PostApiEvaluatorsJSONBodyTypeWorkflow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind.
+const (
+	PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0KindBoolean PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind enum.
+func (e PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind.
+const (
+	PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1KindScore PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind enum.
+func (e PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind.
+const (
+	PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2KindCategory PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind enum.
+func (e PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen.
+const (
+	PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen = "fail"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen enum.
+func (e PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
+	switch e {
+	case PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail:
 		return true
 	default:
 		return false
@@ -17961,6 +18081,66 @@ func (e GetApiEvaluatorsVersions200JSONResponseBodyDataType) Valid() bool {
 	}
 }
 
+// Defines values for GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind.
+const (
+	GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0KindBoolean GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind enum.
+func (e GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind.
+const (
+	GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1KindScore GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind enum.
+func (e GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind.
+const (
+	GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2KindCategory GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind enum.
+func (e GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen.
+const (
+	GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen = "fail"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen enum.
+func (e GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions0Kind.
 const (
 	PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions0KindBoolean PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions0Kind = "boolean"
@@ -18015,6 +18195,66 @@ const (
 func (e PutApiEvaluatorsByIdJSONBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
 	switch e {
 	case PutApiEvaluatorsByIdJSONBodyDecisionAsks0ReasonsAskWhenFail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind.
+const (
+	PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0KindBoolean PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind enum.
+func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind) Valid() bool {
+	switch e {
+	case PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind.
+const (
+	PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1KindScore PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind enum.
+func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind) Valid() bool {
+	switch e {
+	case PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind.
+const (
+	PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2KindCategory PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind enum.
+func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind) Valid() bool {
+	switch e {
+	case PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen.
+const (
+	PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen = "fail"
+)
+
+// Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen enum.
+func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
+	switch e {
+	case PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail:
 		return true
 	default:
 		return false
@@ -60632,6 +60872,69 @@ type GetApiEvaluators200JSONResponseBody_CreatedBy struct {
 	union json.RawMessage
 }
 
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0 defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0 struct {
+	Questions *[]GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item `json:"questions,omitempty"`
+	Reasons   *struct {
+		AskWhen GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen `json:"askWhen"`
+		Options []struct {
+			Description string `json:"description"`
+			Name        string `json:"name"`
+		} `json:"options"`
+	} `json:"reasons,omitempty"`
+}
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 struct {
+	Id           string                                                         `json:"id"`
+	Instructions string                                                         `json:"instructions"`
+	Kind         GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind `json:"kind"`
+}
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind string
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 struct {
+	Id           string                                                         `json:"id"`
+	Instructions string                                                         `json:"instructions"`
+	Kind         GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
+	Range        struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind string
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 struct {
+	Id           string                                                         `json:"id"`
+	Instructions string                                                         `json:"instructions"`
+	Kind         GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind `json:"kind"`
+	Options      []struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"options"`
+}
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind string
+
+// GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item struct {
+	union json.RawMessage
+}
+
+// GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen string
+
+// GetApiEvaluators200JSONResponseBody_DecisionAsks defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBody_DecisionAsks struct {
+	union json.RawMessage
+}
+
 // GetApiEvaluators200JSONResponseBodyFailOn0 defines parameters for GetApiEvaluators.
 type GetApiEvaluators200JSONResponseBodyFailOn0 = []string
 
@@ -60744,6 +61047,69 @@ type PostApiEvaluators200JSONResponseBodyCreatedBy0 struct {
 
 // PostApiEvaluators200JSONResponseBody_CreatedBy defines parameters for PostApiEvaluators.
 type PostApiEvaluators200JSONResponseBody_CreatedBy struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0 defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0 struct {
+	Questions *[]PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item `json:"questions,omitempty"`
+	Reasons   *struct {
+		AskWhen PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen `json:"askWhen"`
+		Options []struct {
+			Description string `json:"description"`
+			Name        string `json:"name"`
+		} `json:"options"`
+	} `json:"reasons,omitempty"`
+}
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 struct {
+	Id           string                                                          `json:"id"`
+	Instructions string                                                          `json:"instructions"`
+	Kind         PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind `json:"kind"`
+}
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0Kind string
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 struct {
+	Id           string                                                          `json:"id"`
+	Instructions string                                                          `json:"instructions"`
+	Kind         PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
+	Range        struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind string
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 struct {
+	Id           string                                                          `json:"id"`
+	Instructions string                                                          `json:"instructions"`
+	Kind         PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind `json:"kind"`
+	Options      []struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"options"`
+}
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2Kind string
+
+// PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen string
+
+// PostApiEvaluators200JSONResponseBody_DecisionAsks defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBody_DecisionAsks struct {
 	union json.RawMessage
 }
 
@@ -60883,6 +61249,69 @@ type GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy struct {
 	union json.RawMessage
 }
 
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0 defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0 struct {
+	Questions *[]GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item `json:"questions,omitempty"`
+	Reasons   *struct {
+		AskWhen GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen `json:"askWhen"`
+		Options []struct {
+			Description string `json:"description"`
+			Name        string `json:"name"`
+		} `json:"options"`
+	} `json:"reasons,omitempty"`
+}
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0 defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0 struct {
+	Id           string                                                                   `json:"id"`
+	Instructions string                                                                   `json:"instructions"`
+	Kind         GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind `json:"kind"`
+}
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind string
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 struct {
+	Id           string                                                                   `json:"id"`
+	Instructions string                                                                   `json:"instructions"`
+	Kind         GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
+	Range        struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind string
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2 defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2 struct {
+	Id           string                                                                   `json:"id"`
+	Instructions string                                                                   `json:"instructions"`
+	Kind         GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind `json:"kind"`
+	Options      []struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"options"`
+}
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2Kind string
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item struct {
+	union json.RawMessage
+}
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0ReasonsAskWhen string
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks struct {
+	union json.RawMessage
+}
+
 // GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 defines parameters for GetApiEvaluatorsByIdOrSlug.
 type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 = []string
 
@@ -61003,6 +61432,69 @@ type PutApiEvaluatorsById200JSONResponseBodyCreatedBy0 struct {
 
 // PutApiEvaluatorsById200JSONResponseBody_CreatedBy defines parameters for PutApiEvaluatorsById.
 type PutApiEvaluatorsById200JSONResponseBody_CreatedBy struct {
+	union json.RawMessage
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0 defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0 struct {
+	Questions *[]PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item `json:"questions,omitempty"`
+	Reasons   *struct {
+		AskWhen PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen `json:"askWhen"`
+		Options []struct {
+			Description string `json:"description"`
+			Name        string `json:"name"`
+		} `json:"options"`
+	} `json:"reasons,omitempty"`
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0 defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0 struct {
+	Id           string                                                             `json:"id"`
+	Instructions string                                                             `json:"instructions"`
+	Kind         PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind `json:"kind"`
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0Kind string
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 struct {
+	Id           string                                                             `json:"id"`
+	Instructions string                                                             `json:"instructions"`
+	Kind         PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
+	Range        struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind string
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2 defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2 struct {
+	Id           string                                                             `json:"id"`
+	Instructions string                                                             `json:"instructions"`
+	Kind         PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind `json:"kind"`
+	Options      []struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"options"`
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind string
+
+// PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item struct {
+	union json.RawMessage
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen string
+
+// PutApiEvaluatorsById200JSONResponseBody_DecisionAsks defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBody_DecisionAsks struct {
 	union json.RawMessage
 }
 
@@ -123171,6 +123663,130 @@ func (t *GetApiEvaluators200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) 
 	return err
 }
 
+// AsGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 returns the union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as a GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+func (t GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) AsGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0() (GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0, error) {
+	var body GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 overwrites any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) FromGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0(v GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 performs a merge with any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0(v GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 returns the union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as a GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+func (t GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) AsGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1() (GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1, error) {
+	var body GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 overwrites any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) FromGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1(v GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 performs a merge with any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1(v GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 returns the union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as a GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+func (t GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) AsGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2() (GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2, error) {
+	var body GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 overwrites any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) FromGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2(v GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 performs a merge with any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2(v GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiEvaluators200JSONResponseBodyDecisionAsks0 returns the union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks as a GetApiEvaluators200JSONResponseBodyDecisionAsks0
+func (t GetApiEvaluators200JSONResponseBody_DecisionAsks) AsGetApiEvaluators200JSONResponseBodyDecisionAsks0() (GetApiEvaluators200JSONResponseBodyDecisionAsks0, error) {
+	var body GetApiEvaluators200JSONResponseBodyDecisionAsks0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluators200JSONResponseBodyDecisionAsks0 overwrites any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks as the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks) FromGetApiEvaluators200JSONResponseBodyDecisionAsks0(v GetApiEvaluators200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0 performs a merge with any union data inside the GetApiEvaluators200JSONResponseBody_DecisionAsks, using the provided GetApiEvaluators200JSONResponseBodyDecisionAsks0
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks) MergeGetApiEvaluators200JSONResponseBodyDecisionAsks0(v GetApiEvaluators200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluators200JSONResponseBody_DecisionAsks) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluators200JSONResponseBody_DecisionAsks) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiEvaluators200JSONResponseBodyFailOn0 returns the union data inside the GetApiEvaluators200JSONResponseBody_FailOn as a GetApiEvaluators200JSONResponseBodyFailOn0
 func (t GetApiEvaluators200JSONResponseBody_FailOn) AsGetApiEvaluators200JSONResponseBodyFailOn0() (GetApiEvaluators200JSONResponseBodyFailOn0, error) {
 	var body GetApiEvaluators200JSONResponseBodyFailOn0
@@ -123399,6 +124015,130 @@ func (t PostApiEvaluators200JSONResponseBody_CreatedBy) MarshalJSON() ([]byte, e
 }
 
 func (t *PostApiEvaluators200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 returns the union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as a PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+func (t PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) AsPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0() (PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0, error) {
+	var body PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 overwrites any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) FromPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0(v PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0 performs a merge with any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MergePostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0(v PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 returns the union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as a PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+func (t PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) AsPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1() (PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1, error) {
+	var body PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 overwrites any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) FromPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1(v PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 performs a merge with any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MergePostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1(v PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 returns the union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as a PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+func (t PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) AsPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2() (PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2, error) {
+	var body PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 overwrites any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) FromPostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2(v PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2 performs a merge with any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MergePostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2(v PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks_0_Questions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluators200JSONResponseBodyDecisionAsks0 returns the union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks as a PostApiEvaluators200JSONResponseBodyDecisionAsks0
+func (t PostApiEvaluators200JSONResponseBody_DecisionAsks) AsPostApiEvaluators200JSONResponseBodyDecisionAsks0() (PostApiEvaluators200JSONResponseBodyDecisionAsks0, error) {
+	var body PostApiEvaluators200JSONResponseBodyDecisionAsks0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluators200JSONResponseBodyDecisionAsks0 overwrites any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks as the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks) FromPostApiEvaluators200JSONResponseBodyDecisionAsks0(v PostApiEvaluators200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluators200JSONResponseBodyDecisionAsks0 performs a merge with any union data inside the PostApiEvaluators200JSONResponseBody_DecisionAsks, using the provided PostApiEvaluators200JSONResponseBodyDecisionAsks0
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks) MergePostApiEvaluators200JSONResponseBodyDecisionAsks0(v PostApiEvaluators200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluators200JSONResponseBody_DecisionAsks) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluators200JSONResponseBody_DecisionAsks) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -123657,6 +124397,130 @@ func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) MarshalJSON() (
 }
 
 func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0, error) {
+	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0 overwrites any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0 performs a merge with any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1, error) {
+	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 overwrites any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 performs a merge with any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2, error) {
+	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2 overwrites any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2 performs a merge with any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks_0_Questions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0, error) {
+	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0 overwrites any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks as the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks) FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0 performs a merge with any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks, using the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks) MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -123961,6 +124825,130 @@ func (t PutApiEvaluatorsById200JSONResponseBody_CreatedBy) MarshalJSON() ([]byte
 }
 
 func (t *PutApiEvaluatorsById200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0 returns the union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item as a PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0
+func (t PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0() (PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0, error) {
+	var body PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0 overwrites any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0 performs a merge with any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 returns the union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item as a PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1
+func (t PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1() (PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1, error) {
+	var body PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 overwrites any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 performs a merge with any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2 returns the union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item as a PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2
+func (t PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2() (PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2, error) {
+	var body PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2 overwrites any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item as the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2 performs a merge with any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item, using the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks_0_Questions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0 returns the union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks as a PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0
+func (t PutApiEvaluatorsById200JSONResponseBody_DecisionAsks) AsPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0() (PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0, error) {
+	var body PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0 overwrites any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks as the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks) FromPutApiEvaluatorsById200JSONResponseBodyDecisionAsks0(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0 performs a merge with any union data inside the PutApiEvaluatorsById200JSONResponseBody_DecisionAsks, using the provided PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks) MergePutApiEvaluatorsById200JSONResponseBodyDecisionAsks0(v PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PutApiEvaluatorsById200JSONResponseBody_DecisionAsks) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -203149,8 +204137,11 @@ type GetApiEvaluatorsResponse struct {
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *GetApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+		// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+		DecisionAsks *GetApiEvaluators200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-		FailOn *GetApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+		FailOn *GetApiEvaluators200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
@@ -203221,8 +204212,11 @@ type PostApiEvaluatorsResponse struct {
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *PostApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+		// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+		DecisionAsks *PostApiEvaluators200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-		FailOn *PostApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+		FailOn *PostApiEvaluators200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
@@ -203476,8 +204470,11 @@ type GetApiEvaluatorsByIdOrSlugResponse struct {
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+		// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+		DecisionAsks *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-		FailOn *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn `json:"failOn"`
+		FailOn *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
@@ -203588,8 +204585,11 @@ type PutApiEvaluatorsByIdResponse struct {
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *PutApiEvaluatorsById200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+		// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+		DecisionAsks *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-		FailOn *PutApiEvaluatorsById200JSONResponseBody_FailOn `json:"failOn"`
+		FailOn *PutApiEvaluatorsById200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
@@ -243897,8 +244897,11 @@ func ParseGetApiEvaluatorsResponse(rsp *http.Response) (*GetApiEvaluatorsRespons
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *GetApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+			// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+			DecisionAsks *GetApiEvaluators200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-			FailOn *GetApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+			FailOn *GetApiEvaluators200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
@@ -243965,8 +244968,11 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *PostApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+			// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+			DecisionAsks *PostApiEvaluators200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-			FailOn *PostApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+			FailOn *PostApiEvaluators200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
@@ -244224,8 +245230,11 @@ func ParseGetApiEvaluatorsByIdOrSlugResponse(rsp *http.Response) (*GetApiEvaluat
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+			// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+			DecisionAsks *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-			FailOn *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn `json:"failOn"`
+			FailOn *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
@@ -244340,8 +245349,11 @@ func ParsePutApiEvaluatorsByIdResponse(rsp *http.Response) (*PutApiEvaluatorsByI
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *PutApiEvaluatorsById200JSONResponseBody_CreatedBy `json:"createdBy"`
 
+			// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+			DecisionAsks *PutApiEvaluatorsById200JSONResponseBody_DecisionAsks `json:"decisionAsks,omitempty"`
+
 			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
-			FailOn *PutApiEvaluatorsById200JSONResponseBody_FailOn `json:"failOn"`
+			FailOn *PutApiEvaluatorsById200JSONResponseBody_FailOn `json:"failOn,omitempty"`
 			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`

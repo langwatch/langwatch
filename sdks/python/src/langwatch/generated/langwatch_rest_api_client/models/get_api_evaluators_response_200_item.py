@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from ..models.get_api_evaluators_response_200_item_created_by_type_0 import (
         GetApiEvaluatorsResponse200ItemCreatedByType0,
     )
+    from ..models.get_api_evaluators_response_200_item_decision_asks_type_0 import (
+        GetApiEvaluatorsResponse200ItemDecisionAsksType0,
+    )
     from ..models.get_api_evaluators_response_200_item_fields_item import GetApiEvaluatorsResponse200ItemFieldsItem
     from ..models.get_api_evaluators_response_200_item_labels_item import GetApiEvaluatorsResponse200ItemLabelsItem
     from ..models.get_api_evaluators_response_200_item_output_fields_item import (
@@ -43,8 +46,6 @@ class GetApiEvaluatorsResponse200Item:
         updated_at (datetime.datetime):
         fields (list[GetApiEvaluatorsResponse200ItemFieldsItem]):
         output_fields (list[GetApiEvaluatorsResponse200ItemOutputFieldsItem]):
-        fail_on (list[str] | None): The answers of an LLM judge that count as a fail. Null when none are saved, or the
-            evaluator is not an LLM judge.
         version (int | None): The version this response shows: the latest, unless a label or a version was asked for.
         labels (list[GetApiEvaluatorsResponse200ItemLabelsItem]): The deploy labels the evaluator carries, such as
             production, and the version each points at.
@@ -55,6 +56,10 @@ class GetApiEvaluatorsResponse200Item:
         platform_url (str):
         workflow_name (str | Unset):
         workflow_icon (str | Unset):
+        fail_on (list[str] | None | Unset): The answers of an LLM judge that count as a fail. Null when none are saved,
+            or the evaluator is not an LLM judge.
+        decision_asks (GetApiEvaluatorsResponse200ItemDecisionAsksType0 | None | Unset): The extra questions and reason
+            codes a judge on a decision model answers next to its verdict. Null when none are saved.
     """
 
     id: str
@@ -69,7 +74,6 @@ class GetApiEvaluatorsResponse200Item:
     updated_at: datetime.datetime
     fields: list[GetApiEvaluatorsResponse200ItemFieldsItem]
     output_fields: list[GetApiEvaluatorsResponse200ItemOutputFieldsItem]
-    fail_on: list[str] | None
     version: int | None
     labels: list[GetApiEvaluatorsResponse200ItemLabelsItem]
     created_by: GetApiEvaluatorsResponse200ItemCreatedByType0 | None
@@ -77,6 +81,8 @@ class GetApiEvaluatorsResponse200Item:
     platform_url: str
     workflow_name: str | Unset = UNSET
     workflow_icon: str | Unset = UNSET
+    fail_on: list[str] | None | Unset = UNSET
+    decision_asks: GetApiEvaluatorsResponse200ItemDecisionAsksType0 | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_evaluators_response_200_item_config_type_0 import (
@@ -84,6 +90,9 @@ class GetApiEvaluatorsResponse200Item:
         )
         from ..models.get_api_evaluators_response_200_item_created_by_type_0 import (
             GetApiEvaluatorsResponse200ItemCreatedByType0,
+        )
+        from ..models.get_api_evaluators_response_200_item_decision_asks_type_0 import (
+            GetApiEvaluatorsResponse200ItemDecisionAsksType0,
         )
         from ..models.get_api_evaluators_response_200_item_updated_by_type_0 import (
             GetApiEvaluatorsResponse200ItemUpdatedByType0,
@@ -126,13 +135,6 @@ class GetApiEvaluatorsResponse200Item:
             output_fields_item = output_fields_item_data.to_dict()
             output_fields.append(output_fields_item)
 
-        fail_on: list[str] | None
-        if isinstance(self.fail_on, list):
-            fail_on = self.fail_on
-
-        else:
-            fail_on = self.fail_on
-
         version: int | None
         version = self.version
 
@@ -159,6 +161,23 @@ class GetApiEvaluatorsResponse200Item:
 
         workflow_icon = self.workflow_icon
 
+        fail_on: list[str] | None | Unset
+        if isinstance(self.fail_on, Unset):
+            fail_on = UNSET
+        elif isinstance(self.fail_on, list):
+            fail_on = self.fail_on
+
+        else:
+            fail_on = self.fail_on
+
+        decision_asks: dict[str, Any] | None | Unset
+        if isinstance(self.decision_asks, Unset):
+            decision_asks = UNSET
+        elif isinstance(self.decision_asks, GetApiEvaluatorsResponse200ItemDecisionAsksType0):
+            decision_asks = self.decision_asks.to_dict()
+        else:
+            decision_asks = self.decision_asks
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -175,7 +194,6 @@ class GetApiEvaluatorsResponse200Item:
                 "updatedAt": updated_at,
                 "fields": fields,
                 "outputFields": output_fields,
-                "failOn": fail_on,
                 "version": version,
                 "labels": labels,
                 "createdBy": created_by,
@@ -187,6 +205,10 @@ class GetApiEvaluatorsResponse200Item:
             field_dict["workflowName"] = workflow_name
         if workflow_icon is not UNSET:
             field_dict["workflowIcon"] = workflow_icon
+        if fail_on is not UNSET:
+            field_dict["failOn"] = fail_on
+        if decision_asks is not UNSET:
+            field_dict["decisionAsks"] = decision_asks
 
         return field_dict
 
@@ -197,6 +219,9 @@ class GetApiEvaluatorsResponse200Item:
         )
         from ..models.get_api_evaluators_response_200_item_created_by_type_0 import (
             GetApiEvaluatorsResponse200ItemCreatedByType0,
+        )
+        from ..models.get_api_evaluators_response_200_item_decision_asks_type_0 import (
+            GetApiEvaluatorsResponse200ItemDecisionAsksType0,
         )
         from ..models.get_api_evaluators_response_200_item_fields_item import GetApiEvaluatorsResponse200ItemFieldsItem
         from ..models.get_api_evaluators_response_200_item_labels_item import GetApiEvaluatorsResponse200ItemLabelsItem
@@ -270,21 +295,6 @@ class GetApiEvaluatorsResponse200Item:
 
             output_fields.append(output_fields_item)
 
-        def _parse_fail_on(data: object) -> list[str] | None:
-            if data is None:
-                return data
-            try:
-                if not isinstance(data, list):
-                    raise TypeError()
-                fail_on_type_0 = cast(list[str], data)
-
-                return fail_on_type_0
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            return cast(list[str] | None, data)
-
-        fail_on = _parse_fail_on(d.pop("failOn"))
-
         def _parse_version(data: object) -> int | None:
             if data is None:
                 return data
@@ -335,6 +345,40 @@ class GetApiEvaluatorsResponse200Item:
 
         workflow_icon = d.pop("workflowIcon", UNSET)
 
+        def _parse_fail_on(data: object) -> list[str] | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                fail_on_type_0 = cast(list[str], data)
+
+                return fail_on_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None | Unset, data)
+
+        fail_on = _parse_fail_on(d.pop("failOn", UNSET))
+
+        def _parse_decision_asks(data: object) -> GetApiEvaluatorsResponse200ItemDecisionAsksType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                decision_asks_type_0 = GetApiEvaluatorsResponse200ItemDecisionAsksType0.from_dict(data)
+
+                return decision_asks_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiEvaluatorsResponse200ItemDecisionAsksType0 | None | Unset, data)
+
+        decision_asks = _parse_decision_asks(d.pop("decisionAsks", UNSET))
+
         get_api_evaluators_response_200_item = cls(
             id=id,
             project_id=project_id,
@@ -348,7 +392,6 @@ class GetApiEvaluatorsResponse200Item:
             updated_at=updated_at,
             fields=fields,
             output_fields=output_fields,
-            fail_on=fail_on,
             version=version,
             labels=labels,
             created_by=created_by,
@@ -356,6 +399,8 @@ class GetApiEvaluatorsResponse200Item:
             platform_url=platform_url,
             workflow_name=workflow_name,
             workflow_icon=workflow_icon,
+            fail_on=fail_on,
+            decision_asks=decision_asks,
         )
 
         return get_api_evaluators_response_200_item

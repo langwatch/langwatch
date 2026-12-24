@@ -57633,7 +57633,7 @@
                       "questions": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 5
+                        "maximum": 6
                       }
                     },
                     "required": [
@@ -57770,6 +57770,7 @@
                         "type": "string"
                       },
                       "failOn": {
+                        "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
                         "anyOf": [
                           {
                             "type": "array",
@@ -57780,8 +57781,188 @@
                           {
                             "type": "null"
                           }
-                        ],
-                        "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                        ]
+                      },
+                      "decisionAsks": {
+                        "description": "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "questions": {
+                                "maxItems": 4,
+                                "type": "array",
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "boolean"
+                                        },
+                                        "instructions": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 2000
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "instructions"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "score"
+                                        },
+                                        "instructions": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 2000
+                                        },
+                                        "range": {
+                                          "type": "object",
+                                          "properties": {
+                                            "min": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "max": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "min",
+                                            "max"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "instructions",
+                                        "range"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "category"
+                                        },
+                                        "instructions": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 2000
+                                        },
+                                        "options": {
+                                          "minItems": 2,
+                                          "maxItems": 20,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "description": {
+                                                "default": "",
+                                                "type": "string",
+                                                "maxLength": 500
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "description"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "instructions",
+                                        "options"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                }
+                              },
+                              "reasons": {
+                                "type": "object",
+                                "properties": {
+                                  "options": {
+                                    "minItems": 1,
+                                    "maxItems": 12,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "description": {
+                                          "default": "",
+                                          "type": "string",
+                                          "maxLength": 500
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "description"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "askWhen": {
+                                    "default": "fail",
+                                    "type": "string",
+                                    "const": "fail"
+                                  }
+                                },
+                                "required": [
+                                  "options",
+                                  "askWhen"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "version": {
                         "anyOf": [
@@ -57890,7 +58071,6 @@
                       "updatedAt",
                       "fields",
                       "outputFields",
-                      "failOn",
                       "version",
                       "labels",
                       "createdBy",
@@ -58033,6 +58213,7 @@
                       "type": "string"
                     },
                     "failOn": {
+                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
                       "anyOf": [
                         {
                           "type": "array",
@@ -58043,8 +58224,188 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                      ]
+                    },
+                    "decisionAsks": {
+                      "description": "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questions": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "boolean"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "score"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      },
+                                      "range": {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions",
+                                      "range"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "category"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      },
+                                      "options": {
+                                        "minItems": 2,
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 64
+                                            },
+                                            "description": {
+                                              "default": "",
+                                              "type": "string",
+                                              "maxLength": 500
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "description"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions",
+                                      "options"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "reasons": {
+                              "type": "object",
+                              "properties": {
+                                "options": {
+                                  "minItems": 1,
+                                  "maxItems": 12,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "description": {
+                                        "default": "",
+                                        "type": "string",
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "description"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "askWhen": {
+                                  "default": "fail",
+                                  "type": "string",
+                                  "const": "fail"
+                                }
+                              },
+                              "required": [
+                                "options",
+                                "askWhen"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "version": {
                       "anyOf": [
@@ -58153,7 +58514,6 @@
                     "updatedAt",
                     "fields",
                     "outputFields",
-                    "failOn",
                     "version",
                     "labels",
                     "createdBy",
@@ -58811,6 +59171,7 @@
                       "type": "string"
                     },
                     "failOn": {
+                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
                       "anyOf": [
                         {
                           "type": "array",
@@ -58821,8 +59182,188 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                      ]
+                    },
+                    "decisionAsks": {
+                      "description": "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questions": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "boolean"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "score"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      },
+                                      "range": {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions",
+                                      "range"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "category"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      },
+                                      "options": {
+                                        "minItems": 2,
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 64
+                                            },
+                                            "description": {
+                                              "default": "",
+                                              "type": "string",
+                                              "maxLength": 500
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "description"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions",
+                                      "options"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "reasons": {
+                              "type": "object",
+                              "properties": {
+                                "options": {
+                                  "minItems": 1,
+                                  "maxItems": 12,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "description": {
+                                        "default": "",
+                                        "type": "string",
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "description"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "askWhen": {
+                                  "default": "fail",
+                                  "type": "string",
+                                  "const": "fail"
+                                }
+                              },
+                              "required": [
+                                "options",
+                                "askWhen"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "version": {
                       "anyOf": [
@@ -58931,7 +59472,6 @@
                     "updatedAt",
                     "fields",
                     "outputFields",
-                    "failOn",
                     "version",
                     "labels",
                     "createdBy",
@@ -59129,6 +59669,7 @@
                       "type": "string"
                     },
                     "failOn": {
+                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
                       "anyOf": [
                         {
                           "type": "array",
@@ -59139,8 +59680,188 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                      ]
+                    },
+                    "decisionAsks": {
+                      "description": "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questions": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "boolean"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "score"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      },
+                                      "range": {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions",
+                                      "range"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "category"
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      },
+                                      "options": {
+                                        "minItems": 2,
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 64
+                                            },
+                                            "description": {
+                                              "default": "",
+                                              "type": "string",
+                                              "maxLength": 500
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "description"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "instructions",
+                                      "options"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "reasons": {
+                              "type": "object",
+                              "properties": {
+                                "options": {
+                                  "minItems": 1,
+                                  "maxItems": 12,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "description": {
+                                        "default": "",
+                                        "type": "string",
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "description"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "askWhen": {
+                                  "default": "fail",
+                                  "type": "string",
+                                  "const": "fail"
+                                }
+                              },
+                              "required": [
+                                "options",
+                                "askWhen"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "version": {
                       "anyOf": [
@@ -59249,7 +59970,6 @@
                     "updatedAt",
                     "fields",
                     "outputFields",
-                    "failOn",
                     "version",
                     "labels",
                     "createdBy",
@@ -118444,7 +119164,7 @@
                                 "questions": {
                                   "type": "integer",
                                   "minimum": 1,
-                                  "maximum": 5
+                                  "maximum": 6
                                 }
                               },
                               "required": [

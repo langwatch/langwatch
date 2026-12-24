@@ -44017,9 +44017,9 @@ WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}
 
 A batch needs a schedule: `--schedule "0 9 * * 1" --timezone Europe/Amsterdam` runs every Monday at 09:00. `--window-days` sets how far back each batch looks; without it, a batch covers one period of the schedule.
 
-## Application traffic only by default
+## What it judges without a query
 
-`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level. It judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges.
+`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level, when the evaluator can read it. That query judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges. To be sure tests are left out, send your own query with the origin condition.
 
 A query you write is saved as written. Keep the origin condition from the examples to leave tests out.
 
@@ -50060,7 +50060,7 @@ langwatch monitor create "Request solved" --level conversation --query-file conv
 langwatch monitor update <id> --daily-cap 5
 ```
 
-`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` judges application traffic only and leaves simulations and tests out. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -54486,7 +54486,7 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_list_monitors` | List the online evaluations |
 | `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
-| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, on application traffic only unless you send a query. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
+| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
 | `platform_experiment_list` | List the experiments in the project |
@@ -90840,7 +90840,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
-3. **Query.** Without `--query` the default one is saved: application traffic only, with simulations and tests left out. Write one when the user wants a narrower set, and keep the origin condition:
+3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition:
 
    ```sql
    SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
@@ -94658,7 +94658,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
-3. **Query.** Without `--query` the default one is saved: application traffic only, with simulations and tests left out. Write one when the user wants a narrower set, and keep the origin condition:
+3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition:
 
    ```sql
    SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
