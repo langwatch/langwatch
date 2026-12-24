@@ -865,6 +865,22 @@ describe("experimentResultsCommand()", () => {
         expect(mockGetRunResults).not.toHaveBeenCalled();
       });
 
+      /** @scenario "Row indices that are not non-negative integers are refused" */
+      it("answers a validation error code in JSON mode", async () => {
+        await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { runId: "run_1", excludeIndex: "1,x" },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        await applyOutputContext(resolveOutputOptions({}, {}));
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        const { error } = JSON.parse(printed) as { error: { code: string } };
+        expect(error.code).toBe("validation_error");
+        expect(mockGetRunResults).not.toHaveBeenCalled();
+      });
+
       it.each(invalidLists)("reports %j as a validation error", (value) => {
         expect(() => parseIndexList({ value, flag: "--exclude-index" })).toThrow(
           expect.objectContaining({ code: "validation_error" }),
