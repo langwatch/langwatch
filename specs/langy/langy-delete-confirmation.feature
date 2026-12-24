@@ -188,7 +188,7 @@ Feature: Removing something with Langy needs a confirmation click
     Given the turn that showed the card is still running
     When the person clicks Yes on the card
     Then the click is recorded at once, for that card only
-    And it waits at the end of the thread as queued, starting no second turn, where it can be removed
+    And it waits at the end of the thread as queued, starting no second turn
     And when the turn ends, one follow-up turn carries the click
     And a second click on the card adds nothing
 

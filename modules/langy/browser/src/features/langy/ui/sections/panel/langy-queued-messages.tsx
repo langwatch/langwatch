@@ -40,27 +40,29 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
         <Text textStyle="2xs" color="fg.subtle" fontWeight="medium" marginRight={1}>
           Queued
         </Text>
-        {/* A click on a card holds no words to edit. */}
+        {/* A click is an answer Langy already has, so there is nothing to edit or take back. */}
         {message.selection ? null : (
-          <IconButton
-            aria-label="Edit queued message"
-            size="2xs"
-            variant="ghost"
-            color="fg.muted"
-            onClick={() => editQueued(message.id)}
-          >
-            <Pencil size={12} />
-          </IconButton>
+          <>
+            <IconButton
+              aria-label="Edit queued message"
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              onClick={() => editQueued(message.id)}
+            >
+              <Pencil size={12} />
+            </IconButton>
+            <IconButton
+              aria-label="Remove queued message"
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              onClick={() => removeQueued(message.id)}
+            >
+              <X size={13} />
+            </IconButton>
+          </>
         )}
-        <IconButton
-          aria-label="Remove queued message"
-          size="2xs"
-          variant="ghost"
-          color="fg.muted"
-          onClick={() => removeQueued(message.id)}
-        >
-          <X size={13} />
-        </IconButton>
       </HStack>
       {message.images.length > 0 ? (
         <HStack gap={2} flexWrap="wrap" justify="flex-end">

@@ -90,8 +90,8 @@ describe("given a message is queued while Langy works", () => {
   });
 
   describe("when the queued message is a click on a card", () => {
-    /** @scenario "A click while the turn still runs starts the next turn once it ends" */
-    it("can be removed but holds no words to edit", () => {
+    /** @scenario "A queued click offers no Edit and no Remove" */
+    it("holds no words to edit, and removing it would not take the click back", () => {
       useLangyMessageQueue.setState({
         messages: [
           {
@@ -107,7 +107,7 @@ describe("given a message is queued while Langy works", () => {
 
       expect(screen.getByText("Chose: Yes, delete")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Remove queued message" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Remove queued message" })).toBeNull();
     });
   });
 
