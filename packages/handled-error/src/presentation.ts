@@ -3693,8 +3693,8 @@ const presentations = {
       "The project or record the function asked for is not in the approved organization.",
   },
   staff_observability_busy: {
-    title: "Another read is running",
-    describe: () => "Reads of this store run one at a time in a session and a few in all.",
+    title: "This store is busy",
+    describe: () => "It is at its limit of reads at once: one in a session, a few in all.",
   },
   staff_observability_not_configured: {
     title: "This store is not configured",

@@ -195,6 +195,24 @@ describe("platform.logs", () => {
     });
   });
 
+  /** @scenario "A project the platform does not hold is not named" */
+  it("adds up unknown projects before it ranks and pages the groups", async () => {
+    reader.answerWith(
+      counted(
+        { by: { tenant: "project_a" }, points: [[hour(8), 10]] },
+        { by: { tenant: "project_gone" }, points: [[hour(8), 6]] },
+        { by: { tenant: "project_left" }, points: [[hour(9), 6]] },
+      ),
+    );
+
+    const answered = await platformLogs({ ...REDRIVE, limit: 1 });
+
+    expect(answered.output).toMatchObject({
+      records: 22,
+      groups: { items: [{ by: { tenant: "unknown" }, records: 12, counts: [6, 6] }], total: 2 },
+    });
+  });
+
   /** @scenario "The log functions take nothing outside their lists" */
   it.each([
     { log: "Rebuilt the aggregate" },

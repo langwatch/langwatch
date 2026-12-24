@@ -21,12 +21,7 @@ import {
   type StaffAccessFunctionCall,
 } from "../../../rules/staff-access-function.rules.ts";
 import type { StaffAccessReadSlotsService } from "../../../services/staff-access-read-slots.service.ts";
-import {
-  logRowKeyOf,
-  logRowsOf,
-  type LogGroupRow,
-  withKnownTenant,
-} from "../rules/log-group.rules.ts";
+import { logRowKeyOf, logRowsOf, withKnownTenants } from "../rules/log-group.rules.ts";
 import { logWindowOf } from "../rules/log-window.rules.ts";
 
 const LIMITS = STAFF_ACCESS_LOG_LIMITS;
@@ -66,10 +61,7 @@ export class StaffAccessLogFunctionReadsService {
     at: Instant;
     call: StaffAccessFunctionCall;
   }): Promise<LogAnswer> {
-    const answer = await this.countsOf({ name: "platform.logs", input, at, call });
-    const knownIds = await this.knownIds(answer.groups.items);
-    const items = answer.groups.items.map((row) => withKnownTenant({ row, knownIds }));
-    return { ...answer, groups: { ...answer.groups, items } };
+    return this.countsOf({ name: "platform.logs", input, at, call });
   }
 
   /** @throws {StaffFunctionNotFoundError} for a project of another organization */
@@ -129,7 +121,10 @@ export class StaffAccessLogFunctionReadsService {
           signal: call.signal,
         }),
     });
-    const rows = logRowsOf({ groups: tenantIds ? ownGroups({ found, tenantIds }) : found, fields });
+    const groups = tenantIds
+      ? ownGroups({ found, tenantIds })
+      : withKnownTenants({ groups: found, knownIds: await this.knownIds(found) });
+    const rows = logRowsOf({ groups, fields });
     return {
       log: input.log,
       from: isoOfMs(window.startSeconds * 1000),
@@ -147,9 +142,9 @@ export class StaffAccessLogFunctionReadsService {
   }
 
   /** The named tenants that are an organization or project of this platform. */
-  private async knownIds(rows: readonly LogGroupRow[]): Promise<ReadonlySet<string>> {
+  private async knownIds(groups: readonly LogGroup[]): Promise<ReadonlySet<string>> {
     const named = [
-      ...new Set(rows.flatMap(({ by }) => (by.tenant === undefined ? [] : [by.tenant]))),
+      ...new Set(groups.flatMap(({ by }) => (by.tenant === undefined ? [] : [by.tenant]))),
     ];
     if (named.length === 0) return new Set();
     const [organizations, projects] = await Promise.all([

@@ -1735,7 +1735,9 @@ const registry = {
     tips: ["Check the id against the organization's projects"],
   },
   staff_observability_busy: {
-    tips: ["Wait for the running read to answer, then call the function again"],
+    tips: [
+      "Wait for a read of yours that still runs, or a few seconds, then call the function again",
+    ],
   },
   staff_observability_not_configured: {
     tips: [

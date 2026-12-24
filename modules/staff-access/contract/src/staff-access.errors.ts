@@ -340,7 +340,7 @@ export type StaffObservabilityStoreFailure =
   /** The store in place does not have this read yet. */
   | "unsupported";
 
-/** Another read is running: one at a time in a session, a few in all. */
+/** The store is at its limit of reads: one at a time in a session, a few in all. */
 export class StaffObservabilityBusyError extends HandledError {
   declare readonly code: "staff_observability_busy";
 
@@ -351,7 +351,7 @@ export class StaffObservabilityBusyError extends HandledError {
     store: StaffObservabilityStore;
     limit: "session" | "process" | "store";
   }) {
-    super("staff_observability_busy", "Another read of this store is still running.", {
+    super("staff_observability_busy", "This store is at its limit of reads at once.", {
       httpStatus: 429,
       fault: "customer",
       meta: { store, limit },

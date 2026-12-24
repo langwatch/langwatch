@@ -58,7 +58,9 @@ export {
   type StaffAccessLogField,
 } from "./staff-access-functions-logs.ts";
 export {
+  STAFF_ACCESS_LOG_LEVELS,
   STAFF_ACCESS_LOG_MESSAGES,
+  STAFF_ACCESS_LOG_SERVICES,
   STAFF_ACCESS_LOG_UNSET,
   staffAccessLogMessageOf,
   type StaffAccessLogMessageId,

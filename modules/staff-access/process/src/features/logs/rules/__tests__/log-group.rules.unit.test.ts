@@ -1,7 +1,7 @@
 /** @see modules/staff-access/specs/staff-access-functions-logs.feature */
 import { describe, expect, it } from "vitest";
 
-import { logRowKeyOf, logRowsOf, withKnownTenant } from "../log-group.rules.ts";
+import { logRowKeyOf, logRowsOf, withKnownTenants } from "../log-group.rules.ts";
 
 const hour = (n: number) => Date.parse("2026-11-02T00:00:00Z") / 1000 + n * 3_600;
 
@@ -47,6 +47,21 @@ describe("logRowsOf", () => {
     expect(row?.by).toEqual({ queue: expected });
   });
 
+  it.each([
+    ["service", "worker", "worker"],
+    ["service", "unlisted_service", "other"],
+    ["level", "warn", "warn"],
+    ["level", "verbose", "other"],
+    ["level", "unset", "unset"],
+  ] as const)("reads the %s %s as %s", (field, value, expected) => {
+    const [row] = logRowsOf({
+      fields: [field],
+      groups: [{ by: { [field]: value }, points: [[hour(0), 1]] }],
+    });
+
+    expect(row?.by).toEqual({ [field]: expected });
+  });
+
   it("leaves out a group without records and names a field the reader left out", () => {
     const rows = logRowsOf({
       fields: ["queue"],
@@ -77,21 +92,18 @@ describe("logRowKeyOf", () => {
   });
 });
 
-describe("withKnownTenant", () => {
+describe("withKnownTenants", () => {
   it.each([
     ["project_a", "project_a"],
     ["project_gone", "unknown"],
     ["unset", "unset"],
     ["other", "other"],
   ])("reads %s as %s", (tenant, expected) => {
-    const [row] = logRowsOf({
-      fields: ["tenant"],
+    const [group] = withKnownTenants({
       groups: [{ by: { tenant }, points: [[hour(0), 1]] }],
+      knownIds: new Set(["project_a"]),
     });
-    if (!row) throw new Error("no row");
 
-    const known = withKnownTenant({ row, knownIds: new Set(["project_a"]) });
-
-    expect(known.by.tenant).toBe(expected);
+    expect(group?.by).toEqual({ tenant: expected });
   });
 });

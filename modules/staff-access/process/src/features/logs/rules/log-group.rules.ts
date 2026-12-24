@@ -1,4 +1,6 @@
 import {
+  STAFF_ACCESS_LOG_LEVELS,
+  STAFF_ACCESS_LOG_SERVICES,
   STAFF_ACCESS_LOG_UNSET,
   type STAFF_ACCESS_LOG_FUNCTIONS,
   type StaffAccessFunctionOutput,
@@ -13,6 +15,11 @@ export type LogGroupRow = LogAnswer["groups"]["items"][number];
 
 /** An id, a name from our own code or a code; a sentence or an address is none of them. */
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
+/** The fields whose every value is known. */
+const CLOSED_VALUES: Partial<Record<StaffAccessLogField, readonly string[]>> = {
+  service: STAFF_ACCESS_LOG_SERVICES,
+  level: STAFF_ACCESS_LOG_LEVELS,
+};
 const OTHER = "other";
 const UNKNOWN = "unknown";
 /** Digits enough for any count, so counts compare as text. */
@@ -31,7 +38,9 @@ export function logRowsOf({
     { by: Partial<Record<StaffAccessLogField, string>>; buckets: Map<number, number> }
   >();
   for (const group of groups) {
-    const by = Object.fromEntries(fields.map((name) => [name, plainValueOf(group.by[name])]));
+    const by = Object.fromEntries(
+      fields.map((name) => [name, plainValueOf({ field: name, value: group.by[name] })]),
+    );
     const key = JSON.stringify(fields.map((name) => by[name]));
     const row = merged.get(key) ?? { by, buckets: new Map<number, number>() };
     for (const [start, count] of group.points) {
@@ -68,20 +77,31 @@ export function logRowKeyOf(row: LogGroupRow): string {
   return `${rank}/${JSON.stringify(row.by)}`;
 }
 
-/** The row with a tenant the platform holds kept as it is, any other "unknown". */
-export function withKnownTenant({
-  row,
+/** The groups with a tenant the platform holds kept as it is, any other "unknown". */
+export function withKnownTenants({
+  groups,
   knownIds,
 }: {
-  row: LogGroupRow;
+  groups: readonly LogGroup[];
   knownIds: ReadonlySet<string>;
-}): LogGroupRow {
-  const { tenant } = row.by;
-  if (tenant === undefined || tenant === STAFF_ACCESS_LOG_UNSET || tenant === OTHER) return row;
-  return knownIds.has(tenant) ? row : { ...row, by: { ...row.by, tenant: UNKNOWN } };
+}): LogGroup[] {
+  const kept = new Set([...knownIds, STAFF_ACCESS_LOG_UNSET, OTHER]);
+  return groups.map((group) => {
+    const { tenant } = group.by;
+    if (tenant === undefined || kept.has(tenant)) return group;
+    return { ...group, by: { ...group.by, tenant: UNKNOWN } };
+  });
 }
 
-function plainValueOf(value: string | undefined): string {
-  if (value === undefined) return STAFF_ACCESS_LOG_UNSET;
-  return IDENTIFIER.test(value) ? value : OTHER;
+function plainValueOf({
+  field,
+  value,
+}: {
+  field: StaffAccessLogField;
+  value: string | undefined;
+}): string {
+  if (value === undefined || value === STAFF_ACCESS_LOG_UNSET) return STAFF_ACCESS_LOG_UNSET;
+  const closed = CLOSED_VALUES[field];
+  const isPlain = closed ? closed.includes(value) : IDENTIFIER.test(value);
+  return isPlain ? value : OTHER;
 }

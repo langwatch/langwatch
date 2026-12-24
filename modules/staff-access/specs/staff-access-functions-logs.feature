@@ -22,6 +22,7 @@ Feature: Log ops functions
     Given the log reader answers an id no organization or project has, and a value that is a sentence
     When the agent calls "platform.logs"
     Then the id reads "unknown" and the sentence reads "other"
+    And every unknown project is one group, added up before the groups are ranked and paged
 
   @integration
   Scenario: org.logs counts the approved organization's projects only
