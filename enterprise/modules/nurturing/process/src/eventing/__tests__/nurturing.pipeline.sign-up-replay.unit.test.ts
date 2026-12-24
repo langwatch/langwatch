@@ -34,7 +34,13 @@ const membership: SignUpMembership = {
 };
 
 /** The module as the app composes it, with a hold the test lifts. */
-async function world({ memberships = [] }: { memberships?: SignUpMembership[] } = {}) {
+async function world({
+  memberships = [],
+  organizationIdsForMember = async () => [],
+}: {
+  memberships?: SignUpMembership[];
+  organizationIdsForMember?: OrganizationApi["organizationIdsForMember"];
+} = {}) {
   const hold = { active: true };
   const fetchFn = vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) => new Response(null),
@@ -58,8 +64,12 @@ async function world({ memberships = [] }: { memberships?: SignUpMembership[] } 
   const organizations = createApiFixture<OrganizationApi>({
     findHeldSignUps: async () => (hold.active ? ["user-1"] : []),
     findSignUpMemberships: async () => memberships,
-    organizationIdsForMember: async () => [],
+    organizationIdsForMember,
     getAllMembers: async () => [],
+    readGuidedOnboardingState: async () => ({
+      variant: "guided",
+      state: { paths: ["llmops"], donePaths: [] },
+    }),
   });
   const repositories = MemoryNurturingRepositories.create();
   const module = await NurturingModule.create({
@@ -162,10 +172,18 @@ describe("given a held sign-up that onboarded", () => {
     await accept();
 
     const calls = meaningful(sent());
-    expect(names(calls)).toEqual(["identify", "identify", "group", "signed_up", "signup_accepted"]);
-    expect(calls[1]?.traits).toMatchObject({ role: "Engineer", createdAt: 1 });
-    expect(calls[2]).toMatchObject({ groupId: "org-1", traits: { name: "Acme", plan: "free" } });
-    expect(calls[3]?.properties).toEqual({
+    expect(names(calls)).toEqual([
+      "identify",
+      "identify",
+      "identify",
+      "group",
+      "signed_up",
+      "signup_accepted",
+    ]);
+    expect(calls[1]?.traits).toMatchObject({ onboarding_primary_path: "llmops" });
+    expect(calls[2]?.traits).toMatchObject({ role: "Engineer", createdAt: 1 });
+    expect(calls[3]).toMatchObject({ groupId: "org-1", traits: { name: "Acme", plan: "free" } });
+    expect(calls[4]?.properties).toEqual({
       yourRole: "Engineer",
       companySize: "1-10",
       primary_intent: "llm_ops",
@@ -273,5 +291,64 @@ describe("given a held sign-up whose organization has a project", () => {
     expect(traits[0]).toMatchObject({ email_verified: true });
     expect(traits).toContainEqual(expect.objectContaining({ plan: "free" }));
     expect(traits).toContainEqual(expect.objectContaining({ project_count: 1 }));
+  });
+});
+
+describe("given a held sign-up that sent traces while it waited", () => {
+  /** @scenario An accepted sign-up's current traits are told before its sign-up is */
+  it("sends has_traces and the usage traits after the identify and before signed_up", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await repositories.organizationsCreated.recordOrganizationCreated({
+      organizationId: "org-1",
+      createdAt: Date.now(),
+    });
+    await repositories.milestones.recordOrganization({
+      organizationId: "org-1",
+      adminUserId: "user-1",
+      seeded: false,
+    });
+    await repositories.members.recordMembershipChange({
+      organizationId: "org-1",
+      userId: "user-1",
+      change: "joined",
+      at: 1_000,
+    });
+    await repositories.milestones.recordLastTrace({ organizationId: "org-1", occurredAt: 5_000 });
+    await onboard();
+
+    await accept();
+
+    const calls = meaningful(sent());
+    const at = (match: (call: Call) => boolean) => calls.findIndex(match);
+    const traced = at((call) => call.traits?.has_traces === true);
+    const usage = at((call) => call.type === "identify" && "evaluator_count" in call.traits);
+    const signedUp = at((call) => call.event === "signed_up");
+    expect(calls[traced]?.traits).toMatchObject({ last_trace_at: 5 });
+    expect(traced).toBeGreaterThan(0);
+    expect(usage).toBeGreaterThan(0);
+    expect(Math.max(traced, usage)).toBeLessThan(signedUp);
+    expect(at((call) => call.event === "signup_accepted")).toBeGreaterThan(signedUp);
+  });
+});
+
+describe("given the current traits of a held sign-up cannot be read", () => {
+  /** @scenario A trait that cannot be read does not stop the acceptance */
+  it("sends signed_up and signup_accepted without it", async () => {
+    const { accept, onboard, sent } = await world({
+      memberships: [membership],
+      organizationIdsForMember: async () => {
+        throw new Error("unavailable");
+      },
+    });
+    await onboard();
+
+    await accept();
+
+    expect(names(sent()).slice(-2)).toEqual(["signed_up", "signup_accepted"]);
+    expect(sent().some((call) => call.traits && "has_traces" in call.traits)).toBe(false);
   });
 });

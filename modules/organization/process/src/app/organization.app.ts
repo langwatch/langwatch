@@ -302,9 +302,11 @@ import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts
 import { SeatPeakCorrectionService } from "../services/seat-peak-correction.service.ts";
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
+import { SignUpAwaitingReviewService } from "../services/sign-up-awaiting-review.service.ts";
 import { SignUpCardService } from "../services/sign-up-card.service.ts";
 import { SignUpDecisionModelService } from "../services/sign-up-decision-model.service.ts";
 import { SignUpDecisionPromptService } from "../services/sign-up-decision-prompt.service.ts";
+import { SignUpMembershipService } from "../services/sign-up-membership.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../services/sign-up-review-hold.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
@@ -508,6 +510,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
 
     application.#infrastructure = infrastructure;
+    application.#signUpMemberships = SignUpMembershipService.create(membershipRepository);
     application.#signUpCards = signUpCards;
     application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
@@ -717,6 +720,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
       screening: signUpScreening,
+      awaiting: SignUpAwaitingReviewService.create({
+        attempts: setup.repositories.signUpAttempts,
+        users: setup.dependencies.users,
+        now: nowInstant,
+      }),
       signals: infrastructure.signals,
     });
 
@@ -1012,6 +1020,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #overseerAccess!: OverseerAccessService;
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
+  #signUpMemberships!: SignUpMembershipService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
@@ -1618,7 +1627,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]> {
-    return this.#dependencies.membership.findSignUpMemberships(input);
+    return this.#signUpMemberships.findSignUpMemberships(input);
   }
 
   findRepresentatives(input: {

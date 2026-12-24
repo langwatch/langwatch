@@ -18,6 +18,7 @@ import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memo
 import { MemorySignUpPolicyRepository } from "../../../repositories/memory/memory.sign-up-policy.repository.ts";
 import { MemorySignUpReviewRepository } from "../../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpReviewRepository } from "../../../repositories/sign-up-review.repository.ts";
+import { SignUpAwaitingReviewService } from "../../sign-up-awaiting-review.service.ts";
 import type { SignUpModelAnswer } from "../../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../../sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../../sign-up-review-hold.service.ts";
@@ -99,6 +100,13 @@ export function holdWorld() {
       },
     });
 
+  const users = {
+    findById: async ({ id }: { id: string }) => {
+      world.accountReads++;
+      return world.accounts.get(id) ?? null;
+    },
+  };
+
   function screening({
     mode = "enforce",
     store = world.reviews,
@@ -123,12 +131,7 @@ export function holdWorld() {
       }),
       attempts: world.attempts,
       reviews: store,
-      users: {
-        findById: async ({ id }) => {
-          world.accountReads++;
-          return world.accounts.get(id) ?? null;
-        },
-      },
+      users,
       memberships: memberships(),
       plans,
       modelMode,
@@ -162,6 +165,11 @@ export function holdWorld() {
       memberships: memberships(),
       plans,
       screening: screening(options),
+      awaiting: SignUpAwaitingReviewService.create({
+        attempts: world.attempts,
+        users,
+        now: () => world.clock,
+      }),
       signals: { reportError: (failure) => world.reported.push(failure) },
     });
   }

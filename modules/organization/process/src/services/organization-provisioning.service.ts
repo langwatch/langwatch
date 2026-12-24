@@ -5,7 +5,6 @@ import {
   ORGANIZATION_KSUID_RESOURCE,
   PricingModel,
   type OrganizationFounding,
-  type SignUpMembership,
   type OrganizationIntent,
 } from "@langwatch/organization-contract";
 import slugify from "slugify";
@@ -223,10 +222,6 @@ export class OrganizationProvisioningService {
     followUntilMs: number;
   }): Promise<OrganizationFounding[]> {
     return this.repo.findFoundedBetween(input);
-  }
-
-  findSignUpMemberships({ userId }: { userId: string }): Promise<SignUpMembership[]> {
-    return this.repo.findSignUpMemberships(userId);
   }
 
   findRepresentatives({

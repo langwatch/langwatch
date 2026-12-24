@@ -189,12 +189,6 @@ export class OrganizationMembershipService {
     return this.provisioning.findFoundedBetween(params);
   }
 
-  findSignUpMemberships(
-    params: Parameters<OrganizationProvisioningService["findSignUpMemberships"]>[0],
-  ): ReturnType<OrganizationProvisioningService["findSignUpMemberships"]> {
-    return this.provisioning.findSignUpMemberships(params);
-  }
-
   findRepresentatives(
     params: Parameters<OrganizationProvisioningService["findRepresentatives"]>[0],
   ): ReturnType<OrganizationProvisioningService["findRepresentatives"]> {

@@ -32,6 +32,7 @@ import { NurturingMilestonesService } from "../services/nurturing-milestones.ser
 import { NurturingOrganizationCreatedService } from "../services/nurturing-organization-created.service.ts";
 import { NurturingOrganizationUsageService } from "../services/nurturing-organization-usage.service.ts";
 import { NurturingSignupAcceptedService } from "../services/nurturing-signup-accepted.service.ts";
+import { NurturingSignupCurrentTraitsService } from "../services/nurturing-signup-current-traits.service.ts";
 import { NurturingSignupReplayService } from "../services/nurturing-signup-replay.service.ts";
 import { NurturingUserErasureService } from "../services/nurturing-user-erasure.service.ts";
 import { NurturingService } from "../services/nurturing.service.ts";
@@ -159,11 +160,14 @@ export class NurturingModule implements NurturingApi {
           replay: NurturingSignupReplayService.create({
             claims: repositories.claims,
             organizations: dependencies.organizations,
-            memberFacts,
             organizationsCreated: repositories.organizationsCreated,
-            placements: repositories.placements,
-            syncUsage: ({ projectId, customerIo }) =>
-              usageSync(customerIo).usageChanged({ projectId }),
+            currentTraits: NurturingSignupCurrentTraitsService.create({
+              memberFacts,
+              organizations: dependencies.organizations,
+              placements: repositories.placements,
+              syncUsage: ({ projectId, customerIo }) =>
+                usageSync(customerIo).usageChanged({ projectId }),
+            }),
           }),
         }),
       guidedBackfill:

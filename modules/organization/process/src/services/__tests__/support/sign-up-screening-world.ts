@@ -22,6 +22,7 @@ import { MemorySignUpPolicyRepository } from "../../../repositories/memory/memor
 import { MemorySignUpReviewRepository } from "../../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpAttemptRepository } from "../../../repositories/sign-up-attempt.repository.ts";
 import type { SignUpReviewRepository } from "../../../repositories/sign-up-review.repository.ts";
+import { SignUpAwaitingReviewService } from "../../sign-up-awaiting-review.service.ts";
 import { SignUpDecisionModelService } from "../../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../../sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../../sign-up-review-hold.service.ts";
@@ -146,6 +147,11 @@ export function screeningWorld() {
       memberships: { findEnabledMemberUserIds: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
       screening: service,
+      awaiting: SignUpAwaitingReviewService.create({
+        attempts: world.attempts,
+        users: { findById: async ({ id }) => world.accounts.get(id) ?? null },
+        now: () => world.clock,
+      }),
       signals: { reportError: report },
     });
 

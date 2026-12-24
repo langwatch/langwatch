@@ -11,6 +11,7 @@ import type {
   SignUpReviewRow,
 } from "../repositories/sign-up-review.repository.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
+import type { SignUpAwaitingReviewService } from "./sign-up-awaiting-review.service.ts";
 import type { SignUpScreeningService } from "./sign-up-screening.service.ts";
 
 /** How many accepted accounts the process remembers: staff's Accept never reopens. */
@@ -30,10 +31,8 @@ type SignUpReviewHoldDependencies = Readonly<{
     getActivePlan(input: { organizationId: string }): Promise<Readonly<{ free: boolean }>>;
   }>;
   /** Screens an account with no review at its first gated door, and tells a paid seat apart. */
-  screening: Pick<
-    SignUpScreeningService,
-    "screenExisting" | "holdsPaidMembership" | "awaitsReview"
-  >;
+  screening: Pick<SignUpScreeningService, "screenExisting" | "holdsPaidMembership">;
+  awaiting: Pick<SignUpAwaitingReviewService, "awaitsReview">;
   signals: Pick<OrganizationSignals, "reportError">;
 }>;
 
@@ -90,7 +89,7 @@ export class SignUpReviewHoldService {
           if (review?.settledAt) return [];
           const waits = review
             ? review.underReview
-            : await this.dependencies.screening.awaitsReview({ userId });
+            : await this.dependencies.awaiting.awaitsReview({ userId });
           return waits && !(await this.#paid({ userId })) ? [userId] : [];
         }),
       );

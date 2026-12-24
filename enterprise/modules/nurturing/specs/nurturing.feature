@@ -389,6 +389,18 @@ Feature: Nurturing sends the signals its owners record
     Then the person's email is told as verified, the organization's plan as free and its usage as it stands
 
   @unit
+  Scenario: An accepted sign-up's current traits are told before its sign-up is
+    Given a held sign-up that sent traces while it waited
+    When staff accept it
+    Then the person is identified, then their current traits are told, then "signed_up", then "signup_accepted"
+
+  @unit
+  Scenario: A trait that cannot be read does not stop the acceptance
+    Given a held sign-up whose current traits cannot be read
+    When staff accept it
+    Then the failure is logged and everything else is still sent
+
+  @unit
   Scenario: An Accept greets nobody who was not waiting, or who is switched off
     Given staff accept an account that was never held, or one that is deactivated
     Then Customer.io is sent nothing

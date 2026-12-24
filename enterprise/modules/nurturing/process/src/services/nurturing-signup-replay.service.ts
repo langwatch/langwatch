@@ -8,7 +8,6 @@ import {
 
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import type { NurturingOrganizationCreatedRepository } from "../repositories/nurturing-organization-created.repository.ts";
-import type { NurturingProjectPlacementRepository } from "../repositories/nurturing-project-placement.repository.ts";
 import { companyTraits } from "../rules/nurturing-company-traits.rules.ts";
 import { unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import {
@@ -19,17 +18,14 @@ import {
 import { fireSignup } from "../rules/nurturing-signup-identification-service.rules.ts";
 import { type HeldBack, NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 import { NurturingJoinedOrganizationService } from "./nurturing-joined-organization.service.ts";
-import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
+import type { NurturingSignupCurrentTraitsService } from "./nurturing-signup-current-traits.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
 export type SignupReplayDependencies = Readonly<{
   claims: NurturingClaimRepository;
   organizations: Pick<OrganizationApi, "findSignUpMemberships">;
-  memberFacts: Pick<NurturingMemberFactsService, "tracesOfPerson">;
   organizationsCreated: Pick<NurturingOrganizationCreatedRepository, "findOrganizationCreatedAt">;
-  placements: Pick<NurturingProjectPlacementRepository, "findProjectIds">;
-  /** Sends the organization's current usage traits, as a change to one of its projects does. */
-  syncUsage: (input: { projectId: string; customerIo: NurturingService }) => Promise<void>;
+  currentTraits: Pick<NurturingSignupCurrentTraitsService, "send" | "readTraces">;
 }>;
 
 type Accepted = Readonly<{
@@ -43,8 +39,8 @@ type Accepted = Readonly<{
 }>;
 
 /**
- * What a person's organizations were not told while they waited: each organization, then the
- * sign-up and joins that were marked held back, then its current usage. Rejects when a call was
+ * What a person's organizations were not told while they waited: their current traits and usage,
+ * then each organization with the sign-up and joins marked held back. Rejects when a call was
  * not taken; a mark is cleared only after its send, so a retry sends what is still owed.
  */
 export class NurturingSignupReplayService {
@@ -57,14 +53,10 @@ export class NurturingSignupReplayService {
   async replay(accepted: Accepted): Promise<void> {
     const { organizations } = this.dependencies;
     const memberships = await organizations.findSignUpMemberships({ userId: accepted.userId });
+    const { userId, customerIo } = accepted;
+    await this.dependencies.currentTraits.send({ userId, memberships, customerIo });
     for (const membership of memberships) {
       await this.replayOrganization({ accepted, membership });
-    }
-    for (const { organizationId } of memberships) {
-      const [projectId] = await this.dependencies.placements.findProjectIds({ organizationId });
-      if (projectId) {
-        await this.dependencies.syncUsage({ projectId, customerIo: accepted.customerIo });
-      }
     }
   }
 
@@ -120,7 +112,8 @@ export class NurturingSignupReplayService {
         },
       ];
     }
-    const traces = await this.dependencies.memberFacts.tracesOfPerson({ userId, organizationId });
+    const read = await this.dependencies.currentTraits.readTraces({ userId, organizationId });
+    const traces = read.outcome === "read" ? read.traces : null;
     if (send.kind !== "signed_up") {
       const signal = this.joinSignal({ accepted, membership, kind: send.kind });
       return signal.kind === "invite_accepted"
