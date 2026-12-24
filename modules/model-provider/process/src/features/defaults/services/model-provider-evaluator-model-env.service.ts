@@ -7,6 +7,7 @@ import {
 
 import {
   getProjectModelProviders,
+  type LegacyModelProviderExecution,
   prepareEnvKeys,
 } from "../../../rules/legacy-model-provider.rules.ts";
 import { pickMaxTokensCeiling } from "../../../rules/max-tokens-ceiling.rules.ts";
@@ -25,6 +26,7 @@ const GENERATION_PARAMS = [
 ] as const;
 
 type EvaluatorModelEnvInput = Parameters<ModelProviderApi["prepareEvaluatorModelEnv"]>[0];
+type EvaluatorModelInput = Parameters<ModelProviderApi["assertEvaluatorModelEnabled"]>[0];
 
 /**
  * The environment block an evaluator calls one model with (main's `setupModelEnv`), and the
@@ -65,6 +67,48 @@ export class ModelProviderEvaluatorModelEnvService {
     embeddings,
     settings,
   }: EvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv> {
+    const modelProvider = await this.#providerServing({ projectId, model, embeddings });
+
+    const prefix = embeddings ? "X_LITELLM_EMBEDDINGS_" : "X_LITELLM_";
+    const call = await this.#modelProviders.prepareLangevalsExecution({ model, projectId });
+    const envResult: Record<string, string> = Object.fromEntries(
+      Object.entries(call.parameters).map(([key, value]) => [`${prefix}${key}`, value]),
+    );
+
+    // Generation settings belong to the judge: an embeddings call takes none, and Bedrock
+    // refuses one it is sent ("extraneous key [max_tokens] is not permitted").
+    if (!embeddings) {
+      Object.assign(
+        envResult,
+        generationParamsEnv({
+          prefix,
+          settings,
+          maxTokensCeiling: pickMaxTokensCeiling(model, modelProvider),
+        }),
+      );
+      return { env: envResult, headers: call.headers };
+    }
+
+    return {
+      env: {
+        ...envResult,
+        ...prepareEnvKeys({ modelProvider, environment: { ...this.#environment } }),
+      },
+      headers: call.headers,
+    };
+  }
+
+  /** Refuses a judge model the project's providers do not serve, as `prepare` refuses it. */
+  async assertEnabled({ projectId, model }: EvaluatorModelInput): Promise<void> {
+    await this.#providerServing({ projectId, model, embeddings: false });
+  }
+
+  /** The model's provider, or the config error an evaluation files as "model not enabled". */
+  async #providerServing({
+    projectId,
+    model,
+    embeddings,
+  }: EvaluatorModelInput & { embeddings: boolean }): Promise<LegacyModelProviderExecution> {
     const modelProviders = await getProjectModelProviders(this.#modelProviders, projectId);
     const provider = model.split("/")[0]!;
     const modelProvider = modelProviders[provider];
@@ -99,33 +143,7 @@ export class ModelProviderEvaluatorModelEnvService {
       }
     }
 
-    const prefix = embeddings ? "X_LITELLM_EMBEDDINGS_" : "X_LITELLM_";
-    const call = await this.#modelProviders.prepareLangevalsExecution({ model, projectId });
-    const envResult: Record<string, string> = Object.fromEntries(
-      Object.entries(call.parameters).map(([key, value]) => [`${prefix}${key}`, value]),
-    );
-
-    // Generation settings belong to the judge: an embeddings call takes none, and Bedrock
-    // refuses one it is sent ("extraneous key [max_tokens] is not permitted").
-    if (!embeddings) {
-      Object.assign(
-        envResult,
-        generationParamsEnv({
-          prefix,
-          settings,
-          maxTokensCeiling: pickMaxTokensCeiling(model, modelProvider),
-        }),
-      );
-      return { env: envResult, headers: call.headers };
-    }
-
-    return {
-      env: {
-        ...envResult,
-        ...prepareEnvKeys({ modelProvider, environment: { ...this.#environment } }),
-      },
-      headers: call.headers,
-    };
+    return modelProvider;
   }
 
   /** Only a row serving the model clears the list check; a failed lookup is the config error. */
