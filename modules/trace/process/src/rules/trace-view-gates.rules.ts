@@ -145,7 +145,7 @@ export function gateResources({
   protections: Protections;
   ownerProtections?: ReadonlyMap<string, Protections>;
 }): TraceResourceInfoDto {
-  const protectionsOf = (ownerProjectId: string | undefined): Protections => {
+  const protectionsOf = (ownerProjectId: string | null | undefined): Protections => {
     if (!ownerProjectId) return protections;
     const owner = ownerProtections.get(ownerProjectId);
 
