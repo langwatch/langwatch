@@ -185,7 +185,8 @@ export function buildEnv({ ports, baseHost, overrides = {} }: EnvScaffoldInput):
   // the rest of the evaluator environment put together. Off by default; the
   // product points anyone who reaches for that evaluator back at this line.
   set("LANGWATCH_ENABLE_PRESIDIO", "false");
-  // The language detection evaluator: ~95MB of language models, same deal.
+  // The Python language detection package, ~95MB. The NLP service answers that
+  // evaluator without it, so this is only for an NLP service that cannot.
   set("LANGWATCH_ENABLE_LINGUA", "false");
 
   sectionBreak("ENVIRONMENT");
