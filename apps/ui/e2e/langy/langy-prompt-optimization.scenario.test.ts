@@ -8,13 +8,14 @@ import { openai } from "@ai-sdk/openai";
 import * as scenario from "@langwatch/scenario";
 import { describe, expect, it } from "vitest";
 
-import { makeLangyAdapter } from "./langy-agent";
+import { type LangyAdapter, makeLangyAdapter } from "./langy-agent";
 import {
   LANGY_BASELINE_UNTOUCHED_CRITERION,
   LANGY_CORE_RULE_CRITERIA,
   LANGY_OPTIMIZE_LOOP_CRITERIA,
   LANGY_PROMPT_CHANGED_CRITERION,
 } from "./langy-rules";
+import { replyUnlessClicked, type ScriptStep, watchAsWebshopFounder } from "./optimization-user";
 import { runScenarioAndLog } from "./scenario-logger";
 import { getWorkbenchState, seedOptimizationWorkbench } from "./seed-optimization-workbench";
 import {
@@ -67,8 +68,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
             `I run a small webshop and my support bot keeps answering policy questions wrong. My experiment is "${seeded.experimentSlug}". make it answer better`,
           ),
           scenario.agent(),
-          scenario.user("sounds right, go ahead. no need to check with me for small runs"),
-          scenario.agent(),
+          { reply: "sounds right, go ahead. no need to check with me for small runs" },
           scenario.judge(),
         ],
         criteria: LANGY_OPTIMIZE_LOOP_CRITERIA,
@@ -125,8 +125,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
         script: [
           scenario.user(`improve the prompt in my "${seeded.experimentSlug}" experiment`),
           scenario.agent(),
-          scenario.user("yes, go ahead"),
-          scenario.agent(),
+          { reply: "yes, go ahead" },
           scenario.judge(),
         ],
         criteria: [
@@ -180,10 +179,8 @@ describe("Langy prompt optimization: the improvement loop", () => {
         script: [
           scenario.user(`improve the prompt in experiment "${seeded.experimentSlug}"`),
           scenario.agent(),
-          scenario.user("ok"),
-          scenario.agent(),
-          scenario.user("ok"),
-          scenario.agent(),
+          { reply: "ok" },
+          { reply: "ok" },
           scenario.judge(),
         ],
         criteria: [
@@ -347,7 +344,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
   });
 });
 
-/** Shared shape: every optimize scenario runs with a simulator and a judge. */
+/** Shared shape: a simulator, a judge, and a user who clicks the question cards. */
 async function runOptimizeScenario({
   langy,
   name,
@@ -356,23 +353,31 @@ async function runOptimizeScenario({
   script,
   criteria,
 }: {
-  langy: ReturnType<typeof makeLangyAdapter>;
+  langy: LangyAdapter;
   name: string;
   description: string;
   slug: string | undefined;
-  script: Parameters<typeof scenario.run>[0]["script"];
+  /** A `reply` is typed only when Langy's question was not already answered on its card. */
+  script: (ScriptStep | { reply: string })[];
   criteria: string[];
 }) {
-  return runScenarioAndLog({
-    config: {
-      name,
-      description: slug ? `${description} The experiment's slug is "${slug}".` : description,
-      agents: [
-        langy,
-        scenario.userSimulatorAgent({ model }),
-        scenario.judgeAgent({ model, criteria }),
-      ],
-      script,
-    },
-  });
+  const watcher = watchAsWebshopFounder(langy);
+  try {
+    return await runScenarioAndLog({
+      config: {
+        name,
+        description: slug ? `${description} The experiment's slug is "${slug}".` : description,
+        agents: [
+          langy,
+          scenario.userSimulatorAgent({ model }),
+          scenario.judgeAgent({ model, criteria }),
+        ],
+        script: script.map((step) =>
+          "reply" in step ? replyUnlessClicked({ langy, watcher, text: step.reply }) : step,
+        ),
+      },
+    });
+  } finally {
+    watcher.stop();
+  }
 }

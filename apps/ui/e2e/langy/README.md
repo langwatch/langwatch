@@ -468,6 +468,14 @@ browser-live half is covered by the channel's integration tests and by
 browser QA. Run one file per vitest invocation, same as every other suite
 here.
 
+`optimization-user.ts` is the user at the panel. Langy asks about spending with
+its `question` tool, and that tool holds the turn until the card is clicked or
+runs out after ten minutes, so the loop suites watch the conversation and click
+the option that agrees. A question about publishing gets "leave it as a draft",
+and any other goes back to Langy. A scripted go-ahead is typed only when the
+last turn raised no card: after a click the loop has already run, and a second
+yes would read as a yes to publishing.
+
 The loop suites seed `shopPolicy: "unread"`: each row carries the shop's own
 policy in a `shop_policy` column that the baseline prompt never reads. The
 baseline fails because it was never told the policy, a trace shows that, and
@@ -1236,7 +1244,8 @@ cookie. Wire format is plain JSON (POST body `input`, response
 - `.navigateHrefs`: every navigate instruction, in order — navigation
   scenarios assert the href is the hard fact that an agent-driven navigate
   actually landed on the stream. The judge sees each one too, as a
-  `browser_navigated` call placed where it happened (`navigationCall`):
+  `browser_navigated` call placed where it happened (`navigationCall`),
+  after the words streamed before it:
   without it, a criterion about taking the user to a page had only Langy's
   own words to go on. It is not Langy's tool, so it stays out of
   `.toolNames`, `.toolCommands` and `.toolOutputs`.

@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeLangyAdapter } from "./langy-agent";
 import { LANGY_LIVE_PAGE_CRITERIA, LANGY_OPTIMIZE_LOOP_CRITERIA } from "./langy-rules";
+import { replyUnlessClicked, watchAsWebshopFounder } from "./optimization-user";
 import { runScenarioAndLog } from "./scenario-logger";
 import { getWorkbenchState, seedOptimizationWorkbench } from "./seed-optimization-workbench";
 import {
@@ -85,6 +86,7 @@ describe("Langy on a workbench the user is watching", () => {
         // could not. `tab.claimedActions` needs no such mark, because the tab
         // is detached from the moment it closes.
         const handover = { dispatches: 0 };
+        const watcher = watchAsWebshopFounder(langy);
 
         try {
           const result = await runScenarioAndLog({
@@ -104,8 +106,11 @@ describe("Langy on a workbench the user is watching", () => {
                   `my support bot answers policy questions wrong. my experiment is "${seeded.experimentSlug}" and I have it open in front of me. score it and make it better`,
                 ),
                 scenario.agent(),
-                scenario.user("looks right, go ahead. no need to ask me for small runs"),
-                scenario.agent(),
+                replyUnlessClicked({
+                  langy,
+                  watcher,
+                  text: "looks right, go ahead. no need to ask me for small runs",
+                }),
                 // The user walks away: the page goes, the conversation does not.
                 async () => {
                   handover.dispatches = langy.state.toolOutputs.length;
@@ -218,6 +223,7 @@ describe("Langy on a workbench the user is watching", () => {
           // rubric plus the two criteria about where the work happened.
           expect(result.success).toBe(true);
         } finally {
+          watcher.stop();
           await tab.close();
         }
       },
