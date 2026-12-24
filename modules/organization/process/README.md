@@ -2748,7 +2748,7 @@ interface Output {
 
 ### `overseerAccess`
 
-Contract `../contract/src/organization.trpc.ts:278`, router `src/transport/overseer-access.trpc.ts:11`.
+Contract `../contract/src/organization.trpc.ts:280`, router `src/transport/overseer-access.trpc.ts:11`.
 
 | Procedure                | Kind     | Gate                             | Input                              | Output                       |
 | ------------------------ | -------- | -------------------------------- | ---------------------------------- | ---------------------------- |
@@ -2758,15 +2758,15 @@ Contract `../contract/src/organization.trpc.ts:278`, router `src/transport/overs
 ```typescript
 // overseerAccess.status
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:259
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:261
 
 // overseerAccess.request
-// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:270
+// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:272
 interface Input {
   organizationId: string;
   reason?: string;
 }
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:259
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:261
 ```
 
 ### `personalWorkspaceFeatures`
