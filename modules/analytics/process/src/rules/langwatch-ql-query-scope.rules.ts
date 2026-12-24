@@ -155,7 +155,7 @@ function findViewReferences({
     if (typeof name !== "string" || typeof start?.offset !== "number") continue;
     if (typeof end?.offset !== "number") continue;
     const qualifier = typeof written === "string" ? written : undefined;
-    // Letter for letter, as the validator matches it: a case variant is a view, and narrowed.
+    // A `WITH` name is matched exactly as written, as the validator matches it.
     if (!qualifier && withNames.has(name)) continue;
     byStart.set(start.offset, {
       qualified: qualifyTableName({ table: name, database: qualifier, defaultDatabase: database }),

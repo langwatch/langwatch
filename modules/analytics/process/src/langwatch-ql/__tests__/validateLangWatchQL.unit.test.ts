@@ -487,7 +487,7 @@ describe("validateLangWatchQL given a set membership test", () => {
       "x IN (SELECT ... FROM view)",
       "x IN ('a', 'b')",
       "x IN {ids:Array(String)}",
-      "x = column OR x = 'b'",
+      "(x = column OR x = 'b')",
       "has(column, x)",
     ]) {
       expect(violation?.hint).toContain(remedy);
@@ -534,6 +534,14 @@ describe("validateLangWatchQL given a set membership test", () => {
     ],
     ["a query parameter", "SELECT count() FROM spans WHERE TraceId NOT IN {ids:Array(String)}"],
     [
+      "an allowed function over value parameters",
+      "SELECT count() FROM spans WHERE TraceId IN tuple({a:String}, {b:String})",
+    ],
+    [
+      "an allowed function over a subquery",
+      "SELECT count() FROM spans WHERE TraceId IN tuple('a', (SELECT max(TraceId) FROM traces))",
+    ],
+    [
       "an array column test written with has",
       "SELECT count() FROM traces WHERE has(Models, 'gpt-4')",
     ],
@@ -546,23 +554,23 @@ describe("validateLangWatchQL given a set membership test", () => {
   });
 });
 
-describe("validateLangWatchQL given a WITH name differing from a view only in case", () => {
-  /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
+describe("validateLangWatchQL given a WITH name", () => {
+  /** @scenario "A WITH name is matched exactly as written" */
   it.each([
     [
-      "a view outside the catalog behind an upper-case WITH name",
+      "an upper-case WITH name and a lower-case reference",
       "WITH API_KEY_MAP AS (SELECT 1 AS n) SELECT n FROM api_key_map",
     ],
     [
-      "an upper-case reference to a lower-case WITH name",
+      "a lower-case WITH name and an upper-case reference",
       "WITH ledger AS (SELECT Cost FROM traces) SELECT sum(Cost) FROM LEDGER",
     ],
-  ])("checks the reference as a view: %s", (_case, sql) => {
+  ])("matches the WITH name exactly as written: %s", (_case, sql) => {
     expect(codesOf(validate(sql))).toContain("TABLE_NOT_ALLOWED");
   });
 
-  /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
-  it("reports the view it reads, not the WITH name", () => {
+  /** @scenario "A WITH name is matched exactly as written" */
+  it("reports the tables read, matching the WITH name exactly as written", () => {
     const result = validate("WITH TRACES AS (SELECT 1 AS n) SELECT TraceId FROM traces");
 
     expect(result.ok && result.tables).toEqual(["analytics.traces"]);

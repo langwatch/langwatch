@@ -113,7 +113,7 @@ function expectSetOperandRefusal(run: () => unknown): void {
         code: "IN_TABLE_OPERAND",
         clause: "statement",
         message: "The set of an IN test cannot be a plain name.",
-        hint: "Write rows of a view as a subquery, x IN (SELECT ... FROM view); a list of values inline, x IN ('a', 'b'), or as a bound parameter, x IN {ids:Array(String)}; a list holding a column as x = column OR x = 'b'; and a test of an array column as has(column, x).",
+        hint: "Write rows of a view as a subquery, x IN (SELECT ... FROM view); a list of values inline, x IN ('a', 'b'), or as a bound parameter, x IN {ids:Array(String)}; a list holding a column as (x = column OR x = 'b'); and a test of an array column as has(column, x).",
       },
     ],
   });
@@ -308,7 +308,7 @@ describe("scopeLangWatchQL with member windows", () => {
       expect((refusal as LangWatchQLShadowedViewError).meta).toEqual({ names: ["traces"] });
     });
 
-    /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
+    /** @scenario "A WITH name is matched exactly as written" */
     it("refuses a WITH name spelt like a view in any letter case", () => {
       const refusal = captureRefusal(() =>
         scope({
@@ -518,8 +518,8 @@ describe("scopeLangWatchQL with member windows", () => {
       expect(scope({ sql })).toBe(sql);
     });
 
-    /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
-    it("refuses FINAL on a PostgreSQL-resident view beside a WITH name in another case", () => {
+    /** @scenario "A WITH name is matched exactly as written" */
+    it("refuses FINAL on a PostgreSQL view, matching a WITH name exactly as written", () => {
       const withName = POSTGRES_VIEW.name.toUpperCase();
       const sql = `WITH ${withName} AS (SELECT 1 AS n) SELECT n FROM ${POSTGRES_VIEW.name} FINAL`;
       const refusal = captureRefusal(() => scope({ sql }));

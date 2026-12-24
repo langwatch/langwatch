@@ -1129,8 +1129,7 @@ function visitTableIdentifier({ node, frame, ctx }: NodeArgs): Frame | null {
   }
 
   // A `WITH` name resolves to its own subquery, which is validated on its own
-  // terms. Matched letter for letter: a name that differs only in case is a
-  // table reference, and is checked as one.
+  // terms. It is matched exactly as written.
   const isCteName = frame.ctes.includes(reference.name);
   if (database === undefined && isCteName) {
     return frame;
