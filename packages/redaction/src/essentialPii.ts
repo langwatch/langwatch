@@ -1,6 +1,4 @@
 import type { CountryCode } from "libphonenumber-js";
-import { findPhoneNumbersInText } from "libphonenumber-js";
-import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphonenumber-js/max";
 
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
@@ -16,6 +14,7 @@ import { formatPiiMarker } from "./markers.ts";
 import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
 import { scanNationalIds } from "./nationalIdScan.ts";
+import { PhoneSearch } from "./phoneSearch.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -797,15 +796,17 @@ function nationalSpansInCandidate({
   text,
   candidate,
   offset,
+  phones,
 }: {
   text: string;
   candidate: string;
   offset: number;
+  phones: PhoneSearch;
 }): Span[] {
   const spans: Span[] = [];
   const cued = () => hasPhoneCue(text, offset);
   for (const { region, trunkZero } of regionsForCandidate({ candidate, cued })) {
-    for (const phone of findPhoneNumbersInTextStrict(candidate, { defaultCountry: region })) {
+    for (const phone of phones.inRegion({ text: candidate, region })) {
       const raw = candidate.slice(phone.startsAt, phone.endsAt);
       const type = phone.number.getType();
       if (!isNationalFormatPhone({ raw, type, trunkZero, cued })) continue;
@@ -855,15 +856,22 @@ function collectNationalSpansInPart({
   part,
   excepted,
   spans,
+  phones,
 }: {
   text: string;
   part: { start: number; end: number };
   excepted: (span: Span) => boolean;
   spans: Span[];
+  phones: PhoneSearch;
 }): void {
   const candidate = text.slice(part.start, part.end);
   if (!hasDigitCount(candidate, NATIONAL_DIGIT_FLOOR)) return;
-  for (const span of nationalSpansInCandidate({ text, candidate, offset: part.start })) {
+  for (const span of nationalSpansInCandidate({
+    text,
+    candidate,
+    offset: part.start,
+    phones,
+  })) {
     if (!excepted(span)) spans.push(span);
   }
 }
@@ -877,11 +885,13 @@ function collectNationalFormatPhoneSpans({
   excepted,
   found,
   spans,
+  phones,
 }: {
   text: string;
   excepted: (span: Span) => boolean;
   found: readonly Span[];
   spans: Span[];
+  phones: PhoneSearch;
 }): void {
   let next = 0;
   for (const match of text.matchAll(NATIONAL_CANDIDATE)) {
@@ -889,7 +899,7 @@ function collectNationalFormatPhoneSpans({
     const end = start + match[0].length;
     while (next < found.length && found[next]!.end <= start) next++;
     for (const part of uncoveredParts({ start, end, found, from: next })) {
-      collectNationalSpansInPart({ text, part, excepted, spans });
+      collectNationalSpansInPart({ text, part, excepted, spans, phones });
     }
   }
 }
@@ -913,13 +923,15 @@ function collectInternationalOrUsPhoneSpans({
   text,
   excepted,
   spans,
+  phones,
 }: {
   text: string;
   excepted: (span: Span) => boolean;
   spans: Span[];
+  phones: PhoneSearch;
 }): void {
   const searched = withoutPhonelessParts(text);
-  for (const phone of findPhoneNumbersInText(searched, { defaultCountry: "US" })) {
+  for (const phone of phones.inText(searched)) {
     const span: Span = {
       start: phone.startsAt,
       end: phone.endsAt,
@@ -936,8 +948,10 @@ function collectPhoneSpans({
   allowed,
   excepted,
   isIdentifierShaped,
+  phones,
 }: {
   text: string;
+  phones: PhoneSearch;
   allowed: ReadonlySet<string> | null;
   excepted: (span: Span) => boolean;
   isIdentifierShaped: boolean;
@@ -947,8 +961,8 @@ function collectPhoneSpans({
   if (!ENOUGH_DIGITS_FOR_A_NUMBER.test(text)) return [];
   const spans: Span[] = [];
   try {
-    collectInternationalOrUsPhoneSpans({ text, excepted, spans });
-    collectNationalFormatPhoneSpans({ text, excepted, found: [...spans], spans });
+    collectInternationalOrUsPhoneSpans({ text, excepted, spans, phones });
+    collectNationalFormatPhoneSpans({ text, excepted, found: [...spans], spans, phones });
   } catch {
     // Defensive: never let phone parsing break ingestion. Whatever the
     // detector produced before it gave up is still a real answer.
@@ -968,12 +982,14 @@ function collectCandidateSpans({
   exceptPatterns,
   protectedRanges,
   isIdentifierShaped,
+  phones,
 }: {
   text: string;
   allowed: ReadonlySet<string> | null;
   exceptPatterns: readonly RegExp[] | undefined;
   protectedRanges: ProtectedRange[];
   isIdentifierShaped: boolean;
+  phones: PhoneSearch;
 }): Span[] {
   const excepted = (span: Span): boolean => {
     const veto =
@@ -986,7 +1002,7 @@ function collectCandidateSpans({
 
   return [
     ...collectRecognizerSpans({ text, allowed, excepted, isIdentifierShaped }),
-    ...collectPhoneSpans({ text, allowed, excepted, isIdentifierShaped }),
+    ...collectPhoneSpans({ text, allowed, excepted, isIdentifierShaped, phones }),
   ];
 }
 
@@ -1004,7 +1020,15 @@ const PHONE_GROUPS = /^\+?[\d ().-]{0,24}\d(?![\dA-Za-z])/;
  * one with more digits right after it is read again by itself: what stands before a number can
  * make the library stop early.
  */
-function wholePhone(view: string, span: Span): Span {
+function wholePhone({
+  view,
+  span,
+  phones,
+}: {
+  view: string;
+  span: Span;
+  phones: PhoneSearch;
+}): Span {
   if (span.entity !== "PHONE_NUMBER") return span;
   const code = COUNTRY_CODE_BEFORE.exec(view.slice(Math.max(0, span.start - 8), span.start));
   const next = NEXT_IN_LIST.exec(view.slice(span.start, span.end));
@@ -1015,7 +1039,7 @@ function wholePhone(view: string, span: Span): Span {
     return { ...span, start, end };
   }
   const groups = PHONE_GROUPS.exec(view.slice(span.start, span.start + 32))?.[0] ?? "";
-  const options = { allowed: null, excepted: () => false, isIdentifierShaped: false };
+  const options = { allowed: null, excepted: () => false, isIdentifierShaped: false, phones };
   const whole = collectPhoneSpans({ text: groups, ...options }).find((phone) => phone.start === 0);
   return { ...span, start, end: Math.max(end, span.start + (whole?.end ?? 0)) };
 }
@@ -1110,6 +1134,7 @@ interface DetectorOptions {
   allowed: ReadonlySet<string> | null;
   exceptPatterns: readonly RegExp[];
   isIdentifierShaped: boolean;
+  phones: PhoneSearch;
 }
 
 /** What also stands between the numbers of a table, so a value over it counts only when cut. */
@@ -1143,7 +1168,7 @@ function valuesBeforeMasks({
     const numbers = keptSpansOf({ text, ...options, protectedRanges: [] })
       .filter(({ entity }) => entity !== "EMAIL_ADDRESS")
       .filter((span) => span.entity !== "PHONE_NUMBER" || isCut(span))
-      .map((span) => wholePhone(view, span));
+      .map((span) => wholePhone({ view, span, phones: options.phones }));
     return [...numbers, ...grouped].map((span) => ({ ...span, ...sourceRange(reading, span) }));
   });
 }
@@ -1164,7 +1189,8 @@ function spansAsSent({
   exceptPatterns: readonly RegExp[] | undefined;
   isIdentifierShaped: boolean;
 }): Span[] {
-  const options: DetectorOptions = { allowed, exceptPatterns, isIdentifierShaped };
+  const phones = new PhoneSearch();
+  const options: DetectorOptions = { allowed, exceptPatterns, isIdentifierShaped, phones };
   const excepted: ProtectedRange[] = [];
   const spansIn = (reading: JsonReading): Span[] => {
     const protectedRanges: ProtectedRange[] = [];
@@ -1175,7 +1201,7 @@ function spansAsSent({
     }
     return kept.map((span) => ({
       ...span,
-      ...sourceRange(reading, wholePhone(reading.view, span)),
+      ...sourceRange(reading, wholePhone({ view: reading.view, span, phones: options.phones })),
     }));
   };
   const spans = scan.decoded.flatMap(spansIn);
@@ -1203,12 +1229,14 @@ function keptSpansOf({
   exceptPatterns,
   protectedRanges,
   isIdentifierShaped,
+  phones,
 }: {
   text: string;
   allowed: ReadonlySet<string> | null;
   exceptPatterns: readonly RegExp[] | undefined;
   protectedRanges: ProtectedRange[];
   isIdentifierShaped: boolean;
+  phones: PhoneSearch;
 }): Span[] {
   const spans = collectCandidateSpans({
     text,
@@ -1216,6 +1244,7 @@ function keptSpansOf({
     exceptPatterns,
     protectedRanges,
     isIdentifierShaped,
+    phones,
   });
   const arnRanges = findAwsArnRanges(text);
   const scannable = spans.filter(
