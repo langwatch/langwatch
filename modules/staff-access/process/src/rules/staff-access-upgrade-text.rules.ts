@@ -133,11 +133,8 @@ const withoutValues = (text: string): string =>
 
 /** The text with each word outside the closed lists withheld, at most 400 characters. */
 export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeText {
-  const chunks = withoutValues(text)
-    .split(/\s+/)
-    .filter((chunk) => chunk !== "");
+  const chunks = wordsIn(withoutValues(text));
   const kept: string[] = [];
-  let withheldWords = 0;
   for (const [index, chunk] of chunks.entries()) {
     const { lead, word, trail } = partsOf(chunk);
     const isKept = isPlain({
@@ -145,13 +142,16 @@ export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeTe
       previous: bareWord(chunks[index - 1] ?? ""),
       next: bareWord(chunks[index + 1] ?? ""),
     });
-    if (!isKept) withheldWords += 1;
     if (!isKept && kept.at(-1) === WITHHELD) continue;
     const opening = lead.includes("(") ? "(" : "";
     kept.push(isKept ? `${opening}${word}${trail.replaceAll("]", "")}` : WITHHELD);
   }
-  return { message: cut(kept.join(" ")), withheldWords };
+  const message = cut(kept.join(" "));
+  const answered = wordsIn(message).filter((word) => word !== WITHHELD);
+  return { message, withheldWords: wordsIn(text).length - answered.length };
 }
+
+const wordsIn = (text: string): string[] => text.split(/\s+/).filter((word) => word !== "");
 
 function cut(message: string): string {
   if (message.length <= MESSAGE_MAX_CHARS) return message;
@@ -168,13 +168,17 @@ const SQLSTATE =
 
 /** Prisma quotes a genuine SQLSTATE in backticks, so only the other quotes hold values here. */
 const VALUE_QUOTED = /"[^"]*"|(?<!\w)'[^']*'(?!\w)/g;
+const VALUE_UNCLOSED = /(?:"|(?<!\w)')[\s\S]*$/;
 
 /**
  * The database's own code in the text, as `<engine>_<code>`; empty when it names none. A quoted
  * value shaped like a code is not one.
  */
 export function findDatabaseCodes({ text }: { text: string }): string[] {
-  const diagnostic = text.replace(VALUE_QUOTED, WITHHELD).replace(QUOTED_TAIL, WITHHELD);
+  const diagnostic = text
+    .replace(VALUE_QUOTED, WITHHELD)
+    .replace(VALUE_UNCLOSED, WITHHELD)
+    .replace(QUOTED_TAIL, WITHHELD);
   const clickhouse = CLICKHOUSE_CODE.exec(diagnostic)?.[1];
   const names = [...diagnostic.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
     CLICKHOUSE_NAMES.has(name) ? [name] : [],

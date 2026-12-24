@@ -190,7 +190,7 @@ describe("upgrade.steps", () => {
             code: "other",
             databaseCodes: [],
             message: "Timeout exceeded while reading …",
-            withheldWords: 1,
+            withheldWords: 2,
           },
         },
         {
@@ -246,6 +246,30 @@ describe("upgrade.steps", () => {
         },
       },
     ]);
+  });
+
+  /** @scenario "upgrade.steps answers the schema targets a step failed on" */
+  it("reads a step's failed targets on when an earlier one settles between two calls", async () => {
+    const { state, call } = await upgradeSteps();
+    const id = "clickhouse:00042";
+    state.upgradeSteps = [stepOf({ id, kind: "schema", lastError: "failed on shared" })];
+    const targets = Array.from({ length: 201 }, (_, at) => ({
+      target: `private:org ${at}`,
+      status: "failed",
+      lastError: "Connection refused",
+      version: null,
+      updatedAt: null,
+    }));
+    state.upgradeTargets[id] = targets;
+
+    const [first] = (await call({ stepId: id })).items;
+    const targetCursor = first?.failedTargets.nextCursor;
+    state.upgradeTargets[id] = targets.toSpliced(0, 1);
+    const [rest] = (await call({ stepId: id, targetCursor })).items;
+
+    expect(first?.failedTargets.items).toHaveLength(200);
+    expect(rest?.failedTargets.items).toHaveLength(1);
+    expect(JSON.stringify(first)).not.toContain("private:org ");
   });
 
   /** @scenario "upgrade.steps refuses a step nothing holds" */

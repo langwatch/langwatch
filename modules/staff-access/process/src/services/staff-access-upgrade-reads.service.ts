@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { pMapLimited } from "@langwatch/eventing";
 import type {
   OpsApi,
@@ -37,7 +39,7 @@ type TenantRow = OpsUpgradeTenantPage["items"][number];
 type StepSubject = Readonly<{
   stepId: string;
   steps: readonly OpsUpgradeStep[];
-  /** Whether the step parked a tenant, by its own count, even one no scan reached. */
+  /** Whether the step parked a tenant by its own count, read when a scan stopped early. */
   hasParked: boolean;
 }>;
 
@@ -65,13 +67,14 @@ export class StaffAccessUpgradeReadsService {
     input: StaffAccessFunctionInput<"upgrade.steps">;
   }): Promise<StaffAccessFunctionOutput<"upgrade.steps">> {
     const { stepId } = input;
-    const [listed, migrations, parked, held] = await Promise.all([
+    const [listed, parked, held] = await Promise.all([
       this.deps.ops.listUpgradeSteps({}),
-      this.deps.ops.listSystemMigrations(),
       this.tenantRows({ stepId, state: "parked" }),
       this.tenantRows({ stepId, state: "migrated" }),
     ]);
+    const isScanComplete = parked.isComplete && held.isComplete;
     const rowsByStep = rowsByStepOf([...parked.rows, ...held.rows]);
+    const migrations = isScanComplete ? [] : await this.deps.ops.listSystemMigrations();
     const subjects = subjectsOf({ steps: listed.items, migrations, rowsByStep });
     const asked = stepId === undefined ? subjects : await this.subjectsAsked({ subjects, stepId });
     const page = pageOf({
@@ -91,7 +94,7 @@ export class StaffAccessUpgradeReadsService {
         rows: rowsByStep.get(subject.stepId) ?? [],
         failedTargets: failedTargets.get(subject.stepId) ?? [],
         input,
-        isScanComplete: parked.isComplete && held.isComplete,
+        isScanComplete,
       }),
     );
     return { ...page, items: await this.placed(answers) };
@@ -141,8 +144,8 @@ export class StaffAccessUpgradeReadsService {
     subjects,
   }: {
     subjects: readonly StepSubject[];
-  }): Promise<Map<string, FailedTarget[]>> {
-    const byStep = new Map<string, FailedTarget[]>();
+  }): Promise<Map<string, FailedTargetEntry[]>> {
+    const byStep = new Map<string, FailedTargetEntry[]>();
     await pMapLimited({
       items: subjects.flatMap(({ steps }) => steps).filter((step) => step.status === "failed"),
       concurrency: STEP_READS_IN_FLIGHT,
@@ -178,6 +181,7 @@ export class StaffAccessUpgradeReadsService {
 }
 
 type FailedTarget = UpgradeStepAnswer["failedTargets"]["items"][number];
+type FailedTargetEntry = Readonly<{ key: string; target: FailedTarget }>;
 type UnplacedAnswer = Omit<UpgradeStepAnswer, "tenants"> & {
   tenants: Omit<UpgradeStepAnswer["tenants"], "items"> & { items: UnplacedStepTenant[] };
 };
@@ -192,7 +196,7 @@ function answerOf({
 }: {
   subject: StepSubject;
   rows: readonly TenantRow[];
-  failedTargets: readonly FailedTarget[];
+  failedTargets: readonly FailedTargetEntry[];
   input: StaffAccessFunctionInput<"upgrade.steps">;
   isScanComplete: boolean;
 }): UnplacedAnswer {
@@ -209,7 +213,7 @@ function answerOf({
     name: `upgrade.steps.tenants:${stepId}`,
   });
   const targets = pageOf({
-    rows: failedTargets.map((target, at) => ({ key: `${target.target}#${at}`, target })),
+    rows: failedTargets,
     keyOf: (entry) => entry.key,
     limit,
     cursor: input.targetCursor,
@@ -250,18 +254,26 @@ function tenantEntriesOf({
   report: unknown;
   rows: readonly TenantRow[];
 }): TenantEntry[] {
-  const reported = findReportTenants(report).map((tenant, at) => ({
-    key: `${tenant.tenantId}#${at}`,
+  const reported = findReportTenants(report).map((tenant) => ({
+    key: `${tenant.tenantId}#${tenant.state}`,
     read: () => tenant,
   }));
   const stored = rows.map((row) => ({ key: `${row.tenantId}~`, read: () => stepTenantOf(row) }));
   return [...reported, ...stored];
 }
 
-const failedTargetOf = (target: OpsUpgradeStepDetail["targets"][number]) => ({
-  target: upgradeTargetOf(target.target),
-  error: findUpgradeErrors({ text: target.lastError ?? "" })[0] ?? null,
-});
+/** A failed target, keyed by the name the ledger holds; one we do not answer is hashed. */
+function failedTargetOf({
+  target: name,
+  lastError,
+}: OpsUpgradeStepDetail["targets"][number]): FailedTargetEntry {
+  const target = upgradeTargetOf(name);
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 16);
+  return {
+    key: target === name ? name : `${target}#${hash}`,
+    target: { target, error: findUpgradeErrors({ text: lastError ?? "" })[0] ?? null },
+  };
+}
 
 /** Tenant rows by step. A tenant that moved between two reads keeps its newest row only. */
 function rowsByStepOf(rows: readonly TenantRow[]): Map<string, TenantRow[]> {
@@ -273,14 +285,16 @@ function rowsByStepOf(rows: readonly TenantRow[]): Map<string, TenantRow[]> {
   }
   const byStep = new Map<string, TenantRow[]>();
   for (const row of newest.values()) {
-    byStep.set(row.migrationName, [...(byStep.get(row.migrationName) ?? []), row]);
+    const own = byStep.get(row.migrationName);
+    if (own) own.push(row);
+    else byStep.set(row.migrationName, [row]);
   }
   return byStep;
 }
 
 /**
- * Every step the ledger or the image lists, and every tenant step that parked or held a tenant,
- * by its own count, so a scan that stopped early loses none.
+ * Every step the ledger or the image lists, and every tenant step that parked or held a tenant.
+ * `migrations` holds the steps' own counts when a scan stopped early, so none is lost.
  */
 function subjectsOf({
   steps,

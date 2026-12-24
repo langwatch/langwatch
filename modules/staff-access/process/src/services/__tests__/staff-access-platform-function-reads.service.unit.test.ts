@@ -376,6 +376,23 @@ describe("the platform ops function reads", () => {
     });
 
     /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("answers the state its complete scan read, not an older count", async () => {
+      const reads = readsOver({
+        parkedTenants: 0,
+        upgradeTenants: [{ ...parkedRow, status: "migrated", heldReason: "proof" }],
+        ops: { listSystemMigrations: async () => Promise.reject(new Error("not asked")) },
+      });
+
+      const answered = await reads["upgrade.steps"]({
+        input: { state: "held" },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(answered.items.map((item) => item.stepId)).toEqual([parkedRow.migrationName]);
+    });
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
     it("answers a step the ledger recorded after the list was read", async () => {
       const answered = await answerOver({
         stepId: "trace:backfill-costs",

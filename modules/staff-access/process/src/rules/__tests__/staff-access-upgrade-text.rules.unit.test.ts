@@ -57,7 +57,10 @@ describe("cleanedUpgradeText", () => {
 
   it("counts the words it leaves out, and cuts a long text", () => {
     expect(cleanedUpgradeText({ text: "Jane Doe timeout" }).withheldWords).toBe(2);
-    const long = messageOf("the step failed ".repeat(200));
+    expect(cleanedUpgradeText({ text: "failed on 'Jane Doe'" }).withheldWords).toBe(2);
+    const cutText = cleanedUpgradeText({ text: "the step failed ".repeat(200) });
+    const long = cutText.message;
+    expect(cutText.withheldWords).toBe(600 - (long.split(" ").length - 1));
     expect(long.length).toBeLessThanOrEqual(400);
     expect(long.endsWith(" …")).toBe(true);
   });
@@ -80,6 +83,8 @@ describe("findDatabaseCodes", () => {
     ],
     ["value 'P2028' or 'Code: 40001' is invalid", []],
     ["Stopped on query: SELECT (MEMORY_LIMIT_EXCEEDED)", []],
+    ["value 'Jane's Code: 40001 x' is invalid", []],
+    ["Operation failed 'x Code: 40001", []],
     ["query: SELECT 1 -- . (MEMORY_LIMIT_EXCEEDED)", []],
     [
       "Code: 62. DB::Exception: Syntax error: SELECT FROM -- . (MEMORY_LIMIT_EXCEEDED)",

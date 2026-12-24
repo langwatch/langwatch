@@ -63,14 +63,19 @@ export function findReportTenants(report: unknown): UnplacedStepTenant[] {
   const parsed = reportTenantsSchema.safeParse(report);
   if (!parsed.success) return [];
   const { inTenant, skippedTenants, pendingErasureCheck, unroutableErasureChecks } = parsed.data;
-  const owed = [...(pendingErasureCheck ? [pendingErasureCheck] : []), ...unroutableErasureChecks];
+  const owedRows = new Map<string, number>();
+  for (const check of [
+    ...(pendingErasureCheck ? [pendingErasureCheck] : []),
+    ...unroutableErasureChecks,
+  ])
+    owedRows.set(check.tenantId, (owedRows.get(check.tenantId) ?? 0) + check.rows.length);
   return [
     ...(inTenant ? [namedTenant({ tenantId: inTenant.tenantId, state: "current" })] : []),
-    ...owed.map((check) => ({
-      ...namedTenant({ tenantId: check.tenantId, state: "check-owed" }),
-      counts: { rows: check.rows.length },
+    ...[...owedRows].map(([id, rows]) => ({
+      ...namedTenant({ tenantId: id, state: "check-owed" }),
+      counts: { rows },
     })),
-    ...skippedTenants.map((id) => namedTenant({ tenantId: id, state: "skipped" })),
+    ...[...new Set(skippedTenants)].map((id) => namedTenant({ tenantId: id, state: "skipped" })),
   ];
 }
 
