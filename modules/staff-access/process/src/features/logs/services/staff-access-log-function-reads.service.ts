@@ -21,7 +21,12 @@ import {
   type StaffAccessFunctionCall,
 } from "../../../rules/staff-access-function.rules.ts";
 import type { StaffAccessReadSlotsService } from "../../../services/staff-access-read-slots.service.ts";
-import { logRowKeyOf, logRowsOf, withKnownTenants } from "../rules/log-group.rules.ts";
+import {
+  logRowKeyOf,
+  logRowsOf,
+  tenantIdsNamedBy,
+  withKnownTenants,
+} from "../rules/log-group.rules.ts";
 import { logWindowOf } from "../rules/log-window.rules.ts";
 
 const LIMITS = STAFF_ACCESS_LOG_LIMITS;
@@ -140,9 +145,7 @@ export class StaffAccessLogFunctionReadsService {
 
   /** The named tenants that are an organization or project of this platform. */
   private async knownIds(groups: readonly LogGroup[]): Promise<ReadonlySet<string>> {
-    const named = [
-      ...new Set(groups.flatMap(({ by }) => (by.tenant === undefined ? [] : [by.tenant]))),
-    ];
+    const named = tenantIdsNamedBy(groups);
     if (named.length === 0) return new Set();
     const [organizations, projects] = await Promise.all([
       this.deps.organizations.findForOperators({ organizationIds: named }),

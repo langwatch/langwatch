@@ -79,7 +79,13 @@ export function logRowKeyOf(row: LogGroupRow): string {
   return `${rank}/${JSON.stringify(row.by)}`;
 }
 
-/** The groups with a tenant the platform holds kept as it is, any other "unknown". */
+/** The ids the groups name as a tenant, to look up; a value that is no id is left out. */
+export function tenantIdsNamedBy(groups: readonly LogGroup[]): string[] {
+  const values = groups.map(({ by }) => plainValueOf({ field: "tenant", value: by.tenant }));
+  return [...new Set(values)].filter((id) => id !== STAFF_ACCESS_LOG_UNSET && id !== OTHER);
+}
+
+/** The groups with a tenant the platform holds kept as it is, any other id "unknown". */
 export function withKnownTenants({
   groups,
   knownIds,
@@ -89,9 +95,9 @@ export function withKnownTenants({
 }): LogGroup[] {
   const kept = new Set([...knownIds, STAFF_ACCESS_LOG_UNSET, OTHER]);
   return groups.map((group) => {
-    const { tenant } = group.by;
-    if (tenant === undefined || kept.has(tenant)) return group;
-    return { ...group, by: { ...group.by, tenant: UNKNOWN } };
+    if (group.by.tenant === undefined) return group;
+    const tenant = plainValueOf({ field: "tenant", value: group.by.tenant });
+    return { ...group, by: { ...group.by, tenant: kept.has(tenant) ? tenant : UNKNOWN } };
   });
 }
 

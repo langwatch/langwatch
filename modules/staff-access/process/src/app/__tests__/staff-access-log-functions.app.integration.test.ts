@@ -195,6 +195,21 @@ describe("platform.logs", () => {
     });
   });
 
+  it("reads a tenant that is no id as other and does not look it up", async () => {
+    reader.answerWith(
+      counted(
+        { by: { tenant: "" }, points: [[hour(8), 2]] },
+        { by: { tenant: "Olivia of ACME" }, points: [[hour(8), 1]] },
+      ),
+    );
+
+    const answered = await platformLogs(REDRIVE);
+
+    expect(answered.output).toMatchObject({
+      groups: { items: [{ by: { tenant: "other" }, records: 3 }] },
+    });
+  });
+
   /** @scenario "A project the platform does not hold is not named" */
   it("adds up unknown projects before it ranks and limits the groups", async () => {
     reader.answerWith(

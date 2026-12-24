@@ -1,7 +1,7 @@
 /** @see modules/staff-access/specs/staff-access-functions-logs.feature */
 import { describe, expect, it } from "vitest";
 
-import { logRowKeyOf, logRowsOf, withKnownTenants } from "../log-group.rules.ts";
+import { logRowKeyOf, logRowsOf, tenantIdsNamedBy, withKnownTenants } from "../log-group.rules.ts";
 
 const hour = (n: number) => Date.parse("2026-11-02T00:00:00Z") / 1000 + n * 3_600;
 
@@ -94,13 +94,25 @@ describe("logRowKeyOf", () => {
   });
 });
 
+describe("tenantIdsNamedBy", () => {
+  it("names each id once and leaves out a value that is no id", () => {
+    const groups = ["project_a", "", "Olivia of ACME", "unset", "other", "project_a"].map(
+      (tenant) => ({ by: { tenant }, points: [] }),
+    );
+
+    expect(tenantIdsNamedBy([...groups, { by: {}, points: [] }])).toEqual(["project_a"]);
+  });
+});
+
 describe("withKnownTenants", () => {
   it.each([
     ["project_a", "project_a"],
     ["project_gone", "unknown"],
     ["unset", "unset"],
     ["other", "other"],
-  ])("reads %s as %s", (tenant, expected) => {
+    ["Olivia of ACME", "other"],
+    ["", "other"],
+  ])("reads %j as %s", (tenant, expected) => {
     const [group] = withKnownTenants({
       groups: [{ by: { tenant }, points: [[hour(0), 1]] }],
       knownIds: new Set(["project_a"]),
