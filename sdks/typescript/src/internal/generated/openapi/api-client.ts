@@ -11215,7 +11215,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Someone else saved since you read this state (experiment_stale_workbench_state). `currentVersion` carries the version to read again. */
+            /** @description Someone else saved since you read this state, or the results sent are incomplete and no longer match the stored ones (experiment_stale_workbench_state). Read the state again and save from that copy. `currentVersion` carries the version to read again. */
             409: {
                 headers: {
                     [name: string]: unknown;
