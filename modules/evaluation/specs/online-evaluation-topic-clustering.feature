@@ -144,6 +144,13 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     And its reason says the project has no embeddings model and where to choose one
 
   @unit
+  Scenario: A model lookup that fails fails the window as the grouping's failure
+    Given the models the grouping would call cannot be looked up
+    When the window runs
+    Then nothing is embedded and no item is sent
+    And the window's reason says topic clustering failed over it
+
+  @unit
   Scenario Outline: A failed topic window names the model that failed
     Given the topic module fails because <cause>
     When the window runs

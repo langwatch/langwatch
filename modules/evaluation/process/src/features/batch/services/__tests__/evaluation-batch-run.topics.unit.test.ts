@@ -54,6 +54,7 @@ describe("a topic clustering window", () => {
     asksEveryBudget?: boolean | undefined;
   }[];
   let spentModel: string | undefined;
+  let lookupFailure: Error | undefined;
   let models: Record<string, string>;
   let confirmed: boolean;
   let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
@@ -133,7 +134,12 @@ describe("a topic clustering window", () => {
       },
       confirmedOrganization: { allowsUnattendedSpend: async () => confirmed },
       topics,
-      models: { findModelToCall: async ({ featureKey }) => models[featureKey] ?? null },
+      models: {
+        findModelToCall: async ({ featureKey }) => {
+          if (lookupFailure) throw lookupFailure;
+          return models[featureKey] ?? null;
+        },
+      },
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -161,6 +167,7 @@ describe("a topic clustering window", () => {
     spent = false;
     checks = [];
     spentModel = undefined;
+    lookupFailure = undefined;
     models = {
       "analytics.topic_clustering_embeddings": "openai/text-embedding-3-small",
       "analytics.topic_clustering_llm": "anthropic/claude-haiku",
@@ -350,6 +357,18 @@ describe("a topic clustering window", () => {
       matched: 300,
       error: TOPIC_WINDOW_FAILURE.noEmbeddingsModel,
     });
+  });
+
+  /** @scenario "A model lookup that fails fails the window as the grouping's failure" */
+  it("fails the window as topic clustering when the models cannot be looked up", async () => {
+    lookupFailure = new Error("connection lost");
+
+    await run();
+
+    expect(topics.calls).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    const [window] = await recorded();
+    expect(window).toMatchObject({ status: "failed", error: TOPIC_WINDOW_FAILURE.unexplained });
   });
 
   /** @scenario "A grouping that fails after its embeddings writes what they cost" */

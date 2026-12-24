@@ -138,11 +138,7 @@ export class EvaluationBatchTopicsService {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
   }): Promise<boolean> {
-    const { projectId } = monitor;
-    const [embeddings, naming] = await Promise.all([
-      this.deps.models.findModelToCall({ projectId, featureKey: EMBEDDINGS_FEATURE_KEY }),
-      this.deps.models.findModelToCall({ projectId, featureKey: NAMING_FEATURE_KEY }),
-    ]);
+    const { embeddings, naming } = await this.modelsToCall({ projectId: monitor.projectId });
     const answer = await this.deps.budgets.check({
       data,
       monitor,
@@ -150,6 +146,19 @@ export class EvaluationBatchTopicsService {
       ...(naming ? { otherModels: [naming] } : {}),
     });
     return answer.kind === "stopped";
+  }
+
+  /** The models the grouping would call; a lookup that fails is the grouping's failure. */
+  private async modelsToCall({ projectId }: { projectId: string }) {
+    try {
+      const [embeddings, naming] = await Promise.all([
+        this.deps.models.findModelToCall({ projectId, featureKey: EMBEDDINGS_FEATURE_KEY }),
+        this.deps.models.findModelToCall({ projectId, featureKey: NAMING_FEATURE_KEY }),
+      ]);
+      return { embeddings, naming };
+    } catch (error) {
+      throw new TopicWindowFailedError(error);
+    }
   }
 
   /** Writes the window's cost once; a window that spent nothing writes none. */
