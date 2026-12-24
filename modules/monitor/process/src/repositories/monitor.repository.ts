@@ -53,6 +53,8 @@ export interface MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    /** The cause of the most common error, when the fact named one. */
+    cause: string | null;
   }): Promise<boolean>;
   /**
    * Records that a monitor still at `revision` (its `updatedAt`) reached its daily cap and runs

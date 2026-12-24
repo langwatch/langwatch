@@ -32,6 +32,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
+import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { judgeProviderNameOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
@@ -104,12 +105,18 @@ function judgeCallFailure({
   queued: boolean;
   projectId: string;
   model: string | undefined;
-}): SingleEvaluationResult {
+}): CausedEvaluationResult {
   if (AiContentFilteredError.is(error)) {
     const provider = judgeProviderNameOf(error.model ?? model);
     const text = evaluatorFailureHintOf("evaluator_content_filtered");
     const details = providerErrorTextOf({ provider, text });
-    return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
+    return {
+      status: "error",
+      error_type: "JudgeCallFailed",
+      details,
+      traceback: [],
+      reason: "evaluator_content_filtered",
+    };
   }
   if (!AiCallFailedError.is(error)) throw error;
   const provider = judgeProviderNameOf(error.model ?? model);
@@ -126,7 +133,13 @@ function judgeCallFailure({
   const text = failure.cause === "evaluator_error" ? UNNAMED_FAILURE : failure.hint;
   const named = providerErrorTextOf({ provider, text });
   const details = `${named}${schemaRefusalOf({ failure, error })} (reference ${reference})`;
-  return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
+  return {
+    status: "error",
+    error_type: "JudgeCallFailed",
+    details,
+    traceback: [],
+    reason: failure.cause,
+  };
 }
 
 type EvaluationLlmJudgeDeps = Readonly<{
@@ -312,7 +325,7 @@ export class EvaluationLlmJudgeService {
     queued?: boolean;
     /** The online evaluation the call's spend row names (ADR-275). */
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
-  }): Promise<SingleEvaluationResult> {
+  }): Promise<CausedEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
@@ -321,7 +334,9 @@ export class EvaluationLlmJudgeService {
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,
     });
-    if (request.kind === "skip") return { status: "skipped", details: request.details };
+    if (request.kind === "skip") {
+      return { status: "skipped", details: request.details, reason: request.reason };
+    }
     signal?.throwIfAborted();
     const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
     const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });

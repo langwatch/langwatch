@@ -109,11 +109,14 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
     if (outcome === "full") return "full";
     // Also on `present`: a resent trace lists its project again if a crash lost the first listing.
     // GT adds a new project and moves a listed one to its latest queueing, never back.
-    await this.redis
+    const listed = await this.redis
       .pipeline()
       .zadd(PROJECTS_KEY, "GT", String(input.now), input.projectId)
       .pexpire(PROJECTS_KEY, MICROBATCH_QUEUE_TTL_MS)
       .exec();
+    // A command error comes back inside the result; the caller's retry lists it via `present`.
+    const failed = (listed ?? []).find(([error]) => error !== null)?.[0];
+    if (failed) throw failed;
     return outcome === "queued" ? "queued" : "present";
   }
 

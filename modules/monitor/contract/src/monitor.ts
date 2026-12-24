@@ -137,6 +137,8 @@ const monitorSchemaDefinition = z
     autoPausedAt: z.date().nullish(),
     /** Why it paused itself, in words a person reads. */
     autoPausedReason: z.string().nullish(),
+    /** The cause of its most common error; null when only the reason's text says it. */
+    autoPausedCause: z.string().nullish(),
     evaluatorLabel: z.string().nullish(),
     /** Null for monitors created before creators were recorded. */
     createdById: z.string().nullish(),

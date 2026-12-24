@@ -17,6 +17,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { BATCH_STALE_REASON } from "../../rules/evaluation-batch.rules.ts";
 import type { EvaluationBatchWindowRepository } from "../evaluation-batch-window.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../memory/memory.evaluation-batch-window.repository.ts";
 import { PrismaEvaluationBatchWindowRepository } from "../prisma/prisma.evaluation-batch-window.repository.ts";
@@ -38,6 +39,13 @@ function contractCases(backend: Backend): void {
       ...keyOf(periodEndMs, monitor),
       periodStartMs: periodEndMs - 24 * HOUR_MS,
       nowMs: periodEndMs + 1_000,
+    });
+  const reclaimCrashed = (monitor: string) =>
+    backend.repository().reclaimCrashed({
+      ...keyOf(END, monitor),
+      periodStartMs: END - 48 * HOUR_MS,
+      nowMs: END + 4 * HOUR_MS,
+      crashError: BATCH_STALE_REASON,
     });
 
   /** @scenario "The memory and Postgres batch window stores answer alike" */
@@ -93,29 +101,21 @@ function contractCases(backend: Backend): void {
   });
 
   /** @scenario "A first window a crash left failed is read again" */
-  it("claims again only a window failed with the given reason, from its new start", async () => {
+  it("claims a crashed window again once, from its new start, whatever its reason says", async () => {
     const monitor = `monitor-${randomUUID()}`;
-    const stale = "Took longer than an hour";
     await claim(END, monitor);
-    const reclaim = (error: string) =>
-      backend.repository().reclaimCrashed({
-        ...keyOf(END, monitor),
-        periodStartMs: END - 48 * HOUR_MS,
-        nowMs: END + 4 * HOUR_MS,
-        error,
-      });
-    expect(await reclaim(stale)).toBe(false);
+    const reclaim = () => reclaimCrashed(monitor);
+    expect(await reclaim()).toBe(false);
 
     await backend.repository().failStale({
       monitorIds: [monitor],
       beforeMs: END + 2 * HOUR_MS,
-      error: stale,
+      error: "Any words at all",
       nowMs: END + 3 * HOUR_MS,
     });
 
-    expect(await reclaim("Another reason")).toBe(false);
-    expect(await reclaim(stale)).toBe(true);
-    expect(await reclaim(stale)).toBe(false);
+    expect(await reclaim()).toBe(true);
+    expect(await reclaim()).toBe(false);
     const [window] = await backend
       .repository()
       .findRecent({ projectId: backend.projectId, monitorId: monitor, limit: 1 });
@@ -128,7 +128,29 @@ function contractCases(backend: Backend): void {
     });
   });
 
-  it("frees a released window for the next claim and fails a stale running one", async () => {
+  /** @scenario "A first window a crash left failed is read again" */
+  it("claims again a crash an earlier release stored as failed, and no other failure", async () => {
+    const failWith = async (monitor: string, error: string) => {
+      await claim(END, monitor);
+      await backend.repository().finish({
+        ...keyOf(END, monitor),
+        status: "failed",
+        matched: 0,
+        sent: 0,
+        error,
+        nowMs: END + HOUR_MS,
+      });
+    };
+    const crashed = `monitor-${randomUUID()}`;
+    const failed = `monitor-${randomUUID()}`;
+    await failWith(crashed, BATCH_STALE_REASON);
+    await failWith(failed, "The query is not valid");
+
+    expect(await reclaimCrashed(crashed)).toBe(true);
+    expect(await reclaimCrashed(failed)).toBe(false);
+  });
+
+  it("frees a released window for the next claim and marks a stale running one crashed", async () => {
     const monitor = `monitor-${randomUUID()}`;
     await claim(END, monitor);
     await backend.repository().release(keyOf(END, monitor));
@@ -145,7 +167,7 @@ function contractCases(backend: Backend): void {
       .repository()
       .findRecent({ projectId: backend.projectId, monitorId: monitor, limit: 1 });
     expect(window).toMatchObject({
-      status: "failed",
+      status: "crashed",
       error: "The window stopped before it finished",
     });
   });
