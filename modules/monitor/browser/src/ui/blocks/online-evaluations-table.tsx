@@ -20,7 +20,7 @@ import {
   LuTrash,
 } from "react-icons/lu";
 
-import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
@@ -47,11 +47,33 @@ export type OnlineEvaluationsTableProps = {
   rows: readonly OnlineEvaluationRow[];
   canManage: boolean;
   canViewAnalytics: boolean;
+  /** The organization's plan, which words a pause stored with the free words. */
+  plan: AutoPausedPlan;
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
   onDelete: (monitorId: string) => void;
 };
+
+/** A paused row's badge, with why it paused in its tooltip. */
+function AutoPausedBadge({
+  reason,
+  cause,
+  plan,
+}: {
+  reason: string;
+  cause: string | null | undefined;
+  plan: AutoPausedPlan;
+}) {
+  const words = autoPausedWordsOf({ reason, cause, plan });
+  return (
+    <Tooltip content={`${words.badge}: ${words.reason}`} showArrow>
+      <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
+        {words.badge}
+      </Badge>
+    </Tooltip>
+  );
+}
 
 export const analyticsHref = (projectSlug: string, monitorId: string) =>
   `/${projectSlug}/analytics/evaluations?evaluationId=${encodeURIComponent(monitorId)}`;
@@ -78,6 +100,7 @@ export const OnlineEvaluationsTable = ({
   rows,
   canManage,
   canViewAnalytics,
+  plan,
   onEdit,
   onReplicate,
   onToggle,
@@ -112,19 +135,11 @@ export const OnlineEvaluationsTable = ({
             </ListTable.Cell>
             <ListTable.Cell>
               {row.autoPausedReason ? (
-                <Tooltip
-                  content={`${autoPausedWordsOf({ reason: row.autoPausedReason, cause: row.autoPausedCause }).badge}: ${row.autoPausedReason}`}
-                  showArrow
-                >
-                  <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-                    {
-                      autoPausedWordsOf({
-                        reason: row.autoPausedReason,
-                        cause: row.autoPausedCause,
-                      }).badge
-                    }
-                  </Badge>
-                </Tooltip>
+                <AutoPausedBadge
+                  reason={row.autoPausedReason}
+                  cause={row.autoPausedCause}
+                  plan={plan}
+                />
               ) : (
                 <HStack gap={2}>
                   <Box
