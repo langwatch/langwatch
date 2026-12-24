@@ -1,5 +1,5 @@
 /**
- * The inbox's notices of daily runs that filed nothing because they failed or never finished.
+ * The inbox's notices of daily runs that failed or never finished.
  * Read beside the inbox under the same rule; a read that fails shows no notice, never an error.
  * @see modules/insight/specs/insight-daily-run-hardening.feature
  */
