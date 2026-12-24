@@ -35,6 +35,7 @@ export function refusesTheTool(error: unknown): boolean {
     .some((sentence) => /tool/i.test(sentence) && /\bnot support|n['’]t support/i.test(sentence));
 }
 
+const REASONING_START = "<think>";
 const REASONING_END = "</think>";
 
 function parsed(text: string): unknown {
@@ -53,15 +54,18 @@ function objectIn(text: string): unknown {
 /**
  * The object a model wrote, with any reasoning, prose or code fence around it left out; undefined
  * when there is none, which the caller's schema then refuses. A marker inside a value stays, and an
- * object that ends before the marker is the model thinking, never its answer.
+ * object that ends before the last marker is the model thinking, never its answer.
  */
 export function jsonInText(text: string): unknown {
   const reasoningEnd = text.indexOf(REASONING_END);
   if (reasoningEnd === -1) return objectIn(text);
+  const lastEnd = text.lastIndexOf(REASONING_END);
+  if (text.lastIndexOf("}") < lastEnd) return undefined;
+  const beforeObject = text.slice(0, text.indexOf("{"));
   return (
     objectIn(text.slice(reasoningEnd + REASONING_END.length)) ??
-    objectIn(text.slice(text.lastIndexOf(REASONING_END) + REASONING_END.length)) ??
-    (text.lastIndexOf("}") > reasoningEnd ? objectIn(text) : undefined)
+    objectIn(text.slice(lastEnd + REASONING_END.length)) ??
+    (beforeObject.includes(REASONING_START) ? undefined : objectIn(text))
   );
 }
 
