@@ -32,13 +32,9 @@ var ordinaryClaude = claudeLane{name: "bedrock", prefix: "eu.anthropic."}
 
 // vertexStandIn answers in place of Claude on Vertex, whose address is fixed,
 // and keeps the body bifrost would send.
-type vertexStandIn struct{ sent []byte }
-
-func (v *vertexStandIn) GetName() string { return "vertex-stand-in" }
-func (v *vertexStandIn) Cleanup() error  { return nil }
-
-func (v *vertexStandIn) PostLLMHook(_ *bfschemas.BifrostContext, resp *bfschemas.BifrostResponse, berr *bfschemas.BifrostError) (*bfschemas.BifrostResponse, *bfschemas.BifrostError, error) {
-	return resp, berr, nil
+type vertexStandIn struct {
+	bedrockStandIn
+	sent []byte
 }
 
 func (v *vertexStandIn) PreLLMHook(ctx *bfschemas.BifrostContext, req *bfschemas.BifrostRequest) (*bfschemas.BifrostRequest, *bfschemas.LLMPluginShortCircuit, error) {
@@ -47,9 +43,7 @@ func (v *vertexStandIn) PreLLMHook(ctx *bfschemas.BifrostContext, req *bfschemas
 			return bfanthropic.ToAnthropicChatRequest(ctx, req.ChatRequest)
 		})
 	} else {
-		v.sent, _ = bfanthropic.BuildAnthropicResponsesRequestBody(ctx, req.ResponsesRequest, bfanthropic.AnthropicRequestBuildConfig{
-			Provider: bfschemas.Vertex, Deployment: req.ResponsesRequest.Model,
-		})
+		v.sent, _ = bfanthropic.BuildAnthropicResponsesRequestBody(ctx, req.ResponsesRequest, bfanthropic.AnthropicRequestBuildConfig{Provider: bfschemas.Vertex})
 	}
 	return req, &bfschemas.LLMPluginShortCircuit{Response: &bfschemas.BifrostResponse{
 		ChatResponse: &bfschemas.BifrostChatResponse{}, ResponsesResponse: &bfschemas.BifrostResponsesResponse{},
