@@ -194,9 +194,9 @@ func TestLoadCutsTheBudgetToAFloor(t *testing.T) {
 	}{
 		{"no load", 12, Green, 0, 10},
 		{"one task per core", 12, Green, 12, 10},
-		{"half as much again", 12, Green, 18, 8},
-		{"two tasks per core", 12, Green, 24, 6},
-		{"ten tasks per core", 12, Green, 120, 6},
+		{"half as much again", 12, Green, 18, 9},
+		{"two tasks per core", 12, Green, 24, 8},
+		{"ten tasks per core", 12, Green, 120, 8},
 		{"amber is under the floor already", 12, Amber, 120, 5},
 		{"a memory shortage still cuts further", 12, Red, 120, 2},
 		{"four cores keep one check", 4, Green, 40, 2},

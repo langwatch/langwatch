@@ -753,7 +753,7 @@ The daemon's JSON, which the console reads:
   further: the unit budget halves on amber and quarters on red, never below
   one check, and `GOMEMLIMIT` drops to its 3 GiB floor, so the check pays for
   the shortage instead of everything else swapping. A load above one task per
-  core cuts the budget too, down to half the cores and no further. A queued run
+  core cuts the budget too, down to two thirds of the cores and no further. A queued run
   re-reads memory and load every second and its waiting line says which one
   holds it. `CHECK_PRESSURE=green|amber|red` only hints the level a run starts
   with: haven's own reading replaces it, and memory haven cannot read means one

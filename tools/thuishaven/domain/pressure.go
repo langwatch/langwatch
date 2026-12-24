@@ -68,13 +68,13 @@ const (
 	redCompFraction   = 0.20
 )
 
-// Linux thresholds. Red is the line at which one more compiler has pushed a
-// shared machine into swap: under a fifth available, a tenth of the last minute
-// spent stalled on memory, or amber with swap all but full. Full swap alone is
-// no level: Linux leaves cold pages there long after the shortage has passed.
+// Linux thresholds. Red is under a tenth available (one more compiler no longer
+// fits on 32 GB), a tenth of the last minute stalled on memory, or amber with
+// swap all but full. A shared machine works well at 10 to 25% available, and
+// full swap alone is no level: cold pages stay there after a shortage.
 const (
-	redAvailableFraction   = 0.20
-	amberAvailableFraction = 0.25
+	redAvailableFraction   = 0.10
+	amberAvailableFraction = 0.15
 	redSwapFullFraction    = 0.95
 	redStallPercent        = 10
 )

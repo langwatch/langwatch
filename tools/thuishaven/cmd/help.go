@@ -167,7 +167,7 @@ var envHelpText = `Environment variables.
                                  Hint the memory pressure a queued run starts
                                  with. Once it waits, haven's own reading
                                  replaces the hint. Load above one task per core
-                                 cuts the units too, to half the cores at least.
+                                 cuts the units too, to 2/3 of the cores at least.
     HAVEN_SLOT_HELD=1            Set by "haven machine run" inside the command it spawns:
                                  this run is already admitted, do not admit again.
     HAVEN_IDLE_TTL=4h            Reap a stack whose heartbeat is older than this.

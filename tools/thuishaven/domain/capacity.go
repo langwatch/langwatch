@@ -125,14 +125,14 @@ type Capacity struct {
 }
 
 // loadedUnits is the budget once the load is counted. Up to one task per core
-// it is untouched; from there it falls to half the cores, in whole checks, at
+// it is untouched; from there it falls to two thirds of the cores, in whole checks, at
 // two tasks per core. It stops there however high the load goes, because other
 // programs can hold it up all day and the checks have to keep finishing.
 func loadedUnits(units int, load1 float64, numCPU int) int {
 	if numCPU <= 0 {
 		return units
 	}
-	checks := (numCPU/2 + checkUnitsPerCheck - 1) / checkUnitsPerCheck
+	checks := (numCPU*2/3 + checkUnitsPerCheck - 1) / checkUnitsPerCheck
 	least := min(units, max(1, checks)*checkUnitsPerCheck)
 	over := min(1, max(0, load1/float64(numCPU)-1))
 	return units - int(math.Round(over*float64(units-least)))

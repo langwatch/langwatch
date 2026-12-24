@@ -636,14 +636,14 @@ Feature: Machine-wide slots for whole-repo checks
   Scenario: A busy processor starts fewer runs
     Given a machine with 12 cores and memory to spare
     When the 1-minute load goes from 12 to 24
-    Then the budget falls from 10 units to 6
+    Then the budget falls from 10 units to 8
     And at or below a load of 12 it is untouched
 
   @unit
   Scenario: Load from other programs never stops the queue
     Given other programs hold the load at ten times the cores
     When checks queue
-    Then the budget stays at half the cores and never below one check
+    Then the budget stays at two thirds of the cores and never below one check
     And a memory shortage still cuts it further
 
   @unit

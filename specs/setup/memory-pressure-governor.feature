@@ -79,7 +79,7 @@ Feature: The daemon watches the machine, slows what it can, and reports what it 
   Scenario: Linux memory is classified by what is available, stalls and swap
     Given a Linux machine, which has no compressor to judge by
     When pressure is classified
-    Then under 25% available is amber and under 20% is red
+    Then under 15% available is amber and under 10% is red
     And stalls taking 10% of the last minute are red whatever is available
     And swap over 95% full turns amber into red, but is no level on its own
 

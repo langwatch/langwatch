@@ -48,11 +48,12 @@ func TestClassifyPressureOnLinux(t *testing.T) {
 		in   MemStat
 		want Pressure
 	}{
-		{"a quarter available is green", linux(25, 0, 0), Green},
-		{"under a quarter is amber", linux(24, 0, 0), Amber},
-		{"under a fifth is red", linux(19, 0, 0), Red},
+		{"15% available is green", linux(15, 0, 0), Green},
+		{"under 15% is amber", linux(14, 0, 0), Amber},
+		{"a tenth is still amber", linux(10, 0, 0), Amber},
+		{"under a tenth is red", linux(9, 0, 0), Red},
 		{"a stalled machine is red whatever is available", linux(60, 0, 10), Red},
-		{"full swap turns amber red", linux(24, 96, 0), Red},
+		{"full swap turns amber red", linux(14, 96, 0), Red},
 		{"full swap alone stays green", linux(40, 100, 0), Green},
 		{"an unread machine is green for the stacks", MemStat{Procfs: true, TotalBytes: 100 * gib}, Green},
 	}
@@ -101,7 +102,7 @@ func TestQueuePressure(t *testing.T) {
 // @scenario "A slot measures the pressure when no fresh level is published"
 func TestSettleReadings(t *testing.T) {
 	now := time.Now()
-	measured := MemStat{TotalBytes: 100 * gib, AvailableBytes: 10 * gib, Procfs: true}
+	measured := MemStat{TotalBytes: 100 * gib, AvailableBytes: 5 * gib, Procfs: true}
 	record := func(change func(*PressureRecord)) PressureRecord {
 		rec := PressureRecord{
 			Version: PressureRecordVersion, Level: "amber", WrittenAt: now.Add(-5 * time.Second),
