@@ -123,7 +123,7 @@ const STRUCTURAL_KEYS: ReadonlySet<string> = new Set(["role", "type"]);
  * whole word: as a bare substring, a short word the content also used ("user") blanks unrelated
  * values that merely contain it ("user_selected").
  */
-const MIN_CONTAINED_REDACTION_LENGTH = 8;
+export const MIN_CONTAINED_REDACTION_LENGTH = 8;
 
 /**
  * Scripts whose words are cut by spaces and punctuation alone. Elsewhere (Han, kana, Thai, Hangul
@@ -188,9 +188,11 @@ export function extractRedactionsForObject(object: unknown): string[] {
   return [];
 }
 
+const IS_WORD_CHAR = new RegExp(WORD_CHAR, "u");
+
 interface RedactionMatchers {
   long: string[];
-  short: RegExp[];
+  short: Set<string>;
 }
 
 const matchersByRedactions = new WeakMap<Set<string>, RedactionMatchers>();
@@ -200,7 +202,7 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
   const cached = matchersByRedactions.get(redactions);
   if (cached) return cached;
 
-  const matchers: RedactionMatchers = { long: [], short: [] };
+  const matchers: RedactionMatchers = { long: [], short: new Set() };
   for (const redaction of redactions) {
     // Only a short string in a word-boundary script is matched as a whole word.
     if (
@@ -210,8 +212,7 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
       matchers.long.push(redaction);
       continue;
     }
-    const escaped = redaction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    matchers.short.push(new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u"));
+    matchers.short.add(redaction);
   }
   matchersByRedactions.set(redactions, matchers);
 
@@ -219,17 +220,40 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
 }
 
 /**
+ * Whether one of the short strings stands in the value with no word character on either side.
+ * Each start is tried once for a bounded length, so the cost does not grow with the set.
+ */
+function holdsShortRedaction(value: string, short: Set<string>): boolean {
+  if (short.size === 0) return false;
+  const chars = Array.from(value);
+  const isWord = chars.map((char) => IS_WORD_CHAR.test(char));
+  for (let start = 0; start < chars.length; start++) {
+    if (isWord[start - 1]) continue;
+    let piece = "";
+    for (let end = start; end < chars.length; end++) {
+      piece += chars[end];
+      if (piece.length >= MIN_CONTAINED_REDACTION_LENGTH) break;
+      if (!isWord[end + 1] && short.has(piece)) return true;
+    }
+  }
+
+  return false;
+}
+
+/** How many of the strings are searched for one by one, which is what a search costs. */
+export function containedRedactionCount(redactions: Set<string>): number {
+  return matchersFor(redactions).long.length;
+}
+
+/**
  * Whether a string carries hidden content: it is one of the hidden strings, quotes a long one
  * anywhere, or holds a short one as a whole word.
  */
-function carriesRedaction(value: string, redactions: Set<string>): boolean {
+export function carriesRedaction(value: string, redactions: Set<string>): boolean {
   if (redactions.has(value)) return true;
   const { long, short } = matchersFor(redactions);
 
-  return (
-    long.some((redaction) => value.includes(redaction)) ||
-    short.some((pattern) => pattern.test(value))
-  );
+  return long.some((redaction) => value.includes(redaction)) || holdsShortRedaction(value, short);
 }
 
 /**

@@ -217,6 +217,34 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the side that quotes it reads "[REDACTED]", as the app shows it to such a viewer
 
   @unit
+  Scenario: Trace text for an unknown reader hides a full copy of the hidden side
+    Given a project that restricts only the input or only the output of its traces
+    And the other side or a custom metadata field copies the hidden text, as stored, trimmed or escaped as JSON
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the text holding the copy reads "[REDACTED]"
+
+  @unit
+  Scenario: Trace text for an unknown reader hides a copy of the hidden side however it is spelled
+    Given a project that restricts only the input of its traces
+    And the output or a custom metadata name or value copies the input with other spacing, quotes or escapes
+    When a trace's text is prepared for a message whose reader is unknown
+    Then what holds the copy reads "[REDACTED]"
+    And an output too long to search reads "[REDACTED]"
+
+  @unit
+  Scenario: Trace text for an unknown reader leaves the rest of a visible side as stored
+    Given a project that restricts only the input or only the output of its traces
+    And a visible side holding long numbers and its own spacing
+    When a trace's text is prepared for a message whose reader is unknown
+    Then only the values that quote the hidden side change
+
+  @unit
+  Scenario: Trace text for an unknown reader redacts a quote among many short hidden strings
+    Given a hidden side holding many short strings
+    When a trace's text is prepared for a message whose reader is unknown
+    Then a visible side holding one of them as a whole word reads "[REDACTED]"
+
+  @unit
   Scenario: Trace text for an unknown reader is unchanged without a restriction
     Given a project with no content restriction
     When a trace's text is prepared for a message whose reader is unknown

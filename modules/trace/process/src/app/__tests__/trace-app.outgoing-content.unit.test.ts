@@ -334,7 +334,7 @@ describe("trace text for a message whose reader is unknown", () => {
         contents: [{ input: "billing", metadata }],
       });
 
-      expect(content?.metadata).toEqual({ ...kept, quoted: `{"note":"${REDACTED}"}` });
+      expect(content?.metadata).toEqual({ ...kept, quoted: `{ "note": "${REDACTED}" }` });
     });
   });
 
@@ -357,6 +357,143 @@ describe("trace text for a message whose reader is unknown", () => {
 
       expect(underInput.map(({ output }) => output)).toEqual([REDACTED, messages(REDACTED)]);
       expect(underOutput.map(({ input }) => input)).toEqual([REDACTED, messages(REDACTED)]);
+    });
+  });
+
+  describe("given a full copy of the only restricted side", () => {
+    const underInput = async (input: string, output: string) => {
+      const [content] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [{ input, output, metadata: { note: output } }],
+      });
+      return { output: content?.output, note: content?.metadata.note };
+    };
+    const hiddenBoth = { output: REDACTED, note: REDACTED };
+
+    /** @scenario "Trace text for an unknown reader hides a full copy of the hidden side" */
+    it("hides a copy of a digits-only input, as text and as a JSON number", async () => {
+      const card = "4242424242424242";
+
+      await expect(underInput(card, `card ${card} declined`)).resolves.toEqual(hiddenBoth);
+      await expect(underInput(card, `{"card":${card}}`)).resolves.toEqual(hiddenBoth);
+      const [held] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [{ input: card, metadata: { card: Number(card) } }],
+      });
+      expect(held?.metadata).toEqual({ card: REDACTED });
+    });
+
+    /** @scenario "Trace text for an unknown reader hides a full copy of the hidden side" */
+    it("hides a copy without the trailing line break", async () => {
+      await expect(underInput("open the vault\n", "said: open the vault")).resolves.toEqual(
+        hiddenBoth,
+      );
+    });
+
+    /** @scenario "Trace text for an unknown reader hides a full copy of the hidden side" */
+    it("hides multi-line text copied into one JSON text per line", async () => {
+      const input = "first line\nsecond line";
+      const line = JSON.stringify({ content: input });
+
+      await expect(underInput(input, `${line}\n${line}`)).resolves.toEqual(hiddenBoth);
+    });
+
+    const LINES = "line one\nline two";
+    const spelled: {
+      name: string;
+      input: string;
+      output: string;
+      metadata?: Record<string, unknown>;
+      hidden?: Record<string, unknown>;
+    }[] = [
+      {
+        name: "a short number",
+        input: "123",
+        output: "the cvv is 123",
+        metadata: { cvv: "123", n: 123 },
+        hidden: { cvv: REDACTED, n: REDACTED },
+      },
+      {
+        name: "a short word with a line break",
+        input: "bob\n",
+        output: "said: bob",
+        metadata: { who: "bob" },
+        hidden: { who: REDACTED },
+      },
+      {
+        name: "JSON with other spacing",
+        input: '{"pin": 1234567}',
+        output: '{"pin":1234567}',
+        metadata: { p: { pin: 1234567 } },
+        hidden: { p: REDACTED },
+      },
+      {
+        name: "text encoded twice",
+        input: LINES,
+        output: `${JSON.stringify({ body: JSON.stringify({ text: LINES }) })}\n{}`,
+      },
+      {
+        name: "a unicode escape",
+        input: "café secret",
+        output: String.raw`log: {"a":"caf\u00e9 secret"}`,
+      },
+      { name: "other line endings", input: "line one\r\nline two", output: LINES },
+      {
+        name: "a key",
+        input: "open the vault",
+        output: '{"open the vault":1}',
+        metadata: { "open the vault": 1, deep: { "open the vault": 1 } },
+        hidden: { [REDACTED]: REDACTED, deep: { [REDACTED]: REDACTED } },
+      },
+      { name: "a short key", input: "name", output: '{"name":"x"}' },
+      {
+        name: "a text too long to read",
+        input: "open the vault",
+        output: JSON.stringify("\n".repeat(3_000_000)),
+      },
+    ];
+
+    /** @scenario "Trace text for an unknown reader hides a copy of the hidden side however it is spelled" */
+    it.each(spelled)("hides $name", async ({ input, output, metadata = {}, hidden = {} }) => {
+      const [content] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [{ input, output, metadata }],
+      });
+
+      expect(content).toEqual({ input: REDACTED, output: REDACTED, metadata: hidden });
+    });
+
+    /** @scenario "Trace text for an unknown reader leaves the rest of a visible side as stored" */
+    it.each([
+      { input: "open the vault", output: '{ "total": 12345678901234567890,  "ok": true }\n' },
+      { input: "bob", output: "bobby went home" },
+    ])("keeps $output byte for byte", async ({ input, output }) => {
+      await expect(underInput(input, output)).resolves.toEqual({ output, note: output });
+    });
+
+    /** @scenario "Trace text for an unknown reader leaves the rest of a visible side as stored" */
+    it("keeps long numbers and spacing, with and without a quote beside them", async () => {
+      const unquoting = ["9007199254740993", '{ "orderId": 1234567890123456789 }'];
+      for (const output of unquoting) {
+        await expect(underInput("billing", output)).resolves.toEqual({ output, note: output });
+      }
+      const quoting = '{ "orderId": 1234567890123456789,  "note": "billing" }';
+
+      const { output } = await underInput("billing", quoting);
+
+      expect(output).toBe(quoting.replace("billing", REDACTED));
+    });
+
+    /** @scenario "Trace text for an unknown reader redacts a quote among many short hidden strings" */
+    it("finds one of many short hidden strings, as a whole word only", async () => {
+      const codes = Array.from({ length: 1700 }, (_, index) => `c-${index}`);
+      const input = JSON.stringify(codes);
+      const filler = "nothing to see ".repeat(3000);
+
+      await expect(underInput(input, `${filler}c-1699.`)).resolves.toEqual(hiddenBoth);
+      await expect(underInput(input, `${filler}abc-1699`)).resolves.toMatchObject({
+        output: `${filler}abc-1699`,
+      });
     });
   });
 

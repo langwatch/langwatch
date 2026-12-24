@@ -14,7 +14,10 @@ import {
   RESERVED_ATTRIBUTE_MAPPINGS,
 } from "../features/legacy/rules/legacy-summary-attributes.rules.ts";
 import {
+  carriesRedaction,
   collectTraceRedactions,
+  containedRedactionCount,
+  MIN_CONTAINED_REDACTION_LENGTH,
   redactObject,
 } from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
@@ -23,6 +26,18 @@ import {
 } from "./trace-attribute-redaction.rules.ts";
 
 const REDACTED = "[REDACTED]";
+
+/** Strings searched for times characters searched, above which a text is hidden unread. */
+const MAX_SEARCH_COST = 50_000_000;
+
+/** A longer text is hidden unread: matching JSON strings over it can overflow the stack. */
+const MAX_TEXT_LENGTH = 1_000_000;
+
+/** A run of backslashes, with the escape it starts when it starts one. */
+const ESCAPE = /\\+(u[0-9a-fA-F]{4}|[bfnrt])?/g;
+
+/** A JSON string token, and the colon after it when it is a key. */
+const JSON_STRING_TOKEN = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?/g;
 
 /** The trace attribute behind each metadata field that is not named after it. */
 const RENAMED_METADATA_SOURCES: readonly (readonly [string, string | number])[] = [
@@ -75,35 +90,77 @@ function hidesConversationParts({ contentCategories }: Protections): boolean {
   return contentCategories?.tools.canSee === false || contentCategories?.system.canSee === false;
 }
 
-/** What the app redacts from the side it shows, which may quote the one that is hidden. */
-function hiddenSideRedactions({
+/** What may not be quoted: the hidden side's strings, and each hidden text as a whole. */
+interface HiddenText {
+  strings: Set<string>;
+  /** Hidden texts too short to search for anywhere: matched as whole words. */
+  words: Set<string>;
+  /** Normal forms of hidden texts that quote removal replaces as one string. */
+  unquoted: string[];
+  /** Normal forms of the others (JSON, numbers), matched before any part is replaced. */
+  asStored: string[];
+}
+
+/** A text without what differs between its spellings: escapes, spacing and quotes. */
+function normalForm(text: string): string {
+  return text
+    .replace(ESCAPE, (_, escape?: string) =>
+      escape?.startsWith("u") ? String.fromCharCode(Number.parseInt(escape.slice(1), 16)) : "",
+    )
+    .replace(/[\s"'\\]/g, "");
+}
+
+/** What the app redacts from the side it shows, and the hidden side's own text. */
+function hiddenSideText({
   content: { input, output },
   protections,
 }: {
   content: TraceOutgoingContent;
   protections: Protections;
-}): Set<string> {
-  return collectTraceRedactions(
+}): HiddenText {
+  const strings = collectTraceRedactions(
     {
       ...(input ? { input: { value: input } } : {}),
       ...(output ? { output: { value: output } } : {}),
     },
     protections,
   );
+  const hidden: HiddenText = { strings, words: new Set(), unquoted: [], asStored: [] };
+  const sides = [
+    protections.canSeeCapturedInput === true ? "" : input,
+    protections.canSeeCapturedOutput === true ? "" : output,
+  ];
+  for (const side of sides) {
+    const trimmed = side?.trim();
+    if (!side || !trimmed) continue;
+    const form = normalForm(trimmed);
+    if (form.length < MIN_CONTAINED_REDACTION_LENGTH) hidden.words.add(trimmed);
+    else (strings.has(side) ? hidden.unquoted : hidden.asStored).push(form);
+  }
+  for (const word of hidden.words) strings.add(word);
+
+  return hidden;
+}
+
+/** Whether a text holds one of these normal forms, however it is spelled. */
+function holdsCopy(text: string, forms: string[]): boolean {
+  if (forms.length === 0) return false;
+  const searched = normalForm(text);
+  return forms.some((form) => searched.includes(form));
 }
 
 /** An input or output without its quotes of the hidden side, or the marker when it is hidden. */
 function renderText({
   stored,
   canSee,
-  redactions,
+  hidden,
 }: {
   stored: string | null | undefined;
   canSee: boolean | null | undefined;
-  redactions: Set<string>;
+  hidden: HiddenText;
 }): string | null {
   if (!stored) return stored ?? null;
-  return canSee === true ? redactObject(stored, redactions) : REDACTED;
+  return canSee === true ? redactTextQuotes(stored, hidden) : REDACTED;
 }
 
 /** The media references to drop: their file URLs open the hidden content on their own. */
@@ -139,17 +196,66 @@ function hideCustomMetadata(metadata: Record<string, unknown>): Record<string, u
   return shown;
 }
 
-/** A custom value with its quotes removed; a string that quotes nothing stays byte for byte. */
-function redactQuotes(value: unknown, redactions: Set<string>): unknown {
-  if (Array.isArray(value)) return value.map((item) => redactQuotes(item, redactions));
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, redactQuotes(item, redactions)]),
-    );
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
   }
-  if (typeof value !== "string") return value;
-  const shown = redactObject(value, redactions);
-  return shown.includes(REDACTED) ? shown : value;
+}
+
+/** JSON text with its quoting values rewritten in place: numbers and spacing are not re-written. */
+function redactJsonQuotes(json: string, hidden: HiddenText): string {
+  return json.replace(JSON_STRING_TOKEN, (match, token: string, colon?: string) => {
+    if (colon !== undefined) return match;
+    const value = JSON.parse(token) as string;
+    const shown = redactTextQuotes(value, hidden);
+    return shown === value ? match : JSON.stringify(shown);
+  });
+}
+
+/** A text with its quotes removed; one that quotes nothing stays byte for byte. */
+function redactTextQuotes(text: string, hidden: HiddenText): string {
+  if (hidden.strings.size === 0 && hidden.asStored.length === 0) return text;
+  if (text.length > MAX_TEXT_LENGTH) return REDACTED;
+  if (containedRedactionCount(hidden.strings) * text.length > MAX_SEARCH_COST) return REDACTED;
+  if (holdsCopy(text, hidden.asStored)) return REDACTED;
+  let shown: string;
+  if (isJson(text)) {
+    shown = redactJsonQuotes(text, hidden);
+  } else {
+    const redacted = redactObject(text, hidden.strings);
+    shown = redacted.includes(REDACTED) ? redacted : text;
+  }
+
+  // A copy no string value accounts for, such as a number or a key, hides the whole text.
+  if (carriesRedaction(shown, hidden.words)) return REDACTED;
+  return holdsCopy(shown, hidden.unquoted) ? REDACTED : shown;
+}
+
+/** A custom field without its quotes: a name that carries the hidden side goes with its value. */
+function redactEntry([key, value]: [string, unknown], hidden: HiddenText): [string, unknown] {
+  const forms = [...hidden.unquoted, ...hidden.asStored];
+  const isNamed = carriesRedaction(key, hidden.strings) || holdsCopy(key, forms);
+  return isNamed ? [REDACTED, REDACTED] : [key, redactQuotes(value, hidden)];
+}
+
+/** A custom value with its quotes removed. */
+function redactQuotes(value: unknown, hidden: HiddenText): unknown {
+  if (typeof value === "string") return redactTextQuotes(value, hidden);
+  if (typeof value === "number" || typeof value === "boolean") {
+    const text = String(value);
+    return redactTextQuotes(text, hidden) === text ? value : REDACTED;
+  }
+  if (typeof value !== "object" || value === null) return value;
+
+  const shown = Array.isArray(value)
+    ? value.map((item) => redactQuotes(item, hidden))
+    : Object.fromEntries(Object.entries(value).map((entry) => redactEntry(entry, hidden)));
+  // An object that is itself the hidden side, such as a JSON input, is hidden as one.
+  const forms = [...hidden.unquoted, ...hidden.asStored];
+  return holdsCopy(JSON.stringify(shown), forms) ? REDACTED : shown;
 }
 
 /**
@@ -159,12 +265,12 @@ function redactQuotes(value: unknown, redactions: Set<string>): unknown {
 function redactMetadata({
   metadata,
   protections,
-  redactions,
+  hidden,
   read,
 }: {
   metadata: Record<string, unknown>;
   protections: Protections;
-  redactions: Set<string>;
+  hidden: HiddenText;
   read: ReadAttribute;
 }): Record<string, unknown> {
   const droppedKeys = hiddenMediaRefs(protections);
@@ -172,8 +278,10 @@ function redactMetadata({
     Object.entries(metadata)
       .filter(([key]) => !droppedKeys.has(key))
       .map(([key, value]) => {
-        const unquoted = isOwnMetadata({ key, value }) ? value : redactQuotes(value, redactions);
-        return [key, read(attributeNamesOf(key), unquoted)];
+        const [shownKey, unquoted] = isOwnMetadata({ key, value })
+          ? [key, value]
+          : redactEntry([key, value], hidden);
+        return [shownKey, read(attributeNamesOf(key), unquoted)];
       }),
   );
 
@@ -234,25 +342,25 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
   protections: Protections;
 }): Content {
   const protections = outgoingProtections(viewerProtections);
-  const hidden = [
+  const hiddenRules = [
     ...(protections.hiddenAttributes ?? []),
     ...hiddenContentCategoryRules({ protections, contentKeyCatalog: CONTENT_KEY_CATALOG }),
   ];
   // Costs are left out: an unknown reader never sees them, so they would hide every project's text.
-  if (hidden.length === 0 && canReadCapturedContent(protections)) return content;
+  if (hiddenRules.length === 0 && canReadCapturedContent(protections)) return content;
 
   const { input, output, metadata, attributes, trackedEvents, models, derivedText } = content;
-  const redactions = hiddenSideRedactions({ content, protections });
-  const redact = createAttributeRedactor({ hidden });
+  const hidden = hiddenSideText({ content, protections });
+  const redact = createAttributeRedactor({ hidden: hiddenRules });
   const read: ReadAttribute = (names, value) =>
     names.flatMap(pathsTo).reduce((shown, path) => redact({ [path]: shown })[path], value);
   const hidesModels = !!models?.length && read(MODEL_ATTRIBUTE_NAMES, models) !== models;
 
   return {
     ...content,
-    input: renderText({ stored: input, canSee: protections.canSeeCapturedInput, redactions }),
-    output: renderText({ stored: output, canSee: protections.canSeeCapturedOutput, redactions }),
-    ...(metadata ? { metadata: redactMetadata({ metadata, protections, redactions, read }) } : {}),
+    input: renderText({ stored: input, canSee: protections.canSeeCapturedInput, hidden }),
+    output: renderText({ stored: output, canSee: protections.canSeeCapturedOutput, hidden }),
+    ...(metadata ? { metadata: redactMetadata({ metadata, protections, hidden, read }) } : {}),
     ...(attributes
       ? {
           attributes: Object.fromEntries(
