@@ -387,7 +387,7 @@ The practices are the same on every path. What changes is where you keep the sce
 | You want | Path | Scenario is stored in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK: `langwatch-scenario` in Python, or `@langwatch/scenario` with vitest 4.1 or later in TypeScript | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or TypeScript 3.2.0 or later | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
@@ -395,7 +395,7 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path in TypeScript needs the `langwatch` release after 3.1.0, which is not published yet either, so on published TypeScript versions only the app path runs. In Python, the hybrid path runs on `langwatch` 2.2.0 or later, which is published.
+  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path runs on TypeScript `langwatch` 3.2.0 or later and Python `langwatch` 2.2.0 or later.
 </Note>
 
 ## Why test data makes results repeatable
@@ -5596,11 +5596,11 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument now gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. Python `langwatch` 2.2.0 is published. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade to the TypeScript release after 3.1.0 once it is published.
+  **SDK versions:** returning `{ changes, state }`, as the example does, needs Python `langwatch` 2.4.0 or later, or TypeScript `langwatch` 3.4.0 or later. On an earlier version the SDK sends the whole object a hook returns as the state, so teardown receives `{ changes, state }` and the run lists no changes. There, return the state itself, such as `return created`: the run shows it under **Handoff state** with a note asking for `changes`. See [Return what changed](#return-what-changed).
 </Note>
 
 <Note>
-  **Not yet available:** the TypeScript `langwatch` release after 3.1.0 is not published yet, so on a published TypeScript version, hooks get no object or list values in `params`.
+  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and TypeScript `langwatch` 3.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records as its `state`, and the agent reads their ids from `state`, as in the example.
@@ -5611,7 +5611,7 @@ Teardown's return value is optional. If it returns `changes`, the run shows them
 
 ## Return what changed
 
-Each hook returns an object with two optional keys:
+Each hook returns an object with two optional keys. The SDK reads this answer from Python `langwatch` 2.4.0 and TypeScript `langwatch` 3.4.0; an earlier SDK sends whatever the hook returns as the state.
 
 | Key | What it is |
 |---|---|
@@ -35644,7 +35644,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  **Not yet available:** object and list values in `params` need the TypeScript `langwatch` release after 3.1.0, which is not published yet. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data and the TypeScript examples do not run on a published version. The Python examples need `langwatch` 2.2.0 or later, which is published.
+  **SDK versions:** object and list values in `params` need TypeScript `langwatch` 3.2.0 or later, or Python `langwatch` 2.2.0 or later. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
@@ -56866,7 +56866,9 @@ Keyword arguments on a hook join the agent's run parameters. If the agent and a 
 
 Each hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
+From `langwatch` 2.4.0, the SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A hook written before `changes` existed that returns only a `state` key sends what that key holds as the state.
+
+Up to 2.3.0 the SDK sends any dict a hook returns as the state, so `changes` never reaches the run: on those versions, return the state dict itself, such as `{"customer_id": "cus_123"}`.
 
 If a change is not a string, the hook fails, and its state is still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so.
 
@@ -66122,7 +66124,9 @@ agent.scenario.teardown(async (run, state, params) => {
 
 Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
+From `langwatch` 3.4.0, the SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A hook written before `changes` existed that returns only a `state` key sends what that key holds as the state.
+
+Up to 3.3.0 the SDK sends any object a hook returns as the state, so `changes` never reaches the run: on those versions, return the state object itself, such as `{ customerId: "cus_123" }`.
 
 If a change is not a string, the hook fails, and its state is still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so.
 
@@ -82712,9 +82716,9 @@ For development, demos and small teams.
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
-- Redis: 50m/250m CPU, 64Mi/256Mi memory, 1Gi storage
+- Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~6.9 Gi RAM requests
+- Total: ~2.8 CPU, ~7.1 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -82722,12 +82726,21 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~6.8 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
 The smallest configuration the platform still boots in. Trims the app, NLP, PostgreSQL and Redis further, drops ClickHouse to 1Gi and turns off Prometheus.
 
+- LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
+- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
+- AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
+- Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
+- ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
+- PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
+- Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
 LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
@@ -82770,7 +82783,7 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.6 Gi RAM requests
+- Total: ~23.1 CPU, ~85.5 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -82812,8 +82825,8 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 
 | Profile | Accepts (spans per second) | Processes (spans per second) | Spans per day | Spans per month | ClickHouse disk per day | Redis memory limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 128Mi |
-| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 512Mi |
+| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 512Mi |
+| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 1Gi |
 | `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~60 GB | 3Gi |
 | `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~70 GB | 3Gi |
 
@@ -82822,7 +82835,7 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
 - Disk is an estimate at about 1 KB per span. `size-prod.yaml` gives ClickHouse 100Gi, which fills in under two days at full rate: give it more storage.
-- `size-dev.yaml` ships Redis at 256Mi. Raise `redis.master.resources.limits.memory` to 512Mi to reach its rate.
+- `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
 ### Changing `size-prod.yaml`
@@ -84605,7 +84618,7 @@ See [Editions and licensing](/self-hosting/licensing#two-forms-of-license) for w
 
 ## Low-Resources Deployment
 
-The default install requests ~5 CPU and ~17 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.8 CPU and ~6.9 Gi RAM**:
+The default install requests ~5 CPU and ~17 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.8 CPU and ~7.1 Gi RAM**:
 
 ```bash
 helm pull langwatch/langwatch --untar
@@ -84942,9 +84955,9 @@ The chart ships with composable overlay files in `examples/overlays/`. Combine t
 | ----------------------- | ----------------------------- | --------------------------- |
 | _(default, no overlay)_ | Quick start, small production | ~5 CPU, ~17 Gi              |
 | `size-minimal.yaml`     | CI smoke tests, tiny demos    | ~2.6 CPU, ~5.2 Gi           |
-| `size-dev.yaml`         | Local dev, small teams        | ~2.8 CPU, ~6.9 Gi           |
-| `size-prod.yaml`        | Production, single-node CH    | ~8.9 CPU, ~23 Gi            |
-| `size-ha.yaml`          | HA production, replicated CH  | ~23 CPU, ~85 Gi             |
+| `size-dev.yaml`         | Local dev, small teams        | ~2.8 CPU, ~7.1 Gi           |
+| `size-prod.yaml`        | Production, single-node CH    | ~9.1 CPU, ~23.8 Gi          |
+| `size-ha.yaml`          | HA production, replicated CH  | ~23.1 CPU, ~85.5 Gi         |
 
 `size-prod.yaml` and `size-ha.yaml` run more than one replica, so they need `app.dataplane` (S3 or Azure Blob) for stored objects. `cold-storage-s3.yaml` covers ClickHouse only.
 
@@ -85876,6 +85889,7 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 |---|---|---|---|
 | `LANGY_INTERNAL_SECRET` | Shared bearer secret for calls in both directions between the app and the agent. Frames the worker streams back are signed separately, with a per-conversation key. Lives in the app Secret and is injected into the app, the workers, and the agent pod. The chart generates it when `autogen.enabled` is on; with your own Secret, add the key yourself. | Yes | chart-generated |
 | `LANGY_AGENT_URL` | App-side URL of the agent pod (`http://<release>-langyagent:80`). Turns on the Langy backend when set. Wired automatically when `langyagent.chartManaged=true`. | When agent on | unset (chart-set) |
+| `PLATFORM_HEALTH_PROBE_MODEL` | The model the [health checks](/self-hosting/langy/health-check#choose-the-model-the-check-runs-on) run on, as `provider/model`. An install without OpenAI must set it to a model it has. A value that is not `provider/model` stops the app from starting; a blank value means the default. Set it on the app (Helm: `app.extraEnvs`). | Without OpenAI | `openai/gpt-6-luna` |
 | `ENVIRONMENT` | Deployment environment. The agent refuses `LANGY_UNSAFE_DEV_DISABLE_ISOLATION` unless this is `local`, `dev`, `development` or `test`, so keep it production-like. | No | `production` (chart) |
 
 <Warning>
@@ -86190,6 +86204,27 @@ The API key must be one issued to a user (Settings → API keys), that user must
 `X-Project-Id` names the project the turn runs in. A key scoped to exactly one project may omit it; any other key without it is refused with `401`.
 
 The [Langy API surface flag](/self-hosting/langy/setup#staged-rollout) must be on for that project. While it is off, the endpoint answers `404` like any unmounted path.
+
+## Choose the model the check runs on
+
+The check sends its turn on one model, set by `PLATFORM_HEALTH_PROBE_MODEL` as `provider/model`. The scenario check at `/api/health/scenarios` runs its simulator and judge on the same model.
+
+| Setting | Value |
+| --- | --- |
+| Default | `openai/gpt-6-luna`, also when the setting is blank |
+| Form | `provider/model`, such as `anthropic/claude-haiku-4-5`. A value without the provider, such as `gpt-6-luna`, stops the app from starting. |
+| Needs | That provider enabled in the monitor's project, and the model allowed for the monitor's key. |
+
+An install without OpenAI must set it to a model it has, or both checks fail: leaving it blank does not stop the start, it falls back to the default. With the Helm chart, set it in `app.extraEnvs`:
+
+```yaml
+app:
+  extraEnvs:
+    - name: PLATFORM_HEALTH_PROBE_MODEL
+      value: anthropic/claude-haiku-4-5
+```
+
+With Docker Compose, add it to your `.env` file.
 
 ## What it answers
 
@@ -87703,7 +87738,7 @@ helm install langwatch ./langwatch \
   --wait --timeout 10m
 ```
 
-That fits a small cluster at roughly 2.8 CPU and 6.9 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
+That fits a small cluster at roughly 2.8 CPU and 7.1 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
 
 Reach the UI with `kubectl -n langwatch port-forward svc/langwatch-app 5560:5560`.
 
