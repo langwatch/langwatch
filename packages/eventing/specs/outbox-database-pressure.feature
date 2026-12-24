@@ -338,6 +338,18 @@ Feature: Background outbox work gives way when the database is busy
     And the bound does not tighten and background work is not paused
 
   @unit
+  Scenario: A probe that fails while its connection may be opening is not a reading
+    Given a gate whose last probe was more than five seconds ago
+    When the next probe fails or does not answer in time
+    Then the bound does not tighten and background work is not paused
+
+  @unit
+  Scenario: A database that never answers reads as busy once the grace is spent
+    Given a gate whose drains come more than five seconds apart
+    When every probe fails
+    Then the bound tightens by the second failed probe
+
+  @unit
   Scenario: Drains far apart still read a busy database
     Given a gate whose drains come more than five seconds apart
     When the database answers every probe slowly

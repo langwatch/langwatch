@@ -92,7 +92,7 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 
 - The probe often reads a saturated database as calm, so under a strict request deadline enforcement helps in some runs and not in others.
 - The probe costs one more database connection per worker process whenever the gate is on, in `observe` as in `enforce`. It is opened at the first reading. A probe that does not answer gives its connection up, after 1.5 seconds on an open one and ten where it may have to open it, and none is opened beside it until it has closed; until then every reading is busy. So a worker process holds at most two for a moment, while the old one is closing at the server and the new one opens.
-- Where opening the connection takes longer than the two-second probe deadline, the reading that opens it is busy. The pool closes a connection idle for ten seconds, so there every reading after a longer idle spell is busy too. The connection itself is kept, so the readings that follow close behind are not affected.
+- A probe taken after an idle spell may be opening its connection. If it fails or does not answer in time, the gate takes no reading for up to ten seconds, the limit the store gives a connecting probe, and only then reads the silence as busy. There is one such grace per answered probe, so a database that never answers still reads as busy.
 - A given-up connection that never finishes closing, as on a network that drops packets, keeps the readings busy until the operating system gives up the socket. In `enforce` that leaves one intent per maximum pause.
 - A probe on the shared pool that never settles keeps the readings busy in the same way.
 - The `observe` metrics are estimates, not a replay of `enforce`: they come from what ran in `observe`, where intents `enforce` would have refused start and take up slots. The drain count of `es_process_outbox_pressure_held_total` is taken before the outbox is read, so in either mode it can rise when no message was pending.
@@ -131,6 +131,7 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 
 ## Revisions
 
+- v7, 2026-12-24: a probe that may be opening its connection gets a ten-second grace before its silence reads as busy, to match the store's limit for a connecting probe.
 - v6, 2026-12-24: after a fourth review. The results are those of the shipped code, no longer the prototype's; `observe` logs what would have happened; a probe that may have to open its connection gets ten seconds, so a slow one is kept; a failed release and an unfair full bound are named as known limits.
 - v5, 2026-12-24: after a third review. No second probe starts while one is unanswered, which bounds the shared-pool fallback to one statement; only a message the gate refused, not one out of lease budget, defers the next drain, so `observe` leaves scheduling alone.
 - v4, 2026-12-24: a probe after an idle spell is taken again rather than skipped. Skipping it left a gate whose drains were more than five seconds apart, as they are under load, with no reading at all.

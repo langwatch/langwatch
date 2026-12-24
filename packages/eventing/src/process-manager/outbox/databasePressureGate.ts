@@ -40,6 +40,8 @@ const QUIETEST_BUCKET_MS = 60 * 1000;
 const PROBE_DEADLINE_MS = 2_000;
 /** A probe after this long idle may pay for a new connection: it is taken again at once. */
 const COLD_PROBE_GAP_MS = 5_000;
+/** A probe that may be opening its connection gets this long before its silence reads as busy. */
+const COLD_PROBE_GRACE_MS = 10_000;
 /** The longest work stands still for want of room, paused or full, before one intent starts. */
 const MAX_PAUSE_MS = 30_000;
 /** Observing holds nothing, so its lines say what would have happened, never that it did. */
@@ -102,6 +104,9 @@ export class DatabasePressureGate {
   /** The first probe pays for opening its connection, so it is not a reading. */
   private warmed = false;
   private lastProbeAt = Number.NEGATIVE_INFINITY;
+  private coldGraceUntil = 0;
+  /** One grace per answered probe, so a database that never answers still reads as busy. */
+  private graceLeft = true;
   /** The probe not yet settled: it may outlive its deadline, and no other starts beside it. */
   private pendingProbe: Promise<void> | null = null;
 
@@ -216,13 +221,22 @@ export class DatabasePressureGate {
   /** Null when the probe was no reading: it may have paid for a new connection. */
   private async isBusy(): Promise<boolean | null> {
     const startedAt = this.now();
+    const isCold = startedAt - this.lastProbeAt > COLD_PROBE_GAP_MS;
+    if (isCold && this.graceLeft) {
+      this.graceLeft = false;
+      this.coldGraceUntil = startedAt + COLD_PROBE_GRACE_MS;
+    }
     try {
       await this.probeWithinDeadline();
     } catch (error) {
       this.lastProbeAt = this.now();
+      // Still opening its connection, perhaps: no reading until the grace is spent.
+      if (this.lastProbeAt < this.coldGraceUntil) return null;
       this.logger.debug({ error }, "Outbox gate probe failed; it reads as busy");
       return true;
     }
+    this.coldGraceUntil = 0;
+    this.graceLeft = true;
     const at = this.now();
     const ms = at - startedAt;
     const idleFor = startedAt - this.lastProbeAt;

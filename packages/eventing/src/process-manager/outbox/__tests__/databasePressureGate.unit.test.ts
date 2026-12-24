@@ -622,6 +622,28 @@ describe("DatabasePressureGate after an idle spell", () => {
 
     expect(harness.gate.snapshot().limit).toBeLessThan(before);
   });
+
+  /** @scenario "A probe that fails while its connection may be opening is not a reading" */
+  it("keeps its bound when the first probe after an idle spell fails", async () => {
+    harness.database.clock += 60_000;
+    harness.database.failing = true;
+
+    await harness.budget();
+
+    expect(harness.gate.snapshot()).toMatchObject({ limit: before, paused: false });
+  });
+
+  /** @scenario "A database that never answers reads as busy once the grace is spent" */
+  it("tightens its bound when probes keep failing with drains far apart", async () => {
+    harness.database.failing = true;
+
+    harness.database.clock += 60_000;
+    await harness.budget();
+    harness.database.clock += 60_000;
+    await harness.budget();
+
+    expect(harness.gate.snapshot().limit).toBeLessThan(before);
+  });
 });
 
 describe("DatabasePressureGate observing a database that does not answer", () => {
