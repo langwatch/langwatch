@@ -64,7 +64,7 @@ export function startingScoreLineOf(range: ScoreRange | undefined): number {
 }
 
 /** The windows the rate control offers, in minutes. */
-export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440] as const;
+export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440, 10_080] as const;
 
 const FAIL_PATTERN =
   /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed = 0$/;

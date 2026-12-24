@@ -2,6 +2,7 @@
  * The pieces of the follow-up actions block: an action chip with its tick and grey summary, the
  * settings line under a ticked action, and the When and Grouped pickers. Props only, no reads.
  */
+import { VALUE_ALERT_DEFAULT_MIN_RESULTS } from "@langwatch/automation-contract";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
   Box,
@@ -386,6 +387,9 @@ function WindowedWhenFields({
         }))}
         onChange={(minutes) => onChange({ ...when, windowMinutes: Number(minutes) })}
       />
+      <Text as="span" textStyle="xs" color="fg.muted">
+        with at least {VALUE_ALERT_DEFAULT_MIN_RESULTS} results
+      </Text>
     </HStack>
   );
 }

@@ -554,6 +554,27 @@ describe("FollowUpActionsBlock", () => {
       ]);
     });
 
+    /** @scenario "A windowed alert offers 7 days and says how many results it needs" */
+    it("saves a pass rate alert over 7 days and reads it back", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "rate");
+      const settings = screen.getByRole("group", { name: "Send alert settings" });
+      expect(settings).toHaveTextContent("with at least 20 results");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "over" }), "7 days");
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      const { query, valueAlert } = reads.save.mock.calls[0]![0].actions[0];
+      expect(valueAlert).toMatchObject({ timePeriod: 10_080, minResults: 20 });
+      cleanup();
+
+      const actionParams = { ...slackOnFail.actionParams, ...valueAlert };
+      reads.followUps = [{ ...slackOnFail, query, actionParams }];
+      renderBlock();
+      expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
+        "pass rate under 90% over 7 days",
+      );
+    });
+
     /** @scenario "The average score line follows the judge's range until it is typed" */
     it("starts the line inside the judge's range and moves it until it is typed", async () => {
       const { setScoreRange } = renderBlock({ scoreRange: { min: 1, max: 5 } });

@@ -50,6 +50,14 @@ Feature: Follow-up actions in the online evaluation editor
       Then it offers every fail, the pass rate and the average score
       And picking the average score shows its line and window
 
+    @integration
+    Scenario: A windowed alert offers 7 days and says how many results it needs
+      Given a trace-level evaluation with follow-up actions open
+      When the alert is set to the pass rate or the average score
+      Then the window picker goes up to 7 days
+      And the line reads "with at least 20 results"
+      And an alert saved over 7 days reads back into its controls
+
     @unit
     Scenario: The average score line starts inside the judge's range
       Given a judge scoring from 1 to 5
