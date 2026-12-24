@@ -8,18 +8,18 @@ import {
 import { Temporal, toDate, type Instant } from "@langwatch/time";
 
 import type { AutomationQueryRefusalNotice } from "../../../channels/automation-query-refusal-notice.channel.ts";
-import type { AutomationContainmentClaimRepository } from "../../../repositories/automation-containment-claim.repository.ts";
 import type { AutomationRunawayRepository } from "../../../repositories/automation-runaway.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
-import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
+import type {
+  RefusedTriggerQuery,
+  TriggerQueryRefusalRepository,
+} from "../../../repositories/trigger-query-refusal.repository.ts";
 import { TRIGGER_MICROBATCH_TICK_MS } from "../../../rules/automation-microbatch.rules.ts";
-import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
 import type { AutomationRunawaySignals } from "../../runaway/services/runaway-containment.service.ts";
 import type { AutomationSlackConnectionService } from "../../slack/services/automation-slack-connection.service.ts";
 
 /** Refusals nearer each other than this are one tick's. */
 const NEXT_TICK_AFTER_MS = TRIGGER_MICROBATCH_TICK_MS / 2;
-const FIRST_REFUSAL_TTL_SECONDS = 3_600;
 
 type RefusedTrigger = Pick<TriggerSummary, "id"> & Readonly<{ query: string }>;
 
@@ -31,9 +31,8 @@ type RefusalNotices = Pick<
   Pick<AutomationRunawaySignals, "onAutoPaused" | "error" | "warn" | "info">;
 
 type AutomationQueryRefusalDeps = Readonly<{
-  claims: AutomationContainmentClaimRepository;
+  queryRefusals: TriggerQueryRefusalRepository;
   notices: RefusalNotices;
-  triggers: Pick<TriggerRepository, "findById" | "update">;
   slackConnections: Pick<AutomationSlackConnectionService, "updateConnectionClaim">;
   clock: AutomationClock;
 }>;
@@ -60,23 +59,19 @@ export class AutomationQueryRefusalService {
     at?: number;
   }): Promise<AutomationQueryRefusalOutcome> {
     const { projectId, trigger, gates } = input;
+    const refused = { projectId, triggerId: trigger.id, query: trigger.query };
     try {
       const at = input.at ?? this.deps.clock.now().epochMilliseconds;
-      const key = firstRefusalKey(trigger);
-      const firstAt = await this.deps.claims.keepFirstTime({
-        key,
-        at,
-        ttlSeconds: FIRST_REFUSAL_TTL_SECONDS,
-      });
-      if (at - firstAt < NEXT_TICK_AFTER_MS) return "waiting";
-
-      const stored = await this.deps.triggers.findById({ projectId, triggerId: trigger.id });
-      await this.deps.claims.forgetFirstTime(key);
-      if (!stored?.active || stored.deleted) return "stopped";
+      const first = await this.deps.queryRefusals.keepFirst({ ...refused, at });
+      if (first.kind === "stopped") return "stopped";
       // Edited since this run read it: the new query has not been refused.
-      if (stored.query !== trigger.query) return "waiting";
-      await this.pause({ projectId, stored, reason: queryRefusedPauseReason(gates), firstAt });
-      return "stopped";
+      if (first.kind === "edited" || at - first.firstAt < NEXT_TICK_AFTER_MS) return "waiting";
+
+      return await this.pause({
+        refused,
+        reason: queryRefusedPauseReason(gates),
+        firstAt: first.firstAt,
+      });
     } catch (error) {
       this.deps.notices.error(
         { projectId, triggerId: trigger.id, error: messageOf(error) },
@@ -86,28 +81,37 @@ export class AutomationQueryRefusalService {
     }
   }
 
-  /** The query ran, so an earlier refusal is not the first of two in a row. */
-  clear({ trigger }: { trigger: RefusedTrigger }): Promise<void> {
-    return this.deps.claims.forgetFirstTime(firstRefusalKey(trigger));
+  /**
+   * The query ran, so an earlier refusal is not the first of two in a row. Throws when that cannot
+   * be written: the run then counts as not done, never as an accepted one that left the refusal.
+   */
+  clear({ projectId, trigger }: { projectId: string; trigger: RefusedTrigger }): Promise<void> {
+    return this.deps.queryRefusals.clear({
+      projectId,
+      triggerId: trigger.id,
+      query: trigger.query,
+    });
   }
 
+  /** Tells of the pause only when its own write made it; another writer's save wins in silence. */
   private async pause(input: {
-    projectId: string;
-    stored: Trigger;
+    refused: RefusedTriggerQuery;
     reason: QueryRefusedPauseReason;
     firstAt: number;
-  }): Promise<void> {
-    const { projectId, stored, reason, firstAt } = input;
+  }): Promise<AutomationQueryRefusalOutcome> {
+    const { refused, reason, firstAt } = input;
+    const { projectId } = refused;
     // A trace waits up to a tick for its first check, so the first one missed is that much older.
     const stoppedAt = Temporal.Instant.fromEpochMilliseconds(firstAt - TRIGGER_MICROBATCH_TICK_MS);
-    const paused = await this.deps.triggers.update({
-      id: stored.id,
-      projectId,
-      active: false,
-      pausedReason: reason,
-      pausedAt: toDate(stoppedAt),
+    const outcome = await this.deps.queryRefusals.pause({
+      ...refused,
+      firstAt,
+      reason,
+      stoppedAt: stoppedAt.epochMilliseconds,
     });
-    const fields = { projectId, triggerId: stored.id, reason };
+    if (outcome.kind === "overtaken") return "waiting";
+    const paused = outcome.trigger;
+    const fields = { projectId, triggerId: paused.id, reason };
     this.deps.notices.onAutoPaused("query_refused");
     this.deps.notices.warn(
       fields,
@@ -121,7 +125,8 @@ export class AutomationQueryRefusalService {
         "A paused automation's Slack connection could not be released",
       );
     }
-    await this.notifyOnce({ projectId, paused, reason, firstAt, stoppedAt });
+    await this.notify({ projectId, paused, reason, stoppedAt });
+    return "stopped";
   }
 
   private async releaseSlackConnection({
@@ -140,21 +145,16 @@ export class AutomationQueryRefusalService {
     });
   }
 
-  /** One mail per pause. A mail that cannot be sent is logged and leaves the pause in place. */
-  private async notifyOnce(input: {
+  /** A mail that cannot be sent is logged and leaves the pause in place. */
+  private async notify(input: {
     projectId: string;
     paused: Trigger;
     reason: QueryRefusedPauseReason;
-    firstAt: number;
     stoppedAt: Instant;
   }): Promise<void> {
-    const { projectId, paused, reason, firstAt, stoppedAt } = input;
+    const { projectId, paused, reason, stoppedAt } = input;
     const scope = { projectId, triggerId: paused.id };
     try {
-      const lease = await this.deps.claims.claimOnce(
-        `automation-query-refused-mail:${paused.id}:${firstAt}`,
-      );
-      if (lease === "already-claimed") return;
       const to = await this.deps.notices.notificationRecipients(scope);
       if (to.length === 0) {
         this.deps.notices.info(scope, "No recipients for an automation paused by privacy settings");
@@ -175,11 +175,6 @@ export class AutomationQueryRefusalService {
       );
     }
   }
-}
-
-/** Per query text: an edited query starts its own count. */
-function firstRefusalKey(trigger: RefusedTrigger): string {
-  return `automation-query-refused:${trigger.id}:${triggerQueryDigest(trigger.query)}`;
 }
 
 const MAIL_TIME = new Intl.DateTimeFormat("en-GB", {

@@ -1605,6 +1605,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       monitorId: "omit", // the online evaluation a follow-up names, read only by automation
       queryMigration: "omit", // what the silent migration decided, read only by automation
       savedById: "omit", // who last saved the trigger, read only by automation
+      queryRefusedAt: "omit", // the count before a pause, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({

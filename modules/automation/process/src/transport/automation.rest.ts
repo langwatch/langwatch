@@ -338,8 +338,8 @@ export function createAutomationRest(): Readonly<{
         description:
           "Resume a paused automation. A report goes back on its schedule; the pause record is cleared.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope }, project) => ({
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope }, project, credential) => ({
         status: 200 as const,
         body: automationWire({
           app,
@@ -348,6 +348,7 @@ export function createAutomationRest(): Readonly<{
             triggerId: input.triggerId,
             projectId: scope.id,
             active: true,
+            saver: { credential },
           }),
         }),
       }))
@@ -363,8 +364,8 @@ export function createAutomationRest(): Readonly<{
         tags: ["Triggers"],
         description: "Pause an automation. A report stops claiming its schedule.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope }, project) => ({
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope }, project, credential) => ({
         status: 200 as const,
         body: automationWire({
           app,
@@ -373,6 +374,7 @@ export function createAutomationRest(): Readonly<{
             triggerId: input.triggerId,
             projectId: scope.id,
             active: false,
+            saver: { credential },
           }),
         }),
       }))

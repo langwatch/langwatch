@@ -18,8 +18,6 @@ export class MemoryAutomationContainmentClaimRepository extends AutomationContai
 
   private readonly claims = new Map<string, { token: string; expiresAt: number }>();
 
-  private readonly firstTimes = new Map<string, { at: number; expiresAt: number }>();
-
   private lastSweepAt = 0;
 
   private constructor() {
@@ -46,28 +44,11 @@ export class MemoryAutomationContainmentClaimRepository extends AutomationContai
     return Promise.resolve();
   }
 
-  keepFirstTime(input: { key: string; at: number; ttlSeconds: number }): Promise<number> {
-    const now = nowInstant().epochMilliseconds;
-    this.sweepExpired(now);
-    const kept = this.firstTimes.get(input.key);
-    if (kept !== undefined && kept.expiresAt > now) return Promise.resolve(kept.at);
-    this.firstTimes.set(input.key, { at: input.at, expiresAt: now + input.ttlSeconds * 1000 });
-    return Promise.resolve(input.at);
-  }
-
-  forgetFirstTime(key: string): Promise<void> {
-    this.firstTimes.delete(key);
-    return Promise.resolve();
-  }
-
   private sweepExpired(now: number): void {
     if (now - this.lastSweepAt < CLAIM_SWEEP_INTERVAL_MS) return;
     this.lastSweepAt = now;
     for (const [key, claim] of this.claims) {
       if (claim.expiresAt <= now) this.claims.delete(key);
-    }
-    for (const [key, first] of this.firstTimes) {
-      if (first.expiresAt <= now) this.firstTimes.delete(key);
     }
   }
 }

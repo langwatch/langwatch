@@ -159,8 +159,11 @@ export interface AutomationApi {
   copyFollowUpActions(
     input: AutomationApiCopyFollowUpActionsInput,
   ): Promise<{ copied: number; skipped: number }>;
-  /** Pausing and resuming, including the report's calendar entry. */
-  setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+  /** Pausing and resuming, a report's calendar entry included; a resume checks the query too. */
+  setAutomationActive(
+    input: AutomationApiToggleTriggerInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger>;
   /**
    * Suspension (ADR-209): pauses every active trigger of the projects through
    * `setAutomationActive`'s path. Answers how many were active; a rerun, 0.
@@ -198,6 +201,8 @@ export interface AutomationApi {
     projectId: string;
     triggerId: string;
     active: boolean;
+    /** Who a stored query is checked for before it is switched on. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger>;
   /** Main's public-API delete: `trigger_not_found` on a miss; a report's schedule retires too. */
   deletePublicTrigger(input: { projectId: string; triggerId: string }): Promise<void>;

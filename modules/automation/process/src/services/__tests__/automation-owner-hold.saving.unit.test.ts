@@ -93,7 +93,7 @@ describe("given somebody saves an automation", () => {
     const rig = createPublicApiRig({ rows: [row] });
     const scope = { projectId: row.projectId, triggerId: row.id };
 
-    await rig.service.setActive({ ...scope, active: false });
+    await rig.service.setActive({ ...scope, active: false, saver: { userId: "user_1" } });
     expect(rig.rows.get(row.id)?.savedById).toBe(OLIVE);
 
     await rig.service.update({

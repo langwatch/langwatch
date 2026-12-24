@@ -46,6 +46,7 @@ import type { EmailSuppressionRepository } from "../repositories/email-suppressi
 import type { TriggerFireHistoryRepository } from "../repositories/trigger-fire-history.repository.ts";
 import type { TriggerRepository } from "../repositories/trigger.repository.ts";
 import { describeNextFiring } from "../rules/next-firing.rules.ts";
+import { refusalClearedByNewQuery } from "../rules/trigger-query-save.rules.ts";
 import type { UnsubscribeTokenVerifier } from "../services/unsubscribe-token.service.ts";
 import { ActiveTriggerCacheService } from "./active-trigger-cache.service.ts";
 import { AutomationEmailSuppressionService } from "./automation-email-suppression.service.ts";
@@ -223,11 +224,10 @@ export class AutomationService {
   }
 
   async update(input: UpdateTriggerCommand): Promise<Trigger> {
-    const command = updateTriggerCommandSchema.parse(input);
-    const before = await this.triggers.findById({
-      triggerId: command.id,
-      projectId: command.projectId,
-    });
+    const stated = updateTriggerCommandSchema.parse(input);
+    const { id: triggerId, projectId } = stated;
+    const before = await this.triggers.findById({ triggerId, projectId });
+    const command = { ...stated, ...refusalClearedByNewQuery({ before, command: stated }) };
     const givesUp = command.active === false || command.deleted === true;
     const movesClaim = command.action !== undefined || command.actionParams !== undefined;
     let trigger: Trigger;

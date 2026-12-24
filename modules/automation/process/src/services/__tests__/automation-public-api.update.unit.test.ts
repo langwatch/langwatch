@@ -88,6 +88,7 @@ describe("AutomationPublicApiService.update()", () => {
         projectId: "project_1",
         triggerId: "trigger_query",
         active: true,
+        saver: { userId: "user_1" },
       });
       expect(saved.active).toBe(true);
       expect(rig.removeReportSchedule).toHaveBeenCalled();

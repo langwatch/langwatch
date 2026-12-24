@@ -28,8 +28,6 @@ describe("automation pause reasons", () => {
     [["input"], "trace input"],
     [["output"], "trace output"],
     [["output", "input"], "trace input and output"],
-    [["cost:view"], "cost"],
-    [["output", "cost:view", "input"], "trace input, output and cost"],
     [["annotations:view"], "data"],
   ])("names what %j hides as %s", (gates, words) => {
     expect(withheldWordsOf(queryRefusedPauseReason(gates))).toBe(words);

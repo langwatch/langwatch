@@ -1,9 +1,10 @@
 import { LangWatchQLNotPermittedError } from "@langwatch/analytics-contract";
-import type { Trigger, UpdateTriggerCommand } from "@langwatch/automation-contract";
+import type { Trigger } from "@langwatch/automation-contract";
 import { Temporal } from "@langwatch/time";
 
 import type { AutomationQueryRefusalNotice } from "../../../../channels/automation-query-refusal-notice.channel.ts";
-import { MemoryAutomationContainmentClaimRepository } from "../../../../repositories/memory/memory.automation-containment-claim.repository.ts";
+import { MemoryAutomationStore } from "../../../../repositories/memory/memory.automation.store.ts";
+import { MemoryTriggerQueryRefusalRepository } from "../../../../repositories/memory/memory.trigger-query-refusal.repository.ts";
 import { triggerRow } from "../../../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationQueryRefusalService } from "../automation-query-refusal.service.ts";
 
@@ -30,38 +31,34 @@ export function refusalRig({
   triggers,
   now,
   failsMail = false,
+  onChecked = () => {},
 }: {
   triggers: readonly (Pick<Trigger, "id"> & Partial<Trigger>)[];
   now: () => number;
   failsMail?: boolean;
+  /** Runs between the check of a refused automation and its pause, as another writer's save may. */
+  onChecked?: (rows: Map<string, Trigger>) => void;
 }) {
-  const rows = new Map(
-    triggers.map((trigger) => [
-      trigger.id,
-      triggerRow({ action: "SEND_EMAIL", query: OUTPUT_QUERY, ...trigger }),
-    ]),
-  );
+  const store = MemoryAutomationStore.create();
+  const rows = store.triggers;
+  for (const trigger of triggers) {
+    rows.set(trigger.id, triggerRow({ action: "SEND_EMAIL", query: OUTPUT_QUERY, ...trigger }));
+  }
+  const stored = MemoryTriggerQueryRefusalRepository.create(store);
   const mails: SentMail[] = [];
   const pauses: string[] = [];
   const refusals = AutomationQueryRefusalService.create({
-    claims: MemoryAutomationContainmentClaimRepository.create(),
+    queryRefusals: {
+      keepFirst: async (refusal) => {
+        const first = await stored.keepFirst(refusal);
+        onChecked(rows);
+        return first;
+      },
+      pause: (refusal) => stored.pause(refusal),
+      clear: (refusal) => stored.clear(refusal),
+    },
     clock: { now: () => Temporal.Instant.fromEpochMilliseconds(now()) },
     slackConnections: { updateConnectionClaim: async () => {} },
-    triggers: {
-      findById: async ({ triggerId }) => rows.get(triggerId) ?? null,
-      update: async (command: UpdateTriggerCommand) => {
-        const row = rows.get(command.id);
-        if (!row) throw new Error(`no trigger ${command.id}`);
-        const updated = {
-          ...row,
-          active: command.active ?? row.active,
-          pausedReason: command.pausedReason ?? null,
-          pausedAt: command.pausedAt ?? null,
-        };
-        rows.set(row.id, updated);
-        return updated;
-      },
-    },
     notices: {
       notificationRecipients: async () => ["admin@example.com"],
       projectName: async () => "Support agent",

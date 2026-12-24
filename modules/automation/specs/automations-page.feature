@@ -175,6 +175,12 @@ Feature: The Automations page lists every trigger as one statement
       And with the flag off, or for an automation on filters, the old editor opens
 
     @integration
+    Scenario: A link waits to know which editor it opens
+      Given a link to an automation's editor
+      When the flag or the automation is still being read
+      Then a loading drawer shows, with nothing to type into
+
+    @integration
     Scenario: The statement editor says from when a paused automation stopped
       Given an automation paused because its query reads trace output the privacy settings hide
       When it opens in the statement editor

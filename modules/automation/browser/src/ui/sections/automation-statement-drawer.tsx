@@ -453,9 +453,24 @@ export function RegisteredAutomationStatementDrawer({
 export function RegisteredAutomationEditorDrawer({ onClose, ...props }: UiAutomationDrawerProps) {
   const close = useCloseAddressedDrawer();
   const { project } = useOrganizationTeamProject();
-  const isEnabled = useAutomationHost().isQueryEditorEnabled() === true;
+  const isEnabled = useAutomationHost().isQueryEditorEnabled();
   const { automationId } = props;
   const stored = useAutomation({ projectId: project?.id ?? "", triggerId: automationId });
+  // Which editor it is hangs on both reads: until then nothing to type into, and so to lose.
+  const isUndecided =
+    isEnabled === undefined || (isEnabled && automationId && !stored.data && !stored.isError);
+  if (isUndecided) {
+    return (
+      <Drawer
+        title={automationId ? "Edit automation" : "Automation"}
+        onClose={onClose ?? close}
+        size="lg"
+        loading
+      >
+        {null}
+      </Drawer>
+    );
+  }
   if (isEnabled && automationId && stored.data && opensInStatementEditor(stored.data)) {
     return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
   }

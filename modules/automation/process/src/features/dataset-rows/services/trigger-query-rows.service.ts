@@ -151,7 +151,7 @@ export class TriggerQueryRowsService {
     } catch (error) {
       throw await this.refusedRead({ ...input, trigger, protections, error });
     }
-    await this.deps.refusals.clear({ trigger });
+    await this.deps.refusals.clear({ projectId: input.tenantId, trigger });
     // A truncated page would land as success with rows missing; the same read truncates again.
     if (!page.isComplete) {
       throw new DispatchError({
@@ -167,8 +167,8 @@ export class TriggerQueryRowsService {
   }
 
   /**
-   * What a failed read throws. One the privacy settings refuse, or could not be read for, is tried
-   * again until it is allowed or the trigger is paused; anything else is thrown as it came.
+   * What a failed read throws. One the privacy settings refuse is tried again until the trigger is
+   * paused; one they could not be read for waits, at no attempt; the rest is thrown as it came.
    */
   private async refusedRead(input: {
     trigger: { id: string; query: string };
@@ -192,6 +192,7 @@ export class TriggerQueryRowsService {
       message: `the project's privacy settings hold back the dataset row for trace ${input.traceId}`,
       retryable: true,
       cause: error,
+      awaitsCheck: refusal.kind === "unverified",
     });
   }
 }

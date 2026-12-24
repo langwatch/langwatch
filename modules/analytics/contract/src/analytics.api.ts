@@ -184,8 +184,8 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Judges a stored statement as the project's jobs run it, and refuses what a `saver` may not
-   * read, such as cost. Describes its view, its WHERE's top-level AND chain and its projection:
+   * Judges a stored statement as the project's jobs run it, and refuses cost to a `saver` who may
+   * not see it. Describes its view, its WHERE's top-level AND chain and its projection:
    * parse only, no ClickHouse; a refusal is a `valid: false` answer, never a throw (ADR-235).
    */
   describeLangWatchQLStatement(

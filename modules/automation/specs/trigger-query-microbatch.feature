@@ -168,6 +168,33 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then the automation stays active with its new query
 
     @unit
+    Scenario: A query saved while its pause is decided is not paused
+      Given an automation whose query two ticks in a row refused
+      When a member saves another query, or switches it off, just before the pause is written
+      Then the pause is not written and no email is sent
+
+    # The first refusal lives on the automation's own row, so every write to it can be conditional.
+    @unit
+    Scenario: An accepted tick whose reset fails is read again
+      Given an automation whose query was refused on one tick
+      When the next tick accepts it and the first refusal cannot be cleared
+      Then every trace stays queued with no tick counted and no match is recorded
+
+    @integration
+    Scenario: The stored refusal pauses only the query and the refusal it was counted for
+      Given an automation whose first refusal is stored
+      When the pause is written for another query, another first refusal or an automation switched off
+      Then the automation is left as it is
+      And a new query, or switching it on again, starts the count over
+
+    @unit
+    Scenario: A new query clears the reason its old one was paused for
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When a member saves another query
+      Then the pause reason and time are cleared and the automation stays off
+      And saving anything else keeps them
+
+    @unit
     Scenario: The email that cannot be sent does not undo the pause
       Given an automation about to be paused for a refused query
       When the email fails to send

@@ -106,8 +106,9 @@ Feature: A dataset trigger on a query appends the columns its query selects
     @unit
     Scenario: A dataset row waits while the privacy policy cannot be read
       Given a dataset trigger whose rows query selects trace output
-      When the privacy policy cannot be read
-      Then the row is tried again and the automation is not paused
+      When the privacy policy cannot be read more times than the row has delivery attempts
+      Then the row waits, spends no attempt and is never given up
+      And the automation is not paused
 
   Rule: The write path states where the row comes from
 

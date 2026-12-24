@@ -231,7 +231,7 @@ export class AutomationMicrobatchRunService {
       failure = error;
     }
     if (page?.isComplete) {
-      await this.deps.refusals.clear({ trigger: refusedTriggerOf(input.microbatch) });
+      await this.resetRefusal(input);
       return {
         matched: matchedTriggerMicrobatchSlots({ rows: page.rows, queued: entries }),
         failed: new Set(),
@@ -253,6 +253,21 @@ export class AutomationMicrobatchRunService {
       "A trigger's micro-batch pass failed; its ids count one tick",
     );
     return { matched: new Set(), failed: new Set(entries.map(({ slot }) => slot)) };
+  }
+
+  /** An accepted pass that cannot reset an earlier refusal halts, so the ids are read again. */
+  private async resetRefusal(input: {
+    projectId: string;
+    microbatch: MicrobatchTrigger;
+  }): Promise<void> {
+    try {
+      await this.deps.refusals.clear({
+        projectId: input.projectId,
+        trigger: refusedTriggerOf(input.microbatch),
+      });
+    } catch (error) {
+      throw new TriggerMicrobatchHaltedError(error);
+    }
   }
 
   /** A pass the privacy settings refused is recorded; one they could not be read for halts. */

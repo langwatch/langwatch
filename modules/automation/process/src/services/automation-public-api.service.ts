@@ -294,12 +294,16 @@ export class AutomationPublicApiService {
     projectId,
     triggerId,
     active,
+    saver,
   }: {
     projectId: string;
     triggerId: string;
     active: boolean;
+    /** Who a stored query is checked for before it is switched on. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
+    if (active) await this.deps.queries.assertMaySwitchOn({ projectId, triggerId, saver });
     const paused = await this.isPausedWithEvaluation({
       projectId,
       monitorId: stored.monitorId,

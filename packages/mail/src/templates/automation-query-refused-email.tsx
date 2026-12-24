@@ -8,7 +8,7 @@ import { defineTemplate, renderMailTemplate } from "./registry.ts";
 export const automationQueryRefusedEmailProps = z.object({
   automationName: z.string().min(1),
   projectName: z.string().min(1),
-  /** What the query reads and the settings hide, in a member's words: "trace output", "cost". */
+  /** What the query reads and the settings hide, in a member's words: "trace output". */
   withheld: z.string().min(1),
   /** When it stopped acting on traces, written out with its time zone. */
   stoppedAt: z.string().min(1),

@@ -2,7 +2,7 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { TRIGGER_EVALUATION_ORIGIN_GUARD } from "@langwatch/automation-contract";
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
-import { isDispatchError } from "@langwatch/eventing";
+import { isCapacityRefusal, isDispatchError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -303,7 +303,10 @@ describe("TriggerQueryRowsService", () => {
 
     function rigWith(output: "hidden" | "unreadable") {
       const time = { now: Date.UTC(2026, 11, 24, 9, 0, 0) };
-      const rig = refusalRig({ triggers: [{ id: "trigger-1" }], now: () => time.now });
+      const rig = refusalRig({
+        triggers: [{ id: "trigger-1", projectId: "project-1" }],
+        now: () => time.now,
+      });
       const { service } = serviceOver({ rows: [], output, refusals: rig.refusals });
       const read = () =>
         service
@@ -321,7 +324,9 @@ describe("TriggerQueryRowsService", () => {
     it("tries the row again, then pauses the automation on a refusal half a minute later", async () => {
       const { rows, mails, time, read } = rigWith("hidden");
 
-      expect(await read()).toMatchObject({ retryable: true });
+      const first = await read();
+      expect(first).toMatchObject({ retryable: true });
+      expect(isCapacityRefusal(first)).toBe(false);
       expect(rows.get("trigger-1")?.active).toBe(true);
 
       time.now += 30_000;
@@ -340,7 +345,9 @@ describe("TriggerQueryRowsService", () => {
     it("keeps trying, and pauses nothing, while the privacy policy cannot be read", async () => {
       const { rows, mails, time, read } = rigWith("unreadable");
       for (let attempt = 0; attempt < 4; attempt++) {
-        expect(await read()).toMatchObject({ retryable: true });
+        const failure = await read();
+        expect(failure).toMatchObject({ retryable: true });
+        expect(isCapacityRefusal(failure)).toBe(true);
         time.now += 60_000;
       }
       expect(rows.get("trigger-1")?.active).toBe(true);

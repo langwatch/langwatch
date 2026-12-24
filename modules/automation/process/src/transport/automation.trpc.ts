@@ -126,7 +126,7 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
 
     .procedure("toggleTrigger")
     .withPermission("triggers:update")
-    .handle(({ app, input }) => app.setAutomationActive(input))
+    .handle(({ app, input, actor }) => app.setAutomationActive(input, { id: actor.id }))
 
     .procedure("getTriggerById")
     .withPermission("triggers:view")

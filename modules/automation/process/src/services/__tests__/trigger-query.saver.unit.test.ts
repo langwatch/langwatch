@@ -4,10 +4,12 @@
  * runs read it. @see specs/trigger-query.feature
  */
 import type { AnalyticsApi, LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
+import type { Trigger } from "@langwatch/automation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { TriggerQueryService } from "../trigger-query.service.ts";
 
 const PROJECT = "project-1";
@@ -19,7 +21,7 @@ const COST_REFUSED = {
 };
 
 /** Analytics hides cost from everyone but `costReader`, as it does for a saver. */
-function queriesWithCostFor(costReader: string) {
+function queriesWithCostFor(costReader: string, stored: Partial<Trigger> = {}) {
   const describeLangWatchQLStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
     saver,
   }) =>
@@ -48,7 +50,11 @@ function queriesWithCostFor(costReader: string) {
   return TriggerQueryService.create({
     analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement }),
     monitors: createApiFixture<MonitorApi>({}),
-    triggers: { findAllByProjectId: async () => [] },
+    triggers: {
+      findAllByProjectId: async () => [],
+      findById: async ({ triggerId: id }) =>
+        triggerRow({ id, action: "SEND_EMAIL", query: COST_QUERY, active: false, ...stored }),
+    },
     flag: { isOn: async () => true, readState: async () => "on" },
   });
 }
@@ -70,6 +76,19 @@ describe("given a query that reads trace cost", () => {
     await expect(planFor({ userId: "user-with-cost" })).resolves.toMatchObject({
       query: COST_QUERY,
     });
+  });
+
+  /** @scenario "A query that reads cost is refused to a member who may not see cost" */
+  it("refuses to switch the stored query on for a member who may not see cost", async () => {
+    const switchOn = (userId: string, on = queries) =>
+      on.assertMaySwitchOn({ projectId: PROJECT, triggerId: "trigger-1", saver: { userId } });
+
+    await expect(switchOn("user-without-cost")).rejects.toMatchObject({
+      code: "trigger_query_invalid",
+    });
+    await expect(switchOn("user-with-cost")).resolves.toBeUndefined();
+    const running = queriesWithCostFor("user-with-cost", { active: true });
+    await expect(switchOn("user-without-cost", running)).resolves.toBeUndefined();
   });
 
   it("plans a copy the platform makes without asking about a person", async () => {

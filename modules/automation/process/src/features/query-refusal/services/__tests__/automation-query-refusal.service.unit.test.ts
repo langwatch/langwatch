@@ -39,6 +39,26 @@ describe("AutomationQueryRefusalService", () => {
     expect(mails).toEqual([]);
   });
 
+  /** @scenario "A query saved while its pause is decided is not paused" */
+  it.each([
+    ["saves another query", { query: "SELECT TraceId FROM traces WHERE TotalCost > 1" }],
+    ["switches it off", { active: false }],
+  ])("pauses and mails nothing when a member %s as the pause is decided", async (_what, change) => {
+    const { rows, mails, pauses, refuse, time } = rigAt({
+      onChecked: (stored) => {
+        const row = stored.get("trigger-1");
+        if (time.now > START && row) stored.set("trigger-1", { ...row, ...change });
+      },
+    });
+    await refuse();
+    time.now += TRIGGER_MICROBATCH_TICK_MS;
+
+    expect(await refuse()).toBe("waiting");
+    expect(rows.get("trigger-1")).toMatchObject({ ...change, pausedReason: null });
+    expect(mails).toEqual([]);
+    expect(pauses).toEqual([]);
+  });
+
   it("says an automation a member switched off has stopped, and mails nothing", async () => {
     const { rows, mails, refuse, time } = rigAt({
       triggers: [{ id: "trigger-1", active: false }],

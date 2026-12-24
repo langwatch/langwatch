@@ -214,8 +214,8 @@ export class WorkbenchProtectionsService {
   }
 
   /**
-   * What the project's jobs may read of what this saver may read too. Content stays the
-   * project's, which never shows more than a member sees; the catalogue is cut to the saver's.
+   * What the project's jobs may read, less the cost a saver may not see. The rest stays the
+   * project's, so whoever may save an automation needs no permission of its own for each view.
    */
   async resolveSavedStatementProtections({
     projectId,
@@ -235,12 +235,9 @@ export class WorkbenchProtectionsService {
           })
         : this.resolveApiKeyProtections({ projectId, credential: saver.credential }),
     ]);
-    const held = new Set(own.catalogue.permissions);
-    return {
-      ...project,
-      canSeeCosts: Boolean(project.canSeeCosts && own.canSeeCosts),
-      catalogue: { permissions: project.catalogue.permissions.filter((asked) => held.has(asked)) },
-    };
+    if (own.canSeeCosts) return project;
+    const permissions = project.catalogue.permissions.filter((held) => held !== "cost:view");
+    return { ...project, canSeeCosts: false, catalogue: { permissions } };
   }
 
   /**

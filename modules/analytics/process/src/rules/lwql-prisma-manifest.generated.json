@@ -12160,6 +12160,15 @@
           "documentation": ""
         },
         {
+          "name": "queryRefusedAt",
+          "columnName": "queryRefusedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "savedById",
           "columnName": "savedById",
           "type": "String",

@@ -81,7 +81,10 @@ describe("given a micro-batch automation whose query reads trace output", () => 
   }
 
   /** The run and the refusals, over one automation in each project. */
-  function rigFor(projectIds: readonly string[], options: { failsMail?: boolean } = {}) {
+  function rigFor(
+    projectIds: readonly string[],
+    options: { failsMail?: boolean; failsClear?: boolean } = {},
+  ) {
     const rig = refusalRig({
       triggers: projectIds.map((projectId) => ({
         id: `trigger-${projectId}`,
@@ -132,7 +135,12 @@ describe("given a micro-batch automation whose query reads trace output", () => 
           sent.push(traceId);
         },
       },
-      refusals: rig.refusals,
+      refusals: options.failsClear
+        ? {
+            record: (refusal) => rig.refusals.record(refusal),
+            clear: () => Promise.reject(new Error("the database went away")),
+          }
+        : rig.refusals,
       now: () => clock,
     });
     return { ...rig, runner };
@@ -204,6 +212,18 @@ describe("given a micro-batch automation whose query reads trace output", () => 
 
     expect(rows.get(`trigger-${PROJECT}`)?.active).toBe(true);
     expect(mails).toEqual([]);
+  });
+
+  /** @scenario "An accepted tick whose reset fails is read again" */
+  it("keeps the ids due, and counts no tick, when an accepted tick cannot reset the refusal", async () => {
+    const rig = rigFor([PROJECT], { failsClear: true });
+    policy = "shows output";
+    await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
+
+    await rig.runner.runProject({ projectId: PROJECT });
+
+    expect(sent).toEqual([]);
+    expect(await ticksOf(PROJECT)).toEqual([0]);
   });
 
   /** @scenario "An unreadable privacy policy pauses nothing in any project" */

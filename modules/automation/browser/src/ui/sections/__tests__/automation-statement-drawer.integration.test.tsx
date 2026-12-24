@@ -450,6 +450,31 @@ describe("RegisteredAutomationStatementDrawer", () => {
       expect(screen.getByText("the old automation editor")).toBeInTheDocument();
     });
 
+    /** @scenario "A link waits to know which editor it opens" */
+    it("shows a loading drawer, not the old editor, until the flag and the automation are read", () => {
+      reads.trigger = undefined;
+      const host = fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] });
+      const isEnabled = vi.spyOn(host, "isQueryEditorEnabled").mockReturnValue(undefined);
+      const drawer = () =>
+        withPeerReads({
+          reads: {},
+          element: <RegisteredAutomationEditorDrawer automationId="tr_1" onClose={vi.fn()} />,
+        });
+      const expectLoading = () => {
+        expect(screen.getByRole("dialog", { name: "Edit automation" })).toBeInTheDocument();
+        expect(screen.queryByText("the old automation editor")).not.toBeInTheDocument();
+        expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      };
+
+      renderWithAutomationHost(drawer(), { host });
+      expectLoading();
+      cleanup();
+
+      isEnabled.mockReturnValue(true);
+      renderWithAutomationHost(drawer(), { host });
+      expectLoading();
+    });
+
     /** @scenario "The statement editor says from when a paused automation stopped" */
     it("says when a paused automation stopped and how to switch it back on", () => {
       reads.trigger = { ...QUERY_TRIGGER, active: false, pausedReason: "query_refused:output" };

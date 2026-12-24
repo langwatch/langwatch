@@ -730,9 +730,8 @@ export class AutomationModule implements AutomationApi {
       logger,
     });
     const refusals = AutomationQueryRefusalService.create({
-      claims: repositories.containmentClaims,
+      queryRefusals: repositories.queryRefusals,
       notices: runaway,
-      triggers: repositories.triggers,
       slackConnections: infrastructure.slackConnections,
       clock,
     });
@@ -1448,7 +1447,13 @@ export class AutomationModule implements AutomationApi {
   }
 
   /** Pausing and resuming, including the report's calendar entry. */
-  setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
+  async setAutomationActive(
+    input: AutomationApiToggleTriggerInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger> {
+    const { projectId, triggerId, active } = input;
+    const saver = { userId: author.id };
+    if (active) await this.#triggerQueries.assertMaySwitchOn({ projectId, triggerId, saver });
     return this.#authoring.setActive(input);
   }
   deactivateProjectTriggers(
@@ -1508,6 +1513,7 @@ export class AutomationModule implements AutomationApi {
     projectId: string;
     triggerId: string;
     active: boolean;
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     return this.#publicApi.setActive(input);
   }

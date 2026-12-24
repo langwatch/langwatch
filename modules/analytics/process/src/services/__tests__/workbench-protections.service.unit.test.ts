@@ -887,6 +887,27 @@ describe("given a statement someone saves for the project's jobs to run", () => 
     });
   });
 
+  /** @scenario "A key with no other permission saves a query that reads no cost" */
+  it.each(SAVERS)(
+    "takes nothing but cost away from %s who holds no other view",
+    async (_who, saver) => {
+      const { authz } = authzGranting({
+        grants: ({ permission }) => permission === "triggers:create",
+      });
+      const { dataPrivacy } = dataPrivacyResolving(async () => PLATFORM_DEFAULT_DATA_PRIVACY);
+
+      const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+        projectId: "project-1",
+        saver,
+      });
+
+      expect(resolved).toMatchObject({
+        canSeeCosts: false,
+        catalogue: catalogueWithout("cost:view"),
+      });
+    },
+  );
+
   it.each(SAVERS)("keeps the project's own cut of the content for %s", async (_who, saver) => {
     const { authz } = authzAnswering(true);
     const { dataPrivacy } = dataPrivacyResolving(async () => bothRestrictedToAdmins());

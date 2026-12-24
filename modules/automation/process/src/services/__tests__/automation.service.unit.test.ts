@@ -1,11 +1,13 @@
 import {
   TriggerNotFoundError,
+  triggerSchema,
   type EmailSuppression,
   type Trigger,
   type TriggerFire,
   type TriggerFirePage,
   type TriggerFireStats,
   type TriggerSummary,
+  type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
 import { InMemoryProcessStore } from "@langwatch/eventing";
 import { frozenAt } from "@langwatch/test-harness";
@@ -35,6 +37,7 @@ import type {
   TriggerJsonTextOutcome,
 } from "../../repositories/trigger.repository.ts";
 import { UnsubscribeTokenVerifier } from "../../services/unsubscribe-token.service.ts";
+import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationTemplateService } from "../automation-template.service.ts";
 import { AutomationService } from "../automation.service.ts";
 
@@ -206,8 +209,8 @@ class Triggers extends TriggerRepository {
     if (!row) return Promise.reject(new TriggerNotFoundError());
     return Promise.resolve(row);
   }
-  findById() {
-    return Promise.resolve(null);
+  findById(input: { triggerId: string; projectId: string }): Promise<Trigger | null> {
+    return Promise.resolve(this.rowsById.get(`${input.projectId}:${input.triggerId}`) ?? null);
   }
   findAllByProjectId(): Promise<Trigger[]> {
     return Promise.resolve([]);
@@ -221,7 +224,7 @@ class Triggers extends TriggerRepository {
   create() {
     return Promise.reject(new Error("unused"));
   }
-  update() {
+  update(_command: UpdateTriggerCommand): Promise<Trigger> {
     return Promise.reject(new Error("unused"));
   }
   openSecret(): string {
@@ -372,6 +375,45 @@ describe("AutomationService trigger and fire-history lifecycle", () => {
       { triggerId: "t", projectId: "other" },
     ]);
   });
+
+  /** @scenario "A new query clears the reason its old one was paused for" */
+  it.each([
+    ["another query", { query: "SELECT TraceId FROM traces WHERE TotalCost > 1" }, true],
+    ["a filter in its place", { query: null, filterQuery: 'status:"error"' }, true],
+    ["the same query", { query: "SELECT TraceId FROM traces" }, false],
+    ["another name", { name: "Renamed" }, false],
+  ])(
+    "keeps a refused query's pause record unless the save states %s",
+    async (_what, save, clears) => {
+      const pausedAt = new Date("2026-12-24T09:00:00Z");
+      const stored = triggerRow({
+        id: "t",
+        action: "SEND_EMAIL",
+        query: "SELECT TraceId FROM traces",
+        active: false,
+        pausedReason: "query_refused:output",
+        pausedAt,
+      });
+      const triggers = new Triggers();
+      triggers.rowsById.set(`${stored.projectId}:t`, stored);
+      const update = vi
+        .spyOn(triggers, "update")
+        .mockImplementation((command) => Promise.resolve(triggerSchema.parse({ ...stored, ...command })));
+
+      const saved = await makeService(triggers).update({
+        id: "t",
+        projectId: stored.projectId,
+        ...save,
+      });
+
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(saved).toMatchObject({
+        active: false,
+        pausedReason: clears ? null : "query_refused:output",
+        pausedAt: clears ? null : pausedAt,
+      });
+    },
+  );
 
   /** @scenario "Reports are not dispatched as trace or graph triggers" */
   it("keeps reports out of trace and graph dispatch projections", async () => {

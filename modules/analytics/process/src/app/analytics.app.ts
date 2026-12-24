@@ -1472,7 +1472,7 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, as the job is, cut to what its saver may read. */
+  /** Judged with the project's protections, as the job is, less the cost its saver may not see. */
   async describeLangWatchQLStatement(
     input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
   ): Promise<LangWatchQLStatementDescription> {
