@@ -28,7 +28,10 @@ import {
 import { datasetVersionAuthorFrom } from "../../../rules/experiment-workbench-actor.rules.ts";
 import { ExperimentBoardRowsService } from "../../../services/experiment-board-rows.service.ts";
 import type { LoadedExecutionData } from "../../../services/experiment-execution-data.service.ts";
-import { ExperimentSavedStateExecutionService } from "../../../services/experiment-saved-state-execution.service.ts";
+import {
+  ExperimentSavedStateExecutionService,
+  type SavedStateExecution,
+} from "../../../services/experiment-saved-state-execution.service.ts";
 import type { ExperimentService } from "../../../services/experiment.service.ts";
 import type { WorkbenchRunPipeline } from "./experiment-workbench-pipeline-run.service.ts";
 
@@ -93,6 +96,29 @@ function refuseVersionWithoutSavedDataset({
   });
 }
 
+/** The scope the caller names, refused where the board lacks it, or else the one in the body. */
+function runScopeOf({
+  scope,
+  runInputs,
+  prepared,
+}: {
+  scope: ExecutionScope | undefined;
+  runInputs: z.infer<typeof runInputsBodySchema>;
+  prepared: SavedStateExecution;
+}): ExecutionScope {
+  if (scope) {
+    refuseUnknownScope({
+      scope,
+      targetIds: prepared.state.targets.map(({ id }) => id),
+      rowCount: prepared.datasetRows.length,
+    });
+    return scope;
+  }
+  return runInputs.row_indices
+    ? { type: "rows", rowIndices: runInputs.row_indices }
+    : { type: "full" };
+}
+
 export class ExperimentSavedRunPreparationService {
   private constructor(private readonly experiments: ExperimentService) {}
 
@@ -145,17 +171,7 @@ export class ExperimentSavedRunPreparationService {
         parameters: runInputs.parameters,
       },
     });
-    const bodyScope: ExecutionScope = runInputs.row_indices
-      ? { type: "rows", rowIndices: runInputs.row_indices }
-      : { type: "full" };
-    if (input.scope) {
-      refuseUnknownScope({
-        scope: input.scope,
-        targetIds: prepared.state.targets.map(({ id }) => id),
-        rowCount: prepared.datasetRows.length,
-      });
-    }
-    const scope = input.scope ?? bodyScope;
+    const scope = runScopeOf({ scope: input.scope, runInputs, prepared });
     const data: LoadedExecutionData = {
       datasetRows: prepared.datasetRows,
       datasetColumns: prepared.datasetColumns,
@@ -204,9 +220,7 @@ export class ExperimentSavedRunPreparationService {
     runs,
     projectId,
   }: {
-    prepared: Awaited<
-      ReturnType<ExperimentSavedStateExecutionService["prepareSavedStateExecution"]>
-    >;
+    prepared: SavedStateExecution;
     runInputs: z.infer<typeof runInputsBodySchema>;
     runs: WorkbenchRunPipeline;
     projectId: string;
