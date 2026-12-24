@@ -14382,7 +14382,7 @@ The gateway calls `https://api.doubleword.ai` as an OpenAI-compatible endpoint.
 
 ## Model names
 
-Write `doubleword/<model>`. Doubleword model ids keep the vendor slash and casing Doubleword uses, for example `doubleword/deepseek-ai/DeepSeek-V4.1-Flash` or `doubleword/Qwen/Qwen3-Embedding-8B`. Only the first segment names the provider, and the rest is sent to Doubleword as is.
+Write `doubleword/<model>`. Doubleword model ids keep the vendor slash and casing Doubleword uses, for example `doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017` or `doubleword/Qwen/Qwen3-Embedding-8B`. Only the first segment names the provider, and the rest is sent to Doubleword as is.
 
 Always keep the `doubleword/` prefix. Without it the gateway infers the provider from the model name, which may not pick Doubleword.
 
@@ -14393,7 +14393,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash",
+    "model": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
