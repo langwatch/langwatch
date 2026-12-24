@@ -75,7 +75,9 @@ function nurturing({
     signupAccepted: NurturingSignupAcceptedService.create({
       claims,
       users,
-      customerIo: NurturingService.create({ users, channel }),
+      customerIoFor: ({ userId }) =>
+        NurturingService.createAccepting({ channel, users, holds: { findHeldSignUps }, userId }),
+      replay: { replay: async () => undefined },
     }),
   });
   const pipeline = buildNurturingPipeline({
@@ -214,8 +216,16 @@ describe("when staff accept a held sign-up", () => {
       expect.objectContaining({
         type: "identify",
         userId: "user-1",
-        traits: { email: "jane@example.com", name: "Jane Doe", first_name: "Jane", createdAt: 1 },
+        traits: {
+          email: "jane@example.com",
+          name: "Jane Doe",
+          first_name: "Jane",
+          createdAt: 1,
+          email_verified: true,
+        },
       }),
+      // The address goes ahead of every track.
+      expect.objectContaining({ type: "identify", traits: { email: "jane@example.com" } }),
       expect.objectContaining({
         type: "track",
         userId: "user-1",

@@ -63,6 +63,7 @@ import { NurturingCustomerIoSenderService } from "./nurturing-customer-io-sender
 import { NurturingErasedPeopleService } from "./nurturing-erased-people.service.ts";
 import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
 import type { NurturingGuidedOnboardingBackfillService } from "./nurturing-guided-onboarding-backfill.service.ts";
+import { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 import { NurturingJoinedOrganizationService } from "./nurturing-joined-organization.service.ts";
 import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
 import { NurturingOwnCodingDeliveryService } from "./nurturing-own-coding-delivery.service.ts";
@@ -313,6 +314,8 @@ export class NurturingDeliveryService {
   private async withinCustomerIoDebounce(signal: NurturingSignal): Promise<boolean> {
     const debounce = pickCustomerIoDebounce(signal);
     if (!debounce) return false;
+    const userId = debounce.onceForUserId;
+    if (userId && (await this.deps.customerIo?.isHeld({ userId }))) return true;
     return !(await this.deps.claims.claim(debounce.claimKey, debounce.seconds));
   }
 
@@ -431,13 +434,21 @@ export class NurturingDeliveryService {
 
   /** The email has one home: read fresh from the user module at send time, never stored. */
   private sendSignup(signal: NurturingSignalOf<"signed_up">): void {
-    void Promise.all([this.deps.users.findById({ id: signal.userId }), this.tracesOrNull(signal)])
-      .then(([user, traces]) =>
-        this.sendCustomerIoCalls(
-          fireSignup({ ...signal, email: user?.email, name: user?.name, traces }),
-        ),
-      )
-      .catch(reportFailure);
+    void this.sendSignupUnlessHeld(signal).catch(reportFailure);
+  }
+
+  /** A held person's sign-up is only marked: staff's Accept sends it. */
+  private async sendSignupUnlessHeld(signal: NurturingSignalOf<"signed_up">): Promise<void> {
+    if (await this.deps.customerIo?.isHeld(signal)) {
+      return NurturingHeldBackService.create(this.deps.claims).mark({ ...signal });
+    }
+    const [user, traces] = await Promise.all([
+      this.deps.users.findById({ id: signal.userId }),
+      this.tracesOrNull(signal),
+    ]);
+    this.sendCustomerIoCalls(
+      fireSignup({ ...signal, email: user?.email, name: user?.name, traces }),
+    );
   }
 
   /** A minted account: Customer.io learns the person, its address and name read fresh (§9). */

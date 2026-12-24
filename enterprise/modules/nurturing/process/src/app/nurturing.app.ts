@@ -32,6 +32,7 @@ import { NurturingMilestonesService } from "../services/nurturing-milestones.ser
 import { NurturingOrganizationCreatedService } from "../services/nurturing-organization-created.service.ts";
 import { NurturingOrganizationUsageService } from "../services/nurturing-organization-usage.service.ts";
 import { NurturingSignupAcceptedService } from "../services/nurturing-signup-accepted.service.ts";
+import { NurturingSignupReplayService } from "../services/nurturing-signup-replay.service.ts";
 import { NurturingUserErasureService } from "../services/nurturing-user-erasure.service.ts";
 import { NurturingService } from "../services/nurturing.service.ts";
 
@@ -41,6 +42,18 @@ type NurturingSetup = FeatureSetup<
   NurturingRepositories,
   NurturingChannels
 >;
+
+/** A factory of the gate for one Accept. */
+function acceptingGate({
+  channel,
+  dependencies: { users, organizations },
+}: {
+  channel: NonNullable<NurturingChannels["customerIo"]>;
+  dependencies: { users: UserApi; organizations: OrganizationApi };
+}) {
+  return ({ userId }: { userId: string }) =>
+    NurturingService.createAccepting({ channel, users, holds: organizations, userId });
+}
 
 /** Nurturing learns from the owners' events; no module names it as a peer, so it can never close a cycle (§9). */
 export class NurturingModule implements NurturingApi {
@@ -102,6 +115,33 @@ export class NurturingModule implements NurturingApi {
       projects: repositories.projects,
       organizations: dependencies.organizations,
     });
+    const copiedProjects = NurturingCopiedProjectsService.create({
+      placements: repositories.placements,
+      organizationsCreated: repositories.organizationsCreated,
+    });
+    const logger = createLogger("langwatch:nurturing");
+    const syncs = counter({
+      name: "nurturing_org_usage_sync_total",
+      description: "Nurturing organization usage sync attempts, by outcome",
+    });
+    const usageSync = (gate: NurturingService) =>
+      NurturingOrganizationUsageService.create({
+        projectUsage: repositories.projectUsage,
+        traceDays: repositories.traceDays,
+        evaluationDays: repositories.evaluationDays,
+        copiedProjects,
+        placements: repositories.placements,
+        organizationsCreated: repositories.organizationsCreated,
+        milestones: repositories.milestones,
+        members: repositories.members,
+        erasedUsers: repositories.erasedUsers,
+        claims: repositories.claims,
+        sendBatch: (calls) => gate.batchOrThrow(calls),
+        openUserIds: (input) => gate.openUserIds(input),
+        clock: { nowMs: () => nowInstant().epochMilliseconds },
+        logger,
+        syncs,
+      });
     const delivery = NurturingDeliveryService.create({
       claims: repositories.claims,
       customerIo,
@@ -115,9 +155,15 @@ export class NurturingModule implements NurturingApi {
         NurturingSignupAcceptedService.create({
           claims: repositories.claims,
           users: dependencies.users,
-          customerIo: NurturingService.create({
-            channel: channels.customerIo,
-            users: dependencies.users,
+          customerIoFor: acceptingGate({ channel: channels.customerIo, dependencies }),
+          replay: NurturingSignupReplayService.create({
+            claims: repositories.claims,
+            organizations: dependencies.organizations,
+            memberFacts,
+            organizationsCreated: repositories.organizationsCreated,
+            placements: repositories.placements,
+            syncUsage: ({ projectId, customerIo }) =>
+              usageSync(customerIo).usageChanged({ projectId }),
           }),
         }),
       guidedBackfill:
@@ -153,37 +199,12 @@ export class NurturingModule implements NurturingApi {
       organizations: dependencies.organizations,
       clock: { nowMs: () => nowInstant().epochMilliseconds },
     });
-    const copiedProjects = NurturingCopiedProjectsService.create({
-      placements: repositories.placements,
-      organizationsCreated: repositories.organizationsCreated,
-    });
-    const logger = createLogger("langwatch:nurturing");
     // Without this line "the sync never ran" and "it ran fine" look the same in prod logs.
     logger.info(
       { customerIoApiKeyPresent: customerIo !== void 0 },
       customerIo ? "nurturing usage sync enabled" : "nurturing usage sync disabled",
     );
-    const organizationUsage = customerIo
-      ? NurturingOrganizationUsageService.create({
-          projectUsage: repositories.projectUsage,
-          traceDays: repositories.traceDays,
-          evaluationDays: repositories.evaluationDays,
-          copiedProjects,
-          placements: repositories.placements,
-          organizationsCreated: repositories.organizationsCreated,
-          milestones: repositories.milestones,
-          members: repositories.members,
-          erasedUsers: repositories.erasedUsers,
-          claims: repositories.claims,
-          sendBatch: (calls) => customerIo.batchOrThrow(calls),
-          clock: { nowMs: () => nowInstant().epochMilliseconds },
-          logger,
-          syncs: counter({
-            name: "nurturing_org_usage_sync_total",
-            description: "Nurturing organization usage sync attempts, by outcome",
-          }),
-        })
-      : void 0;
+    const organizationUsage = customerIo ? usageSync(customerIo) : void 0;
     const organizationCreated = customerIo
       ? NurturingOrganizationCreatedService.create({
           erasedUsers: repositories.erasedUsers,

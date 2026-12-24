@@ -115,6 +115,7 @@ import {
   type OrganizationDirectoryCounts,
   type OrganizationInvitedMemberIds,
   type OrganizationFounding,
+  type SignUpMembership,
   type OrganizationMemberSeats,
   type OrganizationSeatOccupants,
   type OrganizationApiRemoveMemberInput,
@@ -1614,6 +1615,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     followUntilMs: number;
   }): Promise<OrganizationFounding[]> {
     return this.#dependencies.membership.findFoundedBetween(input);
+  }
+
+  findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]> {
+    return this.#dependencies.membership.findSignUpMemberships(input);
   }
 
   findRepresentatives(input: {

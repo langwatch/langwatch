@@ -40,10 +40,39 @@ export class NurturingService {
   }: {
     channel: CustomerIoChannel;
     users: Pick<UserApi, "getProfiles">;
-    /** Absent only for the send that staff's Accept makes, which may precede the settled hold. */
+    /** Absent where nothing is gated, as in a test of the calls themselves. */
     holds?: Pick<OrganizationApi, "findHeldSignUps">;
   }): NurturingService {
     return new NurturingService(channel, users, holds);
+  }
+
+  /** The gate as it stands once `userId` is accepted: everyone else stays held. */
+  static createAccepting({
+    channel,
+    users,
+    holds,
+    userId,
+  }: {
+    channel: CustomerIoChannel;
+    users: Pick<UserApi, "getProfiles">;
+    holds: Pick<OrganizationApi, "findHeldSignUps">;
+    userId: string;
+  }): NurturingService {
+    return new NurturingService(channel, users, {
+      findHeldSignUps: async (input) =>
+        (await holds.findHeldSignUps(input)).filter((heldId) => heldId !== userId),
+    });
+  }
+
+  /** Asked before a one-off send takes its claim, so a held one is not recorded as sent. */
+  async isHeld({ userId }: { userId: string }): Promise<boolean> {
+    return (await this.openUserIds({ userIds: [userId] })).length === 0;
+  }
+
+  /** Which of these people are not held. */
+  async openUserIds({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
+    const open = await this.withoutHeld(userIds.map((userId) => ({ userId })));
+    return open.map(({ userId }) => userId);
   }
 
   async identifyUser({

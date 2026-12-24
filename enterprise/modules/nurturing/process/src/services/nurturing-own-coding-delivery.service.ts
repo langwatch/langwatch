@@ -36,6 +36,7 @@ export class NurturingOwnCodingDeliveryService {
     void customerIo.batch(fireOwnCodingLastSession(signal)).catch((error: unknown) => {
       nurturingLogger.warn({ error }, "own_coding_last_session_at could not be delivered");
     });
+    if (await customerIo.isHeld(signal)) return;
     const { claimKey, seconds } = ownCodingFirstSessionClaim(signal);
     if (!(await claims.claim(claimKey, seconds))) return;
     try {

@@ -55,6 +55,8 @@ type OrganizationUsageDependencies = Readonly<{
   erasedUsers: Pick<NurturingErasedUserRepository, "findErased">;
   /** Lets each member's trace_active_day of a day out once, across retries and redeliveries. */
   claims: Pick<NurturingClaimRepository, "claim" | "release">;
+  /** Keeps a held member's trace_active_day unclaimed; absent sends to everyone. */
+  openUserIds?: (input: { userIds: readonly string[] }) => Promise<string[]>;
   /** Rejects when Customer.io did not take the call, so the subscriber's job retries. */
   sendBatch: (calls: CioBatchCall[]) => Promise<void>;
   clock: Readonly<{ nowMs: () => number }>;

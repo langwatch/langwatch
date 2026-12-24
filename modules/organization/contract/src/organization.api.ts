@@ -309,6 +309,15 @@ export interface OrganizationUsageCount {
   readonly secondMemberJoinedAt?: number;
 }
 
+/** One organization a person is an active member of, with the sign-up answers it stores. */
+export interface SignUpMembership {
+  organizationId: string;
+  organizationName: string;
+  role: OrganizationUserRole;
+  signUpData: unknown;
+  primaryIntent: OrganizationIntent | null;
+}
+
 /** An organization somebody made, who made it, and where they went next (D12). */
 export interface OrganizationFounding {
   organizationId: string;
@@ -630,6 +639,8 @@ export interface OrganizationApi {
     toMs: number;
     followUntilMs: number;
   }): Promise<OrganizationFounding[]>;
+  /** The person's active memberships, oldest organization first: nurturing's accept replay. */
+  findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]>;
   /**
    * The organization's longest-standing member, the person a customer's CRM traits are
    * written through, with its name; empty where it has no member.

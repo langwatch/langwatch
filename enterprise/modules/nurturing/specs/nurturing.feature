@@ -353,6 +353,42 @@ Feature: Nurturing sends the signals its owners record
     And a send Customer.io refuses is retried
 
   @unit
+  Scenario: An Accept sends what was held back about an onboarded sign-up, in order
+    Given a held sign-up that created an organization during onboarding
+    When staff accept it
+    Then Customer.io receives the person, the organization, "signed_up" with the stored answers and "signup_accepted", each once and in that order
+
+  @unit
+  Scenario: An accepted sign-up with no organization gets the person and the acceptance only
+    Given a held sign-up in no organization
+    When staff accept it
+    Then Customer.io receives the person and "signup_accepted" only
+
+  @unit
+  Scenario: An Accept repeats no milestone already sent
+    Given "signed_up" was sent before the sign-up was held
+    When staff accept it
+    Then "signed_up" is not sent again
+
+  @unit
+  Scenario: A repeated Accept sends nothing new
+    Given an accepted sign-up
+    When the same or a second acceptance is delivered
+    Then Customer.io is sent nothing more
+
+  @unit
+  Scenario: A join held back is sent once on Accept
+    Given a held sign-up that accepted an invitation
+    When staff accept it
+    Then Customer.io receives the join and "joined_organization" once
+
+  @unit
+  Scenario: An accepted sign-up has its current usage, plan and email-verified traits
+    Given a held sign-up whose organization has a project with usage
+    When staff accept it
+    Then the person's email is told as verified, the organization's plan as free and its usage as it stands
+
+  @unit
   Scenario: An Accept greets nobody who was not waiting, or who is switched off
     Given staff accept an account that was never held, or one that is deactivated
     Then Customer.io is sent nothing

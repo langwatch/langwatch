@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+/**
+ * @vitest-environment node
+ *
+ * What an Accept sends for a held sign-up. @see enterprise/modules/nurturing/specs/nurturing.feature
+ */
+import type { Event, EventSubscriberDefinition } from "@langwatch/eventing";
+import { createTenantId } from "@langwatch/eventing";
+import {
+  INVITE_ACCEPTED_EVENT_TYPE,
+  ORGANIZATION_SIGNED_UP_EVENT_TYPE,
+  type OrganizationApi,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  type SignUpMembership,
+} from "@langwatch/organization-contract";
+import { ScopedSecrets } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { USER_CREATED_EVENT_TYPE, type UserApi } from "@langwatch/user-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { NurturingModule } from "../../app/nurturing.app.ts";
+import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
+import { MemoryNurturingRepositories } from "../../repositories/memory/memory.nurturing.repositories.ts";
+import { peopleWithEmails } from "../../services/__tests__/nurturing-person-email.test-helpers.ts";
+
+type Call = Record<string, any>;
+
+const membership: SignUpMembership = {
+  organizationId: "org-1",
+  organizationName: "Acme",
+  role: "ADMIN",
+  signUpData: { yourRole: "Engineer", companySize: "1-10", notAnAnswer: "x" },
+  primaryIntent: "LLM_OPS",
+};
+
+/** The module as the app composes it, with a hold the test lifts. */
+async function world({ memberships = [] }: { memberships?: SignUpMembership[] } = {}) {
+  const hold = { active: true };
+  const fetchFn = vi.fn(
+    async (_url: string | URL | Request, _init?: RequestInit) => new Response(null),
+  );
+  const users = createApiFixture<UserApi>({
+    getProfiles: (input) =>
+      peopleWithEmails({ emails: { "user-1": "jane@example.com" } }).getProfiles(input),
+    findById: async () => ({
+      id: "user-1",
+      name: "Jane Doe",
+      email: "jane@example.com",
+      emailVerified: true,
+      image: null,
+      pendingSsoSetup: false,
+      createdAt: new Date(1_000),
+      updatedAt: new Date(1_000),
+      lastLoginAt: null,
+      deactivatedAt: null,
+    }),
+  });
+  const organizations = createApiFixture<OrganizationApi>({
+    findHeldSignUps: async () => (hold.active ? ["user-1"] : []),
+    findSignUpMemberships: async () => memberships,
+    organizationIdsForMember: async () => [],
+    getAllMembers: async () => [],
+  });
+  const repositories = MemoryNurturingRepositories.create();
+  const module = await NurturingModule.create({
+    channels: {
+      posthog: void 0,
+      customerIo: HttpCustomerIoChannel.create({
+        config: { customerIoApiKey: "key", customerIoRegion: "us" },
+        fetchFn,
+      }),
+    },
+    config: {
+      customerIoRegion: void 0,
+      customerIoBaseUrl: void 0,
+      posthogKey: void 0,
+      posthogHost: void 0,
+      emailVerifiedSync: {
+        enabled: false,
+        scope: "list",
+        userIds: [],
+        maxPerRun: 500,
+        laterRunsBeforeAlarm: 4,
+      },
+    },
+    dependencies: { users, organizations },
+    repositories,
+    resources: { own: () => void 0, ownService: () => void 0 },
+    secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
+  });
+  const pipeline = module.pipeline();
+  const subscribers: EventSubscriberDefinition<Event>[] = [];
+  const registry = createApiFixture<
+    Parameters<NonNullable<typeof pipeline.globalProjections>[number]["register"]>[0]
+  >({ registerEventSubscriber: (subscriber) => void subscribers.push(subscriber) });
+  for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
+  const deliver = async ({ type, data }: { type: string; data: Record<string, unknown> }) => {
+    const event = {
+      id: `evt-${type}`,
+      aggregateId: "user-1",
+      aggregateType: "user",
+      tenantId: createTenantId("user-1"),
+      createdAt: 1_000,
+      occurredAt: 1_000,
+      type,
+      version: "2026-12-04",
+      data: { userId: "user-1", occurredAt: 1_000, ...data },
+      idempotencyKey: `${type}:user-1`,
+    } as Event;
+    for (const subscriber of subscribers.filter(({ eventTypes }) => eventTypes.includes(type))) {
+      await subscriber.handle(event, { tenantId: event.tenantId, aggregateId: event.aggregateId });
+    }
+    for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const sent = (): Call[] =>
+    fetchFn.mock.calls.flatMap(([, init]) => {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+      return body.batch ?? [body];
+    });
+  const accept = async ({ screeningId = "s_1", occurredAt = 91_000 } = {}) => {
+    await deliver({
+      type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+      data: { screeningId, operatorId: "user_ops", occurredAt, wasHeld: true },
+    });
+    hold.active = false;
+  };
+  const onboard = () =>
+    deliver({
+      type: ORGANIZATION_SIGNED_UP_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+        signUpData: membership.signUpData,
+        primaryIntent: "LLM_OPS",
+      },
+    });
+  return { accept, deliver, fetchFn, hold, onboard, repositories, sent };
+}
+
+/**
+ * Each call by what it says, in the order sent, without the address-only identify that goes
+ * ahead of every track.
+ */
+const names = (calls: Call[]) => meaningful(calls).map((call) => call.event ?? call.type);
+const meaningful = (calls: Call[]) =>
+  calls.filter(
+    (call, index) =>
+      index === 0 || call.type !== "identify" || Object.keys(call.traits).join() !== "email",
+  );
+
+describe("given a held sign-up that onboarded", () => {
+  /** @scenario An Accept sends what was held back about an onboarded sign-up, in order */
+  it("sends the person, the organization, signed_up and signup_accepted, each once", async () => {
+    const { accept, deliver, fetchFn, onboard, sent } = await world({
+      memberships: [membership],
+    });
+    await deliver({ type: USER_CREATED_EVENT_TYPE, data: { tenantId: "user-1" } });
+    await onboard();
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    await accept();
+
+    const calls = meaningful(sent());
+    expect(names(calls)).toEqual(["identify", "identify", "group", "signed_up", "signup_accepted"]);
+    expect(calls[1]?.traits).toMatchObject({ role: "Engineer", createdAt: 1 });
+    expect(calls[2]).toMatchObject({ groupId: "org-1", traits: { name: "Acme", plan: "free" } });
+    expect(calls[3]?.properties).toEqual({
+      yourRole: "Engineer",
+      companySize: "1-10",
+      primary_intent: "llm_ops",
+    });
+  });
+
+  /** @scenario A repeated Accept sends nothing new */
+  it("sends nothing more for a second or redelivered acceptance", async () => {
+    const { accept, onboard, sent } = await world({ memberships: [membership] });
+    await onboard();
+    await accept();
+    const first = sent().length;
+
+    await accept();
+    await accept({ screeningId: "s_2" });
+
+    expect(sent()).toHaveLength(first);
+  });
+});
+
+describe("given a held sign-up in no organization", () => {
+  /** @scenario An accepted sign-up with no organization gets the person and the acceptance only */
+  it("sends the person and signup_accepted", async () => {
+    const { accept, sent } = await world();
+
+    await accept();
+
+    expect(names(sent())).toEqual(["identify", "signup_accepted"]);
+  });
+});
+
+describe("given signed_up went out before the hold", () => {
+  /** @scenario An Accept repeats no milestone already sent */
+  it("does not send signed_up again", async () => {
+    const { accept, hold, onboard, sent } = await world({ memberships: [membership] });
+    hold.active = false;
+    await onboard();
+    hold.active = true;
+
+    await accept();
+
+    expect(names(sent()).filter((name) => name === "signed_up")).toHaveLength(1);
+    expect(names(sent()).at(-1)).toBe("signup_accepted");
+  });
+});
+
+describe("given a held sign-up that accepted an invitation", () => {
+  /** @scenario A join held back is sent once on Accept */
+  it("sends the join and joined_organization once", async () => {
+    const { accept, deliver, fetchFn, sent } = await world({
+      memberships: [{ ...membership, role: "MEMBER" }],
+    });
+    await deliver({
+      type: INVITE_ACCEPTED_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+        inviteId: "invite-1",
+        role: "MEMBER",
+        occurredAt: Date.UTC(2026, 11, 1),
+      },
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    await accept({ occurredAt: Date.UTC(2026, 11, 2) });
+    await accept({ screeningId: "s_2" });
+
+    expect(names(sent()).filter((name) => name === "joined_via_invite")).toHaveLength(1);
+    expect(names(sent()).filter((name) => name === "joined_organization")).toHaveLength(1);
+    expect(names(sent()).at(-1)).toBe("signup_accepted");
+  });
+});
+
+describe("given a held sign-up whose organization has a project", () => {
+  /** @scenario An accepted sign-up has its current usage, plan and email-verified traits */
+  it("tells the email as verified, the plan as free and the usage as it stands", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await repositories.organizationsCreated.recordOrganizationCreated({
+      organizationId: "org-1",
+      createdAt: Date.now(),
+    });
+    await repositories.milestones.recordOrganization({
+      organizationId: "org-1",
+      adminUserId: "user-1",
+      seeded: false,
+    });
+    await repositories.members.recordMembershipChange({
+      organizationId: "org-1",
+      userId: "user-1",
+      change: "joined",
+      at: 1_000,
+    });
+    await onboard();
+
+    await accept();
+
+    const traits = sent()
+      .slice(0, -1)
+      .map((call) => call.traits);
+    expect(traits[0]).toMatchObject({ email_verified: true });
+    expect(traits).toContainEqual(expect.objectContaining({ plan: "free" }));
+    expect(traits).toContainEqual(expect.objectContaining({ project_count: 1 }));
+  });
+});

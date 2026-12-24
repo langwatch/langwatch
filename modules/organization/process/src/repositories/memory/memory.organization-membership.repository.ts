@@ -332,6 +332,24 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     });
   }
 
+  async findSignUpMemberships(userId: string): Promise<SignUpMembership[]> {
+    return this.memory.organizationUsers
+      .filter((row) => row.userId === userId && !row.disabledAt)
+      .flatMap((row) => {
+        const organization = this.memory.organizations.get(row.organizationId);
+        if (!organization) return [];
+        return [
+          {
+            organizationId: organization.id,
+            organizationName: organization.name,
+            role: row.role,
+            signUpData: organization.signupData ?? null,
+            primaryIntent: organization.primaryIntent,
+          },
+        ];
+      });
+  }
+
   async findRepresentatives(
     organizationId: string,
   ): Promise<{ userId: string; organizationName: string }[]> {
