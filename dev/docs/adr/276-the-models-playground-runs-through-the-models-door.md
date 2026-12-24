@@ -55,10 +55,10 @@ limit, and the route's input schema refuses the same limits when the page is byp
 
 ## Assumptions
 
-| assumption                          | breaks if false                                                                         |
-| ----------------------------------- | --------------------------------------------------------------------------------------- |
-| The door stays the only charge path | a run could be charged outside the credits rules                                        |
-| `lwm_<projectId>` stays budget-free | a key budget would cap Playground runs silently                                         |
+| assumption                          | breaks if false                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| The door stays the only charge path | a run could be charged outside the credits rules                                                                                             |
+| `lwm_<projectId>` stays budget-free | a key budget would cap Playground runs silently                                                                                              |
 | Members press Run at human speed    | no per-member rate limit: a script on the route spends credits as fast as the API would, up to the organisation's request limit (decision 8) |
 
 ## Gates

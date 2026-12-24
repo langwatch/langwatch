@@ -196,7 +196,9 @@ function budgetRefusalOf(blocked: GatewayBlockedBudget): LangwatchModelsRunRefus
   return new LangwatchModelsRunRefusedError({
     code: "budget_exceeded",
     status: 402,
-    message: `The ${blocked.scope} spending limit (per ${blocked.window}) for this request has been reached. Contact your LangWatch admin to raise it. Nothing was charged`,
+    message:
+      `The ${blocked.scope} spending limit (per ${blocked.window}) for this request has been ` +
+      "reached. Contact your LangWatch admin to raise it. Nothing was charged",
     meta: {
       budget_id: blocked.budgetId,
       budget_scope: blocked.scope,
