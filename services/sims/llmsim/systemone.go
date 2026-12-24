@@ -1,25 +1,47 @@
 package llmsim
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"math"
+	"slices"
+)
 
-// defaultSystemOneRefuse is what a System One call answers while the settings name none.
+// defaultSystemOneRefuse is what a sign-up judge call answers while the settings name none.
 const defaultSystemOneRefuse = 0.1
 
-// writeSystemOne answers TypeSafe's System One classify call, as the AI gateway relays it:
-// every choice question gets the settings' refuse probability, so a run can pin the judge.
-func (s *Server) writeSystemOne(pc *providerCall, body map[string]json.RawMessage) {
+// refuseChoice is the settings' refuse probability and the choice it stands for.
+func (s *Server) refuseChoice() (float64, string) {
 	p := defaultSystemOneRefuse
 	if set := s.settings().SystemOneRefuse; set != nil {
 		p = *set
 	}
+	if p >= 0.5 {
+		return p, "refuse"
+	}
+	return p, "allow"
+}
+
+// screeningArgs answers the sign-up screening's tool: a label of allow or refuse beside a
+// refuse_probability in percent. ok is false for any other tool's schema.
+func (s *Server) screeningArgs(schema map[string]any) (args string, ok bool) {
+	properties, _ := schema["properties"].(map[string]any)
+	label, _ := properties["label"].(map[string]any)
+	if _, found := properties["refuse_probability"]; !found || !slices.Contains(asSlice(label["enum"]), any("refuse")) {
+		return "", false
+	}
+	p, choice := s.refuseChoice()
+	b, _ := json.Marshal(map[string]any{"label": choice, "refuse_probability": math.Round(p*1e4) / 100})
+	return string(b), true
+}
+
+// writeSystemOne answers TypeSafe's System One classify call, as the AI gateway relays it:
+// every choice question gets the settings' refuse probability, so a run can pin the judge.
+func (s *Server) writeSystemOne(pc *providerCall, body map[string]json.RawMessage) {
+	p, choice := s.refuseChoice()
 	var questions map[string]struct {
 		Type string `json:"type"`
 	}
 	_ = json.Unmarshal(body["questions"], &questions)
-	choice := "allow"
-	if p >= 0.5 {
-		choice = "refuse"
-	}
 	answers := map[string]any{}
 	for id, q := range questions {
 		if q.Type == "choice" {

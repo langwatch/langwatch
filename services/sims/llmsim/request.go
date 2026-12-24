@@ -357,7 +357,7 @@ func (s *Server) markovReply(req request, r *mrand.Rand, alwaysCall bool) reply 
 		b, _ := json.Marshal(g.value(req.schema, 0))
 		return reply{Mode: "json", Text: string(b), Finish: "stop"}
 	case len(req.tools) > 0 && (req.forced != "" || (len(req.last().results) == 0 && (alwaysCall || r.IntN(2) == 0))):
-		return toolReply(req, g)
+		return s.toolReply(req, g)
 	case req.jsonObject && promptObjectSchema(req.turns) != nil:
 		schema := promptObjectSchema(req.turns)
 		g.root = schema
@@ -377,7 +377,7 @@ func (s *Server) markovReply(req request, r *mrand.Rand, alwaysCall bool) reply 
 
 // toolReply calls the named tool, else the longest offered name the last
 // user message mentions, else a seeded pick, with arguments from its schema.
-func toolReply(req request, g *schemaGen) reply {
+func (s *Server) toolReply(req request, g *schemaGen) reply {
 	t := req.tools[g.r.IntN(len(req.tools))]
 	user := ""
 	if i := lastUserTurn(req.turns); i >= 0 {
@@ -394,7 +394,9 @@ func toolReply(req request, g *schemaGen) reply {
 		}
 	}
 	args := "{}"
-	if t.schema != nil {
+	if screening, ok := s.screeningArgs(t.schema); ok {
+		args = screening
+	} else if t.schema != nil {
 		g.root = t.schema
 		b, _ := json.Marshal(g.value(t.schema, 0))
 		args = string(b)

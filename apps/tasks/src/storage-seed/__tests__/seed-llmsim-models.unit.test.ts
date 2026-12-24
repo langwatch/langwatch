@@ -75,23 +75,6 @@ describe("given haven routes models at llmsim", () => {
     ).toBeUndefined();
   });
 
-  /** @scenario "haven seeds a TypeSafe provider at llmsim for the sign-up AI judge" */
-  it("seeds a TypeSafe row at llmsim offering the sign-up screening model", () => {
-    expect(llmsimProviderKeys({ provider: "typesafe", environment })).toMatchObject({
-      base_url: "http://127.0.0.1:21651",
-      TYPESAFE_API_KEY: expect.any(String),
-    });
-    expect(llmsimRowModels({ provider: "typesafe" })?.map((model) => model.modelId)).toEqual([
-      "sign-up-screening",
-    ]);
-    expect(
-      llmsimProviderKeys({
-        provider: "typesafe",
-        environment: { ...environment, TYPESAFE_API_KEY: "real" },
-      }),
-    ).toBeUndefined();
-  });
-
   /** @scenario "haven seeds Gemini and Vertex providers at llmsim" */
   it("leaves a developer's own Gemini or Vertex account and every other provider alone", () => {
     expect(
@@ -119,14 +102,15 @@ describe("given a seeded llmsim Vertex or Bedrock row", () => {
     ]);
     expect(llmsimRowModels({ provider: "bedrock" })?.map((model) => model.modelId)).toEqual([
       "anthropic.claude-3-5-sonnet-20240620-v1:0",
+      "sign-up-screening",
     ]);
     expect(llmsimRowModels({ provider: "gemini" })).toBeUndefined();
   });
 });
 
-describe("given haven runs the storage seed for a stack whose llm lane names no TypeSafe key", () => {
-  /** @scenario "haven seeds a TypeSafe provider at llmsim for the sign-up AI judge" */
-  it("stores a TypeSafe row at llmsim offering the sign-up screening model", async () => {
+describe("given haven runs the storage seed for a stack whose llm lane names no AWS keys", () => {
+  /** @scenario "haven seeds the sign-up screening model on the Bedrock provider at llmsim" */
+  it("stores a Bedrock row at llmsim offering the sign-up screening model", async () => {
     const rows: Prisma.ModelProviderUpsertArgs["create"][] = [];
     const store: ModelProviderSeedStore = {
       modelProvider: {
@@ -146,11 +130,11 @@ describe("given haven runs the storage seed for a stack whose llm lane names no 
       encryption,
     });
 
-    const typesafe = rows.find((row) => row.provider === "typesafe");
-    expect(typesafe?.customModels).toEqual([
-      expect.objectContaining({ modelId: "sign-up-screening" }),
-    ]);
-    const sealed = typesafe?.customKeys;
+    const offering = rows.filter((row) =>
+      JSON.stringify(row.customModels ?? []).includes("sign-up-screening"),
+    );
+    expect(offering.map((row) => row.provider)).toEqual(["bedrock"]);
+    const sealed = offering[0]?.customKeys;
     expect(typeof sealed).toBe("string");
     expect(JSON.parse(encryption.decrypt(typeof sealed === "string" ? sealed : ""))).toMatchObject({
       base_url: "http://127.0.0.1:21651",

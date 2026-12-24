@@ -108,6 +108,8 @@ PUT    /_sim/api/settings        {"forcedError": 0 | 4xx | 5xx, "seed": "" | "ra
 POST   /v1/systemone             TypeSafe System One classify, as the AI gateway relays it
 ```
 
+`systemOneRefuse` also answers the sign-up screening's forced `answer` tool, as its label and percentage.
+
 It is a dev shim: no auth, any key accepted. Never expose it. That includes
 the model-provider credential probe (`GET /models`, Bearer or `?key=`): it is
 always answered 200, and forced errors apply only to generation calls.
