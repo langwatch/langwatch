@@ -37,9 +37,11 @@ claude mcp add langwatch http://localhost:5560/mcp --header "Authorization: Bear
 claude mcp add langwatch-me http://localhost:5560/mcp
 ```
 
-`claude mcp list` then shows two `mcp__langwatch__governance_*` tools for the
-key session and three `mcp__langwatch-me__governance_ingestion_keys_*` tools for
-the signed-in one.
+`claude mcp list` confirms both servers are connected; it lists servers, not
+their tools. Count the tools in each server's tool view (`/mcp` in Claude Code,
+then pick the server) or with a `tools/list` request: two
+`governance_ingestion_templates_*` tools on the key server and three
+`governance_ingestion_keys_*` tools on the signed-in one.
 
 ## Step 2: Template reads (project API key session)
 
@@ -75,7 +77,7 @@ with its `api_key_id` retires it.
 
 ## Step 5: Report back
 
-- The two tools the key session lists and the three the signed-in session lists.
+- The two tools the key server lists and the three the signed-in server lists, from each server's tool view.
 - The mint and revoke audit rows with `surface=mcp` from Step 4.
 
 If anything diverges, compare it with `docs/ai-governance/mcp.mdx`, the
