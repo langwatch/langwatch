@@ -535,7 +535,6 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
     putFlagBack = await rememberOverseerFlag({ prisma });
     await openOverseerAccessFor({ prisma, organizationIds: [] });
     storage = await mkdtemp(path.join(tmpdir(), "personal-projects-doors-"));
-    await provisionLangWatchQL({ environment: LWQL });
     api = await bootLiveApi({
       withWorker: true,
       environment: {
@@ -552,6 +551,8 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       sessions,
       license: signedEnterpriseLicense({ privateKey: signing.privateKey }),
     });
+    // After the seed: its backfill maps the key of a project no application call created.
+    await provisionLangWatchQL({ environment: LWQL });
     const { olives, mias, shop, beas } = world.projects;
     traces.olives = await sendTrace({ projectId: olives.id, text: HERON });
     traces.mias = await sendTrace({ projectId: mias.id, text: "Mia's own notes" });

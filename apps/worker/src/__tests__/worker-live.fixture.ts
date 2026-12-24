@@ -152,7 +152,7 @@ export async function bootIsolatedLiveWorker({
 }: {
   redisDbIndex: string;
   environment?: Readonly<Record<string, string>>;
-}): Promise<LiveWorker> {
+}): Promise<IsolatedLiveWorker> {
   const stores = await ownStores({ redisDbIndex });
   try {
     const worker = await bootLiveWorker({
@@ -166,7 +166,8 @@ export async function bootIsolatedLiveWorker({
       await worker.close();
       throw error;
     });
-    return { ...worker, close: () => worker.close().finally(stores.drop) };
+    const { databaseUrl: ownUrl, drop } = stores;
+    return { ...worker, databaseUrl: ownUrl, close: () => worker.close().finally(drop) };
   } catch (error) {
     await stores.drop();
     throw error;
@@ -174,3 +175,9 @@ export async function bootIsolatedLiveWorker({
 }
 
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
+
+/** A worker and the Postgres database only it uses, for the rows its suite seeds. */
+export type IsolatedLiveWorker = LiveWorker & { databaseUrl: string };
+
+/** Room for {@link bootIsolatedLiveWorker} to migrate an empty Postgres and ClickHouse. */
+export const ISOLATED_BOOT_TIMEOUT_MS = 600_000;

@@ -1,0 +1,257 @@
+package packagesuites
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/langwatch/langwatch/pkg/ciscan"
+)
+
+// workspace writes files under a new root and lists every packages/<name> as a project.
+func workspace(t *testing.T, files map[string]string) (string, []PnpmProject) {
+	t.Helper()
+	root := t.TempDir()
+	projects := []PnpmProject{{Name: "root", Path: root}}
+	for name, body := range files {
+		file := filepath.Join(root, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o750))
+		require.NoError(t, os.WriteFile(file, []byte(body), 0o600))
+		if dir, ok := strings.CutSuffix(name, "/package.json"); ok {
+			projects = append(projects, PnpmProject{Name: "@fix/" + filepath.Base(dir), Path: filepath.Dir(file)})
+		}
+	}
+	return root, projects
+}
+
+func unrunIn(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	root, projects := workspace(t, files)
+	unrun, err := Unrun(projects, root)
+	require.NoError(t, err)
+	return unrun
+}
+
+const (
+	manifestTestOnly = `{"scripts":{"test":"vitest run"}}`
+	manifestBoth     = `{"scripts":{"test":"vitest run","test:integration":"vitest run --config vitest.integration.config.ts"}}`
+	unitConfig       = `export default defineConfig({ test: {
+  // a "/* glob */" in a comment is not one
+  exclude: [...configDefaults.exclude, "src/**/*.integration.test.ts"],
+} });`
+	integrationConfig = `export default defineConfig({ test: { include: ["src/**/*.integration.test.ts"] } });`
+)
+
+// @scenario "An integration test file no CI script collects fails the job"
+func TestUnrunNamesAFileTheOnlyLaneExcludes(t *testing.T) {
+	assert.Equal(t, []string{"packages/a/src/x.integration.test.ts"}, unrunIn(t, map[string]string{
+		"packages/a/package.json":              manifestTestOnly,
+		"packages/a/vitest.config.ts":          unitConfig,
+		"packages/a/src/x.integration.test.ts": "",
+		"packages/a/src/x.unit.test.ts":        "",
+	}))
+}
+
+func TestUnrunIsEmptyOnceALaneCollectsTheFile(t *testing.T) {
+	assert.Empty(t, unrunIn(t, map[string]string{
+		"packages/a/package.json":                 manifestBoth,
+		"packages/a/vitest.config.ts":             unitConfig,
+		"packages/a/vitest.integration.config.ts": integrationConfig,
+		"packages/a/src/x.integration.test.ts":    "",
+	}))
+}
+
+func TestUnrunReadsEachWayALaneCanMissAFile(t *testing.T) {
+	file := "packages/a/src/deep/x.integration.test.ts"
+	cases := map[string]struct {
+		manifest, config string
+		runs             bool
+	}{
+		"a bare vitest run collects everything":        {manifestTestOnly, "", true},
+		"an --exclude on the script leaves it out":     {`{"scripts":{"test":"vitest run --exclude '**/*.integration.test.ts'"}}`, "", false},
+		"a name filter that matches picks it":          {`{"scripts":{"test:integration":"vitest run .integration.test.ts"}}`, "", true},
+		"a name filter that does not match skips it":   {`{"scripts":{"test:integration":"vitest run src/other"}}`, "", false},
+		"an include without it leaves it out":          {manifestTestOnly, `{ include: ["src/**/*.unit.test.ts"] }`, false},
+		"a brace include matches":                      {manifestTestOnly, `{ include: ["src/**/*.test.{ts,tsx}"] }`, true},
+		"a negated include leaves it out":              {manifestTestOnly, `{ include: ["src/**/*.test.ts", "!src/**/*.integration.test.ts"] }`, false},
+		"an include held in a variable proves nothing": {manifestTestOnly, "{ include: files }", false},
+		"a dependency include is not a file glob":      {manifestTestOnly, `{ optimizeDeps: { include: ["react"] } }`, true},
+		"a script CI never runs does not count":        {`{"scripts":{"test:live":"vitest run"}}`, "", false},
+		"no script at all":                             {`{"scripts":{}}`, "", false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"packages/a/package.json": c.manifest, file: ""}
+			if c.config != "" {
+				files["packages/a/vitest.config.ts"] = c.config
+			}
+			unrun := unrunIn(t, files)
+			assert.Equal(t, !c.runs, slices.Contains(unrun, file))
+		})
+	}
+}
+
+func TestUnrunSkipsInstalledTreesAndNamesAFileOutsideAnyPackage(t *testing.T) {
+	assert.Equal(t, []string{"tools/x.integration.test.ts"}, unrunIn(t, map[string]string{
+		"packages/a/package.json":                             manifestTestOnly,
+		"packages/a/node_modules/b/src/x.integration.test.ts": "",
+		"packages/a/.cache/x.integration.test.ts":             "",
+		"tools/x.integration.test.ts":                         "",
+	}))
+}
+
+// @scenario "An integration test file no CI script collects fails the job"
+func TestPrepareRefusesAWorkspaceWithAFileNoLaneCollects(t *testing.T) {
+	root, projects := workspace(t, map[string]string{
+		"packages/a/package.json":              manifestTestOnly,
+		"packages/a/vitest.config.ts":          unitConfig,
+		"packages/a/src/x.integration.test.ts": "",
+		".github/package-suites.excluded":      "@fix/a  test  # own workflow\n",
+	})
+	_, err := Prepare(Inputs{Root: root, Out: io.Discard, ListProjects: func() ([]PnpmProject, error) { return projects, nil }})
+	require.Error(t, err)
+	assert.Contains(t, strings.Join(FailureLines(err), "\n"), "::error file=packages/a/src/x.integration.test.ts::no CI job runs this file")
+}
+
+// @scenario "A package excluded for one script still runs its other one"
+func TestExcludeLeavesOutOnlyTheNamedScripts(t *testing.T) {
+	discovered := []Package{*pkg("@fix/app", "test", "test:integration"), *pkg("@fix/sdk", "test")}
+	entries := []RegisterEntry{
+		{Name: "@fix/app", Scripts: []string{"test"}, Reason: "test-unit runs it"},
+		{Name: "@fix/sdk", Scripts: []string{"test"}, Reason: "own workflow"},
+	}
+	excluded := Exclude(discovered, entries)
+	assert.Equal(t, map[string]string{"@fix/sdk": "own workflow"}, excluded)
+	assert.Equal(t, []string{"test:integration"}, discovered[0].Scripts)
+	assert.Equal(t, []string{"test"}, discovered[1].Scripts)
+}
+
+// proofRoot is a workspace whose @fix/a has an integration lane, with the silent register given.
+func proofRoot(t *testing.T, silent string) *Plan {
+	t.Helper()
+	root, projects := workspace(t, map[string]string{
+		"packages/a/package.json":         `{"scripts":{"test":"vitest run","test:integration":"vitest run --config int"}}`,
+		"packages/a/src/s.test.ts":        "",
+		".github/package-suites.excluded": "# none\n",
+		".github/package-suites.silent":   silent,
+	})
+	plan, err := Prepare(Inputs{Root: root, Out: io.Discard, ListProjects: func() ([]PnpmProject, error) { return projects, nil }})
+	require.NoError(t, err)
+	return plan
+}
+
+// reportingSpawn writes a report naming one file with one test of that status, as vitest would.
+func reportingSpawn(t *testing.T, root, status string) (Spawn, *[][]string) {
+	t.Helper()
+	calls := &[][]string{}
+	return func(args, _ []string, _ io.Writer) (func() int, error) {
+		*calls = append(*calls, args)
+		for _, arg := range args {
+			if file, ok := strings.CutPrefix(arg, "--outputFile.json="); ok && status != "" {
+				raw, err := json.Marshal(map[string]any{"testResults": []any{map[string]any{
+					"name": filepath.Join(root, "packages", "a", "src", "s.test.ts"), "assertionResults": []any{map[string]any{"status": status}},
+				}}})
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(file, raw, 0o600))
+			}
+		}
+		return func() int { return 0 }, nil
+	}, calls
+}
+
+func executeProof(t *testing.T, silent, status string, env Env) (int, string, [][]string) {
+	t.Helper()
+	plan := proofRoot(t, silent)
+	spawn, calls := reportingSpawn(t, plan.Root, status)
+	out := &bytes.Buffer{}
+	code := Execute(plan, Execution{Env: env, Spawn: spawn, Cores: 1, Out: out, ErrOut: io.Discard})
+	return code, out.String(), *calls
+}
+
+// @scenario "An integration file that skips every test fails the job"
+func TestExecuteFailsWhenAnIntegrationFileSkipsEveryTest(t *testing.T) {
+	code, out, _ := executeProof(t, "", "skipped", Env{RequirePasses: "1"})
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "::error file=packages/a/src/s.test.ts::every test of this file was skipped")
+	assert.Contains(t, out, "::error::@fix/a failed (pnpm run test:integration)")
+}
+
+func TestExecuteFailsWhenAnIntegrationSuiteLeavesNoReport(t *testing.T) {
+	code, out, _ := executeProof(t, "", "", Env{RequirePasses: "1"})
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "left no test report")
+}
+
+func TestExecutePassesAnIntegrationFileThatPassedATest(t *testing.T) {
+	code, out, calls := executeProof(t, "", "passed", Env{RequirePasses: "1"})
+	assert.Equal(t, 0, code, out)
+	require.Len(t, calls, 2)
+	assert.NotContains(t, strings.Join(calls[0], " "), "--reporter", "only the integration lane is asked for a report")
+	assert.Contains(t, calls[1], "--reporter=github-actions")
+}
+
+// @scenario "An integration file registered as silent may skip every test"
+func TestExecuteLetsARegisteredFileSkip(t *testing.T) {
+	code, out, _ := executeProof(t, "packages/a/src/s.test.ts  # needs a provider key\n", "skipped", Env{RequirePasses: "1"})
+	assert.Equal(t, 0, code, out)
+}
+
+func TestExecuteAsksForNoReportWhereTheDatastoresMayBeAbsent(t *testing.T) {
+	code, _, calls := executeProof(t, "", "skipped", Env{})
+	assert.Equal(t, 0, code)
+	assert.NotContains(t, strings.Join(calls[1], " "), "--reporter")
+}
+
+func TestReadSilentRefusesAFileThatIsGoneAndALineWithoutAReason(t *testing.T) {
+	root, _ := workspace(t, map[string]string{".github/package-suites.silent": "gone.test.ts  # key\nbare.test.ts\n"})
+	_, err := readSilent(root)
+	require.Error(t, err)
+	lines := strings.Join(FailureLines(err), "\n")
+	assert.Contains(t, lines, "'gone.test.ts' does not exist")
+	assert.Contains(t, lines, "'bare.test.ts' is not '<test file>  # why it skips in CI'")
+}
+
+func TestSilentFilesRefusesAReportItCannotRead(t *testing.T) {
+	_, err := SilentFiles([]byte("not json"), "/w")
+	require.Error(t, err)
+}
+
+// @scenario "The package suites job asks every integration file for a passed test after the upgrade"
+func TestThePackageSuitesJobRequiresPassesAfterTheUpgrade(t *testing.T) {
+	root, err := ciscan.RepoRoot(".")
+	require.NoError(t, err)
+	workflow, err := ciscan.Load(root, ".github/workflows/langwatch-app-ci.yml")
+	require.NoError(t, err)
+	steps := workflow.Jobs["package-suites"].Steps
+	upgrade := slices.IndexFunc(steps, func(step ciscan.Step) bool { return strings.Contains(step.Run, "pnpm task upgrade") })
+	suites := slices.IndexFunc(steps, func(step ciscan.Step) bool { return strings.Contains(step.Run, "go run ./cmd/packagesuites") })
+	require.NotEqual(t, -1, upgrade)
+	require.Greater(t, suites, upgrade, "the suites run before the upgrade migrated the test databases")
+	assert.Equal(t, "1", steps[suites].Env["PACKAGE_SUITES_REQUIRE_PASSES"])
+}
+
+// @scenario "The three applications' integration suites run in the package suites job"
+func TestTheApplicationsIntegrationSuitesAreNotExcluded(t *testing.T) {
+	root, err := ciscan.RepoRoot(".")
+	require.NoError(t, err)
+	entries, err := readRegister(root)
+	require.NoError(t, err)
+	for _, app := range []string{"api", "worker"} {
+		scripts, err := manifestScripts(filepath.Join(root, "apps", app, "package.json"))
+		require.NoError(t, err)
+		assert.Contains(t, ScriptsFor(scripts), "test:integration", app)
+	}
+	for _, entry := range entries {
+		if entry.Name == "@langwatch/platform-api" || entry.Name == "@langwatch/worker" {
+			assert.Equal(t, []string{"test"}, entry.Scripts, entry.Name)
+		}
+	}
+}

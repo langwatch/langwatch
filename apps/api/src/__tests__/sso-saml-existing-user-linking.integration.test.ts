@@ -30,6 +30,7 @@ const IDP_ENTITY_ID = `https://idp-${SUITE}.saml-linking-test.example/entity`;
 const IDP_SSO_URL = `https://idp-${SUITE}.saml-linking-test.example/sso`;
 
 /** Identity's identifier backfill, as the runner and the arrival both key its per-tenant state. */
+const SETTLED_READS = 7;
 const D01_MIGRATION = "identity-d01-identifier-backfill";
 const organizationIds: string[] = [];
 const connectionIds: string[] = [];
@@ -245,6 +246,35 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
       { timeout: 30_000, interval: 250 },
     );
 
+  const identityAdopted = ({ userId }: { userId: string }) =>
+    vi.waitFor(
+      async () => {
+        const row = await prisma.systemMigrationTenantState.findUnique({
+          where: {
+            migrationName_tenantId: { migrationName: D01_MIGRATION, tenantId: userId },
+          },
+        });
+        if (row?.status !== "finalized")
+          throw new Error("D01 is not finalized for the arrival yet");
+      },
+      { timeout: 30_000, interval: 250 },
+    );
+
+  /** Waits until the person's identity projection has taken no new event for three seconds. */
+  const foldsSettled = async ({ userId }: { userId: string }) => {
+    const seen: (string | undefined)[] = [];
+    await vi.waitFor(
+      async () => {
+        const cursor = await prisma.identityProjectionCursor.findUnique({ where: { userId } });
+        seen.push(cursor?.lastEventId);
+        const last = seen.slice(-SETTLED_READS);
+        if (last.length < SETTLED_READS || !last[0] || new Set(last).size > 1)
+          throw new Error("the identity projection is still folding");
+      },
+      { timeout: 60_000, interval: 500 },
+    );
+  };
+
   const sessionsOf = ({ userId }: { userId: string }) =>
     prisma.session.findMany({
       where: { userId },
@@ -295,16 +325,7 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
     expect(first.session?.user.id).toBe(user.id);
     const identifier = await samlIdentifierOf({ userId: user.id, connection });
     const d01 = { migrationName: D01_MIGRATION, tenantId: user.id };
-    await vi.waitFor(
-      async () => {
-        const row = await prisma.systemMigrationTenantState.findUnique({
-          where: { migrationName_tenantId: d01 },
-        });
-        if (row?.status !== "finalized")
-          throw new Error("D01 is not finalized for the arrival yet");
-      },
-      { timeout: 30_000, interval: 250 },
-    );
+    await identityAdopted({ userId: user.id });
     const again = await signIn({ connection, email });
 
     expect(again.session?.user.id).toBe(user.id);
@@ -313,8 +334,9 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
       identifier.id,
       identifier.id,
     ]);
+    // The connection proved the domain, so its arrival confirms the address (ADR-220, 6).
     expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).emailVerified).toBe(
-      false,
+      true,
     );
     expect(await prisma.user.count({ where: { email } })).toBe(1);
     expect(
@@ -338,6 +360,9 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
     await signIn({ connection, email: conflictedEmail });
     const detached = await samlIdentifierOf({ userId: detachedUser.id, connection });
     const conflicted = await samlIdentifierOf({ userId: conflictedUser.id, connection });
+    // An event still to fold writes the person's rows whole, over the evidence changed below.
+    await foldsSettled({ userId: detachedUser.id });
+    await foldsSettled({ userId: conflictedUser.id });
     await prisma.identifier.update({
       where: { id: detached.id },
       data: { state: "DETACHED", detachedAt: new Date() },

@@ -86,6 +86,19 @@ describe("given docs session keys minted by a browser session", () => {
     ).toEqual(["session-1", "session-2", "session-3"]);
   });
 
+  it("keeps one excepted session with its docs keys, and ends every session for another person's id", async () => {
+    const kept = world();
+    await kept.service.revokeAllBrowserSessions({ userId: "sam", exceptSessionId: "session-2" });
+    const foreign = world();
+    await foreign.service.revokeAllBrowserSessions({ userId: "sam", exceptSessionId: "session-9" });
+
+    expect(kept.memory.db.Session.map(({ id }) => id)).toEqual(["session-2"]);
+    expect(kept.revoked).toEqual([
+      { userId: "sam", browserSessionIds: expect.not.arrayContaining(["session-2"]) },
+    ]);
+    expect(foreign.memory.db.Session).toEqual([]);
+  });
+
   it("still ends every session when the docs keys cannot be revoked, then reports the failure", async () => {
     const { service, memory } = world({ docsKeysDown: true });
 

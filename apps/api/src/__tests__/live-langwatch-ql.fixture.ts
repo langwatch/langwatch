@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { TASKS_APP_DIRECTORY } from "@langwatch/upgrade/gate";
 
 import { liveDatabaseUrl, SYNTHETIC_ENVIRONMENT } from "./api-live.fixture.ts";
+import { upgradedLiveDatabase } from "./live-upgrade.fixture.ts";
 import { startMigratedClickHouseEndpoint } from "./monitor-performance.fixture.ts";
 
 /** A suite's own restricted identity, so it never meets another suite's or a dev stack's. */
@@ -17,13 +18,18 @@ export function langWatchQLEnvironment({ suite }: { suite: string }): Record<str
   };
 }
 
-/** Provisions that identity as the upgrade's reconciler does. */
+/**
+ * Provisions that identity as the upgrade's reconciler does, and after the upgrade: a table has
+ * one row policy, and it names the identity provisioned last.
+ */
 export async function provisionLangWatchQL({
   environment,
 }: {
   environment: Readonly<Record<string, string>>;
 }): Promise<void> {
   const { url } = await startMigratedClickHouseEndpoint();
+  const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL ?? "";
+  await upgradedLiveDatabase({ databaseUrl: liveDatabaseUrl(), redisUrl, clickHouseUrl: url });
   const outcome = await new Promise<{ code: number; output: string }>((resolve, reject) => {
     const child = spawn(
       process.execPath,
@@ -38,7 +44,7 @@ export async function provisionLangWatchQL({
           BASE_HOST: "http://langwatch.test",
           NEXTAUTH_URL: "http://langwatch.test",
           DATABASE_URL: liveDatabaseUrl(),
-          REDIS_URL: process.env.LANGWATCH_TEST_REDIS_URL ?? "",
+          REDIS_URL: redisUrl,
           CLICKHOUSE_URL: url,
         },
       },

@@ -242,8 +242,10 @@ endBrowserSessionsForIdentifier(input: { userId: string; identifierId: string; }
 
 #### `revokeAllBrowserSessions`
 
+`exceptSessionId` keeps one: the session the sign-in that asks for the ending minted.
+
 ```typescript
-revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+revokeAllBrowserSessions(input: { userId: string; exceptSessionId?: string }): Promise<void>;
 ```
 
 #### `revokeBrowserSession`

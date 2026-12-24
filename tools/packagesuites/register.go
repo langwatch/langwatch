@@ -27,39 +27,100 @@ func ScriptsFor(scripts map[string]any) []string {
 	return chosen
 }
 
-// RegisterEntry is one line of the excluded register.
-type RegisterEntry struct{ Name, Reason string }
+// RegisterEntry is one line of the excluded register: scripts of a package another job runs.
+type RegisterEntry struct {
+	Name    string
+	Scripts []string
+	Reason  string
+}
 
-// ParseRegister reads the excluded register: `<package>  # <reason>` per line, the reason
-// mandatory, because an unexplained entry stops being reviewable.
+const registerShape = "<package>  <script> [<script>]  # which job runs it"
+
+// ParseRegister reads the excluded register. The scripts are named one by one, so a script
+// no job runs is never covered by an entry written for another one.
 func ParseRegister(source, file string) ([]RegisterEntry, []string) {
+	lines, errs := parseReasoned(source, file, registerShape)
 	var entries []RegisterEntry
-	var errs []string
-	for index, raw := range strings.Split(source, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
+	for _, line := range lines {
+		words := strings.Fields(line.subject)
+		if len(words) < 2 {
+			errs = append(errs, malformedLine(line, file, registerShape))
 			continue
 		}
-		name, reason, _ := strings.Cut(line, "#")
-		name, reason = strings.TrimSpace(name), strings.TrimSpace(reason)
-		if name == "" || reason == "" {
-			errs = append(errs, fmt.Sprintf("::error file=%s,line=%d::'%s' is not '<package>  # why it is here'.", file, index+1, line))
-			continue
-		}
-		entries = append(entries, RegisterEntry{Name: name, Reason: reason})
+		entries = append(entries, RegisterEntry{Name: words[0], Scripts: words[1:], Reason: line.reason})
 	}
 	return entries, errs
 }
 
-// StaleEntries names register entries for packages the workspace no longer has.
-func StaleEntries(entries []RegisterEntry, discovered []string) []string {
+// reasonedLine is one `<subject>  # <reason>` line of a register.
+type reasonedLine struct {
+	subject, reason, text string
+	number                int
+}
+
+// parseReasoned reads a register whose every line carries its reason: an unexplained entry
+// stops being reviewable.
+func parseReasoned(source, file, shape string) ([]reasonedLine, []string) {
+	var lines []reasonedLine
+	var errs []string
+	for index, raw := range strings.Split(source, "\n") {
+		text := strings.TrimSpace(raw)
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		subject, reason, _ := strings.Cut(text, "#")
+		line := reasonedLine{subject: strings.TrimSpace(subject), reason: strings.TrimSpace(reason), text: text, number: index + 1}
+		if line.subject == "" || line.reason == "" {
+			errs = append(errs, malformedLine(line, file, shape))
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines, errs
+}
+
+func malformedLine(line reasonedLine, file, shape string) string {
+	return fmt.Sprintf("::error file=%s,line=%d::'%s' is not '%s'.", file, line.number, line.text, shape)
+}
+
+// StaleEntries names what the register excludes that the gate would not run: a package the
+// workspace no longer has, or a script its manifest no longer declares.
+func StaleEntries(entries []RegisterEntry, discovered []Package) []string {
 	var stale []string
 	for _, entry := range entries {
-		if !slices.Contains(discovered, entry.Name) {
+		pkg := findPackage(discovered, entry.Name)
+		if pkg == nil {
 			stale = append(stale, entry.Name)
+			continue
+		}
+		for _, script := range entry.Scripts {
+			if !slices.Contains(pkg.Scripts, script) {
+				stale = append(stale, entry.Name+" "+script)
+			}
 		}
 	}
 	return stale
+}
+
+// Exclude leaves each entry's scripts out of its package. A package with no script left is in
+// the returned map with its reason; the others run what is left.
+func Exclude(discovered []Package, entries []RegisterEntry) map[string]string {
+	excluded := map[string]string{}
+	for _, entry := range entries {
+		pkg := findPackage(discovered, entry.Name)
+		if pkg == nil {
+			continue
+		}
+		left := slices.DeleteFunc(slices.Clone(pkg.Scripts), func(script string) bool {
+			return slices.Contains(entry.Scripts, script)
+		})
+		if len(left) == 0 {
+			excluded[entry.Name] = entry.Reason
+			continue
+		}
+		pkg.Scripts = left
+	}
+	return excluded
 }
 
 // PnpmProject is one entry of `pnpm list --recursive --depth -1 --json`.

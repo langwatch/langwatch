@@ -216,6 +216,10 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v16 (2026-12-24): decision 6: an SSO arrival's session endings keep the one session its own
+  sign-in minted. The SSO engine runs the account hooks after its transaction, session included,
+  has committed, so ending every session signed a new SAML or Entra ID person out of the sign-in
+  they had just completed. Every earlier session still ends, twice. Proposed in the fix.
 - v15 (2026-12-14): decision 11: a deployment-secret route reads the tenant its signed body names,
   so the gateway's LangWatch models and hosted classify calls are judged by the customer's
   organization instead of refused (langwatch/langwatch#10598). Proposed in the fix, for the

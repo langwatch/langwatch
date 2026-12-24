@@ -1,6 +1,6 @@
-# Workspace packages whose test suite `cmd/packagesuites`
-# does NOT run. One package per line, `<name>  # reason`, and the reason is
-# mandatory — the script rejects a bare name.
+# Test scripts `cmd/packagesuites` does NOT run, because another job does. One package
+# per line, `<package>  <script> [<script>]  # reason`: the scripts are named one by one,
+# and a script of the package that is not named still runs here. The reason is mandatory.
 #
 # Only two reasons qualify:
 #
@@ -14,15 +14,15 @@
 # that, and it sat empty long enough to be deleted: a red suite gets fixed, or
 # it gets a reason here that is one of the two above.
 #
-# A line naming a package the workspace no longer has fails the job. That is the
+# A line naming a package or script the workspace no longer has fails the job. That is the
 # only automatic pressure on this file, and it is deliberate: nothing mechanical
 # can tell a justified exclusion from a capitulation, so the reason column is
 # what a reviewer reads.
 
-@langwatch/platform-api  # this workflow runs the three applications' suites in their own jobs
-@langwatch/worker  # same job runs the three applications' suites separately
-@langwatch/ui  # same job runs the three applications' suites separately
-langwatch  # sdk-javascript-ci.yml runs the TypeScript SDK's suite
-@langwatch/mcp-server  # mcp-javascript-ci.yml runs it
-@langwatch/agent-plugin  # agent-plugin-ci.yml runs it
-langwatch-e2e-tests  # e2e-ci.yml runs it, against an app it starts first; Playwright against nothing is 30 failed connection attempts
+@langwatch/platform-api  test  # test-unit in langwatch-app-ci.yml runs it
+@langwatch/worker  test  # test-unit in langwatch-app-ci.yml runs it
+@langwatch/ui  test  # test-unit in langwatch-app-ci.yml runs it
+langwatch  test test:integration  # sdk-javascript-ci.yml runs the TypeScript SDK's suites
+@langwatch/mcp-server  test test:integration  # mcp-javascript-ci.yml runs them
+@langwatch/agent-plugin  test test:integration  # agent-plugin-ci.yml runs them
+langwatch-e2e-tests  test:unit  # e2e-ci.yml runs it, against an app it starts first; Playwright against nothing is 30 failed connection attempts
