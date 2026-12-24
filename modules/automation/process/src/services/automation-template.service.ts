@@ -15,6 +15,7 @@ import {
   type GraphAlertTemplateContext,
   type ReportTemplateContext,
   type TemplateContext,
+  type TemplateMatchInput,
   type TemplateSourceKind,
   type TestFireInput,
   type TestFireResult,
@@ -37,7 +38,10 @@ const LIQUID_TEMPLATE_COLUMNS = [
 export type TemplatePreviewInput = Pick<
   TestFireInput,
   "trigger" | "project" | "draft" | "graphAlert" | "report"
->;
+> & {
+  /** Real matches to render with; the example match when absent. */
+  matches?: TemplateMatchInput[] | undefined;
+};
 
 type TestFireContext = {
   sourceKind: TemplateSourceKind;
@@ -164,7 +168,7 @@ export class AutomationTemplateService {
         },
         project: input.project,
         baseHost: this.baseHost,
-        matches: EXAMPLE_MATCHES,
+        matches: input.matches ?? EXAMPLE_MATCHES,
       }),
     };
   }

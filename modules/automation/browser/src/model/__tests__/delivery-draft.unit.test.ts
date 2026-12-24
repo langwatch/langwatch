@@ -15,6 +15,7 @@ import {
   parseDeliveryDraft,
   parseMembers,
 } from "../delivery-draft.ts";
+import { DEFAULT_VALUE_RULE } from "../statement-trigger-draft.ts";
 
 const slack = [
   { id: "hook-1", name: "#alerts", kind: "WEBHOOK" },
@@ -155,6 +156,24 @@ describe("delivery draft", () => {
       channel: "webhook",
       webhookDestination: { url: "https://h", method: "POST" },
     });
+  });
+
+  /** @scenario "A value alert's test message is the alert, not an example trace" */
+  it("sends a value alert's test as the alert with its threshold and window", () => {
+    const base = {
+      draft: { action: "SEND_EMAIL", members: ["a@acme.com"] },
+      projectId: "p",
+      name: "Error rate",
+    } as const;
+    const rule = { ...DEFAULT_VALUE_RULE, operator: "lt", threshold: 0.9, timePeriod: 60 } as const;
+
+    expect(buildTestFireInput({ ...base, rule })?.graphAlert).toMatchObject({
+      graphName: "Error rate",
+      operator: "lt",
+      threshold: 0.9,
+      timePeriodMinutes: 60,
+    });
+    expect(buildTestFireInput(base)?.graphAlert).toBeNull();
   });
 
   /** @scenario "Editing an automation keeps the settings its controls do not draw" */

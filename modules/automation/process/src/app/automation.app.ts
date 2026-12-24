@@ -27,6 +27,8 @@ import {
   type AutomationApiUpsertInput,
   type AutomationApiCopyFollowUpActionsInput,
   type AutomationApiDescribeQueryInput,
+  type AutomationApiPreviewQueryMatchesInput,
+  type TriggerMatchPreview,
   type AutomationApiSaveFollowUpActionsInput,
   type TriggerQueryDescription,
   type AutomationApiFireHistoryInput,
@@ -203,6 +205,7 @@ import {
   type TriggerJsonTextUnwrapInput,
 } from "../services/trigger-json-text-unwrap.service.ts";
 import { TriggerLatestEvaluationService } from "../services/trigger-latest-evaluation.service.ts";
+import { TriggerMatchPreviewService } from "../services/trigger-match-preview.service.ts";
 import { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
 import { TriggerQueryFlagService } from "../services/trigger-query-flag.service.ts";
 import {
@@ -453,6 +456,7 @@ interface AutomationAppCollaborators {
   followUpActions: AutomationFollowUpActionsService;
   /** Plans and describes a trigger's query (trigger-query.feature). */
   triggerQueries: TriggerQueryService;
+  triggerMatchPreviews: TriggerMatchPreviewService;
 }
 
 /** The stored row as the operator table renders it: no project id, plus the automation's name. */
@@ -1009,6 +1013,11 @@ export class AutomationModule implements AutomationApi {
       authoring,
       followUpActions,
       triggerQueries,
+      triggerMatchPreviews: TriggerMatchPreviewService.create({
+        queries: triggerQueries,
+        analytics: dependencies.analytics,
+        now: () => infrastructure.clock.now().epochMilliseconds,
+      }),
       publicApi: AutomationPublicApiService.create({
         automation,
         monitorGate,
@@ -1097,6 +1106,7 @@ export class AutomationModule implements AutomationApi {
   readonly #opsReads: AutomationOpsReadsService;
   readonly #followUpActions: AutomationFollowUpActionsService;
   readonly #triggerQueries: TriggerQueryService;
+  readonly #triggerMatchPreviews: TriggerMatchPreviewService;
   readonly #followUps: TriggerFollowUpLifecycleService;
 
   private constructor(collaborators: AutomationAppCollaborators) {
@@ -1119,6 +1129,7 @@ export class AutomationModule implements AutomationApi {
     this.#opsReads = collaborators.opsReads;
     this.#followUpActions = collaborators.followUpActions;
     this.#triggerQueries = collaborators.triggerQueries;
+    this.#triggerMatchPreviews = collaborators.triggerMatchPreviews;
     this.#followUps = collaborators.followUps;
   }
 
@@ -1403,6 +1414,14 @@ export class AutomationModule implements AutomationApi {
   /** Parse only: the plan a save of this query would store, or why it would be refused. */
   describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription> {
     return this.#triggerQueries.describe(input);
+  }
+
+  /** Runs the query as the member over the last 7 days: at most 5 trace ids, never their text. */
+  previewTriggerQueryMatches(
+    input: AutomationApiPreviewQueryMatchesInput,
+    member: AutomationAuthor,
+  ): Promise<TriggerMatchPreview> {
+    return this.#triggerMatchPreviews.preview({ ...input, userId: member.id });
   }
 
   /** An online evaluation's live follow-up actions, redacted, oldest first. */

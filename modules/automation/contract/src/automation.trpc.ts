@@ -40,6 +40,10 @@ import {
 } from "./follow-up-actions.ts";
 import { testFireResultSchema } from "./test-fire.ts";
 import {
+  automationApiPreviewQueryMatchesInputSchema,
+  triggerMatchPreviewSchema,
+} from "./trigger-match-preview.ts";
+import {
   reportScheduleStatusSchema,
   triggerFireRowSchema,
   triggerFireStatsSchema,
@@ -147,6 +151,11 @@ export const automationTrpc = defineTrpcContract("automation")
   .query("describeQuery")
   .withInput(automationApiDescribeQueryInputSchema)
   .withOutput(triggerQueryDescriptionSchema)
+
+  /** The recent traces an unsaved statement matched, as ids the traces list then reads. */
+  .query("previewQueryMatches")
+  .withInput(automationApiPreviewQueryMatchesInputSchema)
+  .withOutput(triggerMatchPreviewSchema)
 
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   .query("findFollowUpActions")

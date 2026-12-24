@@ -12,6 +12,7 @@ type Callbacks = { onSuccess?: (value: unknown) => void; onError?: (error: unkno
 const reads = vi.hoisted(() => ({
   trigger: undefined as Record<string, unknown> | undefined,
   matchesPerDay: 40,
+  previewError: undefined as unknown,
   upsert: vi.fn(),
   testFire: vi.fn(),
 }));
@@ -54,9 +55,15 @@ vi.mock("../../../behavior/automation-api.ts", () => {
         useQuery: (input: { query: string }, options: { enabled: boolean }) =>
           options.enabled ? { ...idle, data: describeOf(input.query) } : idle,
       },
+      previewQueryMatches: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) =>
+          options.enabled ? { ...idle, error: reads.previewError } : idle,
+      },
+      previewTriggerEmail: { useQuery: () => idle },
       upsert: { useMutation: () => ({ mutate: reads.upsert, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
     },
+    traces: { list: { useQuery: () => idle } },
     evaluations: {
       estimateOnlineEvaluationCost: {
         useQuery: (_input: unknown, options: { enabled: boolean }) =>
@@ -111,8 +118,11 @@ const VALUE_QUERY =
 
 const MONITORS = [{ id: "monitor_1", name: "Bad output check" }];
 
-function renderDrawer({ automationId }: { automationId?: string } = {}) {
-  const host = fakeAutomationHost();
+function renderDrawer({
+  automationId,
+  permissions = [],
+}: { automationId?: string; permissions?: string[] } = {}) {
+  const host = fakeAutomationHost({ permissions });
   const onClose = vi.fn();
   renderWithAutomationHost(
     withPeerReads({
@@ -135,6 +145,7 @@ describe("AutomationStatementDrawer", () => {
   beforeEach(() => {
     reads.trigger = undefined;
     reads.matchesPerDay = 40;
+    reads.previewError = undefined;
     reads.upsert.mockReset();
     reads.testFire.mockReset();
   });
@@ -198,6 +209,25 @@ describe("AutomationStatementDrawer", () => {
         ),
       );
       expect(screen.getByTestId("statement-value-advice")).toHaveTextContent("A value alert");
+    });
+  });
+
+  describe("given the match preview fails", () => {
+    /** @scenario "A failed preview says why and offers a retry" */
+    it("says why and still saves the automation", async () => {
+      reads.previewError = { data: { code: "query_timeout" } };
+      renderDrawer({ permissions: ["traces:view"] });
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Big spenders");
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+      await userEvent.type(screen.getByRole("textbox", { name: "Email addresses" }), "a@acme.com");
+
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent("Couldn't look for matching traces."),
+      );
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledOnce();
     });
   });
 

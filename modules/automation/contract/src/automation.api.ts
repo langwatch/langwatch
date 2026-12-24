@@ -49,6 +49,10 @@ import type {
 } from "./follow-up-actions.ts";
 import type { AutomationPersistCapCount } from "./persist-cap.ts";
 import type { TestFireInput, TestFireResult, TestFireTemplateDraft } from "./test-fire.ts";
+import type {
+  AutomationApiPreviewQueryMatchesInput,
+  TriggerMatchPreview,
+} from "./trigger-match-preview.ts";
 import type { CreateTriggerCommand, UpdateTriggerCommand } from "./trigger.commands.ts";
 import type {
   OperatorReportSchedule,
@@ -144,6 +148,11 @@ export interface AutomationApi {
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
   /** Parse only: the plan a save of this query would store, or why it would be refused. */
   describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+  /** Runs the query as the member over the last 7 days: at most 5 trace ids, never their text. */
+  previewTriggerQueryMatches(
+    input: AutomationApiPreviewQueryMatchesInput,
+    member: AutomationAuthor,
+  ): Promise<TriggerMatchPreview>;
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */

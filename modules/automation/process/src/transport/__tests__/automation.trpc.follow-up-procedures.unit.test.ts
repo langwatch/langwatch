@@ -79,6 +79,40 @@ describe("given a member who may view automations but not edit them", () => {
   });
 });
 
+describe("given a query's matches are previewed", () => {
+  const INPUT = { projectId: SCOPE.projectId, query: "SELECT TraceId FROM traces WHERE Cost > 1" };
+  const EMPTY = {
+    status: "ready" as const,
+    window: { from: 1, to: 2 },
+    traceIds: [],
+    hasMore: false,
+  };
+
+  /** @scenario "Previewing matches asks for both the automation and the trace permission" */
+  it.each(["triggers:view", "traces:view"])("refuses a member with only %s", async (only) => {
+    const caller = mount({ permits: (permission) => permission === only, app: {} });
+
+    const error = await refusal(caller.previewQueryMatches(INPUT));
+
+    expect(error.code).toBe("FORBIDDEN");
+  });
+
+  it("runs it as the member who asked", async () => {
+    const asked: unknown[] = [];
+    const caller = mount({
+      app: {
+        previewTriggerQueryMatches: async (input, member) => {
+          asked.push({ input, member });
+          return EMPTY;
+        },
+      },
+    });
+
+    expect(await caller.previewQueryMatches(INPUT)).toEqual(EMPTY);
+    expect(asked).toEqual([{ input: INPUT, member: { id: "user-1" } }]);
+  });
+});
+
 describe("given a member who may edit automations but not delete them", () => {
   const editor = (permission: string) =>
     permission === "triggers:view" || permission === "triggers:update";

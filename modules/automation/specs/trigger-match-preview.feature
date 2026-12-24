@@ -1,0 +1,118 @@
+Feature: The statement editor previews what an automation matches, before it is saved
+  In the one-statement automation editor the member sees up to 5 traces the query matched in the
+  last 7 days, with a short piece of input and output, the time and a link, and next to them the
+  message the chosen channel would get. The query runs once as the member through the same
+  LangWatchQL pass the online evaluation editor uses. It returns ids only: the browser reads the
+  text through the traces list, so the list's visibility and redaction rules apply unchanged.
+  Results of evaluations land on a trace, so an evaluations query lists the traces its results are
+  on, conversations included (the last trace of each).
+
+  Background:
+    Given release_online_evaluations_editor is on for the project
+
+  Rule: The server answers which recent traces the query matches, as the member
+
+    @unit
+    Scenario: A query on traces previews at most 5 matched traces
+      Given a query on traces that matches 8 traces in the last 7 days
+      When the member previews its matches
+      Then 5 trace ids come back and the answer says there are more
+      And the query ran as the member over the last 7 days and counted against the project's limit
+
+    @unit
+    Scenario: A query on evaluations previews the traces its results are on
+      Given a query on evaluations whose results repeat a trace
+      When the member previews its matches
+      Then each trace comes back once
+      And results of offline runs are left out, as when the automation runs
+
+    @unit
+    Scenario: A query matching nothing previews no traces
+      Given a query that matches nothing in the last 7 days
+      When the member previews its matches
+      Then the answer is ready with no traces
+
+    @unit
+    Scenario: A query with no single matches says why there is nothing to list
+      When the member previews a value alert, a query that does not select TraceId or a refused query
+      Then the answer names which of the three it is and no query runs
+
+    @unit
+    Scenario: A preview that takes too long is refused
+      Given a query that does not answer within the preview's deadline
+      When the member previews its matches
+      Then the preview is refused as a query that timed out
+
+    @unit
+    Scenario: Previewing matches asks for both the automation and the trace permission
+      Given a member who may see automations but not traces
+      When the member previews a query's matches
+      Then the preview is refused before any query runs
+
+  Rule: The editor shows the matched traces before saving
+
+    @integration
+    Scenario: The editor lists matched traces with their text, time and link
+      Given a query that matches traces
+      When the statement is confirmed
+      Then the editor lists each trace with its time, a short input, a short output and a link that opens it in a new tab
+
+    @integration
+    Scenario: Text the member may not see stays hidden in the preview
+      Given the member may not see captured input and output in the project
+      When the editor lists the matched traces
+      Then the input and output read as hidden, naming who can see them
+      And the message says it carries text the member may not see
+
+    @integration
+    Scenario: A query matching nothing says so and shows an example message
+      Given a query that matches nothing in the last 7 days
+      When the statement is confirmed
+      Then the editor says nothing matched in the last 7 days
+      And the message is shown with example data and says so
+
+    @integration
+    Scenario: A failed preview says why and offers a retry
+      Given the preview's query is refused or fails
+      When the statement is confirmed
+      Then the editor says why in plain words with a Try again button
+      And the automation can still be saved
+
+    @integration
+    Scenario: A member without the trace permission is told so
+      Given a member who may edit automations but not see traces
+      When the statement is confirmed
+      Then the editor says they need permission to see traces and runs no query
+
+    @integration
+    Scenario: A value alert explains that it has no single matches
+      Given a value statement
+      When the statement is confirmed
+      Then the editor says a value alert watches a number, so there are no traces to list
+      And the message shows an example alert with the rule's threshold
+
+  Rule: The message is shown as the chosen channel would get it
+
+    @integration
+    Scenario: The message preview follows the chosen channel
+      Given a query that matches traces
+      When the member picks email, Slack or a webhook
+      Then the preview shows the email, the Slack message or the webhook's body built from the matched traces
+      And one message per match shows the first trace only, a grouped message shows them all
+
+    @integration
+    Scenario: Adding to a dataset shows no message
+      Given a query that matches traces
+      When the member picks Add to dataset
+      Then the matched traces are listed and no message is shown
+
+    @unit
+    Scenario: An email preview is built from the matches it is given
+      When an email preview is asked with two matches
+      Then the email carries the input and output of both and none of the example data
+
+    @unit
+    Scenario: A value alert's test message is the alert, not an example trace
+      Given a value statement with a threshold
+      When the member sends a test
+      Then the test is sent as an alert with that threshold and window

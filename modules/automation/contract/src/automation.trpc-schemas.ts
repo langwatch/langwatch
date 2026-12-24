@@ -8,6 +8,7 @@ import { datasetSampleRateSchema } from "./providers/dataset.ts";
 import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
+import { TRIGGER_MATCH_PREVIEW_LIMIT } from "./trigger-match-preview.ts";
 import { triggerFireRowSchema } from "./trigger.queries.ts";
 import {
   alertTypeSchema,
@@ -328,13 +329,29 @@ export const automationApiTestFireInputSchema: AutomationApiTestFireInputSchema 
   automationApiTestFireInputSchemaDefinition;
 export type AutomationApiTestFireInput = z.infer<typeof automationApiTestFireInputSchema>;
 
-/** The email the drawer previews: the test-fire's example context, with no delivery. */
-const automationApiPreviewEmailInputSchemaDefinition = automationApiTestFireInputSchema.pick({
-  projectId: true,
-  trigger: true,
-  draft: true,
-  graphAlert: true,
-  report: true,
+/** Characters of one previewed text: the preview travels in a query string. */
+const PREVIEW_EMAIL_TEXT_MAX = 500;
+
+/** The email the drawer previews, with no delivery: the matches given, or the example data. */
+const automationApiPreviewEmailInputSchemaDefinition = z.object({
+  ...automationApiTestFireInputSchema.pick({
+    projectId: true,
+    trigger: true,
+    draft: true,
+    graphAlert: true,
+    report: true,
+  }).shape,
+  matches: z
+    .array(
+      z.object({
+        traceId: z.string().max(200),
+        input: z.string().max(PREVIEW_EMAIL_TEXT_MAX),
+        output: z.string().max(PREVIEW_EMAIL_TEXT_MAX),
+      }),
+    )
+    .min(1)
+    .max(TRIGGER_MATCH_PREVIEW_LIMIT)
+    .optional(),
 });
 export interface AutomationApiPreviewEmailInputSchema extends Named<
   typeof automationApiPreviewEmailInputSchemaDefinition

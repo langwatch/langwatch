@@ -167,6 +167,10 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
       }),
     )
 
+    .procedure("previewQueryMatches")
+    .withPermission(["triggers:view", "traces:view"])
+    .handle(({ app, input, actor }) => app.previewTriggerQueryMatches(input, { id: actor.id }))
+
     .procedure("findFollowUpActions")
     .withPermission("triggers:view")
     .handle(({ app, input }) =>
