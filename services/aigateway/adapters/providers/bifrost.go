@@ -1413,8 +1413,6 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
 }
 
-// firstInt returns the first of the paths that resolves to a number under
-// the usage object, zero when none does.
 // openAIUsage reads an OpenAI usage object under the names of either dialect:
 // Responses (input_tokens / output_tokens) or chat (prompt_tokens /
 // completion_tokens). The input total includes the tokens read from the prompt
@@ -1437,6 +1435,8 @@ func openAIUsage(usage gjson.Result) domain.Usage {
 	return u
 }
 
+// firstInt returns the first of the paths that resolves to a number under
+// the usage object, zero when none does.
 func firstInt(usage gjson.Result, paths ...string) int {
 	for _, path := range paths {
 		if v := usage.Get(path); v.Exists() && v.Type == gjson.Number {
@@ -2526,9 +2526,6 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
-		if billed := chunk.BifrostError.ExtraFields.BilledUsage; billed != nil {
-			it.usage = extractUsage(&bfschemas.BifrostChatResponse{Usage: billed})
-		}
 		return false
 	}
 	if chunk.BifrostChatResponse != nil {

@@ -259,6 +259,14 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And it stays at the default lifetime for any other model
 
   @bdd @messages-translation @unit
+  Scenario: A Responses request keeps a cache lifetime only on Bedrock models that take it
+    Given the virtual key resolves to Bedrock
+    And a /v1/responses request carries cache_control with a ttl on its tools, its input or a tool result
+    When the gateway translates the request to Converse
+    Then the cache points carry the ttl for Claude Opus, Sonnet and Haiku 4.5 and later
+    And they carry no ttl for any other model, so Bedrock does not refuse the request
+
+  @bdd @messages-translation @unit
   Scenario: Hour-long cache writes on the translated lane are counted apart
     Given a translated provider reports cache writes split by lifetime
     When the gateway reads the usage
@@ -273,6 +281,7 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     Given a Claude model on Bedrock, Vertex or Azure
     When a /v1/messages request carries a server tool that provider does not run, such as web search on Bedrock
     Then the request is refused with a 400 that names the tool
+    And the model behind a deployment name decides, not the name
     And no answer is given without the tool
 
   # ==========================================================================

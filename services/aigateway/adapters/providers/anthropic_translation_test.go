@@ -1226,6 +1226,7 @@ func TestMessages_RefusesAServerToolTheProviderCannotRun(t *testing.T) {
 	const (
 		search   = `{"type":"web_search_20250305","name":"web_search"}`
 		fetch    = `{"type":"web_fetch_20250910","name":"web_fetch"}`
+		advisor  = `{"type":"advisor_20260301","name":"advisor","model":"claude-opus-4-8"}`
 		function = `{"name":"look","input_schema":{"type":"object"}}`
 		claude   = "claude-sonnet-4-5"
 	)
@@ -1242,14 +1243,51 @@ func TestMessages_RefusesAServerToolTheProviderCannotRun(t *testing.T) {
 		{"a function on Bedrock", bfschemas.Bedrock, "anthropic." + claude, function, false},
 		{"web fetch for Claude on Vertex", bfschemas.Vertex, claude, fetch, true},
 		{"web search for Claude on Vertex", bfschemas.Vertex, claude, search, false},
+		{"the advisor for Claude on Azure", bfschemas.Azure, claude, advisor, true},
 		{"web search on Gemini", bfschemas.Gemini, "gemini-2.5-flash", search, false},
+		{"web search for a name that maps to Nova 2", bfschemas.Bedrock, "searcher", search, false},
+		{"web search for a name that maps to Claude on Bedrock", bfschemas.Bedrock, "nova-2-lite", search, true},
+		{"the advisor for a name that maps to Claude on Azure", bfschemas.Azure, "writer", advisor, true},
+		{"the advisor for a Claude deployment with a name of its own", bfschemas.Azure, "claude-opus-4-8", advisor, true},
+		{"the advisor for a Claude name that maps to GPT", bfschemas.Azure, "claude-haiku-4-5", advisor, false},
 	}
+	cred := domain.Credential{DeploymentMap: map[string]string{
+		"searcher": "eu.amazon.nova-2-lite-v1:0", "nova-2-lite": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+		"writer": claude, "claude-opus-4-8": "team-deployment", "claude-haiku-4-5": "gpt-6-luna",
+	}}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := buildMessagesResponsesRequest(bfschemas.NewBifrostContext(context.Background(), time.Time{}), messagesRequest(body(tc.tool)), tc.provider, tc.model)
+			bfCtx := bfschemas.NewBifrostContext(withCredential(context.Background(), cred), time.Time{})
+			_, err := buildMessagesResponsesRequest(bfCtx, messagesRequest(body(tc.tool)), tc.provider, tc.model)
 			if (err != nil) != tc.refused {
 				t.Fatalf("refused = %v, want %v (%v)", err != nil, tc.refused, err)
 			}
+		})
+	}
+}
+
+// @scenario "A server tool the provider does not run is refused"
+func TestMessages_AnswersARefusedServerToolWith400(t *testing.T) {
+	const claude = "claude-sonnet-4-5"
+	cases := map[string]struct {
+		cred        domain.Credential
+		model, tool string
+	}{
+		"web_search": {ordinaryBedrock, "anthropic." + claude, `{"type":"web_search_20250305","name":"web_search"}`},
+		"web_fetch":  {vertexCredential(t, nil), claude, `{"type":"web_fetch_20250910","name":"web_fetch"}`},
+		"advisor":    {azureCredNoDeploymentMap("https://acme.openai.azure.com"), claude, `{"type":"advisor_20260301","name":"advisor","model":"claude-opus-4-8"}`},
+	}
+	for name, tc := range cases {
+		t.Run(name+" on "+string(tc.cred.ProviderID), func(t *testing.T) {
+			req := messagesRequest(`{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"hi"}],"tools":[` + tc.tool + `]}`)
+			req.Model, req.Resolved = tc.model, &domain.ResolvedModel{ProviderID: tc.cred.ProviderID, ModelID: tc.model}
+
+			_, err := newTestRouter(t).Dispatch(context.Background(), req, tc.cred)
+
+			var refusal *domain.UpstreamError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, http.StatusBadRequest, refusal.StatusCode)
+			assert.Contains(t, refusal.Message, name)
 		})
 	}
 }

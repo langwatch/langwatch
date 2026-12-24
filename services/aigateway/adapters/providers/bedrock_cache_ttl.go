@@ -30,7 +30,7 @@ func withAcceptedCacheLifetimes(ctx context.Context, target policyTarget, body [
 	}
 	root := gjson.ParseBytes(body)
 	var err error
-	for _, field := range []string{"tools", "system", "messages"} {
+	for _, field := range []string{"tools", "system", "messages", "input"} {
 		for _, path := range cacheLifetimePaths(root.Get(field), field) {
 			if body, err = sjson.DeleteBytes(body, path); err != nil {
 				return nil, fmt.Errorf("remove cache ttl: %w", err)
@@ -41,7 +41,7 @@ func withAcceptedCacheLifetimes(ctx context.Context, target policyTarget, body [
 }
 
 // cacheLifetimePaths lists where the items state a cache lifetime. Messages hold
-// parts, and tool results hold parts of their own.
+// parts, and tool results hold parts of their own, as content or as output.
 func cacheLifetimePaths(items gjson.Result, path string) []string {
 	if !items.IsArray() {
 		return nil
@@ -52,7 +52,9 @@ func cacheLifetimePaths(items gjson.Result, path string) []string {
 		if item.Get("cache_control.ttl").Exists() {
 			paths = append(paths, itemPath+".cache_control.ttl")
 		}
-		paths = append(paths, cacheLifetimePaths(item.Get("content"), itemPath+".content")...)
+		for _, parts := range []string{"content", "output"} {
+			paths = append(paths, cacheLifetimePaths(item.Get(parts), itemPath+"."+parts)...)
+		}
 	}
 	return paths
 }

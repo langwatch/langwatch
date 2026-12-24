@@ -120,6 +120,52 @@ func TestHourCache_DroppedForModelsThatRefuseIt(t *testing.T) {
 	}
 }
 
+// responsesConverse is the Converse body Bedrock gets for a /v1/responses request.
+func responsesConverse(t *testing.T, model, body string) string {
+	t.Helper()
+	router, sent := newBedrockStandIn(t)
+	_, err := router.Dispatch(t.Context(), &domain.Request{
+		Type: domain.RequestTypeResponses, Model: model, Body: []byte(body),
+		Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderBedrock, ModelID: model},
+	}, ordinaryBedrock)
+	require.NoError(t, err)
+	require.Len(t, sent.bodies, 1)
+	encoded, err := bfutils.MarshalSorted(sent.bodies[0])
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+// @scenario "A Responses request keeps a cache lifetime only on Bedrock models that take it"
+func TestCacheLifetime_OnResponsesFollowsTheModel(t *testing.T) {
+	const marked = `{"model": "m",
+		"tools": [{"type": "function", "name": "look", "parameters": {"type": "object"}, "cache_control": {"type": "ephemeral", "ttl": "TTL"}}],
+		"input": [
+			{"role": "system", "content": [{"type": "input_text", "text": "sys", "cache_control": {"type": "ephemeral", "ttl": "TTL"}}]},
+			{"role": "user", "content": [{"type": "input_text", "text": "look", "cache_control": {"type": "ephemeral", "ttl": "TTL"}}]},
+			{"type": "function_call", "call_id": "c1", "name": "look", "arguments": "{}", "cache_control": {"type": "ephemeral", "ttl": "TTL"}},
+			{"type": "function_call_output", "call_id": "c1", "output": [
+				{"type": "input_text", "text": "seen", "cache_control": {"type": "ephemeral", "ttl": "TTL"}}
+			], "cache_control": {"type": "ephemeral", "ttl": "TTL"}}
+		]}`
+	cases := []struct {
+		model, ttl string
+		kept       bool
+	}{
+		{"eu.amazon.nova-lite-v1:0", "5m", false},
+		{"eu.amazon.nova-lite-v1:0", "1h", false},
+		{"anthropic.claude-opus-4-1-20250805-v1:0", "1h", false},
+		{bedrockSonnet, "1h", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.model+" "+tc.ttl, func(t *testing.T) {
+			sent := responsesConverse(t, tc.model, strings.ReplaceAll(marked, "TTL", tc.ttl))
+			assert.Equal(t, "default", gjson.Get(sent, "system.1.cachePoint.type").String(), sent)
+			assert.Equal(t, "default", gjson.Get(sent, "messages.0.content.1.cachePoint.type").String(), sent)
+			assert.Equal(t, tc.kept, strings.Contains(sent, `"ttl"`), sent)
+		})
+	}
+}
+
 // @scenario "A chat request keeps an hour-long cache breakpoint only on Bedrock models that take it"
 func TestHourCache_OnChatFollowsTheModel(t *testing.T) {
 	const chatBody = `{"model": "m", "messages": [
@@ -225,7 +271,7 @@ func TestHourCache_FollowsTheModelBehindADeploymentName(t *testing.T) {
 
 // @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
 func TestHourCache_RemovedFromAnEscapedMarker(t *testing.T) {
-	body := strings.ReplaceAll(judgeCacheBody, "cache_control", "cache_\u0063ontrol")
+	body := strings.ReplaceAll(judgeCacheBody, "cache_control", `cache_\u0063ontrol`)
 
 	converse := converseFromMessages(t, bedrockSonnet4, body)
 

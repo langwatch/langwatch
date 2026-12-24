@@ -290,18 +290,6 @@ func TestErrFromBifrost_StreamThatNeverConnected(t *testing.T) {
 	assert.True(t, herr.IsCode(err, domain.ErrProviderConnectionFailed), "got %v", err)
 }
 
-// A stream that breaks off after the model ran still reports what it used.
-func TestStreamError_KeepsBilledUsage(t *testing.T) {
-	it := &bifrostStreamIterator{}
-	more := it.take(&bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{
-		Error:       &bfschemas.ErrorField{Message: "timed out"},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{BilledUsage: &bfschemas.BifrostLLMUsage{PromptTokens: 30, CompletionTokens: 4, TotalTokens: 34}},
-	}})
-
-	assert.False(t, more)
-	assert.Equal(t, domain.Usage{PromptTokens: 30, CompletionTokens: 4, TotalTokens: 34}, it.Usage())
-}
-
 // Bifrost sums cache reads/writes into PromptTokens; the cache breakdown lives
 // on PromptTokensDetails. extractUsage must carry it onto domain.Usage so the
 // span can report the fresh input separately and the cost can price each
