@@ -338,6 +338,26 @@ describe("trace text for a message whose reader is unknown", () => {
     });
   });
 
+  describe("given nested metadata on a project that restricts input", () => {
+    const nest = (depth: number): unknown =>
+      Array.from({ length: depth }).reduce<unknown>((inner) => ({ k: inner }), "z");
+    const readNested = async (depth: number) => {
+      const [content] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [{ input: "open the vault", metadata: { m: nest(depth) } }],
+      });
+      return content?.metadata;
+    };
+
+    it("hides an entry nested too deep to read", async () => {
+      await expect(readNested(20_000)).resolves.toEqual({ [REDACTED]: REDACTED });
+    });
+
+    it("keeps ordinary nesting as stored", async () => {
+      await expect(readNested(5)).resolves.toEqual({ m: nest(5) });
+    });
+  });
+
   describe("given a side that quotes the only restricted one", () => {
     const messages = (content: string) => JSON.stringify([{ role: "assistant", content }]);
 
@@ -445,6 +465,11 @@ describe("trace text for a message whose reader is unknown", () => {
         metadata: { "open the vault": 1, deep: { "open the vault": 1 } },
         hidden: { [REDACTED]: REDACTED, deep: { [REDACTED]: REDACTED } },
       },
+      {
+        name: "a message copied with a literal backslash-n",
+        input: JSON.stringify({ messages: [{ role: "user", content: LINES }] }),
+        output: String.raw`log: {"a":"line one\\nline two"}`,
+      },
       { name: "a short key", input: "name", output: '{"name":"x"}' },
       {
         name: "a text too long to read",
@@ -467,6 +492,7 @@ describe("trace text for a message whose reader is unknown", () => {
     it.each([
       { input: "open the vault", output: '{ "total": 12345678901234567890,  "ok": true }\n' },
       { input: "bob", output: "bobby went home" },
+      { input: "{}", output: '{"tool_calls":[],"args":{}}' },
     ])("keeps $output byte for byte", async ({ input, output }) => {
       await expect(underInput(input, output)).resolves.toEqual({ output, note: output });
     });

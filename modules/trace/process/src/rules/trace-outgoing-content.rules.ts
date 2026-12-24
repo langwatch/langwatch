@@ -33,6 +33,12 @@ const MAX_SEARCH_COST = 50_000_000;
 /** A longer text is hidden unread: matching JSON strings over it can overflow the stack. */
 const MAX_TEXT_LENGTH = 1_000_000;
 
+/** A deeper metadata entry is hidden unread: each level is written out and searched again. */
+const MAX_NESTING_DEPTH = 32;
+
+/** What content holds: punctuation alone, such as an empty object, is no copy of anything. */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
 /** A run of backslashes, with the escape it starts when it starts one. */
 const ESCAPE = /\\+(u[0-9a-fA-F]{4}|[bfnrt])?/g;
 
@@ -99,6 +105,8 @@ interface HiddenText {
   unquoted: string[];
   /** Normal forms of the others (JSON, numbers), matched before any part is replaced. */
   asStored: string[];
+  /** Normal forms of the hidden strings, to find one spelled another way. */
+  parts: string[];
 }
 
 /** A text without what differs between its spellings: escapes, spacing and quotes. */
@@ -118,14 +126,18 @@ function hiddenSideText({
   content: TraceOutgoingContent;
   protections: Protections;
 }): HiddenText {
-  const strings = collectTraceRedactions(
+  const collected = collectTraceRedactions(
     {
       ...(input ? { input: { value: input } } : {}),
       ...(output ? { output: { value: output } } : {}),
     },
     protections,
   );
-  const hidden: HiddenText = { strings, words: new Set(), unquoted: [], asStored: [] };
+  const strings = new Set([...collected].filter((text) => LETTER_OR_DIGIT.test(text)));
+  const parts = [...strings]
+    .map(normalForm)
+    .filter((form) => form.length >= MIN_CONTAINED_REDACTION_LENGTH);
+  const hidden: HiddenText = { strings, words: new Set(), unquoted: [], asStored: [], parts };
   const sides = [
     protections.canSeeCapturedInput === true ? "" : input,
     protections.canSeeCapturedOutput === true ? "" : output,
@@ -133,6 +145,7 @@ function hiddenSideText({
   for (const side of sides) {
     const trimmed = side?.trim();
     if (!side || !trimmed) continue;
+    if (!LETTER_OR_DIGIT.test(trimmed)) continue;
     const form = normalForm(trimmed);
     if (form.length < MIN_CONTAINED_REDACTION_LENGTH) hidden.words.add(trimmed);
     else (strings.has(side) ? hidden.unquoted : hidden.asStored).push(form);
@@ -231,12 +244,12 @@ function redactTextQuotes(text: string, hidden: HiddenText): string {
 
   // A copy no string value accounts for, such as a number or a key, hides the whole text.
   if (carriesRedaction(shown, hidden.words)) return REDACTED;
-  return holdsCopy(shown, hidden.unquoted) ? REDACTED : shown;
+  return holdsCopy(shown, [...hidden.unquoted, ...hidden.parts]) ? REDACTED : shown;
 }
 
 /** A custom field without its quotes: a name that carries the hidden side goes with its value. */
 function redactEntry([key, value]: [string, unknown], hidden: HiddenText): [string, unknown] {
-  const forms = [...hidden.unquoted, ...hidden.asStored];
+  const forms = [...hidden.unquoted, ...hidden.asStored, ...hidden.parts];
   const isNamed = carriesRedaction(key, hidden.strings) || holdsCopy(key, forms);
   return isNamed ? [REDACTED, REDACTED] : [key, redactQuotes(value, hidden)];
 }
@@ -258,6 +271,37 @@ function redactQuotes(value: unknown, hidden: HiddenText): unknown {
   return holdsCopy(JSON.stringify(shown), forms) ? REDACTED : shown;
 }
 
+function isContainer(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+/** Measured level by level: recursion, `JSON.stringify` included, overflows on deep values. */
+function nestsTooDeep(value: unknown): boolean {
+  let level = [value].filter(isContainer);
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth === MAX_NESTING_DEPTH) return true;
+    level = level.flatMap((node) => Object.values(node).filter(isContainer));
+  }
+  return false;
+}
+
+/** One metadata field as a message may show it. */
+function redactField({
+  entry: [key, value],
+  hidden,
+  read,
+}: {
+  entry: [string, unknown];
+  hidden: HiddenText;
+  read: ReadAttribute;
+}): [string, unknown] {
+  if (nestsTooDeep(value)) return [REDACTED, REDACTED];
+  const [shownKey, unquoted] = isOwnMetadata({ key, value })
+    ? [key, value]
+    : redactEntry([key, value], hidden);
+  return [shownKey, read(attributeNamesOf(key), unquoted)];
+}
+
 /**
  * The metadata without hidden media or attributes, custom fields without their quotes of a hidden
  * side. Quotes go first: a rule's placeholder may share a word with the hidden text.
@@ -277,12 +321,7 @@ function redactMetadata({
   const shown = Object.fromEntries(
     Object.entries(metadata)
       .filter(([key]) => !droppedKeys.has(key))
-      .map(([key, value]) => {
-        const [shownKey, unquoted] = isOwnMetadata({ key, value })
-          ? [key, value]
-          : redactEntry([key, value], hidden);
-        return [shownKey, read(attributeNamesOf(key), unquoted)];
-      }),
+      .map((entry) => redactField({ entry, hidden, read })),
   );
 
   return hidesConversationParts(protections) ? hideCustomMetadata(shown) : shown;
