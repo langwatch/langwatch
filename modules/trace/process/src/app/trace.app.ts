@@ -309,6 +309,7 @@ import { TraceIOExtractionService } from "../features/derivation/services/trace-
 import { TraceModelCostService } from "../features/derivation/services/trace-model-cost.service.ts";
 import {
   holdsPlaceholder,
+  withCostsHidden,
   withPlaceholdersResolved,
 } from "../features/edit-overlay/rules/trace-edit-overlay-placeholder.rules.ts";
 import { redactPatchForViewer } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
@@ -2728,7 +2729,8 @@ export class TraceModule implements TraceApi, CollectorApp {
       },
       { id: input.viewerUserId },
     );
-    return { ...saved, patch: redactPatchForViewer({ patch: saved.patch, ...view }) };
+    const answer = redactPatchForViewer({ patch: saved.patch, ...view });
+    return { ...saved, patch: view.protections.canSeeCosts ? answer : withCostsHidden(answer) };
   }
 
   async readTracesWithSpans(input: TraceReadTracesWithSpansInput): Promise<Trace[]> {

@@ -330,7 +330,7 @@ export class TraceEditHiddenValueUnclearError extends HandledError {
   constructor() {
     super(
       "trace_edit_hidden_value_unclear",
-      "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change.",
+      "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it.",
       { httpStatus: 422, fault: "customer" },
     );
     this.name = "TraceEditHiddenValueUnclearError";

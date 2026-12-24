@@ -19,6 +19,7 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     Given a stored correction of "app.tier"
     When "dave" saves another edit of the span
     Then the stored correction holds the corrected value, or no "app.tier" where it was removed
+    And a save leaving out the span, or its params, keeps the stored params
     And where the stored correction holds a placeholder, the captured value is stored
 
   @unit
@@ -38,8 +39,14 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     Given no value is known at the placeholder's path, a list there changed length,
       or the value there is one the saver may read or is content they may not read
     When the saver saves the placeholder at that path
-    Then the save is refused with "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change."
+    Then the save is refused with "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it."
     And the refusal holds no hidden value, and the stored correction is unchanged
+
+  @unit
+  Scenario: A placeholder a stored correction already holds is kept
+    Given a stored correction holding a placeholder at a path
+    When a reader saves another edit of the span, sending that placeholder back unchanged
+    Then the save is stored, with the placeholder kept at that path
 
   @unit
   Scenario: A placeholder anywhere else is kept as typed
@@ -50,6 +57,7 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
   Scenario: The saver reads only the placeholder of a value they saved over
     When "dave" saves a correction of the span
     Then the answer to his save and his next read show only the placeholder
+    And where a cost was put back for a saver shown only placeholders for costs, the answer shows the placeholder
 
   @unit
   Scenario: A save without placeholders is stored as sent

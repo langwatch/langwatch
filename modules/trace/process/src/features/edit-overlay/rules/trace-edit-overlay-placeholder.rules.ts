@@ -80,6 +80,12 @@ function withValueAt({
   return copy;
 }
 
+/** A value hidden from the saver by an attribute rule, or a cost behind an exact `[REDACTED]`. */
+function mayPutBack({ typed, value, shown, path }: Record<string, unknown> & { path: Path }) {
+  if (value === undefined) return false;
+  return isPlaceholder(shown) || (typed === "[REDACTED]" && COST_PATHS.has(path.join(".")));
+}
+
 /**
  * `saved` with each placeholder the saver was shown replaced by the value at its own place: the
  * stored correction's, else the original's. One typed over a value the saver can see, a value
@@ -103,10 +109,10 @@ function resolved<T extends Record<string, unknown>>({
     const source = stored && !isPlaceholder(corrected) ? stored : original;
     const value = source ? sourceAt({ saved, source, path }) : void 0;
     if (value === typed) continue;
-    const isShown = isPlaceholder(sourceAt({ saved, source: hide(source ?? {}), path }));
-    const isCost = typed === "[REDACTED]" && COST_PATHS.has(path.join("."));
-    if (value === undefined || (!isShown && !isCost)) throw new TraceEditHiddenValueUnclearError();
-    next = withValueAt({ node: next, path, value });
+    const shown = sourceAt({ saved, source: hide(source ?? {}), path });
+    if (mayPutBack({ typed, value, shown, path })) next = withValueAt({ node: next, path, value });
+    // A placeholder the stored correction already holds here is kept as it is.
+    else if (corrected !== typed) throw new TraceEditHiddenValueUnclearError();
   }
   return next as T;
 }
@@ -120,6 +126,20 @@ function metadataHider(hide: Hide): Hide {
     );
     return Object.fromEntries(keys.map((k) => [k, shown[traceAttributeKeyForMetadata(k)]]));
   };
+}
+
+/** The answer to a saver who may not read costs: the placeholder at each cost path. */
+export function withCostsHidden(patch: TraceEditOverlayPatch): TraceEditOverlayPatch {
+  const spans = patch.spans.map((spanPatch) => {
+    let params: unknown = spanPatch.params;
+    for (const path of COST_PATHS) {
+      const keys = path.split(".");
+      if (sourceAt({ saved: params, source: params, path: keys }) === undefined) continue;
+      params = withValueAt({ node: params, path: keys, value: "[REDACTED]" });
+    }
+    return params === spanPatch.params ? spanPatch : { ...spanPatch, params: params as Source };
+  });
+  return { ...patch, spans };
 }
 
 /** Whether a correction holds a placeholder anywhere a value could be put back. */

@@ -553,7 +553,7 @@ const presentations = {
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
     describe: () =>
-      "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change.",
+      "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it.",
   },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",

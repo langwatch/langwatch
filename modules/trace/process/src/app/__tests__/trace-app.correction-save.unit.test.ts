@@ -51,6 +51,7 @@ const PROTECTIONS: Record<string, Protections> = {
   member: MEMBER,
   inputBarred: { ...ADMIN, canSeeCapturedInput: false },
   outputBarred: { ...ADMIN, canSeeCapturedOutput: false },
+  costsHidden: { ...ADMIN, canSeeCosts: false },
   metadataHidden: {
     ...ADMIN,
     hiddenAttributes: [{ pattern: "metadata.customer_tier", visibleTo: "admins" }],
@@ -359,7 +360,7 @@ describe("given a member is shown a placeholder for app.tier", () => {
       expect(refusal).toMatchObject({
         code: UNCLEAR,
         message:
-          "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change.",
+          "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it.",
       });
       expect(JSON.stringify({ refusal, message: (refusal as Error).message })).not.toContain(
         REAL_TIER,
@@ -668,5 +669,106 @@ describe("given a save that puts a value back", () => {
       authorization: ownProof({ projectId: TARGET.projectId }),
     });
     expect(answer.patch).toEqual(overlay?.patch);
+  });
+});
+
+describe("given a stored correction already holding a placeholder", () => {
+  /** @scenario "A placeholder a stored correction already holds is kept" */
+  it("accepts a full reader's unrelated edit and keeps the placeholder", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: { app: { tier: SHOWN } } });
+
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.top_p": 0.9 } });
+
+    expect(await storedParams(app)).toEqual({
+      app: { tier: SHOWN },
+      gen_ai: { request: { top_p: 0.9 } },
+    });
+  });
+
+  /** @scenario "A placeholder a stored correction already holds is kept" */
+  it("accepts an output-barred reader's unrelated edit beside a content placeholder", async () => {
+    const { app, editOverlay } = appWithSpan(CONTENT);
+    await seedCorrection({ editOverlay, params: { app: { echo_out: "[REDACTED]" } } });
+
+    await saveAs({ app, viewer: "outputBarred", params: { "gen_ai.request.top_p": 0.9 } });
+
+    expect(await storedParams(app)).toEqual({
+      app: { echo_out: "[REDACTED]" },
+      gen_ai: { request: { top_p: 0.9 } },
+    });
+  });
+
+  /** @scenario "A placeholder with no value to put back refuses the save" */
+  it("still refuses the placeholder typed at another path", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: { app: { tier: SHOWN } } });
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "admin", params: { "app.level": SHOWN } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+  });
+});
+
+describe("given an admin corrected app.tier", () => {
+  async function correctedByAdmin() {
+    const world = appWithSpan();
+    await saveAs({ app: world.app, viewer: "admin", params: { "app.tier": "platinum" } });
+    return world;
+  }
+
+  /** @scenario "A save keeps the latest corrected value behind a placeholder" */
+  it("keeps the corrected params when the member's save leaves the span out", async () => {
+    const { app } = await correctedByAdmin();
+
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "member",
+      patch: { version: 1, spans: [{ spanId: "span-2", name: "other" }], deletedSpanIds: [] },
+    });
+
+    expect(await storedParams(app)).toMatchObject({ app: { tier: "platinum" } });
+  });
+
+  /** @scenario "A save keeps the latest corrected value behind a placeholder" */
+  it("keeps the corrected params when the member's save carries the span without params", async () => {
+    const { app } = await correctedByAdmin();
+
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "member",
+      patch: { version: 1, spans: [{ spanId: SPAN_ID, name: "renamed" }], deletedSpanIds: [] },
+    });
+
+    expect(await storedParams(app)).toMatchObject({ app: { tier: "platinum" } });
+  });
+
+  /** @scenario "A placeholder anywhere else is kept as typed" */
+  it("stores the params without app.tier when the member removed it", async () => {
+    const { app } = await correctedByAdmin();
+
+    await saveAs({ app, params: { "app.tier": null } });
+
+    expect(JSON.stringify(await storedParams(app))).not.toContain("platinum");
+  });
+});
+
+describe("given a saver who may not read costs", () => {
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("stores the cost they sent as a placeholder but answers with the placeholder", async () => {
+    const { app } = appWithSpan();
+
+    const answer = await saveAs({
+      app,
+      viewer: "costsHidden",
+      params: { "gen_ai.usage.cost": "[REDACTED]" },
+    });
+
+    expect(await storedParams(app)).toMatchObject({ gen_ai: { usage: { cost: 0.5 } } });
+    expect(answer.patch.spans[0]?.params).toMatchObject({
+      gen_ai: { usage: { cost: "[REDACTED]" } },
+    });
   });
 });
