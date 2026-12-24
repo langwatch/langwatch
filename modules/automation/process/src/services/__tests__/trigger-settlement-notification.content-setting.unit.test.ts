@@ -6,7 +6,7 @@
 import type { TriggerSummary } from "@langwatch/automation-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import { REDACTED } from "../../__tests__/fixtures/content-restriction.fixture.ts";
+import { HIDDEN_SENTENCE, REDACTED } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   createSettlementFixture,
   settlementContext,
@@ -70,6 +70,13 @@ const CHANNELS: { channel: string; trigger: TriggerSummary }[] = [
   { channel: "a webhook", trigger: WEBHOOK_TRIGGER },
 ];
 
+/** What a channel shows for hidden text, and what only the other kind of channel shows. */
+function markersOf({ action }: TriggerSummary): { shown: string; absent: string } {
+  return action === "SEND_WEBHOOK"
+    ? { shown: REDACTED, absent: HIDDEN_SENTENCE }
+    : { shown: HIDDEN_SENTENCE, absent: REDACTED };
+}
+
 const SLACK_DEFAULT_TRIGGER = settlementTrigger("SEND_SLACK_MESSAGE", {
   actionParams: { slackWebhook: SLACK_WEBHOOK },
 });
@@ -125,24 +132,63 @@ async function settle({
 }
 
 describe("the trace text a notification quotes", () => {
-  describe("given a project that restricts trace input and output", () => {
+  describe("given a project that restricts a part of its trace content", () => {
     /** @scenario "Every notification channel hides the input and output the project restricts" */
-    it("sends each channel's message with the text redacted", async () => {
+    /** @scenario "A message people read says why its text is hidden, a webhook keeps the marker" */
+    it("sends each channel's message with its own marker for the text", async () => {
       for (const { channel, trigger } of CHANNELS) {
+        const { shown, absent } = markersOf(trigger);
         const { deliveries, sent } = await settle({ trigger, restricted: true });
 
         expect(deliveries, channel).toHaveLength(1);
         expect(sent, channel).not.toContain("input:trace-1");
         expect(sent, channel).not.toContain("output:trace-1");
-        expect(sent, channel).toContain(REDACTED);
+        expect(sent, channel).toContain(shown);
+        expect(sent, channel).not.toContain(absent);
       }
     });
 
-    /** @scenario "Metadata stays in a message when only the input or the output is restricted" */
-    it("shows the metadata a template quotes", async () => {
+    /** @scenario "Custom metadata is hidden with the input and the output" */
+    it("shows the marker where a webhook template quotes a custom metadata field", async () => {
       const { fixture } = await settle({ trigger: WEBHOOK_TRIGGER, restricted: true });
 
-      expect(fixture.delivery.webhooks[0]?.body).toBe(`${REDACTED} / ${REDACTED} / test;`);
+      expect(fixture.delivery.webhooks[0]?.body).toBe(`${REDACTED} / ${REDACTED} / ${REDACTED};`);
+    });
+
+    /** @scenario "Custom metadata is hidden with the input and the output" */
+    it("shows the sentence where an email or Slack template quotes one", async () => {
+      const template = "Plan: {{ match.trace.metadata.environment }}.";
+      const triggers = [
+        settlementTrigger("SEND_EMAIL", {
+          actionParams: EMAIL,
+          templates: { ...NO_TEMPLATES, emailSubjectTemplate: template },
+        }),
+        settlementTrigger("SEND_SLACK_MESSAGE", {
+          actionParams: { slackWebhook: SLACK_WEBHOOK },
+          templates: { ...NO_TEMPLATES, slackTemplateType: "string", slackTemplate: template },
+        }),
+      ];
+      for (const trigger of triggers) {
+        const { sent } = await settle({ trigger, restricted: true });
+
+        expect(sent, trigger.action).toContain(`Plan: ${HIDDEN_SENTENCE}.`);
+      }
+    });
+
+    /** @scenario "Stored text that holds a marker is sent as it is" */
+    it("keeps a marker the stored text holds itself when nothing is restricted", async () => {
+      const { sent } = await settle({
+        trigger: SLACK_DEFAULT_TRIGGER,
+        restricted: false,
+        arrange: ({ traces }) =>
+          traces.summaries.set(
+            "trace-1",
+            settlementSummary("trace-1", { computedInput: `card ${REDACTED}` }),
+          ),
+      });
+
+      expect(sent).toContain(`card ${REDACTED}`);
+      expect(sent).not.toContain(HIDDEN_SENTENCE);
     });
 
     /** @scenario "The default Slack message hides the event details the project restricts" */
@@ -166,7 +212,7 @@ describe("the trace text a notification quotes", () => {
         traceIds: ["trace-1", "trace-2"],
       });
 
-      const line = `${REDACTED} / ${REDACTED} / test;`;
+      const line = `${REDACTED} / ${REDACTED} / ${REDACTED};`;
       expect(fixture.delivery.webhooks.map(({ body }) => body)).toEqual([`${line}${line}`]);
     });
 
@@ -211,7 +257,7 @@ describe("the trace text a notification quotes", () => {
     });
   });
 
-  describe("given a project that restricts tool calls", () => {
+  describe("given a restricted project and a trace holding a list of messages", () => {
     const MESSAGES = [
       { role: "assistant", tool_calls: [{ function: { name: "lookup", arguments: "NL91" } }] },
       { role: "tool", content: "balance: 12 euros\nowner: Ann Smith" },
@@ -220,13 +266,13 @@ describe("the trace text a notification quotes", () => {
     ];
     const HIDDEN_TEXTS = ["NL91", "12 euros", "Ann Smith", "4417", "my card is 4242", "vault-9"];
 
-    /** @scenario "Every notification channel hides the whole text when tool calls are restricted" */
+    /** @scenario "Every notification channel hides the whole text when one part is restricted" */
     it("sends each channel's message with input, output and custom metadata redacted", async () => {
       const computedOutput = MESSAGES.map((message) => JSON.stringify(message)).join("\n");
       for (const { channel, trigger } of CHANNELS) {
         const { deliveries, sent } = await settle({
           trigger,
-          restricted: false,
+          restricted: true,
           arrange: (fixture) => {
             withTrackedEvent(fixture);
             const { records, summaries } = fixture.traces;
@@ -236,12 +282,11 @@ describe("the trace text a notification quotes", () => {
               "trace-1",
               settlementSummary("trace-1", { computedInput: computedOutput, computedOutput }),
             );
-            fixture.traces.hidesTools = true;
           },
         });
 
         expect(deliveries, channel).toHaveLength(1);
-        expect(sent, channel).toContain(REDACTED);
+        expect(sent, channel).toContain(markersOf(trigger).shown);
         for (const text of HIDDEN_TEXTS) expect(sent, channel).not.toContain(text);
       }
     });
@@ -282,6 +327,7 @@ describe("the trace text a notification quotes", () => {
         expect(sent, channel).toContain("input:trace-1");
         expect(sent, channel).toContain("output:trace-1");
         expect(sent, channel).not.toContain(REDACTED);
+        expect(sent, channel).not.toContain(HIDDEN_SENTENCE);
       }
     });
 

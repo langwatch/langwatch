@@ -1,52 +1,57 @@
-import type { TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi, TraceOutgoingMarker } from "@langwatch/trace-contract";
 
+/** What each kind of channel shows for hidden text, spelled out as a reader sees it. */
 export const REDACTED = "[REDACTED]";
+export const HIDDEN_SENTENCE = "[Hidden by this project's privacy setting]";
 
-function redactValues(record: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.keys(record).map((key) => [key, REDACTED]));
+function redactValues({
+  record,
+  marker,
+}: {
+  record: Record<string, string>;
+  marker: TraceOutgoingMarker;
+}): Record<string, string> {
+  return Object.fromEntries(Object.keys(record).map((key) => [key, marker]));
 }
 
 /**
- * Trace's answer for a message's text. `restricted` hides input, output and event details;
- * `hidesTools`, a limit on tool calls, custom metadata too. `hiddenMetadata` names what an
- * attribute rule hides, "model" the models too. Any of them hides text of no named source.
+ * Trace's answer for a message's text. `restricted`, a limit on any content category, hides
+ * input, output, event details and custom metadata. `hiddenMetadata` names what an attribute
+ * rule hides, "model" the models too. Either one hides text of no named source.
  */
 export function contentRestriction({
-  restricted: hidesText,
-  hidesTools = false,
+  restricted,
   hiddenMetadata = [],
 }: {
   restricted: boolean;
-  hidesTools?: boolean;
   hiddenMetadata?: readonly string[];
 }): TraceApi["hideRestrictedContent"] {
-  const restricted = hidesText || hidesTools;
-  const readable = (values: Record<string, unknown>) =>
+  const readable = (values: Record<string, unknown>, marker: TraceOutgoingMarker) =>
     Object.fromEntries(
       Object.entries(values).map(([key, value]) => [
         key,
-        hiddenMetadata.includes(key) ? REDACTED : value,
+        hiddenMetadata.includes(key) ? marker : value,
       ]),
     );
-  return async ({ contents }) =>
+  return async ({ contents, marker }) =>
     contents.map((content) => ({
       ...content,
-      ...(restricted ? { input: REDACTED, output: REDACTED } : {}),
-      ...(content.models && hiddenMetadata.includes("model") ? { models: [REDACTED] } : {}),
+      ...(restricted ? { input: marker, output: marker } : {}),
+      ...(content.models && hiddenMetadata.includes("model") ? { models: [marker] } : {}),
       ...(content.derivedText !== undefined && (restricted || hiddenMetadata.length > 0)
-        ? { derivedText: REDACTED }
+        ? { derivedText: marker }
         : {}),
       ...(restricted && content.trackedEvents
         ? {
             trackedEvents: content.trackedEvents.map((event) => ({
               ...event,
-              event_details: redactValues(event.event_details),
+              event_details: redactValues({ record: event.event_details, marker }),
             })),
           }
         : {}),
       ...(content.metadata
-        ? { metadata: hidesTools ? { [REDACTED]: REDACTED } : readable(content.metadata) }
+        ? { metadata: restricted ? { [marker]: marker } : readable(content.metadata, marker) }
         : {}),
-      ...(content.attributes ? { attributes: readable(content.attributes) } : {}),
+      ...(content.attributes ? { attributes: readable(content.attributes, marker) } : {}),
     }));
 }

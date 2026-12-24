@@ -149,6 +149,7 @@ import type {
 import type {
   Protections,
   TraceOutgoingContent,
+  TraceOutgoingMarker,
   TraceWithholding,
 } from "./trace-viewer-protections.contract.ts";
 import type { TracePageSizeBound } from "./trace.errors.ts";
@@ -566,11 +567,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
   /**
    * Trace text for a message whose reader is unknown (an alert, a scheduled report): what the
-   * project's privacy rules hide from an anonymous viewer reads as redacted, the rest unchanged.
+   * project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged.
+   * A limit on any content category hides input, output, custom metadata and event details whole.
    */
   hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
     projectId: string;
     contents: readonly Content[];
+    marker: TraceOutgoingMarker;
   }): Promise<Content[]>;
   /** Adds and removes platform labels on one trace for one source; idempotent. */
   setTraceLabels(input: SetTraceLabelsInput): Promise<void>;

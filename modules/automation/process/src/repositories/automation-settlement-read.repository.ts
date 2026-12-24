@@ -2,6 +2,7 @@ import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type {
   DerivedTraceEvent,
   TraceOutgoingContent,
+  TraceOutgoingMarker,
   TraceQueryClassification,
   TraceRecord,
   TraceSummaryData,
@@ -37,10 +38,11 @@ export abstract class AutomationSettlementTraceRepository {
     foldVersion?: number;
   }): Promise<DerivedTraceEvent[]>;
 
-  /** Trace text as a message may quote it: what the project's privacy rules hide is redacted. */
+  /** Trace text as a message may quote it, `marker` standing for what the privacy rules hide. */
   abstract hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
     projectId: string;
     contents: readonly Content[];
+    marker: TraceOutgoingMarker;
   }): Promise<Content[]>;
 }
 

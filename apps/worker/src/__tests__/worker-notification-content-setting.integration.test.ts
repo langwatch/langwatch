@@ -23,7 +23,7 @@ import { bootMemoryWorker, SYNTHETIC_ENVIRONMENT } from "./worker-memory-boot.fi
 const PROJECT = "project-1";
 const TRACE = "trace-1";
 const STARTED_AT = Date.UTC(2026, 0, 1);
-const REDACTED = "[REDACTED]";
+const HIDDEN_SENTENCE = "[Hidden by this project's privacy setting]";
 const TRACE_LINK = `/shop/traces/${TRACE}`;
 const TOOL_RESULT = ["12 euros", "Ann Smith"];
 const QUESTION = "Where is Zebra?";
@@ -173,7 +173,8 @@ async function mailsUnder(policy: ResolvedDataPrivacy): Promise<string[]> {
     notification: createApiFixture(
       {
         sendEmail: async ({ html }: { html: string }) => {
-          bodies.push(html);
+          // Compared as read: one of the two mails writes the apostrophe as an entity.
+          bodies.push(html.replace(/&#(?:x27|39);/g, "'"));
         },
       },
       "notification",
@@ -214,12 +215,12 @@ describe("given a trace whose messages hold a tool result of several lines", () 
       expect(limited).toHaveLength(2);
       expect(open).toHaveLength(2);
       for (const body of limited) {
-        expect(body).toContain(REDACTED);
+        expect(body).toContain(HIDDEN_SENTENCE);
         expect(body).toContain(TRACE_LINK);
         for (const text of [...TOOL_RESULT, QUESTION]) expect(body).not.toContain(text);
       }
       for (const body of open) {
-        expect(body).not.toContain(REDACTED);
+        expect(body).not.toContain(HIDDEN_SENTENCE);
         expect(body).toContain(TRACE_LINK);
         for (const text of TOOL_RESULT) expect(body).toContain(text);
       }

@@ -18,6 +18,7 @@ import type { AutomationPersistCapRepository } from "../../../repositories/autom
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
 import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
+import { hiddenTextMarkerFor } from "../../../rules/hidden-text-marker.rules.ts";
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
 import { buildUnlistedTracesUrl } from "../../../rules/trigger-notify-ceiling.rules.ts";
 import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
@@ -145,6 +146,7 @@ export class TriggerSettlementNotificationService {
     const triggerData = await this.candidates.hydrate({
       projectId: input.projectId,
       candidates,
+      marker: hiddenTextMarkerFor(trigger),
     });
     const context = () => this.templateContext({ trigger, project, triggerData, unlisted });
 
@@ -188,6 +190,7 @@ export class TriggerSettlementNotificationService {
       project,
       baseHost: this.composition.baseHost,
       matches: this.templateMatches(triggerData),
+      hiddenTextMarker: hiddenTextMarkerFor(trigger),
       unlisted,
       unlistedTracesUrl: buildUnlistedTracesUrl({
         projectUrl: `${this.composition.baseHost}/${project.slug}`,

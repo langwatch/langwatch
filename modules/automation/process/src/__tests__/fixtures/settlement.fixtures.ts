@@ -6,6 +6,7 @@ import { frozenAt } from "@langwatch/test-harness";
 import type {
   DerivedTraceEvent,
   TraceOutgoingContent,
+  TraceOutgoingMarker,
   TraceRecord,
   TraceSummaryData,
 } from "@langwatch/trace-contract";
@@ -313,17 +314,15 @@ class SettlementTraceService extends AutomationSettlementTraceRepository {
   readonly summaries = new Map<string, TraceSummaryData>();
   readonly records = new Map<string, TraceRecord>();
   readonly recordErrors = new Map<string, unknown>();
-  /** Whether the project restricts trace input and output. */
+  /** Whether the project restricts any part of its trace content. */
   restricted = false;
-  /** Whether it restricts tool calls. */
-  hidesTools = false;
 
   hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
     projectId: string;
     contents: readonly Content[];
+    marker: TraceOutgoingMarker;
   }): Promise<Content[]> {
-    const { restricted, hidesTools } = this;
-    return contentRestriction({ restricted, hidesTools })(input);
+    return contentRestriction({ restricted: this.restricted })(input);
   }
 
   classifyQuery(): never {

@@ -16,7 +16,7 @@ import {
 } from "@langwatch/dashboard-contract";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate, toEpochMs } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
 
 import {
   bucketKeysOf,
@@ -238,13 +238,15 @@ async function buildChart({
     const { groupBy } = graphData;
     if (!groupBy) return [chart];
     // A slice is named by the value it groups, which the project may restrict.
+    const marker = PRIVACY_SETTING_MARKER;
     const readable = await deps.hideRestrictedContent({
       projectId,
+      marker,
       contents: chart.segments.map(({ label }) => ({
         attributes: groupValueAttributes({ groupBy, label }),
       })),
     });
-    return [{ ...chart, segments: redactSegments({ segments: chart.segments, readable }) }];
+    return [{ ...chart, segments: redactSegments({ segments: chart.segments, readable, marker }) }];
   }
 
   const categories = buckets.map((bucket) => formatBucketLabel({ date: bucket.date, timeScale }));

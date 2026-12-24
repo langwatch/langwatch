@@ -69,6 +69,15 @@ export interface Protections {
   policyUnresolved?: boolean;
 }
 
+/** What a webhook body carries in place of hidden text; its receiver may parse it. */
+export const REDACTED_MARKER = "[REDACTED]";
+
+/** What a message people read (email, Slack, a report) shows in place of hidden text. */
+export const PRIVACY_SETTING_MARKER = "[Hidden by this project's privacy setting]";
+
+/** The marker a message shows for hidden text, chosen by its sender for the channel. */
+export type TraceOutgoingMarker = typeof REDACTED_MARKER | typeof PRIVACY_SETTING_MARKER;
+
 /** The parts of a trace a message sent out of the app may quote. */
 export interface TraceOutgoingContent {
   input?: string | null;

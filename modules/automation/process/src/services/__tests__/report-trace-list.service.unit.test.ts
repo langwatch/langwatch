@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   contentRestriction,
-  REDACTED,
+  HIDDEN_SENTENCE,
 } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import { ReportTraceListService } from "../../features/report/services/report-trace-list.service.ts";
 
@@ -41,11 +41,9 @@ function listedTrace(traceId: string): TraceListItem {
 /** The rows of a report over two traces, on a project that restricts their text or not. */
 async function reportRows({
   restricted,
-  hidesTools,
   hiddenMetadata,
 }: {
   restricted: boolean;
-  hidesTools?: boolean;
   hiddenMetadata?: string[];
 }) {
   const readTraceList = vi.fn<TraceApi["readTraceList"]>(async () => ({
@@ -53,7 +51,7 @@ async function reportRows({
     totalHits: 2,
     nextCursor: null,
   }));
-  const hide = contentRestriction({ restricted, hidesTools, hiddenMetadata });
+  const hide = contentRestriction({ restricted, hiddenMetadata });
   const askedToHide = vi.fn();
   // vi.fn drops the method's type parameter, so the calls are recorded beside it.
   const hideRestrictedContent: TraceApi["hideRestrictedContent"] = (input) => {
@@ -118,6 +116,7 @@ describe("given a scheduled report with a trace query", () => {
 
   describe("when the project restricts trace input and output", () => {
     /** @scenario "A scheduled report lists the same traces without restricted text" */
+    /** @scenario "A message people read says why its text is hidden, a webhook keeps the marker" */
     it("lists the same traces with the text redacted", async () => {
       const open = await reportRows({ restricted: false });
       const { rows, askedToHide } = await reportRows({ restricted: true });
@@ -126,18 +125,10 @@ describe("given a scheduled report with a trace query", () => {
         "question of trace-1",
         "question of trace-2",
       ]);
-      expect(rows).toEqual(open.rows.map((row) => ({ ...row, input: REDACTED, output: REDACTED })));
+      expect(rows).toEqual(
+        open.rows.map((row) => ({ ...row, input: HIDDEN_SENTENCE, output: HIDDEN_SENTENCE })),
+      );
       expect(askedToHide).toHaveBeenCalledWith(expect.objectContaining({ projectId: PROJECT_ID }));
-    });
-  });
-
-  describe("when the project restricts only its tool calls", () => {
-    /** @scenario "A scheduled report hides the whole text when tool calls are restricted" */
-    it("lists the same traces with input and output redacted, as an alert does", async () => {
-      const open = await reportRows({ restricted: false });
-      const { rows } = await reportRows({ restricted: false, hidesTools: true });
-
-      expect(rows).toEqual(open.rows.map((row) => ({ ...row, input: REDACTED, output: REDACTED })));
     });
   });
 
@@ -148,7 +139,7 @@ describe("given a scheduled report with a trace query", () => {
       const { rows } = await reportRows({ restricted: false, hiddenMetadata: ["model"] });
 
       expect(open.rows.map(({ model }) => model)).toEqual(["gpt-5-mini", "gpt-5-mini"]);
-      expect(rows).toEqual(open.rows.map((row) => ({ ...row, model: REDACTED })));
+      expect(rows).toEqual(open.rows.map((row) => ({ ...row, model: HIDDEN_SENTENCE })));
     });
   });
 });

@@ -169,14 +169,28 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the reserved input media-reference attribute is still absent
 
   # An alert or a scheduled report quotes a trace to readers nobody identified:
-  # modules/automation/specs/notifications-content-setting.feature. Its text is never searched for
-  # tool calls or instructions: a part that could be anywhere in a field hides the whole field.
+  # modules/automation/specs/notifications-content-setting.feature. Input, output and custom
+  # metadata can repeat each other, so a limit on one content category hides them all whole.
+  # The caller names the marker that stands for hidden text.
 
   @unit
   Scenario: Trace text for an unknown reader hides what the project restricts
     Given trace input on a project is visible to "Admins" only
     When a trace's text is prepared for a message whose reader is unknown
-    Then the input reads "[REDACTED]" and the output is unchanged
+    Then the input and the output read as the caller's marker
+    And the trace's custom metadata reads as one entry holding that marker
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the input when only the output is restricted
+    Given trace output on a project is visible to "Admins" only
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the input and the output read as the caller's marker
+
+  @unit
+  Scenario: Trace text for an unknown reader reads as the marker its caller chose
+    Given a project that restricts an attribute and trace input
+    When a caller asks for a trace's text with either marker
+    Then every hidden value reads as that marker, with no audience named
 
   @unit
   Scenario: Trace text for an unknown reader is hidden whole when tool calls are restricted
@@ -184,65 +198,29 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a trace whose output is a list of messages, one JSON text per line or one JSON array
     And a tool result in it has several lines, is shorter than 8 characters or is one long line
     When a trace's text is prepared for a message whose reader is unknown
-    Then its input and output read "[REDACTED]", in an alert and in a report's row
+    Then its input and output read as the caller's marker, in an alert and in a report's row
 
   @unit
   Scenario: Trace text for an unknown reader is hidden whole when system instructions are restricted
     Given a project that restricts or drops only its system instructions
     When a trace's text is prepared for a message whose reader is unknown
-    Then its input and output read "[REDACTED]", whether or not they hold an instruction
+    Then its input and output read as the caller's marker, whether or not they hold an instruction
 
   # The caller names custom metadata, so a name can hold content as well as a value can.
   @unit
   Scenario: Trace text for an unknown reader hides custom metadata that may hold a restricted part
-    Given a project that restricts its tool calls or its system instructions
+    Given a project that restricts its input, its output, its tool calls or its system instructions
     When a trace's text is prepared for a message whose reader is unknown
-    Then all custom metadata reads as one "[REDACTED]" entry, with no name and no count
+    Then all custom metadata reads as one entry holding the caller's marker, with no name and no count
     And the trace's user, thread, customer, labels, topic, model and SDK are unchanged
     And so are its name, time, status, cost and scores
 
   @unit
-  Scenario: Trace text for an unknown reader redacts metadata that quotes the only restricted side
+  Scenario: Trace text for an unknown reader shows a value of the hidden side nowhere
     Given a project that restricts only the input or only the output of its traces
-    And a trace with a custom metadata field that quotes the restricted side
+    And a trace whose other side and custom metadata repeat a value of the restricted one
     When a trace's text is prepared for a message whose reader is unknown
-    Then that field reads "[REDACTED]" and the other custom metadata is unchanged
-    And the trace's user, thread, customer, labels, topic, model and SDK are unchanged
-
-  @unit
-  Scenario: Trace text for an unknown reader redacts a quote of the hidden side
-    Given a project that restricts only the input or only the output of its traces
-    And a trace whose other side quotes the restricted one
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the side that quotes it reads "[REDACTED]", as the app shows it to such a viewer
-
-  @unit
-  Scenario: Trace text for an unknown reader hides a full copy of the hidden side
-    Given a project that restricts only the input or only the output of its traces
-    And the other side or a custom metadata field copies the hidden text, as stored, trimmed or escaped as JSON
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the text holding the copy reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader hides a copy of the hidden side however it is spelled
-    Given a project that restricts only the input of its traces
-    And the output or a custom metadata name or value copies the input with other spacing, quotes or escapes
-    When a trace's text is prepared for a message whose reader is unknown
-    Then what holds the copy reads "[REDACTED]"
-    And an output too long to search reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader leaves the rest of a visible side as stored
-    Given a project that restricts only the input or only the output of its traces
-    And a visible side holding long numbers and its own spacing
-    When a trace's text is prepared for a message whose reader is unknown
-    Then only the values that quote the hidden side change
-
-  @unit
-  Scenario: Trace text for an unknown reader redacts a quote among many short hidden strings
-    Given a hidden side holding many short strings
-    When a trace's text is prepared for a message whose reader is unknown
-    Then a visible side holding one of them as a whole word reads "[REDACTED]"
+    Then that value is nowhere in it, whatever form the restricted side was stored in
 
   @unit
   Scenario: Trace text for an unknown reader is unchanged without a restriction
@@ -262,8 +240,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given trace input on a project is visible to "Admins" only
     And a trace whose input and output carry files
     When a trace's text is prepared for a message whose reader is unknown
-    Then the links to the input's files are gone and the output's are kept
-    And both are gone when tool calls are restricted
+    Then the links to the input's and the output's files are gone
 
   @unit
   Scenario: Trace text for an unknown reader keeps empty text empty
@@ -276,7 +253,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   Scenario: Trace text for an unknown reader hides event details that may hold a restricted part
     Given a project that restricts its trace input, its trace output, its tool calls or its system instructions
     When the text of a trace with a tracked event is prepared for a message whose reader is unknown
-    Then every detail of the event reads "[REDACTED]"
+    Then every detail of the event reads as the caller's marker
     And its name and its metrics are unchanged
 
   @unit
@@ -304,7 +281,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   Scenario: Trace text for an unknown reader hides the models a restricted attribute names
     Given a project that restricts the request or the response model attribute
     When a trace's text is prepared for a message whose reader is unknown
-    Then the trace's models read "[REDACTED]"
+    Then the trace's models read as the caller's marker
 
   @unit
   Scenario: A fact about a trace for an unknown reader is hidden by its own attribute's rule alone
@@ -318,4 +295,4 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given a project that restricts any attribute or any one content category
     And a text whose source its caller cannot name
     When that text is prepared for a message whose reader is unknown
-    Then it reads "[REDACTED]"
+    Then it reads as the caller's marker

@@ -77,6 +77,7 @@ import {
   type ExportProgressEvent,
   type Protections,
   type TraceOutgoingContent,
+  type TraceOutgoingMarker,
   type TraceFacetsAnswer,
   type TraceFacetsQuery,
   discoverResultSchema,
@@ -2836,13 +2837,15 @@ export class TraceModule implements TraceApi, CollectorApp {
   async hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
     projectId: string;
     contents: readonly Content[];
+    marker: TraceOutgoingMarker;
   }): Promise<Content[]> {
-    if (input.contents.length === 0) return [];
+    const { projectId, contents, marker } = input;
+    if (contents.length === 0) return [];
     const protections = await this.resolveViewerProtections({
-      projectId: input.projectId,
+      projectId,
       userId: null,
     });
-    return input.contents.map((content) => redactOutgoingContent({ content, protections }));
+    return contents.map((content) => redactOutgoingContent({ content, protections, marker }));
   }
 
   /** A credential's read of another project: an access token is capped at its own project. */

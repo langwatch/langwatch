@@ -1,5 +1,5 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { TraceApi } from "@langwatch/trace-contract";
+import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
 
 import { toReportTraceRow } from "../../../rules/report-trace-row.rules.ts";
 import type { ReportDispatchDeps } from "./report-dispatch.service.ts";
@@ -57,7 +57,11 @@ export class ReportTraceListService {
       ...(filterWhere ? { filterWhere } : {}),
     });
     // That proof lists the traces; the report's readers are unknown, so its text is protected.
-    const items = await this.traces.hideRestrictedContent({ projectId, contents: page.items });
+    const items = await this.traces.hideRestrictedContent({
+      projectId,
+      contents: page.items,
+      marker: PRIVACY_SETTING_MARKER,
+    });
     const projectUrl = `${this.baseHost}/${projectSlug}`;
     return items.map((item) => toReportTraceRow({ item, projectUrl }));
   }

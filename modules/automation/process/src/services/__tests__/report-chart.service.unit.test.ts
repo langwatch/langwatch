@@ -13,7 +13,7 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
 
 import {
   contentRestriction,
-  REDACTED,
+  HIDDEN_SENTENCE,
 } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   ReportChartService,
@@ -317,8 +317,8 @@ describe("ReportChartService.loadReportCharts", () => {
       const [chart] = await run({ deps: groupedByUser({ hiddenMetadata: ["user_id"] }), source });
 
       expect(chart!.segments).toEqual([
-        { label: `${REDACTED} 1`, value: 5 },
-        { label: `${REDACTED} 2`, value: 2 },
+        { label: `1. ${HIDDEN_SENTENCE}`, value: 5 },
+        { label: `2. ${HIDDEN_SENTENCE}`, value: 2 },
       ]);
       expect(chart!.total).toBe(7);
     });

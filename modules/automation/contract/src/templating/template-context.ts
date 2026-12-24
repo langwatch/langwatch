@@ -1,6 +1,7 @@
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import type { AlertType } from "../trigger.ts";
+import { HiddenContentDrop } from "./hidden-content-drop.ts";
 
 /**
  * The variable contract every trigger-notification template renders against, for
@@ -425,6 +426,18 @@ export function buildExampleGraphAlertTemplateContext({
   });
 }
 
+/** A match's metadata for a template; the marker as a name says custom names were hidden. */
+function templateMetadata({
+  metadata,
+  marker,
+}: {
+  metadata: Record<string, unknown>;
+  marker: string | undefined;
+}): Record<string, unknown> {
+  if (marker === undefined || !Object.hasOwn(metadata, marker)) return metadata;
+  return new HiddenContentDrop({ marker, shown: metadata });
+}
+
 /**
  * Maps dispatch-layer match data into the template variable contract.
  * `baseHost` is injected (not read from env here) so the renderer stays pure
@@ -438,6 +451,7 @@ export function buildTemplateContext({
   window,
   unlisted = 0,
   unlistedTracesUrl,
+  hiddenTextMarker,
 }: {
   /** Caller-supplied trigger vars *without* `editUrl` — we derive it here
    *  from `baseHost` + project slug + trigger id so the template author
@@ -455,6 +469,8 @@ export function buildTemplateContext({
   unlisted?: number;
   /** The traces page filtered to what the trigger matched; absent, the page unfiltered. */
   unlistedTracesUrl?: string;
+  /** What the matches carry in place of hidden text; absent, nothing in them was hidden. */
+  hiddenTextMarker?: string;
 }): TemplateContext {
   const mapped: TemplateMatchVars[] = matches.map((match) => ({
     trace: {
@@ -467,7 +483,7 @@ export function buildTemplateContext({
         traceId: match.traceId,
         graphId: match.graphId,
       }),
-      metadata: match.metadata ?? {},
+      metadata: templateMetadata({ metadata: match.metadata ?? {}, marker: hiddenTextMarker }),
     },
     evaluation: match.evaluation ?? null,
   }));

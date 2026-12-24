@@ -19,6 +19,7 @@ import type { AutomationGraphNotifier } from "../../../channels/automation-graph
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
 import type { ValueAlertIncidentRepository } from "../../../repositories/value-alert-incident.repository.ts";
+import { hiddenTextMarkerFor } from "../../../rules/hidden-text-marker.rules.ts";
 import {
   decideValueAlertGroup,
   redactGroupLabels,
@@ -214,18 +215,20 @@ export class ValueAlertEvaluatorService {
   }): Promise<readonly ValueAlertGroup[]> {
     const { output, request } = check;
     if (output.groupBy.length === 0 || groups.length === 0) return groups;
+    const marker = hiddenTextMarkerFor(check.trigger);
     try {
       const readable = await this.deps.traces.hideRestrictedContent({
         projectId: request.projectId,
         contents: groups.map(({ label }) => ({ derivedText: label })),
+        marker,
       });
-      return redactGroupLabels({ groups, output, readable });
+      return redactGroupLabels({ groups, output, readable, marker });
     } catch (error) {
       this.deps.logger.warn(
         { ...request, error: String(error) },
         "value alert group names are hidden: the project's privacy rules could not be read",
       );
-      return redactGroupLabels({ groups, output, readable: [] });
+      return redactGroupLabels({ groups, output, readable: [], marker });
     }
   }
 

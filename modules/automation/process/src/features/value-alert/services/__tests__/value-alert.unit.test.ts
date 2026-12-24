@@ -22,6 +22,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   contentRestriction,
+  HIDDEN_SENTENCE,
   REDACTED,
 } from "../../../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
@@ -465,8 +466,8 @@ describe("ValueAlertEvaluatorService", () => {
     await check();
 
     expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
-      `fail rate (Model=${REDACTED})`,
-      `fail rate (Model=${REDACTED})`,
+      `fail rate (Model=${HIDDEN_SENTENCE})`,
+      `fail rate (Model=${HIDDEN_SENTENCE})`,
     ]);
     expect(new Set(notifier.sent.map((sent) => sent.fireDigest)).size).toBe(2);
     const open = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
@@ -474,6 +475,19 @@ describe("ValueAlertEvaluatorService", () => {
       [groupKey("claude"), groupKey("gpt-5")].toSorted(),
     );
   }
+
+  /** @scenario "A message people read says why its text is hidden, a webhook keeps the marker" */
+  it("keeps the marker a webhook's receiver may parse", async () => {
+    store.triggers.set("trigger-1", valueTrigger({ action: "SEND_WEBHOOK" }));
+    hideRestrictedContent = contentRestriction({ restricted: true });
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+
+    await check();
+
+    expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
+      `fail rate (Model=${REDACTED})`,
+    ]);
+  });
 
   /** @scenario "A value alert hides its group names when the privacy settings cannot be read" */
   it("still sends the alert, without the group's name, when the settings read fails", async () => {
@@ -484,7 +498,7 @@ describe("ValueAlertEvaluatorService", () => {
     expect(await check()).toMatchObject({ status: "fired" });
 
     expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
-      `fail rate (Model=${REDACTED})`,
+      `fail rate (Model=${HIDDEN_SENTENCE})`,
     ]);
   });
 

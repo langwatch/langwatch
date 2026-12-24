@@ -1,5 +1,9 @@
 import { createLogger } from "@langwatch/observability";
-import { TraceNotFoundError, type TraceRecord } from "@langwatch/trace-contract";
+import {
+  TraceNotFoundError,
+  type TraceOutgoingMarker,
+  type TraceRecord,
+} from "@langwatch/trace-contract";
 
 import {
   AutomationTraceRecordUnavailableError,
@@ -33,9 +37,12 @@ export class TriggerSettlementCandidateService {
   async hydrate({
     projectId,
     candidates,
+    marker,
   }: {
     projectId: string;
     candidates: readonly ConfirmedNotificationCandidate[];
+    /** What the message's channel shows for hidden text. */
+    marker: TraceOutgoingMarker;
   }): Promise<SettlementNotificationCandidate[]> {
     const contents = await Promise.all(
       candidates.map(async (candidate) => {
@@ -45,7 +52,11 @@ export class TriggerSettlementCandidateService {
         return { traceId, input, output, timestamps, metadata, trackedEvents };
       }),
     );
-    const readable = await this.deps.traces.hideRestrictedContent({ projectId, contents });
+    const readable = await this.deps.traces.hideRestrictedContent({
+      projectId,
+      contents,
+      marker,
+    });
 
     return readable.map(({ traceId, input, output, timestamps, metadata, trackedEvents }) => ({
       traceId,

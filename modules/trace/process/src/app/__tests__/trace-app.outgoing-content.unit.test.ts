@@ -20,6 +20,7 @@ import {
   extractTraceSpanAttributes,
   type NormalizedSpan,
   type TraceOutgoingContent,
+  type TraceOutgoingMarker,
 } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,6 +30,7 @@ import { createTraceAppHarness } from "./support/trace-app.harness.ts";
 
 const PROJECT = "project-1";
 const REDACTED = "[REDACTED]";
+const HIDDEN_SENTENCE = "[Hidden by this project's privacy setting]";
 const CONTENT = {
   traceId: "trace-1",
   input: "What is my balance?",
@@ -84,31 +86,70 @@ function appUnder(policy: () => Promise<ResolvedDataPrivacy>) {
 function hide<Content extends TraceOutgoingContent>({
   policy,
   contents,
+  marker = REDACTED,
 }: {
   policy: ResolvedDataPrivacy;
   contents: readonly Content[];
+  marker?: TraceOutgoingMarker;
 }): Promise<Content[]> {
-  return appUnder(async () => policy).app.hideRestrictedContent({ projectId: PROJECT, contents });
+  return appUnder(async () => policy).app.hideRestrictedContent({
+    projectId: PROJECT,
+    contents,
+    marker,
+  });
 }
 
 describe("trace text for a message whose reader is unknown", () => {
   describe("given a project that restricts input to its admins", () => {
     /** @scenario "Trace text for an unknown reader hides what the project restricts" */
-    it("redacts the input, keeps the output and reads the policy once for all the traces", async () => {
+    it("hides all the captured text and reads the policy once for all the traces", async () => {
       const { app, getResolvedForProjects } = appUnder(async () =>
         restricting({ input: ADMINS_ONLY }),
       );
 
       const contents = await app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [CONTENT, { ...CONTENT, traceId: "trace-2", input: null }],
       });
 
-      expect(contents).toEqual([
-        { ...CONTENT, input: REDACTED },
-        { ...CONTENT, traceId: "trace-2", input: null },
-      ]);
+      const metadata = { user_id: "user-7", labels: ["billing"], [REDACTED]: REDACTED };
+      const hidden = { ...CONTENT, input: REDACTED, output: REDACTED, metadata };
+      expect(contents).toEqual([hidden, { ...hidden, traceId: "trace-2", input: null }]);
       expect(getResolvedForProjects).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("given a project that restricts output to its admins", () => {
+    /** @scenario "Trace text for an unknown reader hides the input when only the output is restricted" */
+    it("hides the input too", async () => {
+      const [content] = await hide({
+        policy: restricting({ output: ADMINS_ONLY }),
+        contents: [CONTENT],
+      });
+
+      expect(content).toMatchObject({ input: REDACTED, output: REDACTED });
+    });
+  });
+
+  describe("given a caller that chooses the marker", () => {
+    const MARKERS = [REDACTED, HIDDEN_SENTENCE] as const;
+
+    /** @scenario "Trace text for an unknown reader reads as the marker its caller chose" */
+    it.each(MARKERS)("writes %s for every hidden value", async (marker) => {
+      const [content] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }, ["langwatch.user_id"]),
+        contents: [{ ...CONTENT, derivedText: "Customer=acme" }],
+        marker,
+      });
+
+      expect(content).toEqual({
+        ...CONTENT,
+        input: marker,
+        output: marker,
+        metadata: { user_id: marker, labels: ["billing"], [marker]: marker },
+        derivedText: marker,
+      });
     });
   });
 
@@ -117,7 +158,7 @@ describe("trace text for a message whose reader is unknown", () => {
     const outputRefs = "langwatch.reserved.media_refs.output";
 
     /** @scenario "Trace text for an unknown reader drops the files of hidden content" */
-    it("drops the input's file links, also for a trace that stored no input", async () => {
+    it("drops both sides' file links, also for a trace that stored no input", async () => {
       const contents = ["Look at this", null].map((input) => ({
         ...CONTENT,
         input,
@@ -127,10 +168,7 @@ describe("trace text for a message whose reader is unknown", () => {
       const shown = await hide({ policy: restricting({ input: ADMINS_ONLY }), contents });
       const underTools = await hide({ policy: restricting({ tools: ADMINS_ONLY }), contents });
 
-      expect(shown.map(({ metadata }) => metadata)).toEqual([
-        { [outputRefs]: "/out" },
-        { [outputRefs]: "/out" },
-      ]);
+      expect(shown.map(({ metadata }) => metadata)).toEqual([{}, {}]);
       expect(underTools.map(({ metadata }) => metadata)).toEqual([{}, {}]);
     });
   });
@@ -142,6 +180,7 @@ describe("trace text for a message whose reader is unknown", () => {
 
       const [content] = await app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [{ ...CONTENT, input: "" }],
       });
 
@@ -162,6 +201,7 @@ describe("trace text for a message whose reader is unknown", () => {
     const readEvent = async (policy: ResolvedDataPrivacy) => {
       const [content] = await appUnder(async () => policy).app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [{ ...CONTENT, trackedEvents: [EVENT] }],
       });
       return content?.trackedEvents[0];
@@ -270,7 +310,7 @@ describe("trace text for a message whose reader is unknown", () => {
       const contents = [{ ...CONTENT, ...facts, metadata }];
 
       const shown = await Promise.all(
-        (["tools", "system"] as const).map((category) =>
+        (["input", "output", "tools", "system"] as const).map((category) =>
           hide({ policy: restricting({ [category]: ADMINS_ONLY }), contents }),
         ),
       );
@@ -282,7 +322,7 @@ describe("trace text for a message whose reader is unknown", () => {
         output: REDACTED,
         metadata: { ...own, [REDACTED]: REDACTED },
       };
-      expect(shown).toEqual([[expected], [expected]]);
+      expect(shown).toEqual([[expected], [expected], [expected], [expected]]);
     });
 
     it("redacts a kept field that an attribute rule hides", async () => {
@@ -299,227 +339,87 @@ describe("trace text for a message whose reader is unknown", () => {
     });
   });
 
-  describe("given metadata that quotes the only restricted side", () => {
-    /** @scenario "Trace text for an unknown reader redacts metadata that quotes the only restricted side" */
-    it("redacts the custom fields that quote it and keeps the others and the trace's own", async () => {
-      const kept = { account: "acc-42", user_id: "billing", labels: ["billing", "checkout"] };
-      const quoted = { question: "asked: billing", nested: { answer: "said: checkout" } };
-      const content = { input: "billing", output: "checkout", metadata: { ...kept, ...quoted } };
-
-      const [underInput] = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [content],
-      });
-      const [underOutput] = await hide({
-        policy: restricting({ output: ADMINS_ONLY }),
-        contents: [content],
-      });
-
-      expect(underInput?.metadata).toEqual({ ...kept, ...quoted, question: REDACTED });
-      expect(underOutput?.metadata).toEqual({ ...kept, ...quoted, nested: { answer: REDACTED } });
-    });
-
-    /** @scenario "Trace text for an unknown reader redacts metadata that quotes the only restricted side" */
-    it("keeps a string that quotes nothing byte for byte", async () => {
-      const kept = {
-        version: "1.50",
-        order: "12345678901234567890",
-        spaced: '{ "page": "home",  "size": 1.50 }',
-        repr: "{'page': 'home', 'seen': True}",
-      };
-      const metadata = { ...kept, quoted: '{ "note": "billing" }' };
-
-      const [content] = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [{ input: "billing", metadata }],
-      });
-
-      expect(content?.metadata).toEqual({ ...kept, quoted: `{ "note": "${REDACTED}" }` });
-    });
-  });
-
-  describe("given nested metadata on a project that restricts input", () => {
-    const nest = (depth: number): unknown =>
-      Array.from({ length: depth }).reduce<unknown>((inner) => ({ k: inner }), "z");
-    const readNested = async (depth: number) => {
-      const [content] = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [{ input: "open the vault", metadata: { m: nest(depth) } }],
-      });
-      return content?.metadata;
-    };
-
-    it("hides an entry nested too deep to read", async () => {
-      await expect(readNested(20_000)).resolves.toEqual({ [REDACTED]: REDACTED });
-    });
-
-    it("keeps ordinary nesting as stored", async () => {
-      await expect(readNested(5)).resolves.toEqual({ m: nest(5) });
-    });
-  });
-
-  describe("given a side that quotes the only restricted one", () => {
-    const messages = (content: string) => JSON.stringify([{ role: "assistant", content }]);
-
-    /** @scenario "Trace text for an unknown reader redacts a quote of the hidden side" */
-    it("redacts the quote, in plain text and in a list of messages", async () => {
-      const quotesInput = `You asked: ${CONTENT.input}`;
-      const quotesOutput = `You said: ${CONTENT.output}`;
-
-      const underInput = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [quotesInput, messages(quotesInput)].map((output) => ({ ...CONTENT, output })),
-      });
-      const underOutput = await hide({
-        policy: restricting({ output: ADMINS_ONLY }),
-        contents: [quotesOutput, messages(quotesOutput)].map((input) => ({ ...CONTENT, input })),
-      });
-
-      expect(underInput.map(({ output }) => output)).toEqual([REDACTED, messages(REDACTED)]);
-      expect(underOutput.map(({ input }) => input)).toEqual([REDACTED, messages(REDACTED)]);
-    });
-  });
-
-  describe("given a full copy of the only restricted side", () => {
-    const underInput = async (input: string, output: string) => {
-      const [content] = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [{ input, output, metadata: { note: output } }],
-      });
-      return { output: content?.output, note: content?.metadata.note };
-    };
-    const hiddenBoth = { output: REDACTED, note: REDACTED };
-
-    /** @scenario "Trace text for an unknown reader hides a full copy of the hidden side" */
-    it("hides a copy of a digits-only input, as text and as a JSON number", async () => {
-      const card = "4242424242424242";
-
-      await expect(underInput(card, `card ${card} declined`)).resolves.toEqual(hiddenBoth);
-      await expect(underInput(card, `{"card":${card}}`)).resolves.toEqual(hiddenBoth);
-      const [held] = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [{ input: card, metadata: { card: Number(card) } }],
-      });
-      expect(held?.metadata).toEqual({ card: REDACTED });
-    });
-
-    /** @scenario "Trace text for an unknown reader hides a full copy of the hidden side" */
-    it("hides a copy without the trailing line break", async () => {
-      await expect(underInput("open the vault\n", "said: open the vault")).resolves.toEqual(
-        hiddenBoth,
-      );
-    });
-
-    /** @scenario "Trace text for an unknown reader hides a full copy of the hidden side" */
-    it("hides multi-line text copied into one JSON text per line", async () => {
-      const input = "first line\nsecond line";
-      const line = JSON.stringify({ content: input });
-
-      await expect(underInput(input, `${line}\n${line}`)).resolves.toEqual(hiddenBoth);
-    });
-
-    const LINES = "line one\nline two";
-    const spelled: {
+  describe("given a value of the only restricted side repeated elsewhere in the trace", () => {
+    const CARD = "4242424242424242";
+    const LINES = [
+      { role: "assistant", content: "open the vault" },
+      { role: "assistant", content: "done" },
+    ].map((message) => JSON.stringify(message));
+    const repeated: {
       name: string;
-      input: string;
-      output: string;
-      metadata?: Record<string, unknown>;
-      hidden?: Record<string, unknown>;
+      restricted: "input" | "output";
+      content: { input: string; output: string; metadata: Record<string, unknown> };
+      value: string;
     }[] = [
       {
-        name: "a short number",
-        input: "123",
-        output: "the cvv is 123",
-        metadata: { cvv: "123", n: 123 },
-        hidden: { cvv: REDACTED, n: REDACTED },
+        name: "a number inside a JSON input",
+        restricted: "input",
+        content: {
+          input: '{"account_id":99887766,"limit":5}',
+          output: "Account 99887766 is closed",
+          metadata: { account_id: 99887766 },
+        },
+        value: "99887766",
       },
       {
-        name: "a short word with a line break",
-        input: "bob\n",
-        output: "said: bob",
-        metadata: { who: "bob" },
-        hidden: { who: REDACTED },
+        name: "a digits-only message of a JSON input",
+        restricted: "input",
+        content: {
+          input: JSON.stringify([{ role: "user", content: CARD }]),
+          output: `card ${CARD} declined`,
+          metadata: { card: CARD },
+        },
+        value: CARD,
       },
       {
-        name: "JSON with other spacing",
-        input: '{"pin": 1234567}',
-        output: '{"pin":1234567}',
-        metadata: { p: { pin: 1234567 } },
-        hidden: { p: REDACTED },
+        name: "a message of an output with one JSON text per line",
+        restricted: "output",
+        content: {
+          input: "you said: open the vault",
+          output: LINES.join("\n"),
+          metadata: { note: "open the vault" },
+        },
+        value: "open the vault",
       },
       {
-        name: "text encoded twice",
-        input: LINES,
-        output: `${JSON.stringify({ body: JSON.stringify({ text: LINES }) })}\n{}`,
+        name: "a string inside a Python dict output",
+        restricted: "output",
+        content: {
+          input: "you said: open the vault",
+          output: "{'content': 'open the vault'}",
+          metadata: { note: "open the vault" },
+        },
+        value: "open the vault",
       },
       {
-        name: "a unicode escape",
-        input: "café secret",
-        output: String.raw`log: {"a":"caf\u00e9 secret"}`,
-      },
-      { name: "other line endings", input: "line one\r\nline two", output: LINES },
-      {
-        name: "a key",
-        input: "open the vault",
-        output: '{"open the vault":1}',
-        metadata: { "open the vault": 1, deep: { "open the vault": 1 } },
-        hidden: { [REDACTED]: REDACTED, deep: { [REDACTED]: REDACTED } },
+        name: "a digits-only output",
+        restricted: "output",
+        content: { input: `is ${CARD} valid?`, output: CARD, metadata: {} },
+        value: CARD,
       },
       {
-        name: "a message copied with a literal backslash-n",
-        input: JSON.stringify({ messages: [{ role: "user", content: LINES }] }),
-        output: String.raw`log: {"a":"line one\\nline two"}`,
+        name: "a JSON input written as a Python dict",
+        restricted: "input",
+        content: { input: '{"pin": 1234567}', output: "{'pin': 1234567}", metadata: {} },
+        value: "1234567",
       },
-      { name: "a short key", input: "name", output: '{"name":"x"}' },
       {
-        name: "a text too long to read",
-        input: "open the vault",
-        output: JSON.stringify("\n".repeat(3_000_000)),
+        name: "a boolean input",
+        restricted: "input",
+        content: { input: "true", output: "done", metadata: { flag: true } },
+        value: "true",
       },
     ];
 
-    /** @scenario "Trace text for an unknown reader hides a copy of the hidden side however it is spelled" */
-    it.each(spelled)("hides $name", async ({ input, output, metadata = {}, hidden = {} }) => {
-      const [content] = await hide({
-        policy: restricting({ input: ADMINS_ONLY }),
-        contents: [{ input, output, metadata }],
+    /** @scenario "Trace text for an unknown reader shows a value of the hidden side nowhere" */
+    it.each(repeated)("shows $name nowhere", async ({ restricted, content, value }) => {
+      const shown = await hide({
+        policy: restricting({ [restricted]: ADMINS_ONLY }),
+        contents: [content],
       });
 
-      expect(content).toEqual({ input: REDACTED, output: REDACTED, metadata: hidden });
-    });
-
-    /** @scenario "Trace text for an unknown reader leaves the rest of a visible side as stored" */
-    it.each([
-      { input: "open the vault", output: '{ "total": 12345678901234567890,  "ok": true }\n' },
-      { input: "bob", output: "bobby went home" },
-      { input: "{}", output: '{"tool_calls":[],"args":{}}' },
-    ])("keeps $output byte for byte", async ({ input, output }) => {
-      await expect(underInput(input, output)).resolves.toEqual({ output, note: output });
-    });
-
-    /** @scenario "Trace text for an unknown reader leaves the rest of a visible side as stored" */
-    it("keeps long numbers and spacing, with and without a quote beside them", async () => {
-      const unquoting = ["9007199254740993", '{ "orderId": 1234567890123456789 }'];
-      for (const output of unquoting) {
-        await expect(underInput("billing", output)).resolves.toEqual({ output, note: output });
-      }
-      const quoting = '{ "orderId": 1234567890123456789,  "note": "billing" }';
-
-      const { output } = await underInput("billing", quoting);
-
-      expect(output).toBe(quoting.replace("billing", REDACTED));
-    });
-
-    /** @scenario "Trace text for an unknown reader redacts a quote among many short hidden strings" */
-    it("finds one of many short hidden strings, as a whole word only", async () => {
-      const codes = Array.from({ length: 1700 }, (_, index) => `c-${index}`);
-      const input = JSON.stringify(codes);
-      const filler = "nothing to see ".repeat(3000);
-
-      await expect(underInput(input, `${filler}c-1699.`)).resolves.toEqual(hiddenBoth);
-      await expect(underInput(input, `${filler}abc-1699`)).resolves.toMatchObject({
-        output: `${filler}abc-1699`,
-      });
+      expect(shown).toHaveLength(1);
+      expect(JSON.stringify(shown)).not.toContain(value);
     });
   });
 
@@ -601,6 +501,7 @@ describe("trace text for a message whose reader is unknown", () => {
 
       const [content] = await app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [{ metadata }],
       });
 
@@ -641,6 +542,7 @@ describe("trace text for a message whose reader is unknown", () => {
         restricting({}, patterns),
       ).app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [{ models: ["gpt-5-mini", "claude"] }],
       });
       return content?.models;
@@ -664,6 +566,7 @@ describe("trace text for a message whose reader is unknown", () => {
     const readText = async (policy: ResolvedDataPrivacy) => {
       const [content] = await appUnder(async () => policy).app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [{ derivedText: "Customer=acme" }],
       });
       return content?.derivedText;
@@ -716,6 +619,7 @@ describe("trace text for a message whose reader is unknown", () => {
 
       const [content] = await app.hideRestrictedContent({
         projectId: PROJECT,
+        marker: REDACTED,
         contents: [CONTENT],
       });
 
