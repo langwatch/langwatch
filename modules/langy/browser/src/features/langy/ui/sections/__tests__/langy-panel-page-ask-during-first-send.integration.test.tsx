@@ -1638,7 +1638,9 @@ describe("given a team member's first message in a new team chat is still sendin
       expect(queueHeldFor(null)).toBe(false);
       expect(await screen.findByText(/These weren't sent/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Copy the unsent messages" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Dismiss the unsent messages" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Dismiss the unsent messages" }),
+      ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
       expect(server.log).toHaveLength(1);
     });

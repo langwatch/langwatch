@@ -825,6 +825,10 @@ function askedLangy({
   if (!continuesAskOrigin({ origin, askedFrom, activeConversationId, now })) {
     return {
       ...pageChatStarted(state),
+      // AFTER the spread: context gathered for this very question goes with it, not a switch.
+      chosenChipIds: state.chosenChipIds,
+      dismissedChipIds: state.dismissedChipIds,
+      attachedContext: state.attachedContext,
       pendingPrompt: prompt.trim() || null,
       askOrigin: askedFrom === void 0 ? null : { from: askedFrom, conversationId: null, at: now },
     };

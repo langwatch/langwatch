@@ -129,7 +129,7 @@ function LangyUnsentFromLeftChat() {
         <QueuedBubble key={message.id} message={message} fromLeftChat />
       ))}
       <HStack alignSelf="flex-end" gap={2}>
-        <Text textStyle="xs" color="fg.muted" role="status">
+        <Text as="output" textStyle="xs" color="fg.muted">
           {one
             ? "This wasn't sent: you left its chat before it went out."
             : "These weren't sent: you left their chat before they went out."}

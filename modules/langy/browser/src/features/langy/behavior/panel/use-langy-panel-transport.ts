@@ -505,6 +505,34 @@ function strandWhenPageLeavesFirstSend(strand: () => void): () => void {
   });
 }
 
+/** Records a send as it starts: its scope, the kickoff it takes, and a first send's words. */
+function sendStarted({
+  sentScopeRef,
+  kickoffNamedRef,
+  turnContextRef,
+  lastSentTextRef,
+  firstSendTexts,
+}: {
+  sentScopeRef: RefObject<LangyScope | null>;
+  kickoffNamedRef: RefObject<((conversationId: string) => void) | null>;
+  turnContextRef: RefObject<LangyTurnRequestContext | null>;
+  lastSentTextRef: RefObject<string | null>;
+  firstSendTexts: Map<number, string | null>;
+}) {
+  const store = useLangyStore.getState();
+  sentScopeRef.current = store.activeConversationScope;
+  // Taken by this send alone: a later send's ids never name a kickoff's conversation.
+  const onConversationNamed = kickoffNamedRef.current;
+  kickoffNamedRef.current = null;
+  // What a first send asks to be is read now: a page later picks for its own chat.
+  const firstSendId = store.recordSend({
+    visibility: turnContextRef.current?.visibility,
+    text: lastSentTextRef.current,
+  });
+  if (firstSendId !== null) firstSendTexts.set(firstSendId, lastSentTextRef.current);
+  return { firstSendId, onConversationNamed };
+}
+
 /** The per-turn bookkeeping the transport and the panel share. */
 export interface LangyPanelTurnRefs {
   /** The turn's request inputs, read at SEND time (so `regenerate()` carries them too). */
@@ -574,22 +602,14 @@ export function useLangyPanelTransport({
           if (!ctx) throw new Error("Langy turn context not ready");
           return ctx;
         },
-        onSendStart: () => {
-          const store = useLangyStore.getState();
-          sentScopeRef.current = store.activeConversationScope;
-          // Taken by this send alone: a later send's ids never name a kickoff's conversation.
-          const onConversationNamed = kickoffNamedRef.current;
-          kickoffNamedRef.current = null;
-          // What a first send asks to be is read now: a page later picks for its own chat.
-          const firstSendId = store.recordSend({
-            visibility: turnContextRef.current?.visibility,
-            text: lastSentTextRef.current,
-          });
-          if (firstSendId !== null) {
-            firstSendTextsRef.current.set(firstSendId, lastSentTextRef.current);
-          }
-          return { firstSendId, onConversationNamed };
-        },
+        onSendStart: () =>
+          sendStarted({
+            sentScopeRef,
+            kickoffNamedRef,
+            turnContextRef,
+            lastSentTextRef,
+            firstSendTexts: firstSendTextsRef.current,
+          }),
         onIds: ({
           conversationId,
           turnId,
