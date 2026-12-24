@@ -455,13 +455,17 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
-	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
+	dropped := append(paramsDroppedFrom(dispatchCtx), mistralDrops(cred, req.Body)...)
+	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
+		return nil, err
+	}
+	resp, berr := r.completeChat(bfCtx, bfReq, cred)
 	if berr != nil {
 		// Raw-forward paths (/v1/messages, OpenAI-compat chat) ask Bifrost
 		// to retain the provider's native response bytes on the error —
@@ -513,7 +517,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if _, translated := policyLaneFor(provider); translated {
 		body = ensureChoicesPresent(body)
 	}
-	body = injectParamsDropped(body, paramsDroppedFrom(dispatchCtx))
+	body = injectParamsDropped(body, dropped)
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
@@ -883,7 +887,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
-	dropped := paramsDroppedFrom(dispatchCtx)
+	dropped := append(paramsDroppedFrom(dispatchCtx), mistralDrops(cred, req.Body)...)
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
@@ -891,7 +895,10 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {
-		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped})
+		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped, inbound: req.Body, asked: req.Body})
+	}
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
+		return nil, err
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {

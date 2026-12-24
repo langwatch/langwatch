@@ -113,6 +113,8 @@ export interface MonitorRepository {
       cappedUntil?: null;
       /** False clears the system-created mark, when the write repurposed the evaluation. */
       systemCreated?: false;
+      /** When the write moved the monitor to another evaluator. */
+      evaluatorSince?: Instant;
       /** True when the write names the preconditions; absent keeps the stored mark. */
       preconditionsAfterQuery?: true;
       /** True when a write does not name the check type; the stored one stays, whatever it is. */

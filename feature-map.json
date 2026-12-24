@@ -1618,7 +1618,7 @@
                 "python": "langwatch.model_providers",
                 "typescript": "langwatch.modelProviders"
               },
-              "cli": ["model-provider list", "model-provider set"],
+              "cli": ["model-provider list", "model-provider create", "model-provider set"],
               "skill": null,
               "docs": null
             },

@@ -60,7 +60,6 @@ var (
 		"tools/ciguard",
 		"cmd/lambdaextension",
 		"tools/waitcontainers",
-		"tools/apipostgres",
 		"tools/deployimpact",
 		"tools/operatornotes",
 		"tools/cachesweep",

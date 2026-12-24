@@ -1,5 +1,6 @@
 import {
   SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorPage,
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
@@ -10,6 +11,9 @@ import {
   type SimulationStoredErrorRow,
 } from "../simulation-stored-error.repository.ts";
 import type { MemorySimulationRunStateRepository } from "./memory.simulation-run-state.repository.ts";
+
+/** The memory fold keeps one version per run and has no partitions: every run is in one week. */
+const ONLY_WEEK = 1;
 
 const SECRET_SHAPED = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
 
@@ -76,20 +80,34 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     return [...tenants].toSorted().slice(0, limit);
   }
 
+  async findWeeks({
+    tenantId,
+    afterWeek,
+  }: {
+    tenantId: string;
+    afterWeek: number;
+  }): Promise<number[]> {
+    return afterWeek < ONLY_WEEK && this.findRuns({ tenantId }).length > 0 ? [ONLY_WEEK] : [];
+  }
+
   async findRowsWithSecretShapedErrors({
     tenantId,
+    week,
     afterKey,
     limit,
   }: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<SimulationStoredErrorRow[]> {
-    return this.findRuns({ tenantId })
+  }): Promise<StoredErrorPage<SimulationStoredErrorRow>> {
+    if (week !== ONLY_WEEK) return { rows: [], nextKey: null };
+    const rows = this.findRuns({ tenantId })
       .map(rowOf)
       .filter((row) => row.key > afterKey && isCandidate(row))
-      .toSorted(byKey)
-      .slice(0, limit);
+      .toSorted(byKey);
+    const page = rows.slice(0, limit);
+    return { rows: page, nextKey: rows.length > limit ? page.at(-1)!.key : null };
   }
 
   async rewriteErrorTexts({
@@ -98,6 +116,7 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     signal,
   }: {
     tenantId: string;
+    week: number;
     row: SimulationStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {

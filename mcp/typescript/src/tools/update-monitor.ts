@@ -59,6 +59,7 @@ const PERMISSION_CODES = ["permission_denied", "project_permission_denied", "for
 /** Whether the key may not read the monitor, which is its own permission beside updating. */
 function isReadRefused(error: unknown): boolean {
   if (!(error instanceof LangWatchApiError) || error.status !== 403) return false;
+  if (error.keyDropped) return false;
   return error.code === undefined || PERMISSION_CODES.includes(error.code);
 }
 

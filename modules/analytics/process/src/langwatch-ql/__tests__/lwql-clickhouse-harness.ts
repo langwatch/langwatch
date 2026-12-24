@@ -429,19 +429,25 @@ function nativeServer(baseUrl: string): LangWatchQLServer {
 async function containerServer({
   extraConfigFiles,
   image,
+  settingsPrefixes,
 }: {
   extraConfigFiles: { name: string; target: string; contents: string }[];
   image: string;
+  /** The server's `custom_settings_prefixes`, when a suite needs more than `custom_`. */
+  settingsPrefixes: readonly string[] | undefined;
 }): Promise<LangWatchQLServer> {
   const accessManagementXml = serverConfig.accessManagementConfigXml({
     administrativeUser: ADMIN_USER,
   });
   const pins = testClickHouseProfilePins();
+  const settingsPrefixXml = settingsPrefixes
+    ? serverConfig.customSettingsPrefixConfigXml({ prefixes: settingsPrefixes })
+    : CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML;
   const configDigest = extraConfigFiles
     .reduce(
       (hash, file) => hash.update(file.target).update(file.contents),
       createHash("sha256")
-        .update(CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML)
+        .update(settingsPrefixXml)
         .update(accessManagementXml)
         .update(pins.file.content),
     )
@@ -461,11 +467,7 @@ async function containerServer({
     })
     .withCopyFilesToContainer([
       {
-        source: writeConfigFile(
-          configDirectory,
-          "custom-settings-prefix.xml",
-          CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML,
-        ),
+        source: writeConfigFile(configDirectory, "custom-settings-prefix.xml", settingsPrefixXml),
         target: CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_PATH,
       },
       {
@@ -506,10 +508,13 @@ export async function startLangWatchQLClickHouse({
   facts = "fixture",
   extraConfigFiles = [],
   image = LWQL_CLICKHOUSE_TEST_IMAGE,
+  settingsPrefixes,
   server: serverChoice = "container",
 }: {
   suite: string;
   facts?: LangWatchQLFactTableMode;
+  /** The container's `custom_settings_prefixes`, when a suite needs more than `custom_`. */
+  settingsPrefixes?: readonly string[];
   /** The server image; LangWatchQL's own 26.8 unless a suite pins another. */
   image?: string;
   /** Extra server config files to install before ClickHouse starts. */
@@ -521,7 +526,7 @@ export async function startLangWatchQLClickHouse({
     serverChoice === "native-when-configured" ? nativeClickHouseBaseUrl(process.env) : null;
   const server = nativeBase
     ? nativeServer(nativeBase)
-    : await containerServer({ extraConfigFiles, image });
+    : await containerServer({ extraConfigFiles, image, settingsPrefixes });
   const { httpUrl, container } = server;
   const connection = new URL(httpUrl);
   connection.username = encodeURIComponent(server.username);

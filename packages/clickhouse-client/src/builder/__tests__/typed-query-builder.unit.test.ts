@@ -486,6 +486,28 @@ describe("the typed read builder", () => {
       ).toBe("no-version-column");
     });
 
+    /** @scenario "An election keys on the tenant column when the sort key leaves it out" */
+    it("puts the tenant column first in the election's keys, once", () => {
+      const versioned = defineClickHouseTable({
+        name: "versioned_objects",
+        tenantColumn: "project_id",
+        versionColumn: "updated_at",
+        sortKey: ["id"],
+        columns: { project_id: column.string(), id: column.string(), updated_at: column.uint64() },
+      });
+      const built = clickhouseRead({ scope: tenantScope.set({ tenantIds: ["proj_a", "proj_b"] }) })
+        .from(versioned)
+        .select({ id: versioned.id })
+        .latestVersion()
+        .build();
+
+      expect(built.sql).toBe(
+        "SELECT id FROM versioned_objects WHERE project_id IN ({tenantIds:Array(String)})" +
+          " AND (project_id, id, updated_at) IN (SELECT project_id, id, max(updated_at)" +
+          " FROM versioned_objects WHERE project_id IN ({tenantIds:Array(String)}) GROUP BY project_id, id)",
+      );
+    });
+
     /** @scenario "The latest-version election keeps the read's time window" */
     it("repeats a filter on the time column inside the election, for partition pruning", () => {
       const built = clickhouseRead({ scope: single })

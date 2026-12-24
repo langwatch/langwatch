@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
-	bfutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -45,6 +43,10 @@ type mistralStreamCall struct {
 	bfReq   *bfschemas.BifrostChatRequest
 	cred    domain.Credential
 	dropped []string
+	// inbound is the caller's chat body, nil for a converted request.
+	inbound []byte
+	// asked is the caller's body in its own API.
+	asked []byte
 }
 
 // dispatchMistralChatStream sends the request Bifrost would have built to
@@ -201,10 +203,11 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 // never completes TLS, as the a2a proxy bounds its upstreams.
 const mistralTLSHandshakeTimeout = 10 * time.Second
 
-// mistralStreamRequest builds the outbound request from Bifrost's own OpenAI
-// conversion, so parameter handling matches the non-streaming call.
+// mistralStreamRequest builds the outbound request with the body a whole call
+// sends, so parameters and messages are handled alike.
 func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralStreamCall) (*http.Request, error) {
-	body, err := mistralStreamBody(ctx, call)
+	chat := mistralChat{bfCtx: call.bfCtx, bfReq: call.bfReq, cred: call.cred, stream: true, inbound: call.inbound, asked: call.asked}
+	body, _, err := chat.body(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -227,29 +230,6 @@ func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralSt
 		req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
 	}
 	return req, nil
-}
-
-// mistralStreamBody is a raw-forwarded chat (a saved base URL, Bifrost's vLLM
-// route) as the caller sent it, and anything else through Bifrost's OpenAI
-// conversion, with the extra parameters Bifrost's vLLM route passed through.
-func mistralStreamBody(ctx context.Context, call mistralStreamCall) ([]byte, error) {
-	if raw, ok := bfutils.CheckAndGetRawRequestBody(call.bfCtx, call.bfReq); ok {
-		return raw, nil
-	}
-	wire := bfopenai.ToOpenAIChatRequest(call.bfCtx, call.bfReq)
-	if wire == nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "chat request could not be converted for mistral"})
-	}
-	wire.Stream = bfschemas.Ptr(true)
-	wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
-	body, err := sonic.Marshal(wire)
-	if extra := wire.GetExtraParams(); err == nil && len(extra) > 0 && call.bfReq.Provider == bfschemas.VLLM {
-		body, err = bfutils.MergeExtraParamsIntoJSON(body, extra)
-	}
-	if err != nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": err.Error()})
-	}
-	return body, nil
 }
 
 // run sends one chunk per SSE data line until [DONE], the end of the body,
@@ -351,17 +331,22 @@ func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 // chunk into a content string and, when there is thinking, a reasoning
 // string. A chunk whose content is already a string is returned unchanged.
 func foldMistralContentParts(payload string) string {
-	for i, choice := range gjson.Get(payload, "choices").Array() {
-		parts := choice.Get("delta.content")
-		if !parts.IsArray() {
-			continue
-		}
-		text, thinking := splitMistralParts(parts)
-		prefix := fmt.Sprintf("choices.%d.delta.", i)
-		payload, _ = sjson.Set(payload, prefix+"content", text)
-		if thinking != "" {
-			payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
-		}
+	for i := range gjson.Get(payload, "choices").Array() {
+		payload = foldMistralParts(payload, fmt.Sprintf("choices.%d.delta.", i))
+	}
+	return payload
+}
+
+// foldMistralParts folds the content list of the message found at the prefix.
+func foldMistralParts(payload, prefix string) string {
+	parts := gjson.Get(payload, prefix+"content")
+	if !parts.IsArray() {
+		return payload
+	}
+	text, thinking := splitMistralParts(parts)
+	payload, _ = sjson.Set(payload, prefix+"content", text)
+	if thinking != "" {
+		payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
 	}
 	return payload
 }

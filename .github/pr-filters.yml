@@ -62,6 +62,10 @@ app:
   - "services/langevals/**"
   - "dev/scripts/**"
   - ".gitattributes"
+  - "sdks/python/Makefile"
+  - "sdks/python/openapi-templates/**"
+  - "sdks/python/scripts/**"
+  - "sdks/python/src/langwatch/generated/**"
   - ".github/workflows/pr.yml"
   - ".github/pr-filters.yml"
 e2e:

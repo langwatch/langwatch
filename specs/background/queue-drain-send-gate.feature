@@ -178,6 +178,13 @@ Feature: A queue drain accepts the work it is producing
     Then the command is staged once, with its dedup id and what is left of its delay
 
   @unit @regression @drain-send-gate
+  Scenario: A recorded command that was exempt from the backlog bound is staged again exempt
+    Given a command sent exempt from its tenant's backlog bound, and one sent without
+    And a drain refused both, so both are recorded in the hand-off outbox
+    When the hand-off outbox drains on an open queue
+    Then the first is staged exempt from the bound again, and the second is not
+
+  @unit @regression @drain-send-gate
   Scenario: A worker without command hand-offs leaves recorded commands alone
     Given a command recorded in the hand-off outbox after a drain
     When a worker that hosts only the lane hand-off outbox drains it
