@@ -7,8 +7,10 @@ Feature: The Responses API answers for every chat provider
   body as written. For every other provider the gateway converts the request to
   that provider's own call, and the answer back to a response.
 
-  Bindings: responses_every_provider_test.go, responses_stream_events_test.go and
-  responses_bedrock_test.go in services/aigateway/adapters/providers
+  Bindings: responses_every_provider_test.go, responses_stream_events_test.go,
+  responses_chat_stream_test.go, responses_answer_shapes_test.go,
+  responses_bedrock_test.go and schema_tool_test.go in
+  services/aigateway/adapters/providers
 
   @unit
   Scenario Outline: A provider without a Responses route gets its own request shape
@@ -67,7 +69,9 @@ Feature: The Responses API answers for every chat provider
     When a request with tools and a tool choice of none is dispatched
     Then Bedrock receives no tools
     And when the conversation already holds tool calls, a Claude or OpenAI model receives its own none
-    And any other model is refused, because it could still call a tool
+    And any other model is refused on /v1/responses, because it could still call a tool
+    And on chat that model gets the request without the caller's tools, as before
+    And a deployment name counts as the model it stands for
 
   @unit
   Scenario: An image or file reaches a Bedrock model, or the model reads that it is missing
@@ -95,7 +99,7 @@ Feature: The Responses API answers for every chat provider
     When a converted answer ends at the token limit
     Then its status is incomplete with the reason max_output_tokens
     And a streamed one ends with response.incomplete
-    And when the provider's stream breaks off before its end, the stream ends with an error
+    And when the provider's stream breaks off or closes before its end, the stream ends with an error
 
   @unit
   Scenario: A converted answer reads the same from every provider
@@ -121,9 +125,11 @@ Feature: The Responses API answers for every chat provider
   Scenario: A JSON schema holds beside any tool choice
     Given a model whose schema is sent as a tool it must call, on Bedrock or for Claude on Vertex
     When the caller sends the schema with tools and a tool choice of none
-    Then the model must answer in the schema and no tool of the caller can be called
-    And with a required or named tool the model must call that tool
+    Then the schema's tool is the only one the model can call, with tool calls in the conversation or without
+    And the model must call it, unless it is thinking or refuses a forced tool
+    And with a required or named tool the model must call a tool of the caller
     And on Vertex a choice of auto lets the model call a tool or answer in the schema
+    And a Claude model that refuses a forced tool keeps the choice of auto
 
   @unit
   Scenario: Closing a converted stream stops the provider's stream

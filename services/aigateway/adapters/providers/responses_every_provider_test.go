@@ -139,8 +139,15 @@ func TestResponses_OnlyProvidersWithoutTheRouteAreConverted(t *testing.T) {
 
 // @scenario "A parameter a converted request drops is reported or refused"
 func TestResponses_AGeminiCredentialWithItsOwnAddressFollowsTheGeminiRules(t *testing.T) {
-	provider := mapProvider(domain.Credential{ProviderID: domain.ProviderGemini, APIKey: "k", Extra: map[string]string{"base_url": "https://gemini.example.com"}})
-	lane, ok := policyLaneFor(provider)
-	assert.True(t, ok, "%s has no parameter rules", provider)
-	assert.Equal(t, laneGemini, lane)
+	upstream := newRecordedUpstream(t, http.StatusOK, geminiAnswer(geminiText, "STOP"))
+	cred := domain.Credential{ID: "g", ProviderID: domain.ProviderGemini, APIKey: "k", Extra: map[string]string{"base_url": upstream.server.URL}}
+	ask := func(kind domain.RequestType, body string) error {
+		_, err := newLocalRouter(t).Dispatch(context.Background(), &domain.Request{
+			Type: kind, Model: "gemini-3.5-flash-lite", Body: []byte(body),
+			Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderGemini, ModelID: "gemini-3.5-flash-lite"},
+		}, cred)
+		return err
+	}
+	require.ErrorContains(t, ask(domain.RequestTypeResponses, `{"model":"m","input":"hi","seed":1,"drop_tuning_params":false}`), "refusing to drop 'seed'")
+	require.NoError(t, ask(domain.RequestTypeChat, `{"model":"m","messages":[{"role":"user","content":"hi"}],"seed":1,"drop_tuning_params":false}`), "chat stays as it was")
 }

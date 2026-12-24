@@ -65,7 +65,7 @@ On a translated request:
 - `instructions` become the first system message, and a `developer` turn becomes `system`.
 - Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them.
 - On Mistral, a named `tool_choice` keeps only that tool.
-- An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`, and other models on Bedrock are refused.
+- An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`. Other models on Bedrock are refused, unless the request has a `json_schema` and the credential has no private endpoint.
 - On Bedrock, an image or file in a tool result goes to the models that take one. The others read in the tool result that it is missing.
 - On Bedrock without a private endpoint, a request with tools and a `json_schema` is answered in the schema unless `tool_choice` is `required` or names a tool.
 - An answer cut off by `max_output_tokens` has the status `incomplete` with the reason `max_output_tokens`. One stopped by the provider's filter has the reason `content_filter`. If the provider's stream breaks off, the stream ends with an error event.

@@ -20,8 +20,10 @@ type translatedResponsesIterator struct {
 	*bifrostStreamIterator
 	events responsesEvents
 	// chat converts the chunks of a provider that answers in chat completions.
-	chat  chatAnswerStream
-	queue []*bfschemas.BifrostResponsesStreamResponse
+	chat chatAnswerStream
+	// wantsUsage marks ordinary Bedrock, see endsWithoutStop.
+	wantsUsage bool
+	queue      []*bfschemas.BifrostResponsesStreamResponse
 }
 
 func newTranslatedResponsesIterator(ch chan *bfschemas.BifrostStreamChunk, model string) *translatedResponsesIterator {
@@ -46,6 +48,9 @@ func (it *translatedResponsesIterator) Next(ctx context.Context) bool {
 		switch {
 		case chunk.BifrostChatResponse != nil && chunk.BifrostError == nil:
 			it.queue = it.completeAll(it.chat.take(chunk.BifrostChatResponse))
+		case it.endsWithoutStop(chunk.BifrostResponsesStreamResponse):
+			it.err, it.done = errStreamEndedEarly, true
+			return false
 		case chunk.BifrostResponsesStreamResponse != nil:
 			it.queue = it.events.complete(chunk.BifrostResponsesStreamResponse)
 		default:
@@ -94,7 +99,22 @@ func (it *translatedResponsesIterator) endedEarly(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: "the provider's stream ended before its final event"}
+	return errStreamEndedEarly
+}
+
+var errStreamEndedEarly = &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: "the provider's stream ended before its final event"}
+
+// endsWithoutStop reports the final event bifrost makes up when a provider
+// closes its stream halfway. For Gemini it has no stop reason. For Bedrock it
+// has an invented one, and lacks the usage every whole answer ends with.
+func (it *translatedResponsesIterator) endsWithoutStop(event *bfschemas.BifrostResponsesStreamResponse) bool {
+	if event == nil || event.Type != bfschemas.ResponsesStreamResponseTypeCompleted || event.Response == nil {
+		return false
+	}
+	if usage := event.Response.Usage; it.wantsUsage && (usage == nil || usage.TotalTokens == 0) {
+		return true
+	}
+	return stringOf(event.Response.StopReason) == "" && len(it.events.output) > 0
 }
 
 // textItem is a message whose text arrived without the events that announce it.

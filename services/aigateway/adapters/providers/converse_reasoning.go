@@ -11,11 +11,12 @@ import (
 // it when the reasoning comes back beside a tool result.
 
 // signedReasoningBlocks maps an assistant message's signed reasoning to Converse
-// blocks. Reasoning without a signature is another model's, and is left out.
+// blocks. Reasoning without a signature, or with another kind of it, such as
+// Gemini's, is another model's and is left out.
 func signedReasoningBlocks(details []bfschemas.ChatReasoningDetails) []brtypes.ContentBlock {
 	var blocks []brtypes.ContentBlock
 	for i := range details {
-		if details[i].Signature == nil {
+		if details[i].Signature == nil || details[i].Type != bfschemas.BifrostReasoningDetailsTypeText {
 			continue
 		}
 		// Claude may sign reasoning it leaves the text out of, and Bedrock wants

@@ -30,7 +30,7 @@ func applyResponsesPolicy(call translatedResponses, bfReq *bfschemas.BifrostResp
 	p := bfReq.Params
 	params := &bfschemas.ChatParameters{Temperature: p.Temperature, TopP: p.TopP, ServiceTier: p.ServiceTier}
 	rc := ruleCtx{
-		body: call.req.Body, params: params, lane: lane, model: target.model,
+		body: call.req.Body, params: params, lane: lane, model: target.model, deployed: target.deployed,
 		label: translatedLabel(call), strict: !dropTuningParamsEnabled(call.req.Body),
 	}
 	var result paramPolicyResult
@@ -44,7 +44,7 @@ func applyResponsesPolicy(call translatedResponses, bfReq *bfschemas.BifrostResp
 	}
 	p.TopP, p.ServiceTier = params.TopP, params.ServiceTier
 	if lane == laneBedrock {
-		if refusal := applyBedrockResponsesMappings(rc, p); refusal != nil {
+		if refusal := applyBedrockResponsesMappings(rc, call.cred, p); refusal != nil {
 			return nil, refusal
 		}
 	}
@@ -55,30 +55,36 @@ func applyResponsesPolicy(call translatedResponses, bfReq *bfschemas.BifrostResp
 // applyBedrockResponsesMappings takes out what Converse has no word for:
 // a tool choice of "none", as chat does (see bedrock_tool_choice.go), and a
 // reasoning object that asks for no depth, such as a summary alone.
-func applyBedrockResponsesMappings(rc ruleCtx, p *bfschemas.ResponsesParameters) *paramRefusalError {
+func applyBedrockResponsesMappings(rc ruleCtx, cred domain.Credential, p *bfschemas.ResponsesParameters) *paramRefusalError {
 	if p.Reasoning != nil && p.Reasoning.Effort == nil && p.Reasoning.MaxTokens == nil {
 		p.Reasoning = nil
 	}
 	if p.ToolChoice == nil || p.ToolChoice.ResponsesToolChoiceStr == nil || *p.ToolChoice.ResponsesToolChoiceStr != "none" {
 		return nil
 	}
-	p.ToolChoice = nil
 	if !holdsToolCalls(rc.body) {
-		p.Tools = nil
+		p.ToolChoice, p.Tools = nil, nil
 		return nil
 	}
-	extra, refusal := bedrockNoneBesideToolCalls(rc, p.ExtraParams)
-	p.ExtraParams = extra
-	return refusal
+	if own := bedrockNoneChoice(rc.deployedModel()); own != nil {
+		p.ToolChoice, p.ExtraParams = nil, withBedrockToolChoice(p.ExtraParams, own)
+		return nil
+	}
+	if asksForSchema(p) && bedrockRuntimeEndpoint(cred) == "" {
+		return nil // only the schema tool is sent, see schema_tool.go
+	}
+	return refusedFunctionally("tool_choice", rc.laneLabel(), "the conversation holds tool calls, and this model could then call a tool all the same")
 }
 
 // responsesPolicyTarget is the row's lane and model. Claude on Azure or Vertex
 // is converted as Anthropic is, and a Bedrock deployment name that says nothing
 // about its model gives way to the id it stands for.
 func responsesPolicyTarget(call translatedResponses) policyTarget {
-	target := policyTarget{provider: call.provider, model: call.model}
 	deployed := bedrockModelID(call.model, call.cred)
+	target := policyTarget{provider: call.provider, model: call.model, deployed: deployed}
 	switch call.cred.ProviderID {
+	case domain.ProviderGemini:
+		target.provider = bfschemas.Gemini
 	case domain.ProviderAzure, domain.ProviderVertex:
 		if bfschemas.IsAnthropicModel(call.model) || bfschemas.IsAnthropicModel(deployed) {
 			target.provider = bfschemas.Anthropic

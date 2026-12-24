@@ -27,9 +27,8 @@ const (
 
 // vertexClaudeBodies are the bodies Vertex would get for one tool choice, from
 // /v1/responses and from /v1/chat/completions.
-func vertexClaudeBodies(t *testing.T, choice string) map[string]gjson.Result {
+func vertexClaudeBodies(t *testing.T, model, choice string) map[string]gjson.Result {
 	t.Helper()
-	const model = "claude-haiku-4-5"
 	ctx := context.Background()
 	body := func(rest string) []byte { return []byte(`{"model":"m",` + choice + rest + `}`) }
 	wire := func(req *bfanthropic.AnthropicMessageRequest, err error) gjson.Result {
@@ -48,26 +47,31 @@ func vertexClaudeBodies(t *testing.T, choice string) map[string]gjson.Result {
 
 	chatReq, _, err := buildChatRequest(ctx, &domain.Request{Type: domain.RequestTypeChat, Model: model, Body: body(chatHistory + "," + chatLookTool + "," + chatWithSchema)}, bfschemas.Vertex, model)
 	require.NoError(t, err)
-	require.NoError(t, settleChatSchema(chatReq))
+	settleChatSchema(chatReq, model)
 	chat := wire(bfanthropic.ToAnthropicChatRequest(bfschemas.NewBifrostContext(ctx, time.Time{}), chatReq))
 	return map[string]gjson.Result{"responses": responses, "chat": chat}
 }
 
 // @scenario "A JSON schema holds beside any tool choice"
 func TestSchemaTool_ClaudeOnVertex(t *testing.T) {
+	const haiku, opus = "claude-haiku-4-5", "claude-opus-5-5@20261001"
 	cases := map[string]struct {
+		model  string
 		choice string
 		want   string
 		tools  []string
 	}{
-		"none":     {`"tool_choice":"none",`, `{"type":"tool","name":"bf_so_verdict"}`, []string{schemaTool}},
-		"auto":     {`"tool_choice":"auto",`, `{"type":"any"}`, []string{schemaTool, "look"}},
-		"unset":    {``, `{"type":"any"}`, []string{schemaTool, "look"}},
-		"required": {`"tool_choice":"required",`, `{"type":"any"}`, []string{"look"}},
+		"none, a model that refuses a forced tool": {opus, `"tool_choice":"none",`, `{"type":"auto"}`, []string{schemaTool}},
+		"auto, a model that refuses a forced tool": {opus, `"tool_choice":"auto",`, `{"type":"auto"}`, []string{schemaTool, "look"}},
+
+		"none":     {haiku, `"tool_choice":"none",`, `{"type":"tool","name":"bf_so_verdict"}`, []string{schemaTool}},
+		"auto":     {haiku, `"tool_choice":"auto",`, `{"type":"any"}`, []string{schemaTool, "look"}},
+		"unset":    {haiku, ``, `{"type":"any"}`, []string{schemaTool, "look"}},
+		"required": {haiku, `"tool_choice":"required",`, `{"type":"any"}`, []string{"look"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			for route, sent := range vertexClaudeBodies(t, tc.choice) {
+			for route, sent := range vertexClaudeBodies(t, tc.model, tc.choice) {
 				assert.JSONEq(t, tc.want, sent.Get("tool_choice").Raw, "%s: %s", route, sent.Raw)
 				var tools []string
 				for _, tool := range sent.Get("tools.#.name").Array() {
@@ -86,28 +90,39 @@ func bedrockChatRequest(model, fields string) *domain.Request {
 	}
 }
 
+const (
+	noneWithSchemaResponses = `"tool_choice":"none",` + responsesHistory + `,"tools":[` + lookTool + `],` + responsesWithSchema
+	noneWithSchemaChat      = `"tool_choice":"none",` + chatHistory + "," + chatLookTool + "," + chatWithSchema
+)
+
 // @scenario "A JSON schema holds beside any tool choice"
 func TestSchemaTool_NoneWithToolCallsOnOrdinaryBedrock(t *testing.T) {
-	responses := `"tool_choice":"none",` + responsesHistory + `,"tools":[` + lookTool + `],` + responsesWithSchema
-	chat := `"tool_choice":"none",` + chatHistory + "," + chatLookTool + "," + chatWithSchema
-	for route, req := range map[string]*domain.Request{
-		"responses": bedrockResponsesRequest(bedrockClaude, responses),
-		"chat":      bedrockChatRequest(bedrockClaude, chat),
-	} {
-		sent := bifrostBedrockBody(t, req, ordinaryBedrockCred())
-		assert.Equal(t, schemaTool, sent.Get("toolConfig.toolChoice.tool.name").String(), "%s: %s", route, sent.Raw)
-		assert.False(t, sent.Get("additionalModelRequestFields.tool_choice").Exists(), "Claude's none would forbid the schema tool: %s", sent.Raw)
+	for _, model := range []string{bedrockClaude, novaID} {
+		for route, thinking := range map[string]string{"plain": "", "thinking": `,"reasoning":{"effort":"low"}`} {
+			for _, req := range []*domain.Request{
+				bedrockResponsesRequest(model, noneWithSchemaResponses+thinking),
+				bedrockChatRequest(model, noneWithSchemaChat+thinking),
+			} {
+				sent := bifrostBedrockBody(t, req, ordinaryBedrockCred())
+				assert.Len(t, sent.Get("toolConfig.tools").Array(), 1, "%s %s: no tool of the caller can be called: %s", model, route, sent.Raw)
+				assert.Equal(t, schemaTool, sent.Get("toolConfig.tools.0.toolSpec.name").String())
+				assert.Equal(t, thinking == "", sent.Get("toolConfig.toolChoice.tool").Exists(), "only a model that does not think is forced")
+				assert.False(t, sent.Get("additionalModelRequestFields.tool_choice").Exists(), "Claude's none would forbid the schema tool too")
+			}
+		}
 	}
+}
 
-	router, _ := newBedrockStandIn(t)
-	for route, req := range map[string]*domain.Request{
-		"responses": bedrockResponsesRequest(bedrockClaude, responses+`,"reasoning":{"effort":"low"}`),
-		"chat":      bedrockChatRequest(bedrockClaude, chat+`,"reasoning_effort":"low"`),
-	} {
-		_, err := router.Dispatch(context.Background(), req, ordinaryBedrockCred())
-		require.Error(t, err, route)
-		assert.Contains(t, err.Error(), "refusing to drop 'tool_choice'", route)
-	}
+// @scenario "A JSON schema holds beside any tool choice"
+func TestSchemaTool_NoneWithToolCallsStreamedOnChat(t *testing.T) {
+	router, standIn := newBedrockStandIn(t)
+	req := bedrockChatRequest(bedrockClaude, noneWithSchemaChat+`,"stream":true`)
+	_, _ = router.DispatchStream(context.Background(), req, ordinaryBedrockCred()) // the stand-in answers no stream
+	require.Len(t, standIn.bodies, 1)
+	sent := standIn.bodies[0]
+	require.Len(t, sent.ToolConfig.Tools, 1)
+	assert.Equal(t, schemaTool, sent.ToolConfig.ToolChoice.Tool.Name)
+	assert.Nil(t, sent.AdditionalModelRequestFields)
 }
 
 // @scenario "A JSON schema holds beside any tool choice"
@@ -120,10 +135,13 @@ func TestSchemaTool_ForcedToolOnOrdinaryBedrock(t *testing.T) {
 }
 
 // @scenario "A tool choice of none keeps the model from calling a tool"
-func TestBedrock_ChatToolChoiceNoneIsRefusedWhereTheModelHasNone(t *testing.T) {
-	router, standIn := newBedrockStandIn(t)
-	_, err := router.Dispatch(context.Background(), bedrockChatRequest(novaID, `"tool_choice":"none",`+chatHistory+","+chatLookTool), ordinaryBedrockCred())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "refusing to drop 'tool_choice' for bedrock")
-	assert.Empty(t, standIn.bodies)
+func TestBedrock_ChatToolChoiceNoneWithToolCallsInTheConversation(t *testing.T) {
+	const fields = `"tool_choice":"none",` + chatHistory + "," + chatLookTool
+	cred := ordinaryBedrockCred()
+	cred.DeploymentMap = map[string]string{"helpdesk": bedrockClaude, "claude-desk": novaID}
+	for model, own := range map[string]bool{bedrockClaude: true, "helpdesk": true, novaID: false, "claude-desk": false} {
+		sent := bifrostBedrockBody(t, bedrockChatRequest(model, fields), cred)
+		assert.Equal(t, own, sent.Get("additionalModelRequestFields.tool_choice.type").String() == "none", "%s: %s", model, sent.Raw)
+		assert.Equal(t, "look", sent.Get("toolConfig.tools.0.toolSpec.name").String(), "Bedrock wants the tools declared")
+	}
 }

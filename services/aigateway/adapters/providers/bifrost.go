@@ -444,13 +444,11 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		}
 	}
 
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	if err := settleChatSchema(bfReq); err != nil {
-		return nil, classifyRequestBuildError(ctx, err)
-	}
+	settleChatSchema(bfReq, bedrockModelID(model, cred))
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
@@ -868,13 +866,11 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		req.Body = ensureStreamIncludeUsage(req.Body)
 	}
 
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	if err := settleChatSchema(bfReq); err != nil {
-		return nil, classifyRequestBuildError(ctx, err)
-	}
+	settleChatSchema(bfReq, bedrockModelID(model, cred))
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}

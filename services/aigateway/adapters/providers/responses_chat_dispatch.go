@@ -15,7 +15,7 @@ import (
 // own, which Claude on Azure and both families on Vertex share.
 func answersInChat(call translatedResponses) bool {
 	switch call.cred.ProviderID {
-	case domain.ProviderAzure:
+	case domain.ProviderAzure, domain.ProviderGemini:
 		return false
 	case domain.ProviderVertex:
 		return call.provider == bfschemas.Vertex && !bfschemas.IsAnthropicModel(call.model) &&

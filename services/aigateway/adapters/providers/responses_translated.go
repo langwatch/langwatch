@@ -276,9 +276,7 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 // prepareOwnConverter readies a request for a provider bifrost converts
 // Responses for itself: its schema, then Bedrock's attachments.
 func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) error {
-	if err := settleResponsesSchema(bfReq); err != nil {
-		return classifyRequestBuildError(bfCtx, err)
-	}
+	settleResponsesSchema(bfReq, bedrockModelID(bfReq.Model, cred))
 	return prepareBedrockMessages(bfCtx, bfReq, cred)
 }
 
@@ -304,5 +302,7 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
-	return newTranslatedResponsesIterator(ch, call.model), nil
+	it := newTranslatedResponsesIterator(ch, call.model)
+	it.wantsUsage = call.provider == bfschemas.Bedrock
+	return it, nil
 }

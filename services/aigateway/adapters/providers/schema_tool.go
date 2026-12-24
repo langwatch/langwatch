@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"regexp"
+
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 )
 
@@ -43,9 +45,8 @@ func (c schemaToolCase) rule() schemaToolRule {
 	case "none":
 		return schemaToolAlone
 	case "", "auto":
-		// Bedrock always forces the schema tool, and Claude refuses a forced
-		// choice while it thinks.
-		if c.provider == bfschemas.Vertex && !c.thinking {
+		// Bedrock always forces the schema tool.
+		if c.provider == bfschemas.Vertex && c.canBeForced() {
 			return schemaToolOrCall
 		}
 		return schemaToolStays
@@ -58,68 +59,90 @@ func (c schemaToolCase) rule() schemaToolRule {
 	}
 }
 
-// settleChatSchema applies the rule to a chat request.
-func settleChatSchema(req *bfschemas.BifrostChatRequest) error {
+// unforcedClaude are the models that refuse any forced tool, such as Opus 5.5.
+// A model it names wrongly is only asked, not forced, to use the schema tool.
+var unforcedClaude = regexp.MustCompile(`(opus|sonnet|fable|mythos)-([5-9]|[1-9]\d)(\D|$)`)
+
+// canBeForced reports whether Claude takes a forced tool. While it thinks it
+// refuses one.
+func (c schemaToolCase) canBeForced() bool {
+	return !c.thinking && !unforcedClaude.MatchString(c.model)
+}
+
+// onlyAsked reports a schema tool that stands alone but may not be forced. On
+// Bedrock bifrost decides that itself.
+func (c schemaToolCase) onlyAsked() bool {
+	return c.provider == bfschemas.Vertex && !c.canBeForced()
+}
+
+// settleChatSchema applies the rule to a chat request for the model the
+// provider runs, which a deployment name may stand for.
+func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) {
 	p := req.Params
 	if p == nil {
-		return nil
+		return
 	}
 	if _, _, ok := jsonSchemaFromResponseFormat(p.ResponseFormat); !ok {
-		return nil
+		return
 	}
-	c := schemaToolCase{provider: req.Provider, model: req.Model, choice: chatChoiceMode(p.ToolChoice), hasTools: len(p.Tools) > 0}
+	c := schemaToolCase{provider: req.Provider, model: model, choice: chatChoiceMode(p.ToolChoice), hasTools: len(p.Tools) > 0}
 	if p.Reasoning != nil {
 		c.thinking = thinks(p.Reasoning.Effort, p.Reasoning.MaxTokens)
 	}
-	switch c.rule() {
+	switch c.releaseNone(p.ExtraParams).rule() {
 	case schemaToolAlone:
 		p.ToolChoice, p.Tools = nil, nil
+		if c.onlyAsked() {
+			p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeAuto))}
+		}
 	case schemaToolOrCall:
 		p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeRequired))}
 	case callerToolOnly:
 		p.ResponseFormat = nil
 	default:
 	}
-	return c.releaseNone(p.ExtraParams)
 }
 
 // settleResponsesSchema applies the rule to a Responses request.
-func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest) error {
+func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string) {
 	p := req.Params
-	if p == nil || p.Text == nil || p.Text.Format == nil || p.Text.Format.Type != "json_schema" {
-		return nil
+	if !asksForSchema(p) {
+		return
 	}
-	c := schemaToolCase{provider: req.Provider, model: req.Model, choice: responsesChoiceMode(p.ToolChoice), hasTools: len(p.Tools) > 0}
+	c := schemaToolCase{provider: req.Provider, model: model, choice: responsesChoiceMode(p.ToolChoice), hasTools: len(p.Tools) > 0}
 	if p.Reasoning != nil {
 		c.thinking = thinks(p.Reasoning.Effort, p.Reasoning.MaxTokens)
 	}
-	switch c.rule() {
+	switch c.releaseNone(p.ExtraParams).rule() {
 	case schemaToolAlone:
 		p.ToolChoice, p.Tools = nil, nil
+		if c.onlyAsked() {
+			p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeAuto))}
+		}
 	case schemaToolOrCall:
 		p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeRequired))}
 	case callerToolOnly:
 		p.Text = nil
 	default:
 	}
-	return c.releaseNone(p.ExtraParams)
 }
 
-// releaseNone takes back Claude's own "none" on ordinary Bedrock: it would
-// forbid the schema tool too, and that tool is forced, so no other can be
-// called. While Claude thinks nothing is forced, and the request is refused.
-func (c schemaToolCase) releaseNone(extra map[string]any) error {
+func asksForSchema(p *bfschemas.ResponsesParameters) bool {
+	return p != nil && p.Text != nil && p.Text.Format != nil && p.Text.Format.Type == "json_schema"
+}
+
+// releaseNone takes back Claude's own "none" on ordinary Bedrock, which would
+// forbid the schema tool too. With the caller's tools gone, the schema tool is
+// the only one the model can call.
+func (c schemaToolCase) releaseNone(extra map[string]any) schemaToolCase {
 	if c.provider != bfschemas.Bedrock {
-		return nil
+		return c
 	}
-	if _, held := bedrockToolChoiceField(extra); !held {
-		return nil
+	if _, held := bedrockToolChoiceField(extra); held {
+		withoutBedrockToolChoice(extra)
+		c.choice = "none"
 	}
-	if c.thinking {
-		return refusedFunctionally("tool_choice", "bedrock/"+c.model, "with a JSON schema, reasoning and tool calls in the conversation, this model could then call a tool all the same")
-	}
-	withoutBedrockToolChoice(extra)
-	return nil
+	return c
 }
 
 // thinks mirrors when bifrost leaves its schema tool unforced.

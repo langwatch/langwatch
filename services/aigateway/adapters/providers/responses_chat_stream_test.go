@@ -115,6 +115,24 @@ func TestResponsesChatStream_WithoutAFinishReasonEndsWithAnError(t *testing.T) {
 	require.ErrorAs(t, it.Err(), &upstreamErr)
 }
 
+// @scenario "An answer that is cut off does not read as whole"
+func TestResponsesStream_GeminiClosingHalfwayEndsWithAnError(t *testing.T) {
+	for name, lane := range answerLanes(t) {
+		if name != "Gemini" && name != "Vertex" {
+			continue
+		}
+		upstream := newRecordedUpstream(t, http.StatusOK, sse(`{"candidates":[{"content":{"role":"model","parts":[{"text":"Once"}]}}],"usageMetadata":{"promptTokenCount":20,"totalTokenCount":25}}`))
+		it, err := newLocalRouter(t).DispatchStream(context.Background(), lane.request("true"), lane.at(upstream.server.URL))
+		require.NoError(t, err)
+		for it.Next(context.Background()) {
+			assert.NotEqual(t, "response.completed", gjson.GetBytes(it.Chunk(), "type").String(), name)
+		}
+		var upstreamErr *domain.UpstreamError
+		require.ErrorAs(t, it.Err(), &upstreamErr, name)
+		_ = it.Close()
+	}
+}
+
 // @scenario "The first words of a Mistral answer are kept on a converted stream"
 func TestMistral_ResponsesStreamKeepsTheFirstWords(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

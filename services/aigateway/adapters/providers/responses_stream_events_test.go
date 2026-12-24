@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
@@ -67,7 +68,7 @@ func kindsOf(events []streamedEvent) []string {
 	return kinds
 }
 
-const completedEvent = `{"type":"response.completed","response":{"id":"r1","output":null,"usage":{"input_tokens":7,"output_tokens":2,"total_tokens":9}}}`
+const completedEvent = `{"type":"response.completed","response":{"id":"r1","output":null,"stop_reason":"stop","usage":{"input_tokens":7,"output_tokens":2,"total_tokens":9}}}`
 
 // @scenario "A converted stream carries every event an OpenAI SDK reads"
 func TestResponsesStream_AnnouncesTextThatArrivesAlone(t *testing.T) {
@@ -125,6 +126,31 @@ func TestResponsesStream_NumbersPartsWithinTheirItemAndKeepsTheOutput(t *testing
 	require.Len(t, final.Output, 2)
 	assert.Equal(t, "391", final.Output[0].Content[0].Text)
 	assert.Equal(t, "look", final.Output[1].Name)
+}
+
+// madeUpEnd is the final event bifrost writes itself when Bedrock's stream
+// closes halfway: a stop reason nothing gave, and no usage.
+const madeUpEnd = `{"type":"response.completed","response":{"id":"r1","stop_reason":"stop","usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}}}`
+
+// @scenario "An answer that is cut off does not read as whole"
+func TestResponsesStream_BedrockClosingHalfwayEndsWithAnError(t *testing.T) {
+	for end, whole := range map[string]bool{madeUpEnd: false, completedEvent: true} {
+		ch := make(chan *bfschemas.BifrostStreamChunk, 2)
+		for _, raw := range []string{`{"type":"response.output_text.delta","delta":"Once"}`, end} {
+			event := &bfschemas.BifrostResponsesStreamResponse{}
+			require.NoError(t, json.Unmarshal([]byte(raw), event))
+			ch <- &bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: event}
+		}
+		close(ch)
+		it := newTranslatedResponsesIterator(ch, "m")
+		it.wantsUsage = true
+		last := ""
+		for it.Next(context.Background()) {
+			last = string(it.Chunk())
+		}
+		assert.Equal(t, whole, it.Err() == nil)
+		assert.Equal(t, whole, strings.Contains(last, "response.completed"), last)
+	}
 }
 
 // @scenario "Streamed reasoning can be sent back in the next turn"
