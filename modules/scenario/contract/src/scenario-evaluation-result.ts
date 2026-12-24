@@ -59,10 +59,8 @@ export const scenarioEvaluationResultSchema: ScenarioEvaluationResultSchema =
 export type ScenarioEvaluationResult = z.infer<typeof scenarioEvaluationResultSchema>;
 
 /** A result as LangWatch's own runner records it: an error with its cause, never published. */
-const recordedScenarioEvaluationSchemaDefinition = z.intersection(
-  scenarioEvaluationResultSchemaDefinition,
-  z.object({ reason: z.string().optional() }),
-);
+const recordedScenarioEvaluationSchemaDefinition =
+  scenarioEvaluationResultSchemaDefinition.safeExtend({ reason: z.string().optional() });
 export interface RecordedScenarioEvaluationSchema extends Named<
   typeof recordedScenarioEvaluationSchemaDefinition
 > {}

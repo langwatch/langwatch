@@ -76,7 +76,7 @@ function isRetriedByCaller({
  * Why a run threw. The code's own errors come back as answers, so what throws is a missing
  * evaluator or ours; a caller that stopped waiting and a refusal of the project's name no cause.
  */
-function thrownCauseOf({
+function deriveThrownCause({
   input,
   error,
 }: {
@@ -97,7 +97,7 @@ function thrownRunResultOf(run: {
   error: unknown;
 }): SingleEvaluationResult {
   const { error } = run;
-  const reason = thrownCauseOf(run);
+  const reason = deriveThrownCause(run);
   const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
     details: error instanceof Error ? error.message : String(error),

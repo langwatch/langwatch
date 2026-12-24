@@ -142,6 +142,7 @@ describe("given an evaluator that answered with an error", () => {
       mapNlpEvent({
         event: componentEvent("target-1.eval-1", { status: "success", outputs }),
         rowIndex: 0,
+        targetNodes: new Set(["target-1"]),
       }),
     ).result;
   const byWorkflow = (outputs: Record<string, unknown>) =>

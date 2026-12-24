@@ -164,7 +164,7 @@ function answerFor(outcome: DatasetEvaluationOutcome): LegacyAnswer {
   }
 }
 
-/** An error result with the kind and hint every evaluate door answers it with, its cause left out. */
+/** An error result with the kind and hint every evaluate door answers; its cause stays inside. */
 function withFailureKind(
   result: Extract<DatasetEvaluationOutcome, { outcome: "evaluated" }>["result"],
 ): unknown {

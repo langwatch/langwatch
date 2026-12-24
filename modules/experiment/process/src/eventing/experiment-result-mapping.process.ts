@@ -3,10 +3,7 @@
  * builder's format and transforming them for the frontend.
  */
 
-import {
-  EvaluatorExecutionError,
-  evaluatorFailureCauseOfHint,
-} from "@langwatch/evaluation-contract";
+import { EvaluatorExecutionError, parseEvaluatorFailureHint } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   type EvaluationV3EvaluatorResult,
@@ -106,6 +103,18 @@ const classifyEvaluatorExecutionError = (
 };
 
 /**
+ * An evaluator column's fields as its node emitted them, never named here, so one removed from the
+ * End node never sticks. A failure's hint is for our own readers: the cell shows its details.
+ */
+const extractEvaluatorColumn = (outputs: Record<string, unknown>): unknown => {
+  const shown = Object.entries(outputs).filter(
+    ([key, value]) =>
+      value !== undefined && value !== null && !(key === "hint" && outputs.status === "error"),
+  );
+  return shown.length > 0 ? Object.fromEntries(shown) : undefined;
+};
+
+/**
  * Extracts target output from execution outputs, handling evaluator-as-target and backward
  * compatibility for the "output" key. Client-side formatTargetOutput handles display.
  */
@@ -115,20 +124,7 @@ export const extractTargetOutput = (
 ): unknown => {
   if (!outputs) return undefined;
 
-  // Evaluator-as-target: return all non-null/undefined output fields dynamically.
-  // This avoids hardcoding specific field names (like `details`) which can cause
-  // "sticky" fields that persist even after removal from the End node.
-  if (options?.isEvaluatorAsTarget) {
-    const result: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(outputs)) {
-      // A failure's hint names its cause to our own readers; the cell shows its details.
-      if (key === "hint" && outputs.status === "error") continue;
-      if (value !== undefined && value !== null) {
-        result[key] = value;
-      }
-    }
-    return Object.keys(result).length > 0 ? result : undefined;
-  }
+  if (options?.isEvaluatorAsTarget) return extractEvaluatorColumn(outputs);
 
   // Empty outputs
   const keys = Object.keys(outputs);
@@ -264,7 +260,7 @@ const answeredReasonOf = (
   executionError: string | undefined,
   outputs: Record<string, unknown> | undefined,
 ): { reason?: string } => {
-  const reason = executionError ? undefined : evaluatorFailureCauseOfHint(outputs?.hint);
+  const reason = executionError ? undefined : parseEvaluatorFailureHint(outputs?.hint);
   return reason ? { reason } : {};
 };
 

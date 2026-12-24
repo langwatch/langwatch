@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   evaluatorErrorTextOf,
-  evaluatorFailureCauseOfHint,
+  parseEvaluatorFailureHint,
   evaluatorFailureCauseSchema,
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
@@ -182,10 +182,10 @@ describe("evaluatorFailureOf", () => {
   /** @scenario "An experiment files an evaluator's failure under the cause its answer names" */
   it("reads every cause back from the hint it is published with, and none from other text", () => {
     for (const cause of evaluatorFailureCauseSchema.options) {
-      expect(evaluatorFailureCauseOfHint(evaluatorFailureHintOf(cause))).toBe(cause);
+      expect(parseEvaluatorFailureHint(evaluatorFailureHintOf(cause))).toBe(cause);
     }
-    expect(evaluatorFailureCauseOfHint("order 401 has no items")).toBeUndefined();
-    expect(evaluatorFailureCauseOfHint(undefined)).toBeUndefined();
+    expect(parseEvaluatorFailureHint("order 401 has no items")).toBeUndefined();
+    expect(parseEvaluatorFailureHint(undefined)).toBeUndefined();
   });
 
   it("scrubs a long dotted message in linear time", () => {

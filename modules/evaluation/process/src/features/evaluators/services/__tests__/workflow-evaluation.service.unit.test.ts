@@ -3,6 +3,7 @@
  */
 
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
+import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   WorkflowExecutionFailedError,
@@ -156,7 +157,11 @@ describe("WorkflowEvaluationService.run", () => {
 
     /** @scenario "A workflow's failed model call is filed by the provider's error" */
     it.each([
-      ["llm_error", "evaluator_credential_invalid", /^The evaluator's model provider rejected/],
+      [
+        "llm_error",
+        "evaluator_credential_invalid",
+        evaluatorFailureHintOf("evaluator_credential_invalid"),
+      ],
       ["code_error", "evaluator_error", message],
     ])("files a %s under %s", async (type, reason, details) => {
       const workflows = stubWorkflows(() =>
@@ -169,10 +174,7 @@ describe("WorkflowEvaluationService.run", () => {
         inputs: {},
       });
 
-      expect(result).toMatchObject({ error_type: "WORKFLOW_ERROR", reason });
-      expect(result.details).toEqual(
-        typeof details === "string" ? details : expect.stringMatching(details),
-      );
+      expect(result).toMatchObject({ error_type: "WORKFLOW_ERROR", reason, details });
     });
   });
 

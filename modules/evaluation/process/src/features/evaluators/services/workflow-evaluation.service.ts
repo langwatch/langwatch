@@ -51,7 +51,7 @@ function nodeFailureCauseOf(error: unknown): EvaluatorFailureCause {
 }
 
 /** Why a run threw: the engine timed out or failed on our side, else nothing is known. */
-function thrownCauseOf(error: unknown): EvaluatorFailureCause | undefined {
+function deriveThrownCause(error: unknown): EvaluatorFailureCause | undefined {
   if (error instanceof WorkflowExecutionTimedOutError) return "evaluator_timeout";
   const isOurs = error instanceof WorkflowExecutionFailedError && error.fault === "platform";
   return isOurs ? "evaluator_internal_error" : undefined;
@@ -134,7 +134,7 @@ export class WorkflowEvaluationService {
       if (pending && input.waitForPendingGrant === false) throw error;
       // Nothing of the caught error leaves: this result is served back to the browser, and its
       // message or stack can carry absolute server paths.
-      const cause = thrownCauseOf(error);
+      const cause = deriveThrownCause(error);
       const result: CausedEvaluationResult = {
         status: "error",
         details: WORKFLOW_FAILED,

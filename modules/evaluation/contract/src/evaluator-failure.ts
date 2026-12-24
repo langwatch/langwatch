@@ -241,7 +241,7 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
  * The cause a published hint names, for a reader that gets the evaluate API's answer rather than
  * the result it was made from. Undefined when the answer carries no hint of ours.
  */
-export function evaluatorFailureCauseOfHint(hint: unknown): EvaluatorFailureCause | undefined {
+export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
   if (hint === FALLBACK_HINT) return "evaluator_error";
   return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
 }
@@ -415,7 +415,7 @@ export function deriveStoredFailureCause({
 /** How a failure is read when the place that failed named its cause: its text is not matched. */
 type KnownCause = Readonly<{ cause?: EvaluatorFailureCause | undefined }>;
 
-function ruleMatching(text: string): (typeof COMPILED_RULES)[number] | undefined {
+function deriveCauseRule(text: string): (typeof COMPILED_RULES)[number] | undefined {
   const lowered = text.toLowerCase();
   return COMPILED_RULES.find(({ regex }) => regex.test(lowered));
 }
@@ -429,7 +429,7 @@ export function evaluatorFailureOf(
   const rule = known
     ? COMPILED_RULES.find(({ cause }) => cause === known)
     : // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
-      (ruleMatching(message) ?? ruleMatching(plainErrorLineOf(details)));
+      (deriveCauseRule(message) ?? deriveCauseRule(plainErrorLineOf(details)));
   if (!rule) {
     return {
       cause: "evaluator_error",
