@@ -195,7 +195,9 @@ func responsesToolOutputParts(item bfschemas.ResponsesMessage) []textPart {
 		return []textPart{{text: *s, cache: item.CacheControl, tool: true}}
 	}
 	var out []textPart
-	for _, b := range item.Output.ResponsesFunctionToolCallOutputBlocks {
+	blocks := item.Output.ResponsesFunctionToolCallOutputBlocks
+	for i := range blocks {
+		b := &blocks[i]
 		if b.Text != nil && *b.Text != "" {
 			out = append(out, textPart{text: *b.Text, cache: b.CacheControl, tool: true})
 		}
@@ -216,7 +218,8 @@ func responsesContentParts(content *bfschemas.ResponsesMessageContent) []textPar
 		return []textPart{{text: *content.ContentStr}}
 	}
 	var out []textPart
-	for _, b := range content.ContentBlocks {
+	for i := range content.ContentBlocks {
+		b := &content.ContentBlocks[i]
 		if b.Text != nil && *b.Text != "" {
 			out = append(out, textPart{text: *b.Text, cache: b.CacheControl})
 		}
