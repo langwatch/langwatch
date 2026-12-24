@@ -4,6 +4,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
   AZURE_SAFETY_ENV_VARS,
   deriveEvaluatorId,
@@ -356,6 +357,8 @@ export class EvaluationModule implements EvaluationApiContract {
     authz: AuthzApi,
     /** A project's organization, so the judge router and kept-results flags read its rules. */
     projects: ProjectApi,
+    /** The plan of an organization refused at its $1 limit, so a payer never reads upgrade. */
+    plans: EntitlementApi,
     /** Whether an organization holds a confirmed member, before an unattended run spends. */
     organizations: OrganizationApi,
     /** Whether this installation sends email at all: without it nobody can confirm (ADR-220). */
@@ -448,6 +451,7 @@ export class EvaluationModule implements EvaluationApiContract {
       analytics: dependencies.analytics,
       monitors: dependencies.monitors,
       modelProviders: dependencies.modelProviders,
+      projects: dependencies.projects,
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
@@ -598,6 +602,8 @@ export class EvaluationModule implements EvaluationApiContract {
           windows: repositories.batchWindows,
           flag: editorFlag,
           monitors: dependencies.monitors,
+          projects: dependencies.projects,
+          authz: dependencies.authz,
           analytics: dependencies.analytics,
           budgets,
           costs,
@@ -656,6 +662,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
       }),
       projects: dependencies.projects,
+      plans: dependencies.plans,
       installEnvironment: environment.read(),
       telemetry,
       llmJudge: EvaluationLlmJudgeService.create({
@@ -677,6 +684,8 @@ export class EvaluationModule implements EvaluationApiContract {
         queue: repositories.microbatchQueue,
         flag: microbatchFlag,
         monitors: dependencies.monitors,
+        projects: dependencies.projects,
+        authz: dependencies.authz,
         analytics: dependencies.analytics,
         traces: dependencies.traces,
         dispatch: (data) => commands.sendMicrobatchMatch(data),

@@ -9089,6 +9089,9 @@ from .post_api_monitors_estimate_body_level import PostApiMonitorsEstimateBodyLe
 from .post_api_monitors_estimate_response_200_type_0 import PostApiMonitorsEstimateResponse200Type0
 from .post_api_monitors_estimate_response_200_type_0_calls import PostApiMonitorsEstimateResponse200Type0Calls
 from .post_api_monitors_estimate_response_200_type_0_matched import PostApiMonitorsEstimateResponse200Type0Matched
+from .post_api_monitors_estimate_response_200_type_0_matched_unit import (
+    PostApiMonitorsEstimateResponse200Type0MatchedUnit,
+)
 from .post_api_monitors_estimate_response_200_type_0_pricing import PostApiMonitorsEstimateResponse200Type0Pricing
 from .post_api_monitors_estimate_response_200_type_0_pricing_basis import (
     PostApiMonitorsEstimateResponse200Type0PricingBasis,
@@ -9098,6 +9101,9 @@ from .post_api_monitors_estimate_response_200_type_0_pricing_sized_from_type_0 i
 )
 from .post_api_monitors_estimate_response_200_type_0_traces import PostApiMonitorsEstimateResponse200Type0Traces
 from .post_api_monitors_estimate_response_200_type_0_window import PostApiMonitorsEstimateResponse200Type0Window
+from .post_api_monitors_estimate_response_200_type_0_window_days import (
+    PostApiMonitorsEstimateResponse200Type0WindowDays,
+)
 from .post_api_monitors_estimate_response_200_type_1 import PostApiMonitorsEstimateResponse200Type1
 from .post_api_monitors_estimate_response_200_type_1_issues_item import (
     PostApiMonitorsEstimateResponse200Type1IssuesItem,
@@ -17309,11 +17315,13 @@ __all__ = (
     "PostApiMonitorsEstimateResponse200Type0",
     "PostApiMonitorsEstimateResponse200Type0Calls",
     "PostApiMonitorsEstimateResponse200Type0Matched",
+    "PostApiMonitorsEstimateResponse200Type0MatchedUnit",
     "PostApiMonitorsEstimateResponse200Type0Pricing",
     "PostApiMonitorsEstimateResponse200Type0PricingBasis",
     "PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0",
     "PostApiMonitorsEstimateResponse200Type0Traces",
     "PostApiMonitorsEstimateResponse200Type0Window",
+    "PostApiMonitorsEstimateResponse200Type0WindowDays",
     "PostApiMonitorsEstimateResponse200Type1",
     "PostApiMonitorsEstimateResponse200Type1IssuesItem",
     "PostApiMonitorsEstimateResponse200Type1IssuesItemAt",

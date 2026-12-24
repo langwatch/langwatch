@@ -57,9 +57,9 @@ For development, demos and small teams.
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
-- Redis: 50m/250m CPU, 64Mi/256Mi memory, 1Gi storage
+- Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~6.9 Gi RAM requests
+- Total: ~2.8 CPU, ~7.1 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -67,12 +67,21 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~6.8 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
 The smallest configuration the platform still boots in. Trims the app, NLP, PostgreSQL and Redis further, drops ClickHouse to 1Gi and turns off Prometheus.
 
+- LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
+- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
+- AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
+- Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
+- ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
+- PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
+- Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
 LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
@@ -115,7 +124,7 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.6 Gi RAM requests
+- Total: ~23.1 CPU, ~85.5 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -157,8 +166,8 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 
 | Profile | Accepts (spans per second) | Processes (spans per second) | Spans per day | Spans per month | ClickHouse disk per day | Redis memory limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 128Mi |
-| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 512Mi |
+| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 512Mi |
+| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 1Gi |
 | `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~60 GB | 3Gi |
 | `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~70 GB | 3Gi |
 
@@ -167,7 +176,7 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
 - Disk is an estimate at about 1 KB per span. `size-prod.yaml` gives ClickHouse 100Gi, which fills in under two days at full rate: give it more storage.
-- `size-dev.yaml` ships Redis at 256Mi. Raise `redis.master.resources.limits.memory` to 512Mi to reach its rate.
+- `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
 ### Changing `size-prod.yaml`

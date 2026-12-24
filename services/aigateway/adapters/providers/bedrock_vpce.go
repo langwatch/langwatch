@@ -12,9 +12,11 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -35,6 +37,7 @@ import (
 	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
+	"github.com/langwatch/langwatch/pkg/claudemodel"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -181,8 +184,9 @@ func bedrockConverseEndpoint(cred domain.Credential, model string, policy custom
 	return public, nil
 }
 
-// bedrockMantleModel mirrors bifrost's isMantleModel: the model ids bifrost
-// routes to the bedrock-mantle endpoint instead of bedrock-runtime.
+// bedrockMantleModel names the OpenAI models, which bifrost routes to the
+// bedrock-mantle endpoint and the gateway sends to Converse instead. Bifrost
+// routes Gemma 4 there too, and that stays: Converse does not serve it.
 func bedrockMantleModel(model string) bool {
 	return strings.Contains(model, "gpt-")
 }
@@ -400,6 +404,11 @@ func (m bedrockFieldMapper) applyReasoning(ctx context.Context) error {
 			"message": fmt.Sprintf("refusing to drop 'reasoning_effort' for bedrock/%s: the managed Bedrock endpoint maps reasoning for Anthropic models only. Remove it, or use an Anthropic model", m.model),
 			"fault":   "customer",
 		})
+	}
+	if claudemodel.IsClaude5(m.model) {
+		reasoning := m.params.Reasoning
+		maps.Copy(m.fields, claude5Thinking(m.model, reasoning.Effort, cmp.Or(stringOf(reasoning.Display), "summarized")))
+		return nil
 	}
 	if m.params.Reasoning.MaxTokens != nil {
 		return m.applyExplicitThinkingBudget(ctx)

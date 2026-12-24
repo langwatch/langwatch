@@ -65,4 +65,4 @@ export const MONITOR_QUERY_DESCRIPTION = [
 export const MONITOR_DAILY_CAP_DESCRIPTION = "The most to spend judging in a UTC day, in USD.";
 
 export const MONITOR_EVALUATOR_LABEL_DESCRIPTION =
-  "Run the evaluator version this deploy label points at, e.g. production; null runs the latest.";
+  "Run the evaluator version this deploy label points at, e.g. production.";

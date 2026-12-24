@@ -22,10 +22,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createModelProviderTestProjects } from "../../app/__tests__/model-provider.fixture.ts";
+import { MemoryModelProviderSpendChannel } from "../../channels/memory/memory.model-provider-spend.channel.ts";
 import { askedToolInstruction } from "../../rules/judge-verdict-wire.rules.ts";
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../model-provider-judge-structured.service.ts";
+import { ModelProviderPlatformSpendHandOffService } from "../model-provider-platform-spend-hand-off.service.ts";
+import { ModelProviderUsageMeteringService } from "../model-provider-usage-metering.service.ts";
 
 const MULTIMODAL_MODEL = "gemini/gemini-2.5-flash";
 const TEXT_ONLY_MODEL = "deepseek/deepseek-chat";
@@ -93,6 +96,8 @@ function harness({
       handle: provider,
       model: input.model ?? model,
       dialect: "chat",
+      // The customer's own account: the handle hands back the rules it was given.
+      projectRates: input.projectRates ?? [],
     }));
   const { logger, lines } = createTestLogger();
   const service = ModelProviderJudgeStructuredService.create({
@@ -955,5 +960,145 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(answer.costUsd).toBeCloseTo(expected, 10);
     const shortWrite = rate?.cacheCreationCostPerToken ?? 0;
     expect(fiveMinutes.costUsd).toBeCloseTo(expected - 1_000 * (hourWrite - shortWrite), 10);
+  });
+});
+
+describe("given the project's own cost rule for a judge model the catalogue does not list (10986)", () => {
+  const OWN_MODEL = "openai/acme-judge";
+  const ownRule: ModelCost = {
+    id: "cost_acme",
+    organizationId: "organization_1",
+    scopeType: "PROJECT",
+    scopeId: "project_1",
+    model: OWN_MODEL,
+    regex: "^openai/acme-judge$",
+    inputCostPerToken: 3.5e-6,
+    outputCostPerToken: 1e-5,
+    cacheReadCostPerToken: 1e-6,
+    cacheCreationCostPerToken: null,
+    cacheCreation1hCostPerToken: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
+  function providerAnswer(): Response {
+    const body = {
+      id: "chatcmpl-acme",
+      object: "chat.completion",
+      created: 0,
+      model: "acme-judge",
+      choices: [
+        {
+          index: 0,
+          finish_reason: "tool_calls",
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "submit_verdict",
+                  arguments: JSON.stringify({ reasoning: "Polite.", verdict: true }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: 1_200,
+        completion_tokens: 80,
+        total_tokens: 1_280,
+        prompt_tokens_details: { cached_tokens: 200 },
+      },
+    };
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  }
+
+  /** The judge over the real execution handle, metered to a memory ledger; only fetch is faked. */
+  function meteredJudge({ isManaged }: { isManaged: boolean }) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => providerAnswer()),
+    );
+    const ledger = MemoryModelProviderSpendChannel.create();
+    const openai: ModelProviderExecution = {
+      id: "mp_openai",
+      organizationId: "organization-1",
+      provider: "openai",
+      name: "OpenAI",
+      enabled: true,
+      routingHandle: null,
+      scopes: [],
+      customKeys: null,
+      customModels: [],
+      customEmbeddingsModels: [],
+      extraHeaders: [],
+      rateLimitRpm: null,
+      rateLimitTpm: null,
+      rateLimitRpd: null,
+      fallbackPriorityGlobal: null,
+      providerConfig: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      models: ["acme-judge"],
+      embeddingsModels: null,
+      isSystem: false,
+      embeddingsUnsupported: false,
+    };
+    const modelProviders = createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: OWN_MODEL }),
+      isManagedProvider: () => isManaged,
+      listCosts: async () => [ownRule],
+    });
+    const execution = ModelProviderExecutionHandleService.create({
+      modelProviders,
+      projects: createModelProviderTestProjects(),
+      executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+      metering: ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      }),
+    });
+    const service = ModelProviderJudgeStructuredService.create({
+      execution,
+      aiCallFailures: AiCallFailureService.create(),
+      costRules: modelProviders,
+    });
+    return { judge: service.judge.bind(service), ledger };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** @scenario A judge call priced by the project's own cost rule is charged to the ledger at that price */
+  it("charges the spend row the run's cost, to the nano-dollar", async () => {
+    const { judge, ledger } = meteredJudge({ isManaged: false });
+
+    const answer = await judge({ ...request, model: OWN_MODEL });
+
+    // 1,000 x 3.5e-6 + 200 x 1e-6 + 80 x 1e-5 = 0.0045 USD.
+    expect(answer.costUsd).toBeCloseTo(0.0045, 12);
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toEqual({
+      costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
+      rateVersion: "project-cost-rule",
+    });
+  });
+
+  /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
+  it("prices neither the run nor the row by the rule when the provider is LangWatch's", async () => {
+    const { judge, ledger } = meteredJudge({ isManaged: true });
+
+    const answer = await judge({ ...request, model: OWN_MODEL });
+
+    expect(answer.costUsd).toBeNull();
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toBeUndefined();
   });
 });

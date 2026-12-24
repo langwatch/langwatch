@@ -152,7 +152,7 @@ export async function bootIsolatedLiveWorker({
 }: {
   redisDbIndex: string;
   environment?: Readonly<Record<string, string>>;
-}): Promise<LiveWorker> {
+}): Promise<IsolatedLiveWorker> {
   const stores = await ownStores({ redisDbIndex });
   try {
     const worker = await bootLiveWorker({
@@ -166,7 +166,11 @@ export async function bootIsolatedLiveWorker({
       await worker.close();
       throw error;
     });
-    return { ...worker, close: () => worker.close().finally(stores.drop) };
+    return {
+      ...worker,
+      databaseUrl: stores.databaseUrl,
+      close: () => worker.close().finally(stores.drop),
+    };
   } catch (error) {
     await stores.drop();
     throw error;
@@ -174,3 +178,5 @@ export async function bootIsolatedLiveWorker({
 }
 
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
+/** A worker on a database of its own, which a suite may also read and write by hand. */
+export type IsolatedLiveWorker = LiveWorker & Readonly<{ databaseUrl: string }>;

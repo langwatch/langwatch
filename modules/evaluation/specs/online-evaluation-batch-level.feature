@@ -64,6 +64,20 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the clock ticks or a run for it arrives
     Then no run is sent, no window is read and nothing is recorded
 
+  @unit
+  Scenario: A suspended organization's batch evaluations judge no window
+    Given nobody in the project's organization stands, since its only member is suspended
+    When a run for its batch evaluation arrives
+    Then no window is read, nothing is judged and nothing is recorded
+    When the suspension is lifted and a run arrives
+    Then the windows due by then are judged, as windows the clock missed are
+
+  @unit
+  Scenario: A batch evaluation judges no window when the organization's standing cannot be read
+    Given the standing of the project's organization cannot be read
+    When a run for its batch evaluation arrives
+    Then the run fails so its queue retries it, and no window is claimed or judged
+
   # --- One window ---
 
   @integration

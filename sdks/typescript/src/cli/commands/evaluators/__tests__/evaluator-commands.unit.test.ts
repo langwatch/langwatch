@@ -346,6 +346,16 @@ describe("createEvaluatorCommand()", () => {
       });
     });
 
+    /** @scenario An empty list of failing answers is refused */
+    it.each(["", " , "])("refuses --fail-on %j", async (failOn) => {
+      const code = await jsonErrorCode(() =>
+        createEvaluatorCommand("Rude", { type: "langevals/llm_category", failOn }),
+      );
+
+      expect(code).toBe("validation_error");
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+
     /** @scenario Create an evaluator that needs no model */
     it("accepts the evaluator that judges by the query", async () => {
       mockCreate.mockResolvedValue(makeEvaluator());
@@ -787,6 +797,17 @@ describe("updateEvaluatorCommand()", () => {
         ["evaluator_abc123", { failOn: ["rude"] }],
         ["evaluator_abc123", { failOn: null }],
       ]);
+    });
+
+    /** @scenario An empty list of failing answers is refused */
+    it("refuses a list with no answer in it before any request", async () => {
+      const code = await jsonErrorCode(() =>
+        updateEvaluatorCommand("test-evaluator", { failOn: "," }),
+      );
+
+      expect(code).toBe("validation_error");
+      expect(mockGet).not.toHaveBeenCalled();
+      expect(mockUpdate).not.toHaveBeenCalled();
     });
   });
 

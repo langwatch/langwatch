@@ -130,7 +130,11 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const flags = useUiFlags();
 
   const hostScope = useMemo<MonitorScope>(
-    () => ({ projectId: scopeHost?.project()?.id, projectSlug: scopeHost?.project()?.slug }),
+    () => ({
+      projectId: scopeHost?.project()?.id,
+      projectSlug: scopeHost?.project()?.slug,
+      organizationId: scopeHost?.organization()?.id,
+    }),
     [scopeHost],
   );
 

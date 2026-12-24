@@ -221,7 +221,7 @@ const createEvaluatorInputSchemaDefinition = z
       .min(1)
       .optional()
       .describe('The workflow a "workflow" evaluator wraps. Only for type "workflow".'),
-    failOn: judgeFailOnSchema.optional().describe(FAIL_ON_DESCRIPTION),
+    failOn: judgeFailOnSchema.min(1).optional().describe(FAIL_ON_DESCRIPTION),
     decisionAsks: decisionAsksSchema.optional().describe(DECISION_ASKS_DESCRIPTION),
   })
   .superRefine((input, ctx) => {
@@ -256,6 +256,7 @@ const updateEvaluatorInputSchemaDefinition = z.object({
   name: z.string().min(1).max(255).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   failOn: judgeFailOnSchema
+    .min(1)
     .nullable()
     .optional()
     .describe(`${FAIL_ON_DESCRIPTION} Left out keeps the saved ones; null clears them.`),
@@ -274,6 +275,18 @@ export interface UpdateEvaluatorInputSchema extends Named<
 > {}
 export const updateEvaluatorInputSchema: UpdateEvaluatorInputSchema =
   updateEvaluatorInputSchemaDefinition;
+
+/** The config an update would save, its settings checked as a create checks them. */
+const updatedEvaluatorConfigSchemaDefinition = z
+  .object({ config: z.record(z.string(), z.unknown()) })
+  .superRefine(({ config }, ctx) => {
+    if (config.evaluatorType === QUERY_EVALUATOR_TYPE) refineQuerySettings(config.settings, ctx);
+  });
+export interface UpdatedEvaluatorConfigSchema extends Named<
+  typeof updatedEvaluatorConfigSchemaDefinition
+> {}
+export const updatedEvaluatorConfigSchema: UpdatedEvaluatorConfigSchema =
+  updatedEvaluatorConfigSchemaDefinition;
 
 /** `?label=` or `?version=` on a single read; the `idOrSlug:label` address is the shorthand. */
 const evaluatorRestGetQuerySchemaDefinition = z.object({

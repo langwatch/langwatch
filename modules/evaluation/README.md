@@ -42,6 +42,7 @@ Anything else evaluation needs belongs to another module and is reached through 
 | `monitors`       | `MonitorApi`          | [monitor](../monitor/README.md)                       |
 | `notifications`  | `NotificationService` | [notification](../notification/README.md)             |
 | `organizations`  | `OrganizationApi`     | [organization](../organization/README.md)             |
+| `plans`          | `EntitlementApi`      | [entitlement](../entitlement/README.md)               |
 | `privacy`        | `DataPrivacyApi`      | [data-privacy](../data-privacy/README.md)             |
 | `projects`       | `ProjectApi`          | [project](../project/README.md)                       |
 | `retention`      | `DataRetentionApi`    | [data-retention](../data-retention/README.md)         |
