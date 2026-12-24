@@ -24,7 +24,7 @@ describe.skipIf(!DB_URL)("reading an invitation by its code on Postgres", () => 
   const invites = PrismaOrganizationInviteRepository.create({ database: connection.client });
 
   afterAll(async () => {
-    await connection.client.$disconnect();
+    await connection.closeOnce();
   });
 
   /** @scenario "An invitation link whose code the store cannot hold is refused as invalid" */

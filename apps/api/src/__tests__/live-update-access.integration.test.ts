@@ -122,14 +122,17 @@ describe.skipIf(!liveStoresConfigured)("the live updates the api serves", () => 
 
   afterAll(async () => {
     try {
-      updates?.stop();
       await operator?.remove();
     } finally {
       vi.restoreAllMocks();
-      redis?.disconnect();
-      await api?.close();
-      await removeSignedUpRows({ prisma, userIds, organizationIds });
-      await database?.close();
+      try {
+        updates?.stop();
+      } finally {
+        redis?.disconnect();
+        await api?.close();
+        await removeSignedUpRows({ prisma, userIds, organizationIds });
+        await database?.close();
+      }
     }
   }, 60_000);
 

@@ -328,12 +328,18 @@ export async function makePlatformOperator({
   );
 
   return {
-    remove: () =>
-      authz.revokePlatformOperator({
+    // On a database with no other operator, only a deactivated one's grant can be taken back.
+    remove: async () => {
+      await authz.recordUserDeactivated({
+        userId,
+        occurredAt: nowInstant().epochMilliseconds,
+      });
+      await authz.revokePlatformOperator({
         grantId,
         caller: { type: "system" },
         actor,
         reason: "user-erased",
-      }),
+      });
+    },
   };
 }

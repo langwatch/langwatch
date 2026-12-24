@@ -65,9 +65,15 @@ function storable<T>(value: T): T {
   if (Array.isArray(value)) return value.map(storable) as T;
   if (value === null || typeof value !== "object") return value;
 
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [storableText(key), storable(item)]),
-  ) as T;
+  // A key that reads as one already taken is lengthened, so no argument replaces another.
+  const stored = new Map<string, unknown>();
+  for (const [key, item] of Object.entries(value)) {
+    let storedKey = storableText(key);
+    while (stored.has(storedKey)) storedKey += "\uFFFD";
+    stored.set(storedKey, storable(item));
+  }
+
+  return Object.fromEntries(stored) as T;
 }
 
 export class AuditLogService {
@@ -171,7 +177,8 @@ export class AuditLogService {
   }
 
   private static truncateString(value: string, maxLength: number): string {
-    return value.length <= maxLength ? value : `${value.slice(0, maxLength)}...`;
+    // The cut can fall inside a surrogate pair, which leaves half of it behind.
+    return value.length <= maxLength ? value : `${storableText(value.slice(0, maxLength))}...`;
   }
 
   private static truncateValue(

@@ -76,6 +76,24 @@ describe("AuditLogService.record", () => {
         args: { inviteCode: "code\uFFFD", nested: [{ "key\uFFFD": "half \uFFFD" }] },
       });
     });
+
+    it("keeps both arguments whose names read the same once replaced", async () => {
+      await expect(storedArgs({ "key\0": "first", "key\uFFFD": "second" })).resolves.toEqual({
+        "key\uFFFD": "first",
+        "key\uFFFD\uFFFD": "second",
+      });
+    });
+
+    it("leaves no half of a surrogate pair where a long text is cut", async () => {
+      const stored = (await storedArgs(
+        { note: `${"x".repeat(1023)}😀${"x".repeat(5000)}` },
+        1100,
+      )) as {
+        note: string;
+      };
+
+      expect(stored.note).toBe(`${"x".repeat(1023)}\uFFFD...`);
+    });
   });
 
   describe("given args over the cap", () => {
