@@ -39,9 +39,16 @@ function tableText(part: StoredPart): string | null {
   return [card.columns, ...card.rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
 }
 
+/** The words on a question card, which the user reads like any other line. */
+function questionText(part: StoredPart): string | null {
+  const { questions } = (part.input ?? {}) as { questions?: { question?: string }[] };
+  if (part.type !== "tool-question" || !questions) return null;
+  return questions.map(({ question }) => question ?? "").join("\n");
+}
+
 /** One stored part as a step, or none for a part that is neither words nor a command. */
 export function stepOf(part: StoredPart): LoopStep[] {
-  const text = partProse(part) ?? tableText(part);
+  const text = partProse(part) ?? tableText(part) ?? questionText(part);
   if (text !== null) return [{ kind: "said", text }];
   const command = (part.input as { command?: unknown } | undefined)?.command;
   return typeof command === "string" ? [{ kind: "ran", command }] : [];

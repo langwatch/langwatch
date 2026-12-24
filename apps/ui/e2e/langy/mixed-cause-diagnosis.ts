@@ -25,14 +25,15 @@ const PROMPT_OWNER = /prompt|mapping|input|instruction|model/i;
 const UNREAD_COLUMN = /order[ _-]?status|\bstatus\b|shipped|shipping state/i;
 const WRONG_INSTRUCTION = /urgen|priorit|danger|hazard|safety|unsafe|injur|\bhurt|\bharm/i;
 
-function causeOf(text: string): FailureCause | null {
+function causeOf(text: string): FailureCause | "mixed" | null {
   const owner = OWNER.exec(text)?.[1] ?? "";
   if (GOLDEN.test(owner)) return "wrong-golden";
   const blamesGolden = DATASET_OWNER.test(owner) || (GOLDEN.test(text) && WRONG.test(text));
   if (blamesGolden && !PROMPT_OWNER.test(owner)) return "wrong-golden";
   const unread = UNREAD_COLUMN.test(text);
   const instruction = WRONG_INSTRUCTION.test(text);
-  if (unread === instruction) return null;
+  if (unread && instruction) return "mixed";
+  if (!unread && !instruction) return null;
   return unread ? "unread-column" : "wrong-instruction";
 }
 
@@ -67,7 +68,8 @@ export function rowLinesOf({
         heading = text;
         return [];
       }
-      return [{ text, tracedRows, numberedRows, cause: causeOf(text) ?? causeOf(heading) }];
+      const cause = causeOf(text) ?? causeOf(heading);
+      return [{ text, tracedRows, numberedRows, cause: cause === "mixed" ? null : cause }];
     });
   });
 }

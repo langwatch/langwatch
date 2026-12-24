@@ -32,6 +32,13 @@ describe("rowLinesOf", () => {
     );
   });
 
+  describe("when a line that fits two causes stands under a heading that fits one", () => {
+    it("does not take the heading's cause", () => {
+      const said = ["The urgent rule\nRow 3 lacks the status, and the safety rule stays."];
+      expect(rowLinesOf({ said, rowByTraceId: new Map() })[0]?.cause).toBeNull();
+    });
+  });
+
   describe("when a table counts attempts instead of rows", () => {
     it("names no row", () => {
       const said = ["| Attempt | Passed |\n| --- | --- |\n| 1 | 7/20 |"];

@@ -257,6 +257,13 @@ describe("stepOf", () => {
     ]);
   });
 
+  it("reads what a question card asks", () => {
+    const input = { questions: [{ question: "Row 5 has a wrong expected answer. Correct it?" }] };
+    expect(stepOf({ type: "tool-question", input })).toEqual([
+      { kind: "said", text: "Row 5 has a wrong expected answer. Correct it?" },
+    ]);
+  });
+
   it("skips a part that is neither", () => {
     expect(stepOf({ type: "step-start" })).toEqual([]);
   });
