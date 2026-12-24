@@ -676,6 +676,56 @@ async function expectOnlyTheQuestionStopped(questionTurnId: string) {
   expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true);
 }
 
+/**
+ * The team chat's first send waits; they start a new private chat and send its first message,
+ * which waits too; a page then asks. Returns what answers each send, and the private chat.
+ */
+async function sendInNewPrivateChatThenPageAsks({
+  user,
+  holdTeamCreate = holdNextCreate,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  holdTeamCreate?: () => () => void;
+}) {
+  const answerTeamSend = await sendOwnFirstMessageAndHold({
+    user,
+    holdFirstCreate: holdTeamCreate,
+  });
+  // New chat stops this tab's stream, which useChat ends as ready.
+  chatStop.mockImplementation(() => engine.set("ready"));
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+  await waitFor(() => expect(engine.read()).toBe("ready"));
+  const releasePrivateSend = holdNextCreate();
+  await typeAndSend({ user, text: PRIVATE_FIRST });
+  await waitFor(() => expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1));
+  const privateChat = requestsCarrying(PRIVATE_FIRST)[0]!.conversationId;
+  act(() => createLangyAsk().ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+  return { answerTeamSend, releasePrivateSend, privateChat };
+}
+
+/** The private chat's ids land: noted as theirs and private, and the page's question goes out. */
+async function expectPrivateChatNotedThenPageAsks({
+  releasePrivateSend,
+  privateChat,
+}: {
+  releasePrivateSend: () => void;
+  privateChat: string;
+}) {
+  await act(async () => releasePrivateSend());
+  await waitFor(() =>
+    expect(useLangyStore.getState().unconfirmedConversations[privateChat]).toBe(true),
+  );
+  expect(useLangyStore.getState().activeConversationId).toBeNull();
+  expect(useLangyStore.getState().startedVisibility[privateChat]).toBe("private");
+  expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).not.toBe("private");
+  expect(useLangyStore.getState().awaitingFirstSend).toBeNull();
+  const pageAsk = await pageQuestionGoesOut();
+  expect(pageAsk).toMatchObject({ path: "createConversation", input: { visibility: "private" } });
+  expect([TEAM_CHAT, privateChat]).not.toContain(pageAsk.conversationId);
+  expect(useLangyStore.getState().activeConversationId).toBe(pageAsk.conversationId);
+}
+
 function renderPanel() {
   return render(<LangySidecar />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -1248,35 +1298,35 @@ describe("given a team member's first message in a new team chat is still sendin
     /** @scenario "A second new chat's first message is not taken for the first one when a page asks" */
     it("notes the private chat without opening it and asks in the page's own chat", async () => {
       const user = userEvent.setup();
-      const releaseTeamSend = await sendOwnFirstMessageAndHold({ user });
-      // New chat stops this tab's stream, which useChat ends as ready.
-      chatStop.mockImplementation(() => engine.set("ready"));
-      await user.click(screen.getByRole("button", { name: "New chat" }));
-      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
-      await waitFor(() => expect(engine.read()).toBe("ready"));
-      const releasePrivateSend = holdNextCreate();
-      await typeAndSend({ user, text: PRIVATE_FIRST });
-      await waitFor(() => expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1));
-      const privateChat = requestsCarrying(PRIVATE_FIRST)[0]!.conversationId;
-      act(() => createLangyAsk().ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+      const { answerTeamSend, releasePrivateSend, privateChat } =
+        await sendInNewPrivateChatThenPageAsks({ user });
 
-      await act(async () => releaseTeamSend());
-      await act(async () => releasePrivateSend());
-      await waitFor(() =>
-        expect(useLangyStore.getState().unconfirmedConversations[privateChat]).toBe(true),
-      );
+      await act(async () => answerTeamSend());
 
-      expect(useLangyStore.getState().activeConversationId).toBeNull();
-      expect(useLangyStore.getState().startedVisibility[privateChat]).toBe("private");
-      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).not.toBe("private");
-      expect(useLangyStore.getState().awaitingFirstSend).toBeNull();
-      const pageAsk = await pageQuestionGoesOut();
-      expect(pageAsk).toMatchObject({
-        path: "createConversation",
-        input: { visibility: "private" },
+      await expectPrivateChatNotedThenPageAsks({ releasePrivateSend, privateChat });
+    });
+  });
+
+  describe("when they start a new private chat and send there before the first id, a page asks, and the first send fails", () => {
+    /** @scenario "A second new chat's first message is not handed back when the first one fails after a page asks" */
+    it("shows no failure, hands back none of the private chat's words, and notes that chat", async () => {
+      const user = userEvent.setup();
+      const { answerTeamSend, releasePrivateSend, privateChat } =
+        await sendInNewPrivateChatThenPageAsks({ user, holdTeamCreate: failNextCreate });
+
+      await act(async () => answerTeamSend());
+      // Taken by the panel, the failed send ends on an empty stream rather than useChat's error.
+      await waitFor(() => expect(engine.read()).toBe("streaming"));
+
+      expect(engine.readError()).toBeUndefined();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(queued()).not.toContainEqual([null, PRIVATE_FIRST]);
+      expect(useLangyStore.getState().awaitingFirstSend).toMatchObject({
+        text: PRIVATE_FIRST,
+        visibility: "private",
+        leftForPage: true,
       });
-      expect([TEAM_CHAT, privateChat]).not.toContain(pageAsk.conversationId);
-      expect(useLangyStore.getState().activeConversationId).toBe(pageAsk.conversationId);
+      await expectPrivateChatNotedThenPageAsks({ releasePrivateSend, privateChat });
     });
   });
 

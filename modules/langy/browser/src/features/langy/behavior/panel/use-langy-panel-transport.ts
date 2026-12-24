@@ -255,6 +255,17 @@ function isLeftFirstSend({
   return store.awaitingFirstSend?.id === firstSendId;
 }
 
+/** Whether a send is a new chat's first send whose record a later one took over, then left. */
+function isReplacedFirstSend({
+  store,
+  firstSendId,
+}: {
+  store: LangyStoreState;
+  firstSendId: number | null;
+}): boolean {
+  return firstSendId !== null && isFirstSendLeft(store) && !isLeftFirstSend({ store, firstSendId });
+}
+
 /**
  * Where a send's ids are taken. "elsewhere" is another scope, or a chat a page's own chat has
  * replaced: its turn runs there, without this panel (ADR-232, decision 10). A "replaced first
@@ -273,7 +284,7 @@ function idsDestination({
 }): "open chat" | "left first send" | "replaced first send" | "elsewhere" {
   if (!inScope) return "elsewhere";
   if (isLeftFirstSend({ store, firstSendId })) return "left first send";
-  if (firstSendId !== null && isFirstSendLeft(store)) return "replaced first send";
+  if (isReplacedFirstSend({ store, firstSendId })) return "replaced first send";
   if (isFirstSendLeft(store) && sentTo !== store.activeConversationId) return "elsewhere";
   return "open chat";
 }
@@ -474,7 +485,10 @@ export function useLangyPanelTransport({
           return true;
         },
         onSendFailed: ({ firstSendId }) => {
-          if (!isLeftFirstSend({ store: useLangyStore.getState(), firstSendId })) return false;
+          const store = useLangyStore.getState();
+          // Nothing of a replaced first send is on screen, so its failure shows nowhere here.
+          if (isReplacedFirstSend({ store, firstSendId })) return true;
+          if (!isLeftFirstSend({ store, firstSendId })) return false;
           handBackLeftFirstSend({ lastSentTextRef });
           return true;
         },

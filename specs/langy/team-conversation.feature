@@ -397,6 +397,16 @@ Feature: Team and private Langy conversations
       And the panel stays on the page's new private chat, where the question is asked
 
     @integration
+    Scenario: A second new chat's first message is not handed back when the first one fails after a page asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat and sent its first message, still waiting for its id
+      When a page asks a question, and the team message then fails to send
+      Then no failure shows, and none of the private chat's words is handed back
+      When the private message's id then arrives
+      Then the private conversation is noted as theirs and private, not opened
+      And the panel stays on the page's new private chat, where the question is asked
+
+    @integration
     Scenario: A failed Stop for the left first send leaves the open chat's Stop alone
       Given a team member's first message in a new team conversation is still waiting for its id
       And a page has written a draft for them and they pressed Stop on the page's chat
