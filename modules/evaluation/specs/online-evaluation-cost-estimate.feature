@@ -165,6 +165,12 @@ Feature: Cost strip for a draft online evaluation
       Then each call is priced at the catalogue rate, as the call itself is charged
       And a model the catalogue does not list is left unpriced, so the daily cap warns
 
+    @unit @regression
+    Scenario: A project cost rule that would price an LLM judge below zero is ignored
+      Given the project has a cost rule for the judge's model that prices a call below 0 USD
+      When the viewer asks for the estimate
+      Then each call is priced at the catalogue rate, as the call itself is charged
+
     @unit
     Scenario: Cost rules that cannot be read leave an LLM judge unpriced
       Given the project's cost rules cannot be read

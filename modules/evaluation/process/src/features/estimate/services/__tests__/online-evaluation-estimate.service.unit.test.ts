@@ -615,6 +615,24 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.pricing.basis).toBe("unpriced");
     });
 
+    /** @scenario "A project cost rule that would price an LLM judge below zero is ignored" */
+    it("prices a judge at the catalogue rate when the project's rule would make it negative", async () => {
+      const { service } = serviceOf({
+        costs: [costRule({ model: "openai/gpt-5", input: -1e-4, output: 8e-6 })],
+        estimateCost: (input) => estimateModelCost(input, [CATALOGUE_GPT_5]),
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5", prompt: "abcd" } }),
+          BY,
+        ),
+      );
+      const promptTokens = Math.ceil((4_000 + 4) / 4) + LLM_JUDGE_FRAMING_TOKENS;
+      expect(estimate.costPerCallUsd).toBeCloseTo(
+        promptTokens * 1e-5 + LLM_JUDGE_ANSWER_TOKENS * 4e-5,
+      );
+    });
+
     /** @scenario "Cost rules that cannot be read leave an LLM judge unpriced" */
     it("leaves an LLM judge unpriced when the project's cost rules cannot be read", async () => {
       const { service } = serviceOf({

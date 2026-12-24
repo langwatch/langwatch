@@ -256,6 +256,8 @@ export class OnlineEvaluationEstimateService {
     const attrs = customRateAttributesOf({ model, rates });
     const providers = this.deps.modelProviders;
     const cost = providers.estimateCost({ attrs, model, promptTokens, completionTokens });
+    // A rule pricing the call below 0 is ignored, as the call ignores it: spend never drops.
+    if (cost < 0) return this.#priceModelCall({ model, promptTokens, completionTokens, rates: [] });
     return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
   }
 
@@ -271,8 +273,9 @@ export class OnlineEvaluationEstimateService {
     model: string;
   }): Promise<ModelCostRate[] | null> {
     try {
-      if (await this.#runsOnManagedProvider({ projectId, model })) return [];
-      return modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
+      const rates = modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
+      if (rates.length === 0) return rates;
+      return (await this.#runsOnManagedProvider({ projectId, model })) ? [] : rates;
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },
@@ -281,6 +284,7 @@ export class OnlineEvaluationEstimateService {
       return null;
     }
   }
+
   /** A provider LangWatch supplies charges the catalogue price, so the call skips project rules. */
   async #runsOnManagedProvider({
     projectId,
