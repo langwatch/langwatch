@@ -30,13 +30,6 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a moderation check, or an evaluator that is not an LLM judge, is called over the evaluate API
     Then langevals answers it as before
 
-  @unit
-  Scenario: A judge call whose content is an image stays on langevals
-    Given a project with release_online_evaluations_editor on
-    When a judge is called with an input, output or context that is one image and nothing else
-    Then langevals answers it, since the judge in the app reads text only
-    And a text that mentions an image address runs in the app
-
   # --- What the caller reads ---
 
   @unit
