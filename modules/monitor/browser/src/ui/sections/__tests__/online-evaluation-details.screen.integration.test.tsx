@@ -905,8 +905,10 @@ describe("given an online evaluation that paused itself", () => {
       );
 
       const notice = screen.getByTestId("monitor-auto-paused-notice");
-      expect(notice).toHaveTextContent("This online evaluation paused itself");
-      expect(notice).not.toHaveTextContent("Instant Evals limit");
+      expect(notice).toHaveTextContent(
+        "This online evaluation paused itself100% of evaluations failed in the last hour (10 of 10). Most common error: Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.",
+      );
+      expect(notice).not.toHaveTextContent(/upgrade|free|Instant Evals limit/i);
       expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
     },
   );

@@ -9,8 +9,8 @@ import { monitorApi } from "./monitor-api.ts";
 export function useAutoPausedPlan({ enabled }: { enabled: boolean }): AutoPausedPlan {
   const host = useMonitorHost();
   const organizationId = host.scope().organizationId;
-  // `plan.getActivePlan` asks organization:view; until it answers, a free-evals pause reads the
-  // generic words, so neither a free nor a paying organization sees the other's words.
+  // `plan.getActivePlan` asks organization:view; until it answers, a free-evals pause and its
+  // runs read neutral words, so no organization is told to upgrade before its plan reads free.
   const canRead = !!organizationId && host.hasPermission("organization:view");
   const plan = monitorApi.plan.getActivePlan.useQuery(
     { organizationId: organizationId ?? "" },

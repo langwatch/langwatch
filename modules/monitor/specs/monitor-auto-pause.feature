@@ -133,6 +133,7 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And its organization's plan is still loading, or could not be read
     When its results page renders
     Then the notice reads "This online evaluation paused itself", with no limit words and no "Upgrade plan" button
+    And the stored error reads "Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.", on the notice, the list and the run errors
     And the plan is read again, so the right words follow once it answers
 
   @unit

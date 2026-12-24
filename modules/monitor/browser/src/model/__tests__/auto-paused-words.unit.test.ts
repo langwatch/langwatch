@@ -105,11 +105,12 @@ describe("autoPausedWordsOf for a pause at the Instant Evals limit", () => {
   });
 
   /** @scenario "A pause reads the generic words while the organization's plan is unread" */
-  it("shows the generic words, with no upgrade and no limit, while the plan is unread", () => {
+  it("shows the generic words and a neutral reason, with no upgrade and no limit, while the plan is unread", () => {
     expect(autoPausedWordsOf({ reason: FREE_EVALS_REASON, cause: null, plan: "unread" })).toEqual({
       badge: "Paused automatically",
       title: "This online evaluation paused itself",
-      reason: FREE_EVALS_REASON,
+      reason:
+        "100% of evaluations failed in the last hour (10 of 10). Most common error: Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.",
     });
   });
 
@@ -133,9 +134,14 @@ describe("limitWordsOf", () => {
     );
   });
 
-  it("keeps the stored words for a free or unread plan, and any other error as it is", () => {
+  it("gives a run stored with the free words neutral words while the plan is unread", () => {
+    expect(limitWordsOf({ text: FREE_HINT, plan: "unread" })).toBe(
+      "Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.",
+    );
+  });
+
+  it("keeps the stored words for a free plan, and any other error as it is", () => {
     expect(limitWordsOf({ text: FREE_HINT, plan: "free" })).toBe(FREE_HINT);
-    expect(limitWordsOf({ text: FREE_HINT, plan: "unread" })).toBe(FREE_HINT);
     expect(limitWordsOf({ text: "The judge model timed out.", plan: "paid" })).toBe(
       "The judge model timed out.",
     );

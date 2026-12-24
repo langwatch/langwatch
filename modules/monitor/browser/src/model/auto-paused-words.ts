@@ -21,6 +21,10 @@ export type AutoPausedWords = Readonly<{
   upgradeHref?: string;
 }>;
 
+/** A stored free-budget error until the plan reads free: right for a free and a paying plan. */
+const NEUTRAL_BUDGET_WORDS =
+  "Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.";
+
 const LIMIT_REACHED_WORDS = {
   badge: "Paused: Instant Evals limit reached",
   title: "Paused: your organization reached its Instant Evals limit",
@@ -28,8 +32,8 @@ const LIMIT_REACHED_WORDS = {
 
 /**
  * The badge, notice title and shown reason for a pause, and where to upgrade when that fixes it.
- * The stored cause decides; the plan only rewords a pause stored with the free words
- * (ADR-174 decision 19).
+ * The stored cause decides; the plan rewords a pause stored with the free words, which keep
+ * their upgrade only once the plan reads free (ADR-174 decision 19).
  */
 export function autoPausedWordsOf({
   reason,
@@ -46,7 +50,14 @@ export function autoPausedWordsOf({
   const cause = storedCause ?? evaluatorFailureOf(topError).cause;
   if (cause === "evaluator_instant_evals_limit_reached") return { ...LIMIT_REACHED_WORDS, reason };
   if (cause === "evaluator_free_evals_used_up" && plan === "paid") {
-    return { ...LIMIT_REACHED_WORDS, reason: limitReachedReasonOf(reason) };
+    return { ...LIMIT_REACHED_WORDS, reason: topErrorReplaced({ reason, by: limitHint() }) };
+  }
+  if (cause === "evaluator_free_evals_used_up" && plan === "unread") {
+    return {
+      badge: "Paused automatically",
+      title: "This online evaluation paused itself",
+      reason: topErrorReplaced({ reason, by: NEUTRAL_BUDGET_WORDS }),
+    };
   }
   if (cause === "evaluator_free_evals_used_up" && plan === "free") {
     return {
@@ -59,17 +70,20 @@ export function autoPausedWordsOf({
   return { badge: "Paused automatically", title: "This online evaluation paused itself", reason };
 }
 
-/** A free-words reason with its top error replaced by the paying organization's words. */
-function limitReachedReasonOf(reason: string): string {
-  const hint = evaluatorFailureHintOf("evaluator_instant_evals_limit_reached");
-  const at = reason.indexOf(TOP_ERROR_LABEL);
-  return at === -1 ? hint : `${reason.slice(0, at + TOP_ERROR_LABEL.length)} ${hint}`;
+function limitHint(): string {
+  return evaluatorFailureHintOf("evaluator_instant_evals_limit_reached");
 }
 
-/** A run's stored error as shown: a run stored with the free words reads right for a payer. */
+/** A reason with its top error replaced; the whole reason when it names none. */
+function topErrorReplaced({ reason, by }: { reason: string; by: string }): string {
+  const at = reason.indexOf(TOP_ERROR_LABEL);
+  return at === -1 ? by : `${reason.slice(0, at + TOP_ERROR_LABEL.length)} ${by}`;
+}
+
+/** A run's stored error as shown: the free words only once the plan reads free. */
 export function limitWordsOf({ text, plan }: { text: string; plan: AutoPausedPlan }): string {
-  if (plan !== "paid" || evaluatorFailureOf(text).cause !== "evaluator_free_evals_used_up") {
+  if (plan === "free" || evaluatorFailureOf(text).cause !== "evaluator_free_evals_used_up") {
     return text;
   }
-  return evaluatorFailureHintOf("evaluator_instant_evals_limit_reached");
+  return plan === "paid" ? limitHint() : NEUTRAL_BUDGET_WORDS;
 }
