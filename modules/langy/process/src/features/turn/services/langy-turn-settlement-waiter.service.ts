@@ -68,6 +68,7 @@ export class LangyTurnSettlementWaiterService {
           messageId: turnMessageId(turn.TurnId),
           parts: turn.AnswerParts,
           error: null,
+          ...(turn.EndedAt === null ? {} : { endedAt: turn.EndedAt }),
         };
       }
       case LANGY_CONVERSATION_TURN_STATUS.FAILED: {

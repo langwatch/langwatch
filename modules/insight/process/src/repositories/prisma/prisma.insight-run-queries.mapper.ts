@@ -26,7 +26,10 @@ export function lastRunQueriesColumn({
   return queries === null || runId === null ? Prisma.DbNull : { ...queries, runId };
 }
 
-/** The counts the column holds for the row's last run; none when they are another run's. */
+/**
+ * The counts the column holds for the row's last run; none when they are another run's, or when
+ * the column holds what no counts read as, so one malformed row never breaks the board.
+ */
 export function lastRunQueriesFromColumn({
   stored,
   runId,
@@ -34,7 +37,8 @@ export function lastRunQueriesFromColumn({
   stored: unknown;
   runId: string | null;
 }): { lastRunQueries: InsightRunQueryCounts | null } {
-  if (stored === null) return { lastRunQueries: null };
-  const { runId: ownRunId, ...queries } = storedRunQueriesSchema.parse(stored);
+  const parsed = storedRunQueriesSchema.safeParse(stored);
+  if (!parsed.success) return { lastRunQueries: null };
+  const { runId: ownRunId, ...queries } = parsed.data;
   return { lastRunQueries: ownRunId === runId ? queries : null };
 }

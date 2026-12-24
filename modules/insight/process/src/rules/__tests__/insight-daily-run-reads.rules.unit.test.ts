@@ -41,10 +41,11 @@ const answerOf = ({
   recorded: RecordedQueries;
   calls?: readonly unknown[];
   findings?: readonly unknown[];
-  widgets?: typeof STORED;
+  widgets?: readonly { id: string; name: string; queries: readonly string[] }[];
 }) => {
   const parts = [...calls, card(findings)];
-  const queries = queriesOfRun({ recorded, parts });
+  const isQueryStored = widgets.some(({ queries }) => queries.length > 0);
+  const queries = queriesOfRun({ recorded, parts, isQueryStored });
   return checkRunAnswer({ text: "", parts, maxInsights: 3, widgets, queries });
 };
 
@@ -91,7 +92,9 @@ describe("given the shell commands of tasks#1468 points 3 and 4", () => {
     for (const state of ["output-available", "output-error"]) {
       const calls = [shellCall(command, { state, errorText: "Command exited with code 1" })];
 
-      expect(queriesOfRun({ recorded: recordOf(3, 1, 1), parts: calls })).toEqual({
+      expect(
+        queriesOfRun({ recorded: recordOf(3, 1, 1), parts: calls, isQueryStored: true }),
+      ).toEqual({
         tried: 3,
         failed: 1,
         unconfirmed: 1,
@@ -122,7 +125,9 @@ describe("given a record that holds no query", () => {
 
   /** @scenario "A run that tried no query says so" */
   it("counts none tried when the turn made no tool call", () => {
-    expect(queriesOfRun({ recorded: recordOf(0, 0), parts: [card([])] })).toEqual({
+    expect(
+      queriesOfRun({ recorded: recordOf(0, 0), parts: [card([])], isQueryStored: true }),
+    ).toEqual({
       tried: 0,
       failed: 0,
       unconfirmed: 0,
@@ -133,7 +138,9 @@ describe("given a record that holds no query", () => {
 describe("given a record that cannot be read", () => {
   /** @scenario "A run whose record cannot be read couldn't confirm its queries" */
   it("counts queries tried but unconfirmed, even with no tool call", () => {
-    expect(queriesOfRun({ recorded: { kind: "unreadable" }, parts: [] })).toEqual({
+    expect(
+      queriesOfRun({ recorded: { kind: "unreadable" }, parts: [], isQueryStored: true }),
+    ).toEqual({
       tried: 0,
       failed: 0,
       unconfirmed: 0,
@@ -162,6 +169,24 @@ describe("given a board none of whose widgets stores a query", () => {
     expect(answerOf({ recorded: recordOf(0, 0), calls: [], widgets })).toEqual({
       ok: true,
       findings: [],
+    });
+  });
+
+  /** @scenario "A board with no stored query needs no query" */
+  it("keeps no counts when the read record holds none though the turn made a shell call", () => {
+    const widgets = [{ id: "widget-cost", name: "Cost", queries: [] }];
+
+    expect(answerOf({ recorded: recordOf(0, 0), widgets })).toEqual({ ok: true, findings: [] });
+  });
+
+  /** @scenario "A board with no stored query needs no query" */
+  it("counts queries tried but unconfirmed when the record cannot be read", () => {
+    const widgets = [{ id: "widget-cost", name: "Cost", queries: [] }];
+
+    expect(answerOf({ recorded: { kind: "unreadable" }, widgets })).toEqual({
+      ok: true,
+      findings: [],
+      queries: { tried: 0, failed: 0, unconfirmed: 0, isTriedUnknown: true },
     });
   });
 });

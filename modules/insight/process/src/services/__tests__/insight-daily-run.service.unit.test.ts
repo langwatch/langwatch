@@ -62,7 +62,10 @@ const cardWith = (findings: LangyJsonObject[]): LangyMessagePart => ({
   card: { kind: "insights", blockId: "daily-insights", findings },
 });
 
-const settledWith = (parts: LangyMessagePart[]): Langy["awaitTurnSettlement"] => {
+const settledWith = (
+  parts: LangyMessagePart[],
+  ended: { endedAt?: number } = {},
+): Langy["awaitTurnSettlement"] => {
   return async () => ({
     kind: "settled",
     settlement: {
@@ -72,6 +75,7 @@ const settledWith = (parts: LangyMessagePart[]): Langy["awaitTurnSettlement"] =>
       messageId: "message-1",
       parts,
       error: null,
+      ...ended,
     },
   });
 };
@@ -80,14 +84,17 @@ const settledWith = (parts: LangyMessagePart[]): Langy["awaitTurnSettlement"] =>
 const answers = (...findings: LangyJsonObject[]) => settledWith([cardWith(findings)]);
 
 /** A turn that made one shell call and answered an insights card with no findings. */
-const settlesEmptyAfter = (query: LangyMessagePart): Langy["awaitTurnSettlement"] => {
+const settlesEmptyAfter = (
+  query: LangyMessagePart,
+  ended: { endedAt?: number } = {},
+): Langy["awaitTurnSettlement"] => {
   const queried: LangyMessagePart = {
     type: "tool-bash",
     toolCallId: "call-1",
     input: { command: 'langwatch query "SELECT 1" --format json' },
     ...query,
   };
-  return settledWith([queried, cardWith([])]);
+  return settledWith([queried, cardWith([])], ended);
 };
 
 type Filed = Parameters<InsightCommandsService["fileInsight"]>[0];
@@ -234,12 +241,26 @@ describe("given Langy's turn outlasts the run's deadline", () => {
   });
 });
 
-/** A record that answers these counts for every turn, and keeps what it was asked. */
-const recordOf = (counts: { tried: number; failed: number; unconfirmed: number }) => {
+type Counts = { tried: number; failed: number; unconfirmed: number };
+
+/**
+ * A record of queries started in batches, each at `at` or, without one, at the read's `until`:
+ * it answers the batches the asked window holds, both ends included, and keeps what it was asked.
+ */
+const recordOf = (...batches: (Counts & { at?: number })[]) => {
   const asked: Parameters<QueryRecord["countLangyKeyQueries"]>[0][] = [];
   const countLangyKeyQueries: QueryRecord["countLangyKeyQueries"] = async (input) => {
     asked.push(input);
-    return counts;
+    const { from, until } = input;
+    const within = batches.filter(({ at = until }) => at >= from && at <= until);
+    return within.reduce<Counts>(
+      (sum, batch) => ({
+        tried: sum.tried + batch.tried,
+        failed: sum.failed + batch.failed,
+        unconfirmed: sum.unconfirmed + batch.unconfirmed,
+      }),
+      { tried: 0, failed: 0, unconfirmed: 0 },
+    );
   };
   return { asked, countLangyKeyQueries };
 };
@@ -367,6 +388,29 @@ describe("given Langy's turn settled with no finding", () => {
     expect(settled).toEqual([
       expect.objectContaining({ queries }),
       expect.objectContaining({ queries }),
+    ]);
+  });
+
+  /** @scenario "A retried run counts its queries once" */
+  it("leaves out a later turn's queries when a retry reads the record after the turn settled", async () => {
+    const endedAt = RUN.slot + 10 * 60_000;
+    const record = recordOf(
+      { at: endedAt - 60_000, tried: 1, failed: 0, unconfirmed: 0 },
+      { at: endedAt + 60_000, tried: 2, failed: 2, unconfirmed: 0 },
+    );
+    const { service, settled } = harness({
+      awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN, { endedAt }),
+      ...record,
+    });
+
+    await service.run(RUN);
+
+    expect(record.asked.map(({ until }) => until)).toEqual([endedAt]);
+    expect(settled).toEqual([
+      expect.objectContaining({
+        outcome: "nothing",
+        queries: { tried: 1, failed: 0, unconfirmed: 0 },
+      }),
     ]);
   });
 });

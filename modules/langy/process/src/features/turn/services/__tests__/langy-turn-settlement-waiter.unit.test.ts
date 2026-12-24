@@ -51,6 +51,7 @@ const settledAnswer = {
   messageId: "langymsg_turn-turn-1",
   parts: [{ type: "text", text: "from the projection" }],
   error: null,
+  endedAt: 2,
 };
 
 const args = {
@@ -110,6 +111,7 @@ describe("awaitTurnSettlement", () => {
         messageId: "langymsg_turn-turn-1",
         parts: [{ type: "text", text: "from the projection" }],
         error: null,
+        endedAt: 2,
       },
     });
   });

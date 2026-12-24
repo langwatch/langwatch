@@ -262,18 +262,22 @@ itself handed on and files nothing. The held key outlives the lease by five minu
 ("Timed out 09:37 after 25 min · nothing was filed, the next run tries again"), and keeps
 "nothing new" for a run that read the board and found nothing. The Insights inbox shows one
 quiet notice per board whose run is on and whose newest run failed or never finished, gone
-once a later run ends well. The skill ends its answer with no card when its commands fail
+once a later run ends well. The notice is only for proven failures: a later run none of whose
+queries could be confirmed clears it, and the board's own line says so, since keeping the
+earlier failure would need a new column; we revisit this after a week of counts. The skill ends its answer with no card when its commands fail
 and it read nothing, which the answer check refuses as `bad_output`. An empty card is a
 quiet day unless its queries say otherwise. How they ended comes from the server's record of the
 queries the turn's Langy keys ran (`LangyApi.findTurnKeyIds`, then
 `AnalyticsApi.countLangyKeyQueries` for those keys between the run's start and the turn's
-settlement, read as it settles); the turn's shell commands are never read to judge them. When
+settlement, its `endedAt` from `LangyApi.awaitTurnSettlement`, or the time of reading when Langy
+holds none, so a retry read later counts no later turn's queries); the turn's shell commands are never read to judge them. When
 every recorded query failed, the card is refused as `bad_output`. A query still running at
-settlement is unconfirmed. A record that holds none while the turn made a tool call, or that
-cannot be read, leaves the run's queries tried but unconfirmed. A card with findings is not held
+settlement is unconfirmed. A record that holds none while the turn made a tool call on a board
+that stores a query, or that cannot be read, leaves the run's queries tried but unconfirmed. A card with findings is not held
 to this. A run none of whose queries is known to have worked says "couldn't confirm that any
 query worked", and one that ran none "no query was run", never "nothing new"; a board none of
-whose widgets stores a query keeps no counts and reads as before. A run past its expiry with no outcome
+whose widgets stores a query, read by a record that holds none, keeps no counts and reads as
+before. A run past its expiry with no outcome
 reads as `lostRun` on the board's read until the next run records it as `failed` with
 `timeout`; until then the board and the inbox say nothing of what it filed. A run whose last
 attempt dies before it records anything is not recorded sooner than that: the lost run notice

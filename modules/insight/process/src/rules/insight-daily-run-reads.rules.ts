@@ -23,18 +23,23 @@ const NONE_TRIED: InsightRunQueryCounts = { tried: 0, failed: 0, unconfirmed: 0 
 const TRIED_UNCONFIRMED: InsightRunQueryCounts = { ...NONE_TRIED, isTriedUnknown: true };
 
 /**
- * The record when it holds any query. Otherwise a turn that made a tool call tried queries
- * nobody can confirm, as does any turn whose record could not be read; else it ran none.
+ * The record when it holds any query. Otherwise a turn whose record could not be read tried
+ * queries nobody can confirm, as does one that made a tool call on a board storing a query; a
+ * read record holding none on a board that stores none says it ran none, whatever it called.
  */
 export function queriesOfRun({
   recorded,
   parts,
+  isQueryStored,
 }: {
   recorded: RecordedQueries;
   parts: readonly unknown[];
+  /** Whether any widget of the board as the run read it stores a query. */
+  isQueryStored: boolean;
 }): InsightRunQueryCounts {
   if (recorded.kind === "read" && recorded.counts.tried > 0) return recorded.counts;
   if (recorded.kind === "unreadable") return TRIED_UNCONFIRMED;
+  if (!isQueryStored) return NONE_TRIED;
   const isTried = parts.some((part) => toolCallSchema.validate(part));
   return isTried ? TRIED_UNCONFIRMED : NONE_TRIED;
 }

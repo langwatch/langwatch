@@ -627,7 +627,8 @@ Feature: The daily insights run before a wider rollout
 
     @unit
     Scenario: A run whose record holds no query but whose turn made a tool call couldn't confirm it
-      Given a run whose record holds no query, and whose turn made a shell call or a langwatch tool call
+      Given a run on a board that stores a query
+      And its record holds no query, and its turn made a shell call or a langwatch tool call
       When the run checks the answer
       Then it counts its queries as tried but unconfirmed, and the answer is not refused for it
 
@@ -655,6 +656,7 @@ Feature: The daily insights run before a wider rollout
       Given a run whose turn settled and whose attempt is retried
       When the retry settles the same turn
       Then it records the same counts again, never their sum
+      And it counts only queries started by the time the turn settled, never a later turn's
 
     @unit
     Scenario: A quiet day says how many of its queries failed or couldn't be confirmed
@@ -676,9 +678,10 @@ Feature: The daily insights run before a wider rollout
     @unit
     Scenario: A board with no stored query needs no query
       Given a board none of whose widgets stores a query
-      And a run on it that tried no query
+      And a run on it whose record was read and holds no query, whether or not its turn made a tool call
       When the run checks the answer
       Then it keeps no query counts and reads as before
+      And a run on it whose record cannot be read still counts its queries tried but unconfirmed
 
     @unit
     Scenario: A run's query counts reach its last run, and one stored without them reads as before
@@ -692,6 +695,7 @@ Feature: The daily insights run before a wider rollout
       Given a row whose query counts were stored with the run they belong to
       When a later run settled on the row without writing counts of its own
       Then the row reads no counts for the later run
+      And a row whose stored counts are malformed reads no counts, and its board still reads
 
     @unit
     Scenario: Failed queries do not refuse an answer that holds a finding

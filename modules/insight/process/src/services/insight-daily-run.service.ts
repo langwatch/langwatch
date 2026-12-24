@@ -339,19 +339,24 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     }
   }
 
-  /** The queries the turn's keys started since the run began; a fault is logged by name only. */
+  /**
+   * The queries the turn's keys started from the run's start until the turn settled, or until now
+   * when Langy holds no settled time; a fault is logged by name only.
+   */
   private async recordedQueries({
     projectId,
     from,
+    settledAt,
     turn,
   }: {
     projectId: string;
     from: number;
+    settledAt: number | undefined;
     turn: StartedTurn;
   }): Promise<RecordedQueries> {
     try {
       const apiKeyIds = await this.members.langy.findTurnKeyIds({ projectId, ...turn });
-      const until = nowInstant().epochMilliseconds;
+      const until = settledAt ?? nowInstant().epochMilliseconds;
       const counts = await this.members.queryRecord.countLangyKeyQueries({
         apiKeyIds,
         from,
@@ -384,17 +389,24 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     if (!settlement.succeeded) return failed("turn_failed", conversationId);
     if (settlement.outcome === "stopped") return failed("turn_stopped", conversationId);
 
-    // Read as the turn settles: the key's worker may go on to serve a later turn.
-    const recorded = await this.recordedQueries({ projectId, from: input.since ?? slot, turn });
+    // Bounded by the turn's own end: a retry read later must not count a later turn's queries.
+    const recorded = await this.recordedQueries({
+      projectId,
+      from: input.since ?? slot,
+      settledAt: settlement.endedAt,
+      turn,
+    });
+    const widgets = ready.gate.widgets.map(({ queries, ...widget }) => ({
+      ...widget,
+      queries: queries.map(({ sql }) => sql),
+    }));
+    const isQueryStored = widgets.some(({ queries }) => queries.length > 0);
     const answer = checkRunAnswer({
       text: settlement.text,
       parts: settlement.parts,
-      queries: queriesOfRun({ recorded, parts: settlement.parts }),
+      queries: queriesOfRun({ recorded, parts: settlement.parts, isQueryStored }),
       maxInsights,
-      widgets: ready.gate.widgets.map(({ queries, ...widget }) => ({
-        ...widget,
-        queries: queries.map(({ sql }) => sql),
-      })),
+      widgets,
     });
     if (!answer.ok) return failed(answer.reason, conversationId);
     // Asked again: the turn took minutes, and a person who lost access since files nothing.

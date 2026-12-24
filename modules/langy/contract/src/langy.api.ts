@@ -234,6 +234,8 @@ export type LangyTurnSettlement =
       messageId: string;
       parts: jsonModule.LangyMessagePart[];
       error: null;
+      /** Epoch ms the turn settled at, as its projection holds it; absent when it holds none. */
+      endedAt?: number;
     }
   | { succeeded: false; outcome: "failed"; text: null; error: string };
 

@@ -126,4 +126,17 @@ describe("given a run's query counts on its rows", () => {
         .lastRunQueries,
     ).toBeNull();
   });
+
+  /** @scenario "A row's query counts belong to the run that wrote them" */
+  it("reads no counts, and still reads the row, when its stored counts are malformed", () => {
+    const malformed = { tried: "three", runId: "run-2" };
+
+    expect(
+      dailyScheduleStateFromRow(scheduleRow({ lastRunId: "run-2", lastRunQueries: malformed })),
+    ).toMatchObject({ lastRunId: "run-2", lastRunQueries: null });
+    expect(
+      runInFlightStateFromRow(inFlightRow({ lastSettledRunId: "run-2", lastRunQueries: malformed }))
+        .lastRunQueries,
+    ).toBeNull();
+  });
 });
