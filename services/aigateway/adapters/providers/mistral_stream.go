@@ -29,11 +29,11 @@ import (
 // with it (#10880). This lane reads Mistral's stream itself, folds the lists
 // into content and reasoning, and hands Bifrost-shaped chunks to the iterator.
 
-// usesMistralStreamLane reports whether a chat stream goes through this lane:
-// the stock Mistral provider only, so base-URL and private-endpoint
-// credentials keep their own routes.
+// usesMistralStreamLane reports whether a Mistral stream goes through this
+// lane: the stock provider, or a saved base URL (Bifrost's vLLM provider).
+// A private-endpoint binding pins its own provider key and stays on Bifrost.
 func usesMistralStreamLane(cred domain.Credential, provider bfschemas.ModelProvider) bool {
-	return cred.ProviderID == domain.ProviderMistral && provider == bfschemas.Mistral
+	return cred.ProviderID == domain.ProviderMistral && (provider == bfschemas.Mistral || provider == bfschemas.VLLM)
 }
 
 // mistralStreamCall is one chat stream for the Mistral lane: the request as
@@ -90,8 +90,9 @@ func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request
 			})
 		}
 		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
-			"reason": fmt.Sprintf("mistral stream dispatch: %v", err),
-			"fault":  "provider",
+			"message": "the gateway could not connect to the provider",
+			"reason":  fmt.Sprintf("mistral stream dispatch: %v", err),
+			"fault":   "provider",
 		})
 	}
 	resp.Body = newIdleLimitedBody(resp.Body, r.mistralIdleTimeout)
@@ -188,12 +189,17 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	client.Timeout = 0
 	if transport, ok := client.Transport.(*http.Transport); ok {
 		transport.ResponseHeaderTimeout = ProviderRequestTimeoutSeconds * time.Second
+		transport.TLSHandshakeTimeout = mistralTLSHandshakeTimeout
 		if proxy, err := url.Parse(outboundDebugProxy()); err == nil && proxy.Host != "" {
 			transport.Proxy = http.ProxyURL(proxy)
 		}
 	}
 	return client
 }
+
+// mistralTLSHandshakeTimeout bounds a host that accepts the connection but
+// never completes TLS, as the a2a proxy bounds its upstreams.
+const mistralTLSHandshakeTimeout = 10 * time.Second
 
 // mistralStreamRequest builds the outbound request with the body a whole call
 // sends, so parameters and messages are handled alike.
@@ -204,16 +210,23 @@ func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralSt
 		return nil, err
 	}
 	base := mistralEUBaseURL
-	if r.mistralBaseURL != "" {
+	if own := credBaseURL(call.cred); own != "" {
+		base = normalizeOpenAICompatBaseURL(own)
+	} else if r.mistralBaseURL != "" {
 		base = r.mistralBaseURL
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{"reason": err.Error()})
+		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
+			"message": "the gateway could not build a request to the provider's address",
+			"reason":  err.Error(),
+		})
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	if call.cred.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	}
 	return req, nil
 }
 

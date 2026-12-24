@@ -14742,14 +14742,14 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 
 ## Files, images and audio
 
-Send files the way OpenAI does, as a `file` part on chat completions or an `input_file` part on Responses. The gateway converts them to the parts Mistral reads:
+Send files the way OpenAI does, as a `file` part on chat completions or an `input_file` part on Responses, or the way Anthropic does, as a `document` block on Messages. The gateway converts them to the parts Mistral reads:
 
 - Documents (PDF, Word, PowerPoint, Excel, text), as data or as a URL, are sent as `document_url`.
 - Images sent as files are sent as `image_url`.
 - Audio (`input_audio`) is sent as base64.
 - A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, returns a 400 that says what to send instead.
 
-Mistral refuses user names and the reasoning of earlier turns on chat completions, so the gateway leaves both out.
+Mistral refuses user names and the reasoning of earlier turns on chat completions, so the gateway leaves both out. A named `tool_choice` reaches Mistral as that tool on every endpoint.
 
 ## Endpoints
 
@@ -64236,6 +64236,8 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
 
 Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
 
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
+
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
 ## Which tokens are captured
@@ -71913,6 +71915,8 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
 />
 
 Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
+
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
 
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 

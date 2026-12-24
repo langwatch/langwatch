@@ -33,7 +33,7 @@ type mistralChat struct {
 	inbound []byte
 }
 
-// settle makes Bifrost send the messages Mistral reads. A request that needs no
+// settle makes Bifrost send the request Mistral reads. A request that needs no
 // change stays with Bifrost's own conversion.
 func (c mistralChat) settle(ctx context.Context) error {
 	if c.cred.ProviderID != domain.ProviderMistral {
@@ -48,8 +48,8 @@ func (c mistralChat) settle(ctx context.Context) error {
 	return nil
 }
 
-// body is the request Mistral gets, and whether its messages differ from the
-// ones Bifrost would send.
+// body is the request Mistral gets, and whether it differs from the one
+// Bifrost would send.
 func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err error) {
 	wire, given := c.bfReq.RawRequestBody, c.bfReq.RawRequestBody
 	if len(wire) == 0 {
@@ -62,14 +62,33 @@ func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err e
 	}
 	sent := gjson.GetBytes(wire, "messages")
 	settled, err := mistralMessages(ctx, sent, gjson.GetBytes(given, "messages"))
-	if err != nil || settled == sent.Raw {
-		return wire, false, err
+	if err != nil {
+		return nil, false, err
 	}
-	body, err = sjson.SetRawBytes(wire, "messages", []byte(settled))
+	body, changed, err = c.withNamedTool(wire)
+	if err == nil && settled != sent.Raw {
+		changed = true
+		body, err = sjson.SetRawBytes(body, "messages", []byte(settled))
+	}
 	if err != nil {
 		return nil, false, mistralBadRequest(ctx, err.Error())
 	}
-	return body, true, nil
+	return body, changed, nil
+}
+
+// withNamedTool puts back the tool the caller named. Bifrost sends "any" in its
+// place, which lets the model call another one.
+func (c mistralChat) withNamedTool(wire []byte) (body []byte, changed bool, err error) {
+	if c.bfReq.Params == nil || c.bfReq.Params.ToolChoice == nil {
+		return wire, false, nil
+	}
+	choice := c.bfReq.Params.ToolChoice.ChatToolChoiceStruct
+	if choice == nil || choice.Function == nil || gjson.GetBytes(wire, "tool_choice").IsObject() {
+		return wire, false, nil
+	}
+	named := bfschemas.ChatToolChoiceStruct{Type: bfschemas.ChatToolChoiceTypeFunction, Function: choice.Function}
+	body, err = sjson.SetBytes(wire, "tool_choice", named)
+	return body, err == nil, err
 }
 
 // converted is the body Bifrost would send. A credential with a base URL runs
@@ -79,6 +98,12 @@ func (c mistralChat) converted(ctx context.Context) ([]byte, error) {
 	behindURL := credBaseURL(c.cred) != ""
 	if !behindURL {
 		req.Provider = bfschemas.Mistral
+	}
+	if req.Params != nil && req.Params.ToolChoice != nil {
+		// Bifrost rewrites the choice where it stands.
+		params, choice := *req.Params, *req.Params.ToolChoice
+		params.ToolChoice = &choice
+		req.Params = &params
 	}
 	wire := bfopenai.ToOpenAIChatRequest(c.bfCtx, &req)
 	if wire == nil {

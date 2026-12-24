@@ -94,6 +94,18 @@ Feature: Mistral model provider
     And this holds for every model Mistral serves, its own or not
 
   @unit
+  Scenario: A file sent to /v1/messages reaches Mistral as a document
+    Given a Mistral credential, with or without a base URL
+    When a /v1/messages call sends a document as data, a URL or text, or inside a tool result, whole or streamed
+    Then Mistral receives it as a document_url part
+
+  @unit
+  Scenario: A named tool choice reaches Mistral as that tool
+    Given a Mistral credential, with or without a base URL
+    When a chat, Responses or /v1/messages call names the tool to use among several
+    Then Mistral receives that tool as the choice, and never "any"
+
+  @unit
   Scenario: Every part Mistral can read reaches it in its own shape
     Given a Mistral credential
     When a chat call sends a file by URL, bare base64, an image as a file, audio, a file uploaded to Mistral, or one of Mistral's own parts
@@ -125,3 +137,28 @@ Feature: Mistral model provider
     When the gateway streams a chat completion from it
     Then the caller receives every word of the reply, the first ones included
     And the thinking text arrives as reasoning, not as reply content
+
+  @unit
+  Scenario: A streamed Mistral reply keeps its first words on the Responses and Messages routes
+    Given Mistral streams a reply whose first chunks carry the content as a list of thinking and text parts
+    And the credential is the stock Mistral provider or has its own base URL
+    When the gateway streams the reply on /v1/responses or /v1/messages
+    Then the caller receives every word of the reply, the first ones included
+    And the usage and the finish reason are those Mistral reported
+    And a tool call still streams back as a tool call
+
+  @unit
+  Scenario: A Mistral base URL gets the same address checks on every stream route
+    Given a Mistral credential whose base URL names a customer host
+    When the gateway streams a call with it on /v1/chat/completions, /v1/responses or /v1/messages
+    Then a host that resolves to a refused address at connect time is not reached
+    And a plain HTTP base URL is refused when HTTPS is required
+    And a redirect is not followed, so the API key never reaches another host
+    And a host bound to a private endpoint is reached at its registered address and never looked up in DNS
+
+  @unit
+  Scenario: A Mistral stream on /v1/messages that cannot open says why in Anthropic's shape
+    Given a Mistral credential
+    When the caller hangs up while the stream opens, or the connection to Mistral fails
+    Then a caller who hung up keeps its own error and never counts against the credential
+    And a failed connection answers 502 with a readable sentence, never the dial error
