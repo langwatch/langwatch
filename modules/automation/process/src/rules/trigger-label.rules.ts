@@ -87,6 +87,12 @@ function isOfRemovalEvaluation(input: {
   });
 }
 
+/** A pass, or for a trigger with a line on the score a scored result that holds no pass or fail. */
+function isPassFor({ plan, row }: { plan: TriggerMatchPlan; row: TriggerEvaluationRow }): boolean {
+  if (row.passed !== null) return row.passed;
+  return row.score !== null && plan.evaluationRow.some(({ column }) => column === "Score");
+}
+
 /**
  * Whether a result takes the label off: a processed pass of the removal evaluation that the
  * trigger's own conditions do not match, so a trigger on passing results keeps its label.
@@ -97,7 +103,7 @@ function isRemovingPass(input: {
   row: TriggerEvaluationRow;
 }): boolean {
   const { plan, row } = input;
-  if (row.status !== "processed" || row.passed !== true) return false;
+  if (row.status !== "processed" || !isPassFor({ plan, row })) return false;
   return isOfRemovalEvaluation(input) && !matchesTriggerEvaluationRow({ plan, row });
 }
 

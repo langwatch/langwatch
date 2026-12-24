@@ -38,7 +38,9 @@ import {
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
+  fitFailLine,
   fitFollowUpLevel,
+  hasActionOnFail,
   buildFollowUpActions,
   deriveFollowUpIssues,
   seenFollowUpIds,
@@ -59,6 +61,7 @@ import {
 } from "../../model/trigger-condition-words.ts";
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
 import {
+  FailLineField,
   FollowUpActionChip,
   FollowUpIssueLine,
   FollowUpSettings,
@@ -384,6 +387,12 @@ function FollowUpChips({
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
       ))}
+      {canEdit && state.failLine && hasActionOnFail(state) && (
+        <FailLineField
+          line={state.failLine.line}
+          onChange={(line) => setState({ ...state, failLine: { line } })}
+        />
+      )}
       {isBatch && KINDS.some(isOffAtBatch) && (
         <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
           The other actions act on one result at a time, so they work at trace and conversation
@@ -548,6 +557,7 @@ export function FollowUpActionsBlock({
   onBlockedChange,
   isBatch = false,
   scoreRange,
+  answers,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -571,7 +581,11 @@ export function FollowUpActionsBlock({
     stateAsSet &&
     (canEdit
       ? withStartingScoreLine({
-          state: fitFollowUpLevel({ state: stateAsSet, isBatch }),
+          state: fitFailLine({
+            state: fitFollowUpLevel({ state: stateAsSet, isBatch }),
+            answers,
+            scoreLine,
+          }),
           scoreLine,
         })
       : stateAsSet);

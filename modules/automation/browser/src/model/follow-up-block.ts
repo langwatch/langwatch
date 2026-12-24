@@ -26,7 +26,7 @@ import {
   buildScoreRule,
   DEFAULT_BATCH_WHEN,
   DEFAULT_FOLLOW_UP_CADENCE,
-  normaliseStatement,
+  parseFail,
   isDrawableWhen,
   parseFollowUpWhen,
   printDatasetStatement,
@@ -90,6 +90,8 @@ export type FollowUpBlockState = Readonly<{
   dataset: FollowUpDataset;
   label: FollowUpLabel;
   annotation: FollowUpAnnotation;
+  /** The score a fail is under, shared by every action on a fail; none reads the pass or fail. */
+  failLine?: Readonly<{ line: number; isStarting?: boolean }> | undefined;
   undrawn: readonly FollowUpUndrawn[];
 }>;
 
@@ -119,26 +121,34 @@ const EMPTY_DATASET: FollowUpDataset = { on: false, datasetId: "" };
 const EMPTY_LABEL: FollowUpLabel = { on: false, label: "", removeOnPass: true };
 const EMPTY_ANNOTATION: FollowUpAnnotation = { on: false, annotators: [] };
 
+/** A drawn action, with the line its fail is under when it reads one off the score. */
+type Parsed<Action> = Readonly<{ action: Action; fail?: { failLine?: number } | undefined }>;
+
 function parseAlert({
   trigger,
   monitorId,
 }: {
   trigger: StoredFollowUp;
   monitorId: string;
-}): FollowUpAlert | undefined {
+}): Parsed<FollowUpAlert> | undefined {
   if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
   if (!when || !isDrawableWhen(when) || !delivery || delivery.action === "ADD_TO_DATASET") {
     return undefined;
   }
-  return {
+  const alert = {
     triggerId: trigger.id,
     name: trigger.name,
     on: trigger.active,
     delivery,
-    when,
     storedKind: when.kind,
+  };
+  if (when.kind !== "every_fail") return { action: { ...alert, when } };
+  const { failLine, ...grouped } = when;
+  return {
+    action: { ...alert, when: grouped },
+    fail: failLine === undefined ? {} : { failLine },
   };
 }
 
@@ -148,19 +158,19 @@ function parseDataset({
 }: {
   trigger: StoredFollowUp;
   monitorId: string;
-}): FollowUpDataset | undefined {
+}): Parsed<FollowUpDataset> | undefined {
   if (trigger.action !== "ADD_TO_DATASET") return undefined;
-  if (normaliseStatement(trigger.query ?? "") !== printDatasetStatement(monitorId))
-    return undefined;
+  const fail = parseFail({ query: trigger.query, monitorId, print: printDatasetStatement });
   const delivery = parseDeliveryDraft(trigger);
-  if (delivery?.action !== "ADD_TO_DATASET") return undefined;
-  return {
+  if (!fail || delivery?.action !== "ADD_TO_DATASET") return undefined;
+  const action = {
     triggerId: trigger.id,
     name: trigger.name,
     on: trigger.active,
     datasetId: delivery.datasetId,
     kept: delivery.kept,
   };
+  return { action, fail };
 }
 
 function parseLabel({
@@ -169,18 +179,19 @@ function parseLabel({
 }: {
   trigger: StoredFollowUp;
   monitorId: string;
-}): FollowUpLabel | undefined {
+}): Parsed<FollowUpLabel> | undefined {
   if (trigger.action !== "ADD_LABEL") return undefined;
-  if (normaliseStatement(trigger.query ?? "") !== printFailStatement(monitorId)) return undefined;
+  const fail = parseFail({ query: trigger.query, monitorId, print: printFailStatement });
   const params = labelActionParamsSchema.safeParse(trigger.actionParams);
-  if (!params.success) return undefined;
-  return {
+  if (!fail || !params.success) return undefined;
+  const action = {
     triggerId: trigger.id,
     name: trigger.name,
     on: trigger.active,
     label: params.data.label,
     removeOnPass: params.data.removeOnPass,
   };
+  return { action, fail };
 }
 
 function parseAnnotation({
@@ -189,17 +200,18 @@ function parseAnnotation({
 }: {
   trigger: StoredFollowUp;
   monitorId: string;
-}): FollowUpAnnotation | undefined {
+}): Parsed<FollowUpAnnotation> | undefined {
   if (trigger.action !== "ADD_TO_ANNOTATION_QUEUE") return undefined;
-  if (normaliseStatement(trigger.query ?? "") !== printFailStatement(monitorId)) return undefined;
+  const fail = parseFail({ query: trigger.query, monitorId, print: printFailStatement });
   const params = annotationQueueActionParamsSchema.safeParse(trigger.actionParams);
-  if (!params.success) return undefined;
-  return {
+  if (!fail || !params.success) return undefined;
+  const action = {
     triggerId: trigger.id,
     name: trigger.name,
     on: trigger.active,
     annotators: params.data.annotators,
   };
+  return { action, fail };
 }
 
 /**
@@ -226,6 +238,7 @@ export function parseFollowUpBlock({
     dataset: drawn.dataset ?? EMPTY_DATASET,
     label: drawn.label ?? EMPTY_LABEL,
     annotation: drawn.annotation ?? EMPTY_ANNOTATION,
+    ...(drawn.fail?.failLine === undefined ? {} : { failLine: { line: drawn.fail.failLine } }),
     undrawn,
   };
 }
@@ -235,6 +248,8 @@ type Drawn = {
   dataset?: FollowUpDataset;
   label?: FollowUpLabel;
   annotation?: FollowUpAnnotation;
+  /** What the actions drawn so far count as a fail; one that reads another fail stays undrawn. */
+  fail?: { failLine?: number } | undefined;
 };
 
 /** Draws the trigger into the first free control it prints back into; false when none fits. */
@@ -247,24 +262,29 @@ function drawInto({
   trigger: StoredFollowUp;
   monitorId: string;
 }): boolean {
-  const alert = drawn.alert ? undefined : parseAlert({ trigger, monitorId });
-  if (alert) {
-    drawn.alert = alert;
-    return true;
-  }
-  const dataset = drawn.dataset ? undefined : parseDataset({ trigger, monitorId });
-  if (dataset) {
-    drawn.dataset = dataset;
-    return true;
-  }
-  const label = drawn.label ? undefined : parseLabel({ trigger, monitorId });
-  if (label) {
-    drawn.label = label;
-    return true;
-  }
-  const annotation = drawn.annotation ? undefined : parseAnnotation({ trigger, monitorId });
-  if (annotation) drawn.annotation = annotation;
-  return !!annotation;
+  return (
+    drawSlot({ drawn, slot: "alert", parsed: parseAlert({ trigger, monitorId }) }) ||
+    drawSlot({ drawn, slot: "dataset", parsed: parseDataset({ trigger, monitorId }) }) ||
+    drawSlot({ drawn, slot: "label", parsed: parseLabel({ trigger, monitorId }) }) ||
+    drawSlot({ drawn, slot: "annotation", parsed: parseAnnotation({ trigger, monitorId }) })
+  );
+}
+
+function drawSlot<Slot extends "alert" | "dataset" | "label" | "annotation">({
+  drawn,
+  slot,
+  parsed,
+}: {
+  drawn: Drawn;
+  slot: Slot;
+  parsed: Parsed<NonNullable<Drawn[Slot]>> | undefined;
+}): boolean {
+  if (!parsed || drawn[slot]) return false;
+  const { action, fail } = parsed;
+  if (fail && drawn.fail && drawn.fail.failLine !== fail.failLine) return false;
+  drawn[slot] = action;
+  drawn.fail ??= fail;
+  return true;
 }
 
 /**
@@ -301,7 +321,7 @@ export function withLiveFollowUps({
     : { ...state.annotation, ...refOf(fresh.annotation) };
   const drawnIds = new Set([alert, dataset, label, annotation].map((action) => action.triggerId));
   const undrawn = live.filter((trigger) => !drawnIds.has(trigger.id));
-  return { alert, dataset, label, annotation, undrawn };
+  return { ...state, alert, dataset, label, annotation, undrawn };
 }
 
 function refOf(ref: StoredRef): { triggerId: string | undefined; name: string | undefined } {
@@ -315,10 +335,12 @@ function refOf(ref: StoredRef): { triggerId: string | undefined; name: string | 
  */
 function alertSaveOf({
   alert,
+  failLine,
   monitorId,
   evaluationName,
 }: {
   alert: FollowUpAlert;
+  failLine: number | undefined;
   monitorId: string;
   evaluationName: string;
 }): FollowUpActionDraft {
@@ -329,7 +351,10 @@ function alertSaveOf({
     ...storedRefOf({ stored, isSameKind }),
     name: (isSameKind && alert.name) || alertName({ evaluationName, when: alert.when }),
     action: alert.delivery.action,
-    query: printFollowUpStatement({ monitorId, when: alert.when }),
+    query:
+      alert.when.kind === "every_fail"
+        ? printFailStatement({ monitorId, failLine })
+        : printFollowUpStatement({ monitorId, when: alert.when }),
     actionParams: actionParamsOf(alert.delivery),
     ...followUpRuleOf(alert.when),
     active: true,
@@ -377,6 +402,32 @@ export function withStartingScoreLine({
   return { ...state, alert: { ...state.alert, when: { ...when, threshold: scoreLine } } };
 }
 
+/**
+ * The line a fail is under, as the evaluation answers: a score needs one, a pass or fail none.
+ * Answers the editor cannot tell keep the line their stored actions were written with.
+ */
+export function fitFailLine({
+  state,
+  answers,
+  scoreLine,
+}: {
+  state: FollowUpBlockState;
+  answers: "score" | "verdict" | undefined;
+  scoreLine: number;
+}): FollowUpBlockState {
+  const { failLine } = state;
+  if (answers === undefined) return state;
+  if (answers === "verdict") return failLine ? { ...state, failLine: undefined } : state;
+  if (failLine && (!failLine.isStarting || failLine.line === scoreLine)) return state;
+  return { ...state, failLine: { line: scoreLine, isStarting: true } };
+}
+
+/** Whether a ticked action acts on a fail, so what counts as one shows. */
+export function hasActionOnFail(state: FollowUpBlockState): boolean {
+  const { alert, dataset, label, annotation } = state;
+  return (alert.on && alert.when.kind === "every_fail") || dataset.on || label.on || annotation.on;
+}
+
 /** The stored alert a save rewrites, or the one it replaces after a switch of kind. */
 function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSameKind: boolean }) {
   if (stored === undefined) return {};
@@ -419,14 +470,15 @@ export function buildFollowUpActions({
     triggerId: trigger.id,
   }));
   const { alert, dataset, label, annotation } = state;
-  if (alert.on) actions.push(alertSaveOf({ alert, monitorId, evaluationName: name }));
+  const failLine = state.failLine?.line;
+  if (alert.on) actions.push(alertSaveOf({ alert, failLine, monitorId, evaluationName: name }));
   if (dataset.on) {
     actions.push({
       kind: "save",
       ...(dataset.triggerId ? { triggerId: dataset.triggerId } : {}),
       name: dataset.name ?? `${name}: failures to dataset`,
       action: "ADD_TO_DATASET",
-      query: printDatasetStatement(monitorId),
+      query: printDatasetStatement({ monitorId, failLine }),
       actionParams: { ...dataset.kept, datasetId: dataset.datasetId },
       active: true,
     });
@@ -437,7 +489,7 @@ export function buildFollowUpActions({
       ...(label.triggerId ? { triggerId: label.triggerId } : {}),
       name: label.name ?? `${name}: label failures`,
       action: "ADD_LABEL",
-      query: printFailStatement(monitorId),
+      query: printFailStatement({ monitorId, failLine }),
       actionParams: { label: label.label.trim(), removeOnPass: label.removeOnPass },
       active: true,
     });
@@ -448,7 +500,7 @@ export function buildFollowUpActions({
       ...(annotation.triggerId ? { triggerId: annotation.triggerId } : {}),
       name: annotation.name ?? `${name}: failures to review`,
       action: "ADD_TO_ANNOTATION_QUEUE",
-      query: printFailStatement(monitorId),
+      query: printFailStatement({ monitorId, failLine }),
       actionParams: {
         annotators: annotation.annotators.map(({ id, name: who }) => ({ id, name: who })),
       },

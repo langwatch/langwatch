@@ -153,6 +153,14 @@ function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
   return { min: judge.scoreMin, max: judge.scoreMax };
 }
 
+/** Whether results carry a score or a pass or fail; undefined for an engine that may do either. */
+function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | undefined {
+  if (judge.engine === "query") return judge.query.resultType === "score" ? "score" : "verdict";
+  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
+  if (!isJudge) return undefined;
+  return judge.resultType === "score" ? "score" : "verdict";
+}
+
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
 function testEstimateOf({
   estimate,
@@ -674,6 +682,7 @@ export function OnlineEvaluationEditor({
                       onBlockedChange={followUps.setBlocked}
                       isBatch={what.isBatch}
                       scoreRange={scoreRangeOf(form.judge)}
+                      answers={answersOf(form.judge)}
                     />
                   ) : undefined
                 }

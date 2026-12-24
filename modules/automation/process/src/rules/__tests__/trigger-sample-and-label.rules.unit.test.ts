@@ -123,6 +123,26 @@ describe("deriveLabelRemovedOnPass", () => {
     expect(label).toBe("needs-review");
   });
 
+  /** @scenario "A score over the line takes off a label added under it" */
+  it("names the label for a score over the trigger's line, never for one under it", () => {
+    const failing = failingResultsPlan("monitor_1");
+    const evaluationRow = [
+      { column: "EvaluatorId" as const, operator: "equals" as const, value: "monitor_1" },
+      { column: "Score" as const, operator: "less" as const, value: 3 },
+    ];
+    const trigger = settlementTrigger("ADD_LABEL", {
+      actionParams: { label: "needs-review" },
+      query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Score < 3",
+      matchPlan: { ...failing, evaluationRow },
+    });
+    const removedOn = (score: number | null) =>
+      deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({ passed: null, score }) });
+
+    expect(removedOn(4)).toBe("needs-review");
+    expect(removedOn(2)).toBeUndefined();
+    expect(removedOn(null)).toBeUndefined();
+  });
+
   /** @scenario "A trigger with removal turned off keeps the label" */
   it("names none when removal is turned off", () => {
     const label = deriveLabelRemovedOnPass({

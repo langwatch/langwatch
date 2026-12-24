@@ -18,7 +18,12 @@ import {
  * batch level, on a settled window (ADR-263). A batch threshold is a percent for the pass rate.
  */
 export type FollowUpWhen =
-  | Readonly<{ kind: "every_fail"; cadence: NotificationCadence }>
+  | Readonly<{
+      kind: "every_fail";
+      cadence: NotificationCadence;
+      /** The score under which a result counts as a fail; none reads the pass or fail. */
+      failLine?: number;
+    }>
   | Readonly<{ kind: "rate"; thresholdPercent: number; windowMinutes: number }>
   | Readonly<{
       kind: "score";
@@ -67,7 +72,7 @@ export function startingScoreLineOf(range: ScoreRange | undefined): number {
 export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440, 10_080] as const;
 
 const FAIL_PATTERN =
-  /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed = 0$/;
+  /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND (?:Passed = 0|Score < -?[\d.]+)$/;
 const RATE_PATTERN =
   /^SELECT countIf\(Passed = 1\) \/ count\(\) AS value, count\(\) AS n FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed IS NOT NULL AND ScheduledAt >= \{dashboard_context_period_start:DateTime64\}$/;
 const SCORE_PATTERN =
@@ -85,17 +90,37 @@ export function normaliseStatement(statement: string): string {
   return statement.replace(/\s+/g, " ").trim();
 }
 
+/** What a fail statement names: the evaluation, and for a scored one the line a fail is under. */
+type FailOf = Readonly<{ monitorId: string; failLine?: number | undefined }>;
+
 /** Every failing result of the evaluation, one row per result. */
-export function printFailStatement(monitorId: string): string {
-  return `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${quoted(monitorId)}' AND Passed = 0`;
+export function printFailStatement({ monitorId, failLine }: FailOf): string {
+  const failed = failLine === undefined ? "Passed = 0" : `Score < ${failLine}`;
+  return `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${quoted(monitorId)}' AND ${failed}`;
 }
 
 /** The rows statement a dataset action writes: the failing results, with what they said. */
-export function printDatasetStatement(monitorId: string): string {
-  return printFailStatement(monitorId).replace(
+export function printDatasetStatement(of: FailOf): string {
+  return printFailStatement(of).replace(
     "SELECT TraceId FROM",
     "SELECT TraceId, Passed, Score, Label, Reason FROM",
   );
+}
+
+/** The fail a statement the block wrote reads, or undefined for any other statement. */
+export function parseFail({
+  query,
+  monitorId,
+  print,
+}: {
+  query: string | null | undefined;
+  monitorId: string;
+  print: (of: FailOf) => string;
+}): { failLine?: number } | undefined {
+  const statement = normaliseStatement(query ?? "");
+  const line = /AND Score < (-?[\d.]+)$/.exec(statement)?.[1];
+  const fail = line === undefined ? {} : { failLine: Number(line) };
+  return statement === print({ monitorId, ...fail }) ? fail : undefined;
 }
 
 /** The pass rate over the alert's window among results with an outcome, and their count. */
@@ -180,7 +205,8 @@ export function printFollowUpStatement({
 }): string {
   if (when.kind === "batch") return printBatchStatement({ monitorId, metric: when.metric });
   if (when.kind === "score") return printScoreStatement(monitorId);
-  return when.kind === "rate" ? printRateStatement(monitorId) : printFailStatement(monitorId);
+  if (when.kind === "rate") return printRateStatement(monitorId);
+  return printFailStatement({ monitorId, failLine: when.failLine });
 }
 
 /** The monitor a statement the block wrote names, by its shape; undefined for any other. */
@@ -277,8 +303,9 @@ export function parseFollowUpWhen({
   if (trigger.actionParams.batch !== undefined) {
     return parseBatch({ statement, params: trigger.actionParams, monitorId });
   }
-  if (statement === normaliseStatement(printFailStatement(monitorId))) {
-    return { kind: "every_fail", cadence: cadenceOf(trigger.notificationCadence) };
+  const fail = parseFail({ query: statement, monitorId, print: printFailStatement });
+  if (fail) {
+    return { kind: "every_fail", cadence: cadenceOf(trigger.notificationCadence), ...fail };
   }
   if (statement === normaliseStatement(printRateStatement(monitorId))) {
     return parseRate(trigger.actionParams);

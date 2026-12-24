@@ -394,6 +394,29 @@ function WindowedWhenFields({
   );
 }
 
+/** The score a fail is under, for an evaluation that answers with a score and no pass or fail. */
+export function FailLineField({
+  line,
+  onChange,
+}: {
+  line: number;
+  onChange: (line: number) => void;
+}) {
+  return (
+    <HStack flexBasis="100%" gap={1.5} data-testid="follow-up-fail-line">
+      <Text as="span" textStyle="xs" color="fg.muted">
+        Counts as a fail below
+      </Text>
+      <NumberDraftInput
+        label="Counts as a fail below"
+        width="56px"
+        value={line}
+        onChange={onChange}
+      />
+    </HStack>
+  );
+}
+
 /** When the alert fires, and for every fail how its messages are grouped. */
 export function FollowUpWhenFields({
   when,

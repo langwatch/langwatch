@@ -23,6 +23,23 @@ Feature: Follow-up actions in the online evaluation editor
       Then its statement is "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0"
 
     @unit
+    Scenario: On fail reads the score of an evaluation that answers with one
+      Given the evaluation "monitor_1" answers with a score, which holds no pass or fail
+      When a score under 3 counts as a fail
+      Then every action on a fail writes "Score < 3" in place of "Passed = 0"
+      And the block reads each one back with its line, and the Automations page says "every score under 3"
+      And an action under another line stays undrawn, so it is never rewritten
+
+    @integration
+    Scenario: A score judge says below which score a result counts as a fail
+      Given a judge scoring from 1 to 5
+      When the member ticks "Add a label"
+      Then the row shows "Counts as a fail below" at 3, once for every ticked action on a fail
+      And the line follows the judge's range until it is typed
+      And a judge answering with pass or fail shows no line
+      And a saved action on Passed = 0 is rewritten to the score line on the next save
+
+    @unit
     Scenario: The rate control writes a value statement and its rule
       Given the evaluation "monitor_1"
       When the alert is set to pass rate under 90% over 1 hour

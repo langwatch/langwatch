@@ -23,6 +23,20 @@ describe("follow-up statements", () => {
     ).toBe("SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0");
   });
 
+  /** @scenario "On fail reads the score of an evaluation that answers with one" */
+  it.each([[3], [0.5], [-1]])("writes and reads back a fail under %d", (failLine) => {
+    const query = printFailStatement({ monitorId: "monitor_1", failLine });
+    expect(query).toBe(
+      `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Score < ${failLine}`,
+    );
+    const trigger = { query, actionParams: {}, notificationCadence: "hourly_digest" };
+    const when = parseFollowUpWhen({ monitorId: "monitor_1", trigger });
+    expect(when).toEqual({ kind: "every_fail", cadence: "hourly_digest", failLine });
+    expect(when && followUpWhenWords(when)).toBe(
+      `every score under ${failLine}, grouped every hour`,
+    );
+  });
+
   /** @scenario "The rate control writes a value statement and its rule" */
   it("writes the pass rate as value, the count as n, over the dashboard period", () => {
     const statement = printFollowUpStatement({
@@ -47,7 +61,7 @@ describe("follow-up statements", () => {
       parseFollowUpWhen({
         monitorId: "monitor_1",
         trigger: {
-          query: printFailStatement("monitor_1"),
+          query: printFailStatement({ monitorId: "monitor_1" }),
           actionParams: {},
           notificationCadence: "hourly_digest",
         },
@@ -119,7 +133,7 @@ describe("follow-up statements", () => {
       parseFollowUpWhen({
         monitorId: "monitor_1",
         trigger: {
-          query: `${printFailStatement("monitor_1")} AND TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 1)`,
+          query: `${printFailStatement({ monitorId: "monitor_1" })} AND TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 1)`,
           actionParams: {},
           notificationCadence: "immediate",
         },
@@ -128,7 +142,7 @@ describe("follow-up statements", () => {
   });
 
   it("escapes a quote in the monitor id", () => {
-    expect(printFailStatement("a'b")).toContain("EvaluatorId = 'a''b'");
+    expect(printFailStatement({ monitorId: "a'b" })).toContain("EvaluatorId = 'a''b'");
   });
 
   /** @scenario "A rate finer than the control stays undrawn" */

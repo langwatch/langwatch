@@ -142,6 +142,43 @@ describe("the follow-up block's alert", () => {
   });
 });
 
+describe("a fail under a line on the score", () => {
+  const scored = (id: string, line: number) => ({
+    ...storedLabel,
+    id,
+    query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Score < ${line}`,
+  });
+
+  /** @scenario "On fail reads the score of an evaluation that answers with one" */
+  it("draws the actions sharing the line and keeps one under another line undrawn", () => {
+    const state = parseFollowUpBlock({
+      triggers: [
+        scored("trigger-label", 3),
+        {
+          ...scored("trigger-alert", 3),
+          action: "SEND_EMAIL",
+          actionParams: { members: ["a@b.c"] },
+        },
+        {
+          ...scored("trigger-review", 2),
+          action: "ADD_TO_ANNOTATION_QUEUE",
+          actionParams: { annotators: [{ id: "user-1", name: "Sam" }] },
+        },
+      ],
+      monitorId: MONITOR,
+      email: null,
+    });
+
+    expect(state.failLine).toEqual({ line: 3 });
+    expect(state.undrawn.map(({ id }) => id)).toEqual(["trigger-review"]);
+    const actions = buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" });
+    expect(actions.filter(({ kind }) => kind === "save")).toEqual([
+      expect.objectContaining({ triggerId: "trigger-alert", query: scored("", 3).query }),
+      expect.objectContaining({ triggerId: "trigger-label", query: scored("", 3).query }),
+    ]);
+  });
+});
+
 describe("deriveFollowUpIssues", () => {
   const empty = parseFollowUpBlock({ triggers: [], monitorId: MONITOR, email: null });
 

@@ -105,12 +105,14 @@ function renderBlock(
     permissions = EDITOR,
     isBatch = false,
     scoreRange,
+    answers,
   }: {
     monitorId?: string;
     showIssues?: boolean;
     permissions?: readonly string[];
     isBatch?: boolean;
     scoreRange?: { min: number; max: number };
+    answers?: "score" | "verdict";
   } = {
     monitorId: MONITOR,
   },
@@ -133,6 +135,7 @@ function renderBlock(
           showIssues={showIssues}
           isBatch={isBatch}
           scoreRange={range}
+          answers={answers}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
           }}
@@ -589,6 +592,40 @@ describe("FollowUpActionsBlock", () => {
       await userEvent.type(line(), "7");
       setScoreRange({ min: 1, max: 5 });
       expect(line()).toHaveValue("7");
+    });
+
+    /** @scenario "A score judge says below which score a result counts as a fail" */
+    it("shows one line for the actions on a fail and writes it in place of Passed = 0", async () => {
+      reads.followUps = [slackOnFail];
+      const { registered, setScoreRange } = renderBlock({
+        monitorId: MONITOR,
+        scoreRange: { min: 1, max: 5 },
+        answers: "score",
+      });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "low");
+      const line = () => screen.getByRole("textbox", { name: "Counts as a fail below" });
+      expect(line()).toHaveValue("3");
+      setScoreRange({ min: 0, max: 10 });
+      expect(line()).toHaveValue("5");
+      await userEvent.clear(line());
+      await userEvent.type(line(), "2");
+      setScoreRange({ min: 1, max: 5 });
+      expect(line()).toHaveValue("2");
+
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      const query = `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Score < 2`;
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({ triggerId: "trigger-1", query }),
+        expect.objectContaining({ action: "ADD_LABEL", query }),
+      ]);
+    });
+
+    /** @scenario "A score judge says below which score a result counts as a fail" */
+    it("shows no line for a judge that answers with pass or fail", async () => {
+      renderBlock({ monitorId: MONITOR, answers: "verdict" });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      expect(screen.queryByTestId("follow-up-fail-line")).not.toBeInTheDocument();
     });
 
     /** @scenario "The average score line follows the judge's range until it is typed" */

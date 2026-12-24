@@ -31,6 +31,14 @@ Feature: A trigger can add a label to the traces it matches
       Then setTraceLabels removes the label for the trigger as source
 
     @unit
+    Scenario: A score over the line takes off a label added under it
+      Given an ADD_LABEL trigger on "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Score < 3"
+      And the results of monitor_1 carry a score and no pass or fail
+      When a result of monitor_1 with score 4 lands on a labelled trace
+      Then the label comes off
+      And a result with score 2, or with no score, leaves it
+
+    @unit
     Scenario: A passing result on an unlabelled trace writes nothing
       Given an ADD_LABEL trigger on evaluations of monitor_1
       And the trace holds no label from the trigger

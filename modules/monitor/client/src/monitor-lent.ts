@@ -25,6 +25,8 @@ export type OnlineEvaluationFollowUpActionsProps = {
   isBatch?: boolean;
   /** The scores a score judge answers with, so an average score alert starts inside them. */
   scoreRange?: { min: number; max: number };
+  /** Whether results carry a score or a pass or fail; undefined when the engine does not say. */
+  answers?: "score" | "verdict";
 };
 
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(
