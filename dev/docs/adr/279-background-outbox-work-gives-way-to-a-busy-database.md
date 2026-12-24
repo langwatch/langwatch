@@ -89,7 +89,7 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 - A given-up connection that never finishes closing, as on a network that drops packets, keeps the readings busy until the operating system gives up the socket. In `enforce` that leaves one intent per maximum pause.
 - The `observe` metrics are estimates, not a replay of `enforce`: they come from what ran in `observe`, where intents `enforce` would have refused start and take up slots. The drain count of `es_process_outbox_pressure_held_total` is taken before the outbox is read, so in either mode it can rise when no message was pending.
 - In `enforce` a drain that finds the last reading old waits for the next one: usually a few milliseconds, at most the two-second probe deadline. In `observe` no drain waits; the reading lands for the next one.
-- A probe taken after more than five seconds without one is not a reading, since it may have paid for a new connection.
+- A probe taken after more than five seconds without one may have paid for a new connection, so it is thrown away and a second one, taken at once, is the reading. Drains further apart than that still read the database.
 - In `enforce` a drain that had a message handed back waits for the next poll rather than leasing again at once.
 - One slow probe tightens the bound for a few readings, and a very slow one can pause background work for several seconds before its weight wears off.
 - A gate that starts while the database is already saturated has no quiet probe to compare with. It then treats what it sees as normal, as it would a slow link, until a quieter minute arrives. The floor is the only guard in that window.
@@ -120,6 +120,7 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 
 ## Revisions
 
+- v4, 2026-12-24: a probe after an idle spell is taken again rather than skipped. Skipping it left a gate whose drains were more than five seconds apart, as they are under load, with no reading at all.
 - v3, 2026-12-24: after a second review. The one intent per 30 seconds now also covers a bound full of hung deliveries; a given-up probe connection must close before another opens; the first probe no longer counts as calm; the `observe` metrics are named as estimates.
 - v2, 2026-12-24: after a longer run and a review. The probe moved to its own connection, the floor to 2 ms and the window to an hour; grants held per drain were removed; the pause lets one intent start beside a running one; a probe deadline and a warm-up probe were added; the default became `observe` because the strict runs varied; the URL parameter change was dropped because the driver already honours it.
 - v1, 2026-12-23: forks decided by precedent (paths above); three candidates compared on a local rig and judged by an independent model, whose guards are decisions 3 to 5 and 7. Issue langwatch/tasks#1473.

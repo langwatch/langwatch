@@ -38,7 +38,7 @@ const QUIETEST_WINDOW_MS = 60 * 60 * 1000;
 const QUIETEST_BUCKET_MS = 60 * 1000;
 /** A probe that has not answered by now reads as busy, so one hung statement holds no reading. */
 const PROBE_DEADLINE_MS = 2_000;
-/** A probe after this long idle may pay for a new connection, so it is not a reading. */
+/** A probe after this long idle may pay for a new connection: it is taken again at once. */
 const COLD_PROBE_GAP_MS = 5_000;
 /** The longest work stands still for want of room, paused or full, before one intent starts. */
 const MAX_PAUSE_MS = 30_000;
@@ -220,7 +220,7 @@ export class DatabasePressureGate {
       this.warmed = true;
       return null;
     }
-    if (idleFor > COLD_PROBE_GAP_MS) return null;
+    if (idleFor > COLD_PROBE_GAP_MS) return this.isBusy();
     this.smoothedProbeMs =
       this.smoothedProbeMs === null
         ? ms

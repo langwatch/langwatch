@@ -21,11 +21,12 @@ const BATCH = 100;
 /** A gate over a clock the test owns: each probe takes `probeMs` of it, each reading a second. */
 function gateOver(options: Partial<DatabasePressureGateOptions> = {}) {
   const { logger, lines } = createTestLogger();
-  const database = { clock: 0, probeMs: 1, failing: false, probes: 0 };
+  const database = { clock: 0, probeMs: 1, failing: false, probes: 0, coldMs: 0 };
   const gate = new DatabasePressureGate({
     probe: async () => {
       database.probes += 1;
-      database.clock += database.probeMs;
+      database.clock += database.probeMs + database.coldMs;
+      database.coldMs = 0;
       if (database.failing) throw new Error("database unavailable");
     },
     mode: "enforce",
@@ -445,17 +446,37 @@ describe("DatabasePressureGate without a free slot", () => {
 });
 
 describe("DatabasePressureGate after an idle spell", () => {
-  /** @scenario "A probe after an idle spell is not a reading" */
-  it("keeps its bound through one slow probe that may have opened a connection", async () => {
-    const harness = gateOver();
+  let harness: ReturnType<typeof gateOver>;
+  let before: number;
+
+  beforeEach(async () => {
+    harness = gateOver();
     await harness.read(4);
-    const before = harness.gate.snapshot().limit;
+    before = harness.gate.snapshot().limit;
+  });
+
+  /** @scenario "A probe after an idle spell is taken again" */
+  it("keeps its bound through one slow probe that may have opened a connection", async () => {
+    const probes = harness.database.probes;
     harness.database.clock += 60_000;
-    harness.database.probeMs = 200;
+    harness.database.coldMs = 200;
 
     await harness.budget();
 
-    expect(harness.gate.snapshot()).toMatchObject({ limit: before, paused: false });
+    expect(harness.database.probes).toBe(probes + 2);
+    expect(harness.gate.snapshot()).toMatchObject({ limit: before + 1, paused: false });
+  });
+
+  /** @scenario "Drains far apart still read a busy database" */
+  it("tightens its bound when every drain comes after an idle spell", async () => {
+    harness.database.probeMs = 200;
+
+    harness.database.clock += 60_000;
+    await harness.budget();
+    harness.database.clock += 60_000;
+    await harness.budget();
+
+    expect(harness.gate.snapshot().limit).toBeLessThan(before);
   });
 });
 

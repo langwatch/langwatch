@@ -248,10 +248,17 @@ Feature: Background outbox work gives way when the database is busy
     And every message is delivered, none retired as dead, each on its first attempt
 
   @unit
-  Scenario: A probe after an idle spell is not a reading
+  Scenario: A probe after an idle spell is taken again
     Given a gate whose last probe was more than five seconds ago
     When the next probe is slow, as one that opens a new connection is
-    Then the bound stays where it was and background work is not paused
+    Then that probe is thrown away and a second one is the reading
+    And the bound does not tighten and background work is not paused
+
+  @unit
+  Scenario: Drains far apart still read a busy database
+    Given a gate whose drains come more than five seconds apart
+    When the database answers every probe slowly
+    Then the bound tightens
 
   @unit
   Scenario: Observe mode never waits for a reading
