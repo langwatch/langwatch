@@ -28,11 +28,11 @@ func TestTheGateBelievesTheMachineOverItsLaunchHint(t *testing.T) {
 	}
 }
 
-// takeOnceRoomy admits a run only once its room is wider than one check.
+// takeOnceRoomy admits a run only on the machine's own budget, not on a hinted one.
 type takeOnceRoomy struct{ fakeSemaphore }
 
 func (s *takeOnceRoomy) TryAcquireUnits(name string, room domain.UnitRoom, claim domain.SlotClaim) (func(), bool, error) {
-	if room.Budget <= 2 {
+	if !room.MachineWide {
 		return nil, false, nil
 	}
 	return s.fakeSemaphore.TryAcquireUnits(name, room, claim)
