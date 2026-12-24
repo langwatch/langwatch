@@ -9,6 +9,7 @@ import type {
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
+import type { BacktestRunHook } from "../../../rules/evaluation-backtest-run.rules.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
@@ -103,6 +104,8 @@ export class EvaluationDraftTestService {
     by: Readonly<{ id: string }>;
     /** The deadline of `startDeadline`, already running for the caller's own reads. */
     signal: AbortSignal;
+    /** Set by a background run (ADR-281). */
+    hook?: BacktestRunHook;
   }): Promise<OnlineEvaluationTestResult> {
     return this.run({ ...run, userId: by.id });
   }
@@ -152,6 +155,7 @@ export class EvaluationDraftTestService {
     window: asked,
     userId,
     signal = AbortSignal.timeout(this.deadlineMs()),
+    hook,
   }: {
     projectId: string;
     draft: Draft;
@@ -161,6 +165,7 @@ export class EvaluationDraftTestService {
     window?: OnlineEvaluationTestWindow;
     userId: string;
     signal?: AbortSignal;
+    hook?: BacktestRunHook;
   }): Promise<OnlineEvaluationTestResult> {
     const by = { id: userId };
     // Topics are found over a window, so a topic clustering draft reads it whole, never a few rows.
@@ -189,6 +194,7 @@ export class EvaluationDraftTestService {
       signal,
       deadlineMs: this.deadlineMs(),
     });
+    await hook?.beforeCalls(matched.traces.map((trace) => trace.traceId));
     const grouped = isTopics
       ? await groupDraftTopics({
           topics: this.deps.topics,
@@ -210,6 +216,7 @@ export class EvaluationDraftTestService {
         signal,
         inputs: matched.traces,
         tooLarge: matched.tooLarge,
+        ...(hook === undefined ? {} : { costIdOf: hook.costIdOf }),
       }));
     // Run on one listed row, a topic draft still groups the window and answers for that row.
     const wanted = isTopics && traceIds !== undefined ? new Set(traceIds) : undefined;
@@ -228,6 +235,7 @@ export class EvaluationDraftTestService {
     signal,
     inputs,
     tooLarge,
+    costIdOf,
   }: {
     projectId: string;
     draft: Draft;
@@ -235,13 +243,22 @@ export class EvaluationDraftTestService {
     signal: AbortSignal;
     inputs: readonly DraftTestTraceInput[];
     tooLarge: ReadonlySet<string>;
+    costIdOf?: BacktestRunHook["costIdOf"];
   }): Promise<OnlineEvaluationTestTrace[]> {
     const traces: OnlineEvaluationTestTrace[] = [];
     for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async (input) => {
-          const result = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
+          const result = await this.resultOf({
+            projectId,
+            draft,
+            userId,
+            signal,
+            input,
+            tooLarge,
+            ...(costIdOf === undefined ? {} : { costIdOf }),
+          });
           return draftTestTraceOf({ ...input, result });
         }),
       );
@@ -258,6 +275,7 @@ export class EvaluationDraftTestService {
     signal,
     input,
     tooLarge,
+    ...costs
   }: {
     projectId: string;
     draft: Draft;
@@ -265,10 +283,19 @@ export class EvaluationDraftTestService {
     signal: AbortSignal;
     input: DraftTestTraceInput;
     tooLarge: ReadonlySet<string>;
+    costIdOf?: BacktestRunHook["costIdOf"];
   }): Promise<SingleEvaluationResult> {
     if (tooLarge.has(input.traceId)) return TOO_LARGE;
     if (signal.aborted) return OUT_OF_TIME;
-    return judgeDraftTrace({ deps: this.deps, projectId, draft, userId, signal, input });
+    return judgeDraftTrace({
+      deps: this.deps,
+      projectId,
+      draft,
+      userId,
+      signal,
+      input,
+      ...costs,
+    });
   }
 
   private deadlineMs(): number {

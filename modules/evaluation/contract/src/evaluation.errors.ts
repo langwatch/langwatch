@@ -118,6 +118,7 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
 /** A test or a backtest asked for while a blocking budget over the project is spent (ADR-275). */
 export class OnlineEvaluationTestBudgetSpentError extends HandledError {
   declare readonly code: "online_evaluation_test_budget_spent";
+  declare readonly meta: { budget: string; resumesAt: string | null };
 
   /** `resumesAt` is when the budget resets, ISO 8601; null for one that never does by itself. */
   constructor(meta: { budget: string; resumesAt: string | null }) {
@@ -168,5 +169,31 @@ export class OnlineEvaluationBacktestTopicsUnsupportedError extends HandledError
       { httpStatus: 422, fault: "customer" },
     );
     this.name = "OnlineEvaluationBacktestTopicsUnsupportedError";
+  }
+}
+
+/** A background backtest whose query matched no trace, or whose dataset holds no row. */
+export class OnlineEvaluationBacktestEmptyError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_empty";
+
+  constructor() {
+    super("online_evaluation_backtest_empty", "There is nothing to judge.", {
+      httpStatus: 422,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBacktestEmptyError";
+  }
+}
+
+/** A background backtest the project does not have, or no longer keeps. */
+export class OnlineEvaluationBacktestRunNotFoundError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_run_not_found";
+
+  constructor() {
+    super("online_evaluation_backtest_run_not_found", "The backtest was not found.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBacktestRunNotFoundError";
   }
 }

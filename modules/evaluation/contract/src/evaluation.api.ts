@@ -79,6 +79,16 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+import type {
+  OnlineEvaluationBacktestRunFindInput,
+  OnlineEvaluationBacktestRunFound,
+  OnlineEvaluationBacktestRunRows,
+  OnlineEvaluationBacktestRunRowsInput,
+  OnlineEvaluationBacktestRunStarted,
+  OnlineEvaluationBacktestRunStartInput,
+  OnlineEvaluationBacktestRunStopInput,
+  OnlineEvaluationBacktestRunStopRequested,
+} from "./online-evaluation-backtest-run.schemas.ts";
 
 /** Who asks for an estimate: a member, or the credential of a REST request. */
 export type OnlineEvaluationEstimateReader =
@@ -117,6 +127,25 @@ export interface EvaluationApi {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult>;
+  /** Starts a backtest the worker judges a page at a time, and answers with its id (ADR-281). */
+  startOnlineEvaluationBacktestRun(options: {
+    input: OnlineEvaluationBacktestRunStartInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestRunStarted>;
+  /** Asks a background backtest to end before its next page. */
+  stopOnlineEvaluationBacktestRun(
+    input: OnlineEvaluationBacktestRunStopInput,
+  ): Promise<OnlineEvaluationBacktestRunStopRequested>;
+  /** An evaluation's latest background backtest with its progress, as the member may see it. */
+  getOnlineEvaluationBacktestRun(options: {
+    input: OnlineEvaluationBacktestRunFindInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestRunFound>;
+  /** A page of a background backtest's judged rows, as the member may see them. */
+  listOnlineEvaluationBacktestRunRows(options: {
+    input: OnlineEvaluationBacktestRunRowsInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestRunRows>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;

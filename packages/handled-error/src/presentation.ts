@@ -3608,6 +3608,14 @@ const presentations = {
     title: "Dataset not found",
     describe: () => "The dataset was not found. It may have been archived. Pick another one.",
   },
+  online_evaluation_backtest_empty: {
+    title: "Nothing to judge",
+    describe: () => "No trace in the range matches the query, or the dataset has no rows.",
+  },
+  online_evaluation_backtest_run_not_found: {
+    title: "Backtest not found",
+    describe: () => "The backtest was not found. Run it again.",
+  },
   online_evaluation_backtest_topics_unsupported: {
     title: "Topics cannot be backtested on past traces",
     describe: () =>

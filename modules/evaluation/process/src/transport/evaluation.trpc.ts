@@ -50,6 +50,33 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.backtestOnlineEvaluationOnTraces({ input, by: { id: actor.id } }),
     )
 
+    /** Reads the traces or the dataset it judges as the member, so both views on top. */
+    .procedure("startOnlineEvaluationBacktestRun")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "traces:view", "datasets:view"])
+    .handle(({ app, input, actor }) =>
+      app.startOnlineEvaluationBacktestRun({ input, by: { id: actor.id } }),
+    )
+
+    .procedure("stopOnlineEvaluationBacktestRun")
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.stopOnlineEvaluationBacktestRun(input))
+
+    /** Counts and the run's cost, never a row's content: the results' own gate. */
+    .procedure("getOnlineEvaluationBacktestRun")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) =>
+      app.getOnlineEvaluationBacktestRun({ input, by: { id: actor.id } }),
+    )
+
+    /** Verdicts, and a dataset row's own text, so `datasets:view` on top. */
+    .procedure("listOnlineEvaluationBacktestRunRows")
+    .withPermission(["evaluations:view", "datasets:view"])
+    .handle(({ app, input, actor }) =>
+      app.listOnlineEvaluationBacktestRunRows({ input, by: { id: actor.id } }),
+    )
+
     // The test's own gate: the preview reads the same traces and content as the member.
     .procedure("previewOnlineEvaluationTest")
     .withPermission(["evaluations:manage", "traces:view"])

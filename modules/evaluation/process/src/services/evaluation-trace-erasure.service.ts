@@ -8,6 +8,7 @@ import {
   type TraceRowsEraseFailedEventData,
 } from "@langwatch/trace-contract";
 
+import type { EvaluationBacktestRowRepository } from "../repositories/evaluation-backtest-run.repository.ts";
 import type { EvaluationInputRepository } from "../repositories/evaluation-input.repository.ts";
 import type {
   EvaluationRunRepository,
@@ -22,6 +23,7 @@ const logger = createLogger("langwatch:evaluation:trace-erasure");
 
 type EvaluationTraceErasureServiceDeps = {
   runs: Pick<EvaluationRunRepository, "eraseTraces" | "findInputObjectsOnlyOfTraces">;
+  backtestRows: Pick<EvaluationBacktestRowRepository, "eraseTraces">;
   inputs: Pick<EvaluationInputRepository, "remove">;
   /** Records `lw.evaluation.trace_rows_erased` on evaluation's own lifecycle pipeline. */
   record: (fact: TraceRowsErasedEventData) => Promise<void>;
@@ -92,5 +94,9 @@ export class EvaluationTraceErasureService {
       }
     }
     await this.deps.runs.eraseTraces({ tenantId, traceIds, evaluationIds });
+    // A backtest quotes the trace; only a whole trace's erasure takes its rows with it.
+    if (evaluationIds === undefined) {
+      await this.deps.backtestRows.eraseTraces({ tenantId, traceIds });
+    }
   }
 }

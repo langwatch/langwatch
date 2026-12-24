@@ -31,6 +31,7 @@ import {
 } from "../../repositories/clickhouse/clickhouse.evaluation-id-indexes.database.ts";
 import { ClickHouseEvaluationSession } from "../../repositories/clickhouse/clickhouse.evaluation-session.store.ts";
 import { ClickHouseEvaluationRepository } from "../../repositories/clickhouse/evaluation.repository.ts";
+import { MemoryEvaluationBacktestRowRepository } from "../../repositories/memory/memory.evaluation-backtest-run.repository.ts";
 import { MemoryEvaluationAnalyticsFoldCacheRepository } from "../../repositories/memory/memory.evaluation.repositories.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
 import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
@@ -88,6 +89,7 @@ describe.skipIf(!enabled)("OpenTelemetry evaluations of an erased trace (real Cl
     const erasedTraces = EvaluationErasedTraceService.create({ traces: traces.api });
     const erasure = EvaluationTraceErasureService.create({
       runs: repository,
+      backtestRows: MemoryEvaluationBacktestRowRepository.create(),
       inputs: ObjectStorageEvaluationInputRepository.create({
         objectStorage: memoryObjectStorage(),
       }),

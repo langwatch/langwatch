@@ -22,6 +22,8 @@ export const RETENTION_TABLE_CATEGORY_MAP = {
   evaluation_runs: "traces",
   evaluation_analytics: "traces",
   evaluation_analytics_rollup: "traces",
+  evaluation_backtests: "traces",
+  evaluation_backtest_rows: "traces",
   eval_results: "traces",
   eval_results_by_question: "traces",
   langy_analytics_events: "traces",
@@ -117,6 +119,8 @@ const TABLES_WITHOUT_SIZE_COLUMN = new Set<RetentionManagedTable>([
   "trace_labels",
   "evaluation_analytics",
   "evaluation_analytics_rollup",
+  "evaluation_backtests",
+  "evaluation_backtest_rows",
   "eval_results",
   "eval_results_by_question",
 ]);

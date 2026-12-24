@@ -213,6 +213,21 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     envVar: "CLICKHOUSE_COLD_STORAGE_EVALUATION_ANALYTICS_ROLLUP_TTL_DAYS",
     hardcodedDefault: 49,
   },
+  // ADR-281: a background backtest's run and the rows it judged.
+  {
+    table: "evaluation_backtests",
+    ttlColumn: "CreatedAt",
+    retentionTTLColumn: "CreatedAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_EVALUATION_BACKTESTS_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
+  {
+    table: "evaluation_backtest_rows",
+    ttlColumn: "CreatedAt",
+    retentionTTLColumn: "CreatedAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_EVALUATION_BACKTEST_ROWS_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
   // ADR-128: reaches the reconciler via INDEFINITE_DEFAULT_RETENTION_TABLES,
   // not the customer retention cascade, so `_retention_days` defaults to 0
   // and nothing expires unless deliberately stamped. The 49-day cold-storage

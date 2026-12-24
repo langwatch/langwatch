@@ -143,6 +143,9 @@ describe("RETENTION_MANAGED_TABLES", () => {
     // (currently categorised "traces" until eval split-out lands).
     expect(RETENTION_MANAGED_TABLES).toContain("evaluation_analytics");
     expect(RETENTION_MANAGED_TABLES).toContain("evaluation_analytics_rollup");
+    // ADR-281: a background backtest quotes the traces and rows it judged.
+    expect(RETENTION_MANAGED_TABLES).toContain("evaluation_backtests");
+    expect(RETENTION_MANAGED_TABLES).toContain("evaluation_backtest_rows");
     // ADR-189: every Instant Evals judgment expires with its trace.
     expect(RETENTION_MANAGED_TABLES).toContain("eval_results");
     expect(RETENTION_MANAGED_TABLES).toContain("eval_results_by_question");

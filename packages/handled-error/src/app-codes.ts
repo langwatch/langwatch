@@ -750,6 +750,8 @@ export const APP_ERROR_CODES = [
   "one_password_unavailable",
   "online_evaluation_backtest_column_missing",
   "online_evaluation_backtest_dataset_not_found",
+  "online_evaluation_backtest_empty",
+  "online_evaluation_backtest_run_not_found",
   "online_evaluation_backtest_topics_unsupported",
   "online_evaluation_test_budget_spent",
   "online_evaluation_test_unavailable",

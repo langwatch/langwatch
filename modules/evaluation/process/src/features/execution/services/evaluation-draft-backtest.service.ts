@@ -12,6 +12,7 @@ import {
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { BacktestRunHook } from "../../../rules/evaluation-backtest-run.rules.ts";
 import {
   backtestAgreementOf,
   backtestMissingColumnsOf,
@@ -77,9 +78,12 @@ export class EvaluationDraftBacktestService {
   async backtest({
     input: raw,
     by,
+    run: hook,
   }: {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
+    /** Set by a background run, which stores every cost and hides them on read (ADR-281). */
+    run?: BacktestRunHook;
   }): Promise<OnlineEvaluationBacktestResult> {
     const input = onlineEvaluationBacktestInputSchema.parse(raw);
     const { projectId, datasetId, columns, expectedColumn, limit, page: pageNumber, draft } = input;
@@ -112,12 +116,15 @@ export class EvaluationDraftBacktestService {
     });
     if (missing.length > 0) throw new OnlineEvaluationBacktestColumnMissingError(missing);
 
-    const inputs = page.datasetRecords.map((record) => ({
+    const inputs = page.datasetRecords.slice(0, hook?.rows).map((record) => ({
       rowId: record.id,
       variables: backtestVariablesOf({ entry: record.entry, columns }),
       expected: expectedColumn === null ? "" : expectedTextOf(record.entry[expectedColumn]),
     }));
-    if (inputs.length > 0) await bounded(this.deps.budgets.assertNotSpent({ projectId, draft }));
+    if (inputs.length > 0) {
+      await bounded(this.deps.budgets.assertNotSpent({ projectId, draft }));
+      await hook?.beforeCalls(inputs.map((row) => row.rowId));
+    }
     const rows = await this.judgeAll({
       projectId,
       // The dataset's own id: the input may name it by its slug.
@@ -126,8 +133,9 @@ export class EvaluationDraftBacktestService {
       userId: by.id,
       signal,
       inputs,
+      ...(hook === undefined ? {} : { costIdOf: hook.costIdOf }),
     });
-    const canSeeCosts = protections.canSeeCosts === true;
+    const canSeeCosts = hook !== undefined || protections.canSeeCosts === true;
     return {
       rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
       rowCount: page.count,
@@ -147,6 +155,7 @@ export class EvaluationDraftBacktestService {
     draft: Draft;
     userId: string;
     signal: AbortSignal;
+    costIdOf?: BacktestRunHook["costIdOf"];
     inputs: readonly BacktestRowInput[];
   }): Promise<OnlineEvaluationBacktestRow[]> {
     const rows: OnlineEvaluationBacktestRow[] = [];
@@ -190,6 +199,7 @@ export class EvaluationDraftBacktestService {
     signal,
     rowId,
     variables,
+    costIdOf,
   }: {
     projectId: string;
     datasetId: string;
@@ -198,6 +208,7 @@ export class EvaluationDraftBacktestService {
     signal: AbortSignal;
     rowId: string;
     variables: Record<string, unknown>;
+    costIdOf?: BacktestRunHook["costIdOf"];
   }): Promise<SingleEvaluationResult> {
     const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
     if (callFree.kind === "answered") return callFree.result;
@@ -224,6 +235,7 @@ export class EvaluationDraftBacktestService {
           userId,
           traceId: rowId,
           datasetRow: { datasetId, rowId },
+          ...(costIdOf === undefined ? {} : { costId: costIdOf(rowId) }),
           result,
         });
         return result;

@@ -12,6 +12,7 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
+import type { BacktestRunHook } from "../../../rules/evaluation-backtest-run.rules.ts";
 import {
   backtestTallyOf,
   isCategoryDraft,
@@ -56,9 +57,12 @@ export class EvaluationTraceBacktestService {
   async backtest({
     input: raw,
     by,
+    run: hook,
   }: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
+    /** Set by a background run, which stores every cost and hides them on read (ADR-281). */
+    run?: BacktestRunHook;
   }): Promise<OnlineEvaluationTraceBacktestResult> {
     const { projectId, draft, window, limit, traceIds, conversationIds, monitorId } =
       onlineEvaluationTraceBacktestInputSchema.parse(raw);
@@ -83,6 +87,7 @@ export class EvaluationTraceBacktestService {
       ...(conversationIds === undefined ? {} : { conversationIds }),
       by,
       signal,
+      ...(hook === undefined ? {} : { hook }),
     });
     const stored = await this.storedVerdicts({
       saved,
@@ -98,7 +103,7 @@ export class EvaluationTraceBacktestService {
         agrees: agreement === "not_compared" ? null : agreement === "agrees",
       };
     });
-    const canSeeCosts = protections.canSeeCosts === true;
+    const canSeeCosts = hook !== undefined || protections.canSeeCosts === true;
     return {
       window: judged.window,
       rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
