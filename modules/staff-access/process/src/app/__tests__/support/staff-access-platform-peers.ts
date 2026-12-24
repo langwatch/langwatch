@@ -32,6 +32,7 @@ import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
   BugReportScreeningSummary,
   OpsApi,
+  OpsMigrationOverview,
   OpsServingProcess,
   OpsUpgradeStatus,
   OpsUpgradeStep,
@@ -499,6 +500,35 @@ const tenantRow = (index: number): UpgradeTenantRow => ({
 let parkedRows: UpgradeTenantRow[] = [];
 
 /** The first `count` parked rows, built once: a read walks them a page at a time. */
+/** Each tenant step's own counts over the rows the state holds, as ops' overview rolls them up. */
+function overviewsOf(state: PlatformPeerState): OpsMigrationOverview[] {
+  const rows = [...parkedRowsOf(state.parkedTenants), ...state.upgradeTenants];
+  return [...new Set(rows.map((row) => row.migrationName))].map((name) => {
+    const own = rows.filter((row) => row.migrationName === name);
+    const count = (status: UpgradeTenantRow["status"]) =>
+      own.filter((row) => row.status === status).length;
+    return {
+      name,
+      title: "Moves ACME's records",
+      description: "Moves ACME's records",
+      requiresOperatorConfirmation: false,
+      availableOnThisInstallation: true,
+      enrolledAutomatically: true,
+      tenant: "organization",
+      migratedIsSteady: true,
+      counts: {
+        migrated: count("migrated"),
+        finalized: count("finalized"),
+        parked: count("parked"),
+        rolled_back: count("rolled_back"),
+      },
+      waitingOnPerson: 0,
+      enrollment: null,
+      attention: own.filter((row) => row.heldReason !== undefined).slice(0, 20),
+    };
+  });
+}
+
 function parkedRowsOf(count: number): UpgradeTenantRow[] {
   if (parkedRows.length !== count) {
     parkedRows = Array.from({ length: count }, (_, index) => tenantRow(index));
@@ -558,6 +588,7 @@ export const platformPeers = {
     | "listUpgradeSteps"
     | "getUpgradeStep"
     | "listUpgradeTenants"
+    | "listSystemMigrations"
     | "summarizeBugReportScreening"
   > => ({
     summarizeBugReportScreening: async (input) => {
@@ -576,6 +607,7 @@ export const platformPeers = {
         throw new StepNotFoundError("upgrade_not_found", "No such step", { httpStatus: 404 });
       return { ...step, logTail: [], targets: state.upgradeTargets[id] ?? [] };
     },
+    listSystemMigrations: async () => overviewsOf(state),
     listUpgradeTenants: async ({ step, state: wanted, heldOnly, cursor, limit = 50 }) => {
       const rows = [...parkedRowsOf(state.parkedTenants), ...state.upgradeTenants]
         .filter((row) => step === undefined || row.migrationName === step)

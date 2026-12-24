@@ -419,8 +419,8 @@ statement or a row.
 - **The message is rebuilt from a closed list of words**, not masked: the words our steps and the
   databases use to explain a failure, our registered error codes and classes, tenant ids, and
   counts next to a unit. Any other word reads as an ellipsis and is counted in `withheldWords`.
-  Quoted stretches of several words, and everything from a statement or a quoted row on, are
-  withheld whole.
+  Quoted stretches, unless they are a tenant id or a name we know, and everything from a statement
+  or a quoted row on, are withheld whole.
 - **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
   `postgres_40001`.
 - **A checkpoint is answered as numbers.** A report's top-level whole numbers and the lengths of its

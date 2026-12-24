@@ -42,8 +42,17 @@ describe("cleanedUpgradeText", () => {
       "duplicate key value violates unique constraint …",
     ],
     ["Unknown setting token=abcd", "Unknown setting …"],
+    ["value 'user' is invalid", "value … is invalid"],
+    ["value 'Jane's user account' is invalid", "value …"],
+    ['unexpected "user name of the account', "unexpected …"],
   ])("withholds what it does not know: %s", (text, message) => {
     expect(messageOf(text)).toBe(message);
+  });
+
+  it("reads a long run of brackets in one pass", () => {
+    const startedAt = performance.now();
+    expect(messageOf(`${")".repeat(200_000)}x`)).toBe("…");
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
   });
 
   it("counts the words it leaves out, and cuts a long text", () => {
@@ -65,6 +74,11 @@ describe("findDatabaseCodes", () => {
     ["Transaction expired. P2028", ["prisma_P2028"]],
     ["Raw query failed. Code: `40001`. Message: `ERROR`", ["postgres_40001"]],
     ["Code: JANES", []],
+    [
+      "Code: 27. DB::Exception: Cannot parse input: expected ',' before: 'P2028'",
+      ["clickhouse_27"],
+    ],
+    ["value 'P2028' or 'Code: 40001' is invalid", []],
     ["Database temporarily unavailable", []],
   ])("reads %s", (text, codes) => {
     expect(findDatabaseCodes({ text })).toEqual(codes);

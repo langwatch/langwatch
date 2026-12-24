@@ -15,7 +15,9 @@ import {
   PLATFORM_TENANT_ID,
 } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { ledgerTables } from "@langwatch/upgrade";
 import { TASKS_APP_DIRECTORY } from "@langwatch/upgrade/gate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -860,11 +862,20 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
       const stepId = `test:staff-access-${ns}`;
       const error =
         "Code: 241. DB::Exception: Memory limit (total) exceeded: while reading 'Jane Doe called'";
-      await prisma.$executeRaw`
-        INSERT INTO "_langwatch_upgrade_step"
+      // The upgrade ledger belongs to the installation, not to a tenant.
+      const installWide = skipTenantCheck({ SKIP_TENANT_CHECK: true }).sql;
+      const postgres = {
+        query: async <Row extends object>(text: string, values: unknown[] = []) => ({
+          rows: await prisma.$queryRawUnsafe<Row[]>(`${installWide} ${text}`, ...values),
+        }),
+      };
+      const { step } = await ledgerTables({ postgres });
+      await postgres.query(
+        `INSERT INTO ${step}
           ("id", "kind", "mode", "status", "attempt", "last_error", "report", "updated_at")
-        VALUES (${stepId}, 'data', 'background', 'failed', 3, ${error},
-          ${JSON.stringify({ rowsSeen: 12, afterKey: "row_of_jane" })}::jsonb, now())`;
+        VALUES ($1, 'data', 'background', 'failed', 3, $2, $3::jsonb, now())`,
+        [stepId, error, JSON.stringify({ rowsSeen: 12, afterKey: "row_of_jane" })],
+      );
       try {
         const { opsToken, requestId } = await redeemedOpsToken({ functions: ["upgrade.steps"] });
 
@@ -899,7 +910,7 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
           { path: "/api/staff-access/functions/upgrade.steps", status: 200 },
         ]);
       } finally {
-        await prisma.$executeRaw`DELETE FROM "_langwatch_upgrade_step" WHERE "id" = ${stepId}`;
+        await postgres.query(`DELETE FROM ${step} WHERE "id" = $1`, [stepId]);
       }
     });
   });

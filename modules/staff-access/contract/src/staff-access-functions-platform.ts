@@ -237,7 +237,10 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               ),
               /** True when the step has more tenants than `items` names. */
               truncated: z.boolean(),
-              /** False when a scan stopped at 10,000 tenant rows: counts are floors. */
+              /**
+               * False when a scan stopped at 10,000 tenant rows: counts are floors. When true, a
+               * tenant that moved while an upgrade ran may still be missed.
+               */
               scanComplete: z.boolean(),
             })
             .strict(),

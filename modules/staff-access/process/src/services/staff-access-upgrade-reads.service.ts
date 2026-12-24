@@ -1,6 +1,7 @@
 import { pMapLimited } from "@langwatch/eventing";
 import type {
   OpsApi,
+  OpsMigrationOverview,
   OpsUpgradeStep,
   OpsUpgradeStepDetail,
   OpsUpgradeTenantPage,
@@ -25,12 +26,20 @@ import {
 } from "../rules/staff-access-upgrade-step.rules.ts";
 
 type UpgradeReadsDeps = Readonly<{
-  ops: Pick<OpsApi, "listUpgradeSteps" | "getUpgradeStep" | "listUpgradeTenants">;
+  ops: Pick<
+    OpsApi,
+    "listUpgradeSteps" | "getUpgradeStep" | "listUpgradeTenants" | "listSystemMigrations"
+  >;
   projects: Pick<ProjectApi, "listNamesByIds">;
 }>;
 
 type TenantRow = OpsUpgradeTenantPage["items"][number];
-type StepSubject = Readonly<{ stepId: string; steps: readonly OpsUpgradeStep[] }>;
+type StepSubject = Readonly<{
+  stepId: string;
+  steps: readonly OpsUpgradeStep[];
+  /** Whether the step parked a tenant, by its own count, even one no scan reached. */
+  hasParked: boolean;
+}>;
 
 /** Tenant rows one read walks at most in each state, 200 a page. */
 const MAX_TENANT_PAGES = 50;
@@ -56,16 +65,15 @@ export class StaffAccessUpgradeReadsService {
     input: StaffAccessFunctionInput<"upgrade.steps">;
   }): Promise<StaffAccessFunctionOutput<"upgrade.steps">> {
     const { stepId } = input;
-    const [listed, parked, held] = await Promise.all([
+    const [listed, migrations, parked, held] = await Promise.all([
       this.deps.ops.listUpgradeSteps({}),
+      this.deps.ops.listSystemMigrations(),
       this.tenantRows({ stepId, state: "parked" }),
       this.tenantRows({ stepId, state: "migrated" }),
     ]);
-    const rowsByStep = Map.groupBy([...parked.rows, ...held.rows], (row) => row.migrationName);
-    const subjects = subjectsOf({ steps: listed.items, tenantSteps: [...rowsByStep.keys()] });
-    const asked = subjects.filter((subject) => stepId === undefined || subject.stepId === stepId);
-    if (stepId !== undefined && asked.length === 0)
-      await this.deps.ops.getUpgradeStep({ id: stepId });
+    const rowsByStep = rowsByStepOf([...parked.rows, ...held.rows]);
+    const subjects = subjectsOf({ steps: listed.items, migrations, rowsByStep });
+    const asked = stepId === undefined ? subjects : await this.subjectsAsked({ subjects, stepId });
     const page = pageOf({
       rows: asked.filter(
         (subject) =>
@@ -87,6 +95,20 @@ export class StaffAccessUpgradeReadsService {
       }),
     );
     return { ...page, items: await this.placed(answers) };
+  }
+
+  /** The step asked for, read by id when no list holds it. */
+  private async subjectsAsked({
+    subjects,
+    stepId,
+  }: {
+    subjects: readonly StepSubject[];
+    stepId: string;
+  }): Promise<StepSubject[]> {
+    const listed = subjects.filter((subject) => subject.stepId === stepId);
+    if (listed.length > 0) return listed;
+    const step = await this.deps.ops.getUpgradeStep({ id: stepId });
+    return [{ stepId, steps: [step], hasParked: false }];
   }
 
   /** Tenant rows in one state, newest first, over at most 10,000 rows; incomplete past that. */
@@ -208,18 +230,48 @@ const failedTargetOf = (target: OpsUpgradeStepDetail["targets"][number]) => ({
   error: findUpgradeErrors({ text: target.lastError ?? "" })[0] ?? null,
 });
 
-/** Every step the ledger or the image lists, and every tenant step only its tenants name. */
+/** Tenant rows by step. A tenant that moved between two reads keeps its newest row only. */
+function rowsByStepOf(rows: readonly TenantRow[]): Map<string, TenantRow[]> {
+  const newest = new Map<string, TenantRow>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.migrationName, row.tenantId]);
+    const known = newest.get(key);
+    if (!known || known.updatedAt.getTime() < row.updatedAt.getTime()) newest.set(key, row);
+  }
+  const byStep = new Map<string, TenantRow[]>();
+  for (const row of newest.values()) {
+    byStep.set(row.migrationName, [...(byStep.get(row.migrationName) ?? []), row]);
+  }
+  return byStep;
+}
+
+/**
+ * Every step the ledger or the image lists, and every tenant step that parked or held a tenant,
+ * by its own count, so a scan that stopped early loses none.
+ */
 function subjectsOf({
   steps,
-  tenantSteps,
+  migrations,
+  rowsByStep,
 }: {
   steps: readonly OpsUpgradeStep[];
-  tenantSteps: readonly string[];
+  migrations: readonly OpsMigrationOverview[];
+  rowsByStep: ReadonlyMap<string, readonly TenantRow[]>;
 }): StepSubject[] {
   const listed = new Set(steps.map((step) => step.id));
+  const holding = migrations.filter(
+    ({ attention, counts, waitingOnPerson }) =>
+      counts.parked + waitingOnPerson > 0 || attention.some((row) => row.heldReason !== undefined),
+  );
+  const parking = new Set(
+    migrations.filter(({ counts }) => counts.parked > 0).map((migration) => migration.name),
+  );
+  const tenantSteps = new Set([...rowsByStep.keys(), ...holding.map(({ name }) => name)]);
   return [
-    ...steps.map((step) => ({ stepId: step.id, steps: [step] })),
-    ...tenantSteps.filter((id) => !listed.has(id)).map((id) => ({ stepId: id, steps: [] })),
+    ...steps.map((step) => ({ stepId: step.id, steps: [step], hasParked: false })),
+    ...[...tenantSteps]
+      .filter((id) => !listed.has(id))
+      .map((id) => ({ stepId: id, steps: [], hasParked: parking.has(id) })),
   ];
 }
 
@@ -227,7 +279,8 @@ function subjectsOf({
 function stateOf({ subject, rows }: { subject: StepSubject; rows: readonly TenantRow[] }): string {
   const [step] = subject.steps;
   if (step) return plainWordOf(step.status);
-  return rows.some((row) => row.status === "parked") ? "parked" : "held";
+  const isParked = subject.hasParked || rows.some((row) => row.status === "parked");
+  return isParked ? "parked" : "held";
 }
 
 const stepTenantOf = (row: TenantRow): UnplacedStepTenant => ({

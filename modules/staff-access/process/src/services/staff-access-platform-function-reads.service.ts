@@ -56,6 +56,7 @@ type PlatformReadsDeps = Readonly<{
     | "listUpgradeSteps"
     | "getUpgradeStep"
     | "listUpgradeTenants"
+    | "listSystemMigrations"
     | "summarizeBugReportScreening"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;

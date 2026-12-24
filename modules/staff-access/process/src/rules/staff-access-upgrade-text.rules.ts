@@ -80,9 +80,12 @@ const CODE_LABELS = new Set(["code", "status", "http"]);
 /** From here on the text quotes a statement or a row, so nothing after it is read. */
 const QUOTED_TAIL =
   /(?:\b(?:SELECT|INSERT\s+INTO|ALTER\s+TABLE|CREATE\s+TABLE|DELETE\s+FROM|UPDATE)\s|\bparsed text\b|\bbefore:|\bRow \d+:|\bDETAIL:|\bIn scope\b|\bquery:)[\s\S]*$/;
-/** A quoted stretch; one of more than one word is a value, whatever its words are. */
+/** A quoted stretch is a value whatever its words are, unless it is a name we know. */
 const QUOTED = /"[^"]*"|`[^`]*`|(?<!\w)'[^']*'(?!\w)/g;
-const CHUNK = /^([("'`[]*)(.*?)([)\]"'`.,;:!?]*)$/s;
+/** A quote the text never closes, once every closed one is gone. */
+const UNCLOSED = /(?:["`]|(?<!\w)')[\s\S]*$/;
+const OPENERS = new Set("([");
+const CLOSERS = new Set(")].,;:!?");
 
 export type CleanedUpgradeText = Readonly<{
   message: string;
@@ -110,19 +113,33 @@ function isPlain({ word, previous, next }: { word: string; previous: string; nex
 const isCounted = ({ parts, at }: { parts: readonly string[]; at: number }): boolean =>
   COUNT.test(parts[at] ?? "") && UNITS.has(parts[at + 1] ?? "");
 
-const bareWord = (chunk: string): string => (CHUNK.exec(chunk)?.[2] ?? "").toLowerCase();
+/** A chunk as the brackets before its word, the word, and the punctuation after it. */
+function partsOf(chunk: string): { lead: string; word: string; trail: string } {
+  let start = 0;
+  let end = chunk.length;
+  while (start < end && OPENERS.has(chunk.charAt(start))) start += 1;
+  while (end > start && CLOSERS.has(chunk.charAt(end - 1))) end -= 1;
+  return { lead: chunk.slice(0, start), word: chunk.slice(start, end), trail: chunk.slice(end) };
+}
+
+const bareWord = (chunk: string): string => partsOf(chunk).word.toLowerCase();
+
+/** The text without its quoted values: a known name loses its quotes, all else is withheld. */
+const withoutValues = (text: string): string =>
+  text
+    .replace(QUOTED_TAIL, WITHHELD)
+    .replace(QUOTED, (quoted) => (isNamed(quoted.slice(1, -1)) ? quoted.slice(1, -1) : WITHHELD))
+    .replace(UNCLOSED, WITHHELD);
 
 /** The text with each word outside the closed lists withheld, at most 400 characters. */
 export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeText {
-  const chunks = text
-    .replace(QUOTED_TAIL, WITHHELD)
-    .replace(QUOTED, (quoted) => (/\s/.test(quoted) ? WITHHELD : quoted))
+  const chunks = withoutValues(text)
     .split(/\s+/)
     .filter((chunk) => chunk !== "");
   const kept: string[] = [];
   let withheldWords = 0;
   for (const [index, chunk] of chunks.entries()) {
-    const [, lead = "", word = "", trail = ""] = CHUNK.exec(chunk) ?? [];
+    const { lead, word, trail } = partsOf(chunk);
     const isKept = isPlain({
       word,
       previous: bareWord(chunks[index - 1] ?? ""),
@@ -131,7 +148,7 @@ export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeTe
     if (!isKept) withheldWords += 1;
     if (!isKept && kept.at(-1) === WITHHELD) continue;
     const opening = lead.includes("(") ? "(" : "";
-    kept.push(isKept ? `${opening}${word}${trail.replaceAll(/[^).,;:!?]/g, "")}` : WITHHELD);
+    kept.push(isKept ? `${opening}${word}${trail.replaceAll("]", "")}` : WITHHELD);
   }
   return { message: cut(kept.join(" ")), withheldWords };
 }
@@ -147,16 +164,24 @@ const CLICKHOUSE_NAME = /\(([A-Z][A-Z0-9_]+)\)/g;
 const PRISMA_CODE = /\bP[1-6]\d{3}\b/;
 /** SQLSTATE classes of Postgres; a five-character word of any other class is not one. */
 const SQLSTATE =
-  /\b(?:SQLSTATE|[Cc]ode)\W{1,4}((?:0[0-9ABFLPZ]|2[1-8BDF]|3[489BDF]|4[024]|5[3-8]|XX)[0-9A-Z]{3})\b/;
+  /\b(?:SQLSTATE|[Cc]ode)[:= `]{1,4}((?:0[0-9ABFLPZ]|2[1-8BDF]|3[489BDF]|4[024]|5[3-8]|XX)[0-9A-Z]{3})\b/;
 
-/** The database's own code in the text, as `<engine>_<code>`; empty when it names none. */
+/** Prisma quotes a genuine SQLSTATE in backticks, so only the other quotes hold values here. */
+const VALUE_QUOTED = /"[^"]*"|(?<!\w)'[^']*'(?!\w)/g;
+
+/**
+ * The database's own code in the text, as `<engine>_<code>`; empty when it names none. A quoted
+ * value shaped like a code is not one.
+ */
 export function findDatabaseCodes({ text }: { text: string }): string[] {
-  const clickhouse = CLICKHOUSE_CODE.exec(text)?.[1];
-  const names = [...text.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
+  const unquoted = text.replace(VALUE_QUOTED, WITHHELD);
+  const diagnostic = unquoted.replace(QUOTED_TAIL, WITHHELD);
+  const clickhouse = CLICKHOUSE_CODE.exec(diagnostic)?.[1];
+  const names = [...unquoted.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
     CLICKHOUSE_NAMES.has(name) ? [name] : [],
   );
-  const prisma = PRISMA_CODE.exec(text)?.[0];
-  const postgres = SQLSTATE.exec(text)?.[1];
+  const prisma = PRISMA_CODE.exec(diagnostic.replace(QUOTED, WITHHELD))?.[0];
+  const postgres = SQLSTATE.exec(diagnostic)?.[1];
   return [
     ...(clickhouse === undefined ? [] : [`clickhouse_${clickhouse}`]),
     ...new Set(names.map((name) => `clickhouse_${name}`)),

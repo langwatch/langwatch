@@ -146,6 +146,15 @@ Feature: Platform ops functions
     And past 10,000 rows it says the scan is incomplete
 
   @unit
+  Scenario: upgrade.steps counts a tenant once and loses no step while the upgrade runs
+    Given a tenant that moves from parked to held between two reads of one call
+    And a step the ledger records after its steps were listed
+    And a step whose parked tenants lie past the 10,000 rows one call scans
+    When they are answered
+    Then the tenant is counted once, in its newest state
+    And both steps are answered, the scanned one with its scan marked incomplete
+
+  @unit
   Scenario: An upgrade error's own wording is kept and everything else withheld
     Given the errors our upgrade steps raise, and database errors quoting rows and statements
     When they are cleaned

@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   platformPeers,
   platformPeerState,
+  type PlatformPeerState,
 } from "../../app/__tests__/support/staff-access-platform-peers.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
 import { inFlightCounter } from "./support/in-flight.ts";
@@ -27,17 +28,24 @@ const AT = Temporal.Instant.from("2026-11-02T10:00:00Z");
 
 function readsOver({
   parkedTenants = 3,
+  upgradeTenants = [],
+  ops = {},
   evaluations,
 }: {
   parkedTenants?: number;
+  upgradeTenants?: PlatformPeerState["upgradeTenants"];
+  ops?: Partial<ReturnType<typeof platformPeers.ops>>;
   evaluations?: Pick<EvaluationApi, "countEvaluatorUsageByType">;
 }) {
   const state = platformPeerState();
   state.parkedTenants = parkedTenants;
+  state.upgradeTenants = upgradeTenants;
   return StaffAccessPlatformFunctionReadsService.create({
-    ops: platformPeers.ops(state),
+    ops: { ...platformPeers.ops(state), ...ops },
     langy: platformPeers.mirror(state),
-    projects: platformPeers.projectNames(state),
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">>(
+      platformPeers.projectNames(state),
+    ),
     dataRetention: platformPeers.dataRetention(),
     traces: createApiFixture({}),
     evaluations: {
@@ -303,6 +311,84 @@ describe("the platform ops function reads", () => {
       expect(amongAll?.items).toHaveLength(20);
       expect(alone?.items).toHaveLength(200);
       expect(tooMany).toMatchObject({ parked: 10_000, scanComplete: false });
+    });
+  });
+
+  describe("when the upgrade moves on between the reads of one call", () => {
+    const parkedRow = {
+      migrationName: "identity:link-accounts",
+      tenantId: "project_moving",
+      updatedAt: new Date("2026-11-02T09:20:00Z"),
+      report: null,
+    };
+    const answerOver = async ({
+      ops,
+      stepId,
+    }: {
+      ops: Partial<ReturnType<typeof platformPeers.ops>>;
+      stepId?: string;
+    }) => {
+      const reads = readsOver({ parkedTenants: 0, ops });
+      return reads["upgrade.steps"]({
+        input: stepId === undefined ? {} : { stepId },
+        organizationId: "",
+        at: AT,
+      });
+    };
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("counts a tenant read as parked and then held once, in its newest state", async () => {
+      const answered = await answerOver({
+        ops: {
+          listUpgradeTenants: async ({ state }) => ({
+            items: [
+              state === "parked"
+                ? { ...parkedRow, status: "parked" }
+                : {
+                    ...parkedRow,
+                    status: "migrated",
+                    heldReason: "proof",
+                    updatedAt: new Date("2026-11-02T09:21:00Z"),
+                  },
+            ],
+            cursor: null,
+          }),
+        },
+      });
+
+      const step = answered.items.find((item) => item.stepId === parkedRow.migrationName);
+      expect(step?.state).toBe("held");
+      expect(step?.tenants).toMatchObject({ held: 1, parked: 0 });
+      expect(step?.tenants.items).toHaveLength(1);
+    });
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("answers a step the ledger recorded after the list was read", async () => {
+      const answered = await answerOver({
+        stepId: "trace:backfill-costs",
+        ops: { listUpgradeSteps: async () => ({ items: [], cursor: null }) },
+      });
+
+      expect(answered.items.map(({ stepId, state }) => [stepId, state])).toEqual([
+        ["trace:backfill-costs", "failed"],
+      ]);
+    });
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("answers a step whose parked tenants lie past the scan", async () => {
+      const reads = readsOver({
+        parkedTenants: 10_001,
+        upgradeTenants: [{ ...parkedRow, status: "parked" }],
+      });
+
+      const answered = await reads["upgrade.steps"]({
+        input: { state: "parked" },
+        organizationId: "",
+        at: AT,
+      });
+
+      const step = answered.items.find((item) => item.stepId === parkedRow.migrationName);
+      expect(step?.tenants).toMatchObject({ parked: 0, scanComplete: false });
     });
   });
 
