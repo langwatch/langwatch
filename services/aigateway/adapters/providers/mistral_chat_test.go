@@ -84,12 +84,12 @@ func TestMistral_ConvertedCallKeepsItsOtherParameters(t *testing.T) {
 	}{
 		{
 			domain.RequestTypeChat,
-			`"messages":[{"role":"user","content":[{"type":"file","file":{` + file + `}}]}],` + tools + `,"tool_choice":"auto","parallel_tool_calls":false,"max_completion_tokens":300,"temperature":0.2,"top_p":0.9,"frequency_penalty":0.1,"presence_penalty":0.3,"stop":["END"],"reasoning_effort":"high","response_format":{"type":"json_object"}`,
+			`"messages":[{"role":"user","content":[{"type":"file","file":{` + file + `}}]}],` + tools + `,"tool_choice":"auto","parallel_tool_calls":false,"max_completion_tokens":300,"temperature":0.2,"top_p":0.9,"frequency_penalty":0.1,"presence_penalty":0.3,"stop":["END"],"reasoning_effort":"low","response_format":{"type":"json_object"}`,
 			`{"model":"mistral-5-nano",` + messages + `,` + tools + `,"tool_choice":"auto","parallel_tool_calls":false,"max_tokens":300,"temperature":0.2,"top_p":0.9,"frequency_penalty":0.1,"presence_penalty":0.3,"stop":["END"],"reasoning_effort":"high","response_format":{"type":"json_object"}}`,
 		},
 		{
 			domain.RequestTypeResponses,
-			`"input":[{"role":"user","content":[{"type":"input_file",` + file + `}]}],"tools":[{"type":"function","name":"look","parameters":` + schema + `}],"tool_choice":"auto","parallel_tool_calls":false,"max_output_tokens":300,"temperature":0.2,"top_p":0.9,"reasoning":{"effort":"high"},"text":{"format":{"type":"json_object"}}`,
+			`"input":[{"role":"user","content":[{"type":"input_file",` + file + `}]}],"tools":[{"type":"function","name":"look","parameters":` + schema + `}],"tool_choice":"auto","parallel_tool_calls":false,"max_output_tokens":300,"temperature":0.2,"top_p":0.9,"reasoning":{"effort":"low"},"text":{"format":{"type":"json_object"}}`,
 			`{"model":"mistral-5-nano",` + messages + `,` + tools + `,"tool_choice":"auto","parallel_tool_calls":false,"max_tokens":300,"temperature":0.2,"top_p":0.9,"reasoning_effort":"high","response_format":{"type":"json_object"}}`,
 		},
 		{
@@ -104,11 +104,45 @@ func TestMistral_ConvertedCallKeepsItsOtherParameters(t *testing.T) {
 				sent, err := sentToMistral(t, mistralSend{kind: c.kind, model: "mistral-5-nano", fields: c.fields, baseURL: baseURL})
 				require.NoError(t, err)
 				want := c.want
+				if baseURL {
+					want = strings.NewReplacer(`"max_tokens"`, `"max_completion_tokens"`, `"reasoning_effort":"high"`, `"reasoning_effort":"low"`).Replace(want)
+				}
 				if baseURL && c.kind == domain.RequestTypeChat {
 					want = `{"stream":false,` + want[1:]
 				}
 				assert.JSONEq(t, want, sent)
 			}
 		})
+	}
+}
+
+// @scenario "A cache marker on a whole message is left out"
+func TestMistral_MessageCacheMarkerIsLeftOut(t *testing.T) {
+	const marker = `"content":"yo","cache_control":{"type":"ephemeral"}}`
+	eachMistralRoute(t, func(t *testing.T, stream, baseURL bool) {
+		t.Helper()
+		sent, err := sentToMistral(t, mistralSend{
+			kind: domain.RequestTypeChat, model: "mistral-5-nano", stream: stream, baseURL: baseURL,
+			fields: `"messages":[{"role":"system",` + marker + `,{"role":"user",` + marker + `]`,
+		})
+		require.NoError(t, err)
+		content := `[{"type":"text","text":"yo"}]`
+		if baseURL {
+			content = `"yo"`
+		}
+		assert.JSONEq(t, `[{"role":"system","content":`+content+`},{"role":"user","content":`+content+`}]`, gjson.Get(sent, "messages").Raw)
+	})
+}
+
+// @scenario "Behind a base URL the caller's limits and effort go out as sent"
+func TestMistral_LimitsAndEffortBehindABaseURL(t *testing.T) {
+	const fields = `"messages":[{"role":"user","content":"hi"}],"max_tokens":10,"max_completion_tokens":20,"reasoning_effort":"low"`
+	for baseURL, want := range map[bool]string{
+		true:  `{"model":"mistral-5-nano","stream":false,` + fields + `}`,
+		false: `{"model":"mistral-5-nano","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"reasoning_effort":"high"}`,
+	} {
+		sent, err := sentToMistral(t, mistralSend{kind: domain.RequestTypeChat, model: "mistral-5-nano", fields: fields, baseURL: baseURL})
+		require.NoError(t, err)
+		assert.JSONEq(t, want, sent)
 	}
 }

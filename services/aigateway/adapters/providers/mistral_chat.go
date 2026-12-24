@@ -71,8 +71,6 @@ func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err e
 	if err != nil {
 		return nil, false, err
 	}
-	// Bifrost's own conversion for a base URL is not the one made here.
-	renamed = renamed || c.behindURL() && len(c.bfReq.RawRequestBody) == 0
 	sent := gjson.GetBytes(wire, "messages")
 	settled, err := mistralMessages(ctx, sent, gjson.GetBytes(given, "messages"))
 	if err != nil {
@@ -88,8 +86,6 @@ func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err e
 	}
 	return body, changed || renamed, nil
 }
-
-func (c mistralChat) behindURL() bool { return credBaseURL(c.cred) != "" }
 
 // bodies are the request Bifrost would send and the messages as they were
 // given: the same bytes when the caller's body goes out as it came.
@@ -121,12 +117,15 @@ func (c mistralChat) withNamedTool(wire []byte) (body []byte, changed bool, err 
 	return body, err == nil, err
 }
 
-// converted is the body Bifrost sends to Mistral. A credential with a base URL
-// runs on Bifrost's generic OpenAI provider, which knows none of Mistral's
-// parameter names but merges the extra parameters.
+// converted is the body Bifrost would send. A credential with a base URL runs
+// on its generic OpenAI provider, which keeps the caller's limit and effort and
+// merges the extra parameters.
 func (c mistralChat) converted(ctx context.Context) ([]byte, error) {
 	req := *c.bfReq
-	req.Provider = bfschemas.Mistral
+	behindURL := credBaseURL(c.cred) != ""
+	if !behindURL {
+		req.Provider = bfschemas.Mistral
+	}
 	if req.Params != nil && req.Params.ToolChoice != nil {
 		// Bifrost rewrites the choice where it stands.
 		params, choice := *req.Params, *req.Params.ToolChoice
@@ -142,7 +141,7 @@ func (c mistralChat) converted(ctx context.Context) ([]byte, error) {
 		wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
 	}
 	body, err := sonic.Marshal(wire)
-	if err == nil && c.behindURL() && len(wire.ExtraParams) > 0 {
+	if err == nil && behindURL && len(wire.ExtraParams) > 0 {
 		body, err = bfutils.MergeExtraParamsIntoJSON(body, wire.ExtraParams)
 	}
 	if err != nil {
@@ -312,7 +311,11 @@ func isMistralAttachment(part string) bool {
 }
 
 func mistralContentParts(ctx context.Context, content, given gjson.Result) ([]string, error) {
-	originals := given.Get("content").Array()
+	var originals []gjson.Result
+	if stated := given.Get("content"); stated.IsArray() {
+		// A string is a part of its own once its cache marker is lifted.
+		originals = stated.Array()
+	}
 	parts := []string{}
 	for i, part := range content.Array() {
 		original := part

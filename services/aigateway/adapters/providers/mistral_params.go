@@ -29,8 +29,8 @@ func mistralDrops(cred domain.Credential, body []byte) []string {
 	return dropped
 }
 
-// withOwnParams words the parameters the way Mistral reads them: under its own
-// names, and nothing it refuses. What is dropped is reported on the
+// withOwnParams words the parameters the way Mistral reads them: the seed under
+// its own name, and nothing it refuses. What is dropped is reported on the
 // response header and the span, or refused when the caller asked for that.
 func (c mistralChat) withOwnParams(ctx context.Context, wire []byte) (body []byte, changed bool, err error) {
 	dropped := mistralDrops(c.cred, c.asked)
@@ -44,35 +44,18 @@ func (c mistralChat) withOwnParams(ctx context.Context, wire []byte) (body []byt
 	return body, !bytes.Equal(body, wire), nil
 }
 
-// mistralRenamedParams are the OpenAI parameters Mistral has under another name.
-var mistralRenamedParams = [][2]string{{"seed", "random_seed"}, {"max_completion_tokens", "max_tokens"}}
-
-// mistralParams renames what Mistral has under its own name and takes out what
-// it refuses. A body with neither comes back as it was.
+// mistralParams gives the seed Mistral's name for it and takes out what Mistral
+// refuses. A body with neither comes back as it was.
 func mistralParams(wire []byte) (body []byte, err error) {
+	seed := gjson.GetBytes(wire, "seed")
 	body = wire
-	for _, param := range mistralRenamedParams {
-		if body, err = renamedParam(body, param[0], param[1]); err != nil {
-			return nil, err
-		}
-	}
-	for _, name := range mistralDroppedParams {
+	for _, name := range append([]string{"seed"}, mistralDroppedParams...) {
 		if body, err = sjson.DeleteBytes(body, name); err != nil {
 			return nil, err
 		}
 	}
-	return body, nil
-}
-
-// renamedParam moves a number to its new name, unless the caller set that too.
-func renamedParam(body []byte, from, to string) ([]byte, error) {
-	value := gjson.GetBytes(body, from)
-	if !value.Exists() {
+	if seed.Type != gjson.Number || gjson.GetBytes(body, "random_seed").Exists() {
 		return body, nil
 	}
-	body, err := sjson.DeleteBytes(body, from)
-	if err != nil || value.Type != gjson.Number || gjson.GetBytes(body, to).Type == gjson.Number {
-		return body, err
-	}
-	return sjson.SetRawBytes(body, to, []byte(value.Raw))
+	return sjson.SetRawBytes(body, "random_seed", []byte(seed.Raw))
 }

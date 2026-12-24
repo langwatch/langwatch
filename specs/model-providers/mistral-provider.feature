@@ -164,9 +164,9 @@ Feature: Mistral model provider
     Then the thinking and the text each appear once
 
   @unit
-  Scenario: A file streamed to /v1/messages over a private endpoint reaches Mistral as a document
+  Scenario: A file streamed over a private endpoint reaches Mistral as a document
     Given a Mistral credential bound to a private endpoint
-    When a streamed /v1/messages call sends a PDF
+    When a streamed chat, Responses or /v1/messages call sends a PDF
     Then the endpoint receives it as a document
 
   @unit
@@ -181,7 +181,25 @@ Feature: Mistral model provider
     Given a chat, Responses or /v1/messages call that sends a PDF with tools, limits and sampling parameters
     When the gateway fits it to Mistral's schema
     Then Mistral receives every one of those parameters
-    And the output limit is "max_tokens", also behind a base URL
+    And on Mistral's own endpoint the output limit is "max_tokens"
+
+  @unit
+  Scenario: Behind a base URL the caller's limits and effort go out as sent
+    Given a Mistral credential with a base URL
+    When a call sets "max_tokens", "max_completion_tokens" and a reasoning effort
+    Then the server receives all three with the caller's values
+
+  @unit
+  Scenario: A failed whole call returns the server's own error
+    Given a Mistral credential, with or without a base URL
+    When the server refuses a whole chat or Responses call
+    Then the caller receives the server's status and error body
+
+  @unit
+  Scenario: A cache marker on a whole message is left out
+    Given a system and a user message with a string content and their own cache marker
+    When the gateway dispatches the call to Mistral
+    Then Mistral receives their text without the marker
 
   @unit
   Scenario: A request that already fits reaches Mistral unchanged

@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -126,6 +127,7 @@ func TestMistral_StrictModeRefusesTheParameter(t *testing.T) {
 	for kind, fields := range map[domain.RequestType]string{
 		domain.RequestTypeChat:      `"messages":[{"role":"user","content":"hi"}],"user":"u-1"`,
 		domain.RequestTypeResponses: `"input":"hi","user":"u-1"`,
+		domain.RequestTypeMessages:  `"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"user":"u-1"`,
 	} {
 		t.Run(string(kind), func(t *testing.T) {
 			eachMistralRoute(t, func(t *testing.T, stream, baseURL bool) {
@@ -136,43 +138,56 @@ func TestMistral_StrictModeRefusesTheParameter(t *testing.T) {
 				})
 				require.Error(t, err)
 				assert.Empty(t, body)
-				assert.Contains(t, refusalText(err), "refusing to drop 'user' for mistral")
+				assert.Contains(t, err.Error()+refusalText(err), "refusing to drop 'user' for mistral")
+				var shaped *domain.UpstreamError
+				if errors.As(err, &shaped) {
+					assert.Equal(t, http.StatusBadRequest, shaped.StatusCode)
+				} else {
+					require.ErrorIs(t, err, domain.ErrUnsupportedParameter)
+				}
 			})
 		})
 	}
 }
 
-// @scenario "A file streamed to /v1/messages over a private endpoint reaches Mistral as a document"
-func TestMistral_PrivateEndpointMessagesStreamSendsDocuments(t *testing.T) {
-	pe := newPrivateEndpointServer(t)
-	var sent string
-	pe.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		pe.mu.Lock()
-		sent = string(body)
-		pe.requests = append(pe.requests, seenRequest{sni: r.TLS.ServerName, host: r.Host, path: r.URL.Path})
-		pe.mu.Unlock()
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte(chatStreamed("stop", `{"role":"assistant","content":"hello "}`, `{"content":"there"}`)))
-	})
-	cred := customCred(pe.baseURL(), pe.binding())
-	cred.ProviderID = domain.ProviderMistral
-	const pdf = `{"type":"document","title":"document.pdf","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0xLjQK"}}`
-	req := mistralRequest(domain.RequestTypeMessages, `{"model":"mistral-5-nano","stream":true,"max_tokens":10,"messages":[{"role":"user","content":[`+pdf+`]}]}`)
+// @scenario "A file streamed over a private endpoint reaches Mistral as a document"
+func TestMistral_PrivateEndpointStreamsSendDocuments(t *testing.T) {
+	const file = `"filename":"document.pdf","file_data":"` + pdfDataURL + `"`
+	for kind, fields := range map[domain.RequestType]string{
+		domain.RequestTypeChat:      `"messages":[{"role":"user","content":[{"type":"file","file":{` + file + `}}]}]`,
+		domain.RequestTypeResponses: `"input":[{"role":"user","content":[{"type":"input_file",` + file + `}]}]`,
+		domain.RequestTypeMessages:  `"max_tokens":10,"messages":[{"role":"user","content":[{"type":"document","title":"document.pdf","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0xLjQK"}}]}]`,
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			pe := newPrivateEndpointServer(t)
+			var sent string
+			pe.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				pe.mu.Lock()
+				sent = string(body)
+				pe.requests = append(pe.requests, seenRequest{sni: r.TLS.ServerName, host: r.Host, path: r.URL.Path})
+				pe.mu.Unlock()
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(chatStreamed("stop", `{"role":"assistant","content":"hello "}`, `{"content":"there"}`)))
+			})
+			cred := customCred(pe.baseURL(), pe.binding())
+			cred.ProviderID = domain.ProviderMistral
+			req := mistralRequest(kind, `{"model":"mistral-5-nano","stream":true,`+fields+`}`)
 
-	iter, err := newPinnedTestRouter(t, pe.caPEM).DispatchStream(context.Background(), req, cred)
-	require.NoError(t, err)
-	defer func() { _ = iter.Close() }()
-	var got []byte
-	for iter.Next(context.Background()) {
-		got = append(got, iter.Chunk()...)
+			iter, err := newPinnedTestRouter(t, pe.caPEM).DispatchStream(context.Background(), req, cred)
+			require.NoError(t, err)
+			defer func() { _ = iter.Close() }()
+			var got []byte
+			for iter.Next(context.Background()) {
+				got = append(got, iter.Chunk()...)
+			}
+			require.NoError(t, iter.Err())
+
+			require.Len(t, pe.seen(), 1)
+			assert.Equal(t, boundHost, pe.seen()[0].sni)
+			assert.JSONEq(t, `[{"role":"user","content":[`+mistralPDF+`]}]`, gjson.Get(sent, "messages").Raw)
+			assert.True(t, gjson.Get(sent, "stream").Bool(), sent)
+			assert.Contains(t, string(got), "hello ")
+		})
 	}
-	require.NoError(t, iter.Err())
-
-	require.Len(t, pe.seen(), 1)
-	assert.Equal(t, boundHost, pe.seen()[0].sni)
-	assert.JSONEq(t, `[{"role":"user","content":[`+mistralPDF+`]}]`, gjson.Get(sent, "messages").Raw)
-	assert.True(t, gjson.Get(sent, "stream").Bool(), sent)
-	assert.Contains(t, string(got), "hello ")
-	assert.Contains(t, string(got), "message_stop")
 }

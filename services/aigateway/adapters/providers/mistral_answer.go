@@ -12,18 +12,11 @@ import (
 // with a list of thinking and text parts, and Bifrost loses the thinking text,
 // so a Mistral answer is folded from the bytes Mistral sent, as its stream is.
 func (r *BifrostRouter) completeChat(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostChatRequest, cred domain.Credential) (*bfschemas.BifrostChatResponse, *bfschemas.BifrostError) {
-	if cred.ProviderID != domain.ProviderMistral {
-		return r.bf.ChatCompletionRequest(bfCtx, bfReq)
-	}
-	bfCtx.SetValue(bfschemas.BifrostContextKeySendBackRawResponse, true)
 	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
-	if berr != nil {
-		// Errors keep the shape they have on every other chat provider.
-		berr.ExtraFields.RawResponse = nil
-		return nil, berr
+	if berr == nil && cred.ProviderID == domain.ProviderMistral {
+		foldMistralAnswer(resp)
 	}
-	foldMistralAnswer(resp)
-	return resp, nil
+	return resp, berr
 }
 
 // foldMistralAnswer gives every choice whose content came as a list a content

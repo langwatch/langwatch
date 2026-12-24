@@ -21,9 +21,10 @@ type messagesCall struct {
 }
 
 // mistralChat is the call as the chat completion Mistral reads. The conversion
-// to chat leaves the stop sequences among the extra parameters.
+// to chat leaves the stop sequences among the extra parameters, which only a
+// base URL gets.
 func (c messagesCall) mistralChat(chat *bfschemas.BifrostChatRequest) mistralChat {
-	if chat.Params != nil {
+	if chat.Params != nil && credBaseURL(c.cred) == "" {
 		if stop, ok := chat.Params.ExtraParams["stop"].([]string); ok {
 			chat.Params.Stop = stop
 		}
@@ -115,7 +116,7 @@ func anthropicStreamOpenError(err error) error {
 	if herr.IsCode(err, domain.ErrRequestAbandoned) {
 		return err
 	}
-	if herr.IsCode(err, domain.ErrBadRequest) {
+	if herr.IsCode(err, domain.ErrBadRequest) || herr.IsCode(err, domain.ErrUnsupportedParameter) {
 		return anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 	if shaped, ok := anthropicErrorFromCodex(err).(*domain.UpstreamError); ok {

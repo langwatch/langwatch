@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -67,12 +68,26 @@ func TestMistral_WholeAnswerThinkingIsReasoningOnce(t *testing.T) {
 	}
 }
 
-func TestMistral_WholeErrorKeepsItsShape(t *testing.T) {
-	upstream := newRecordedUpstream(t, http.StatusUnprocessableEntity, `{"object":"error","message":"seed: Extra inputs are not permitted","code":"3051"}`)
-	call := newMistralUpstream(t, "")
-	_, err := call.router.Dispatch(context.Background(),
-		mistralRequest(domain.RequestTypeChat, `{"messages":[{"role":"user","content":"hi"}]}`), mistralCredAt(upstream.server.URL))
-	var upstreamErr *domain.UpstreamError
-	require.ErrorAs(t, err, &upstreamErr)
-	assert.Equal(t, http.StatusUnprocessableEntity, upstreamErr.StatusCode)
+// @scenario "A failed whole call returns the server's own error"
+func TestMistral_WholeErrorIsTheServersOwn(t *testing.T) {
+	const body = `{"object":"error","message":"prompt is too long","type":"invalid_request_error","code":"3051"}`
+	server := newRecordedUpstream(t, http.StatusUnprocessableEntity, body).server
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{
+		Logger: zap.NewNop(), InitialPoolSize: 10, AllowedEndpointHosts: []string{"127.0.0.1"}, MistralBackendURL: server.URL,
+	})
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+	for kind, fields := range map[domain.RequestType]string{
+		domain.RequestTypeChat:      `{"messages":[{"role":"user","content":"hi"}]}`,
+		domain.RequestTypeResponses: `{"input":"hi"}`,
+	} {
+		for _, cred := range []domain.Credential{mistralCredAt(server.URL), {ID: "mistral", ProviderID: domain.ProviderMistral, APIKey: "k"}} {
+			t.Run(string(kind)+" "+cred.ID, func(t *testing.T) {
+				resp, err := router.Dispatch(context.Background(), mistralRequest(kind, fields), cred)
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+				assert.JSONEq(t, body, string(resp.Body))
+			})
+		}
+	}
 }

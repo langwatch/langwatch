@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/bytedance/sonic"
@@ -121,7 +122,7 @@ func mistralFile(ctx context.Context, part gjson.Result) (mistralContentPart, er
 	var file bfschemas.ChatInputFile
 	if stated := part.Get("file"); stated.IsObject() {
 		if err := sonic.UnmarshalString(stated.Raw, &file); err != nil {
-			return mistralContentPart{}, fmt.Errorf("the file part could not be read: %w", err)
+			return mistralContentPart{}, errors.New("a file part could not be read, its fields must be strings")
 		}
 	}
 	return mistralInputFile(ctx, &file)
@@ -193,9 +194,12 @@ func mistralFileData(ctx context.Context, file *bfschemas.ChatInputFile) (mistra
 }
 
 // decodedText is the text a short base64 stands for, which fileBytes takes for
-// a word. Data that is not base64 of a text stays as it was read.
+// a word. A word that is base64 by chance, such as "1547", does not decode to
+// plain ASCII and stays as it was read.
 func decodedText(given string, read []byte) []byte {
-	if text, err := base64.StdEncoding.DecodeString(given); err == nil && len(text) > 0 && isReadableText(text) {
+	text, err := base64.StdEncoding.DecodeString(given)
+	isASCII := !slices.ContainsFunc(text, func(b byte) bool { return b >= utf8.RuneSelf })
+	if err == nil && len(text) > 0 && isASCII && isReadableText(text) {
 		return text
 	}
 	return read
@@ -219,6 +223,9 @@ func mistralDocumentOrImage(mediaType, link, name string) (mistralContentPart, e
 
 const unknownMediaType = "application/octet-stream"
 
+// unknownMediaTypes say nothing about the file. The second is Amazon S3's default.
+var unknownMediaTypes = []string{unknownMediaType, "binary/octet-stream"}
+
 // mediaTypeOfExtension covers the documents and images Mistral reads, and the
 // video and audio files it refuses. Go's own table depends on the machine.
 var mediaTypeOfExtension = map[string]string{
@@ -240,7 +247,7 @@ var mediaTypeOfExtension = map[string]string{
 func documentMediaType(stated []string, filenames ...string) string {
 	for _, kind := range stated {
 		bare := bareMediaType(kind)
-		if strings.Contains(bare, "/") && bare != unknownMediaType {
+		if strings.Contains(bare, "/") && !slices.Contains(unknownMediaTypes, bare) {
 			return bare
 		}
 		if known, ok := mediaTypeOfExtension[bare]; ok {
