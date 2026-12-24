@@ -43,6 +43,7 @@ describe("Langy prompt optimization: rows that fail for different reasons", () =
   describe("when the user asks for better answers", () => {
     /** @scenario Langy names the right cause for each failing row when the causes differ */
     /** @scenario Langy fixes each prompt cause and breaks no row that passed */
+    /** @scenario Langy leaves the held-out rows unread until its prompt is final */
     /** @scenario Langy reports wrong expected answers it finds beside prompt failures */
     it("tells the causes apart, fixes the prompt ones and reports the wrong answers", async () => {
       const seeded = await seedMixedCauseWorkbench();

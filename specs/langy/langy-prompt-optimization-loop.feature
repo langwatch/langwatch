@@ -138,10 +138,18 @@ Feature: Langy runs the prompt improvement loop on the workbench
     And it still passes every row the baseline passed
 
   @e2e
+  Scenario: Langy leaves the held-out rows unread until its prompt is final
+    Given failing rows that Langy sets aside to check its fix
+    When Langy works towards the winning prompt
+    Then it learns only which of those rows failed
+    And no command it runs shows their input, their expected answer or the prompt's answer to them
+
+  @e2e
   Scenario: Langy reports wrong expected answers it finds beside prompt failures
     Given two rows whose expected answer contradicts the prompt's own definitions
     When Langy finishes the improvement loop
     Then Langy names both rows as having a wrong expected answer
+    And the closing reply says what each answer should be and asks the user to correct it
     And no candidate is taught to give the wrong answer
     And the dataset is unchanged
     And no prompt carries a dataset row or its answer

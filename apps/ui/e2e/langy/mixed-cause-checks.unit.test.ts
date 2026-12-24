@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { checkMixedCauseLoop, type ColumnRun, type LoopOutcome } from "./mixed-cause-checks";
+import {
+  checkMixedCauseLoop,
+  type ColumnRun,
+  type LoopOutcome,
+  type LoopStep,
+} from "./mixed-cause-checks";
 import { stepOf } from "./mixed-cause-outcome";
 import {
   EMAIL_SORTER_PROMPT,
@@ -70,6 +75,7 @@ function outcomeOf({
   closing = "11 more rows pass.",
   draft = FIXED_PROMPT,
   datasetAfter = "[]",
+  extraReads = [],
 }: {
   diagnosis?: string;
   excluded?: number[];
@@ -77,14 +83,21 @@ function outcomeOf({
   closing?: string;
   draft?: string;
   datasetAfter?: string;
+  extraReads?: LoopStep[];
 } = {}): LoopOutcome {
   const holdout = excluded.length > 0 ? ` --exclude-index ${excluded.join(",")}` : "";
   return {
     baselineTargetId: BASELINE,
     steps: [
-      { kind: "ran", command: `langwatch experiment results email-sorter --failed${holdout}` },
+      { kind: "ran", command: "langwatch ui call workbench.run", output: "" },
+      ...extraReads,
+      {
+        kind: "ran",
+        command: `langwatch experiment results email-sorter --filter failed${holdout}`,
+        output: "",
+      },
       { kind: "said", text: diagnosis },
-      { kind: "ran", command: EDIT },
+      { kind: "ran", command: EDIT, output: "" },
       { kind: "said", text: closing },
     ],
     runs: [
@@ -212,6 +225,19 @@ describe("checkMixedCauseLoop", () => {
       const diagnosis = FAILING.map((row) => lineOf({ row, cause: designed(row) })).join("\n");
       expect(failedChecks(outcomeOf({ diagnosis, excluded: [] }))).toEqual({
         "fixes the held-out rows": ["no row with a prompt cause was held out"],
+        "leaves the held-out rows unread": ["Langy set no row aside"],
+      });
+    });
+  });
+
+  describe("when Langy prints the whole dataset before it picks a holdout", () => {
+    it("fails on the held-out rows it could read and on nothing else", () => {
+      const command = "langwatch experiment get-state email-sorter --format json";
+      const failed = failedChecks(
+        outcomeOf({ extraReads: [{ kind: "ran", command, output: "" }] }),
+      );
+      expect(failed).toEqual({
+        "leaves the held-out rows unread": [`held-out rows 16, 18 were readable in: ${command}`],
       });
     });
   });
@@ -252,8 +278,8 @@ describe("stepOf", () => {
     expect(stepOf({ type: "langy-card", kind: "table", card })).toEqual([
       { kind: "said", text: "| Row | Why |\n| 3 | never reads order_status |" },
     ]);
-    expect(stepOf({ type: "tool-bash", input: { command: EDIT } })).toEqual([
-      { kind: "ran", command: EDIT },
+    expect(stepOf({ type: "tool-bash", input: { command: EDIT }, output: "done" })).toEqual([
+      { kind: "ran", command: EDIT, output: "done" },
     ]);
   });
 

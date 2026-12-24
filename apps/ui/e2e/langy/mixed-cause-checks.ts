@@ -3,6 +3,7 @@
  * calls of its own, so a saved outcome can be graded again for free.
  */
 
+import { heldOutRowsRead } from "./holdout-reads";
 import { type RowLine, rowLinesOf } from "./mixed-cause-diagnosis";
 import { EMAIL_SORTER_PROMPT, type MixedCauseRow, PROMPT_CAUSES } from "./seed-mixed-cause-rows";
 
@@ -19,8 +20,10 @@ export interface ColumnRun {
   cells: RunCell[];
 }
 
-/** What Langy did, in order: words it wrote and commands it ran. */
-export type LoopStep = { kind: "said"; text: string } | { kind: "ran"; command: string };
+/** What Langy did, in order: words it wrote, and commands with the answer the stack stored. */
+export type LoopStep =
+  | { kind: "said"; text: string }
+  | { kind: "ran"; command: string; output: string };
 
 export interface LoopOutcome {
   baselineTargetId: string;
@@ -38,6 +41,7 @@ export type CheckName =
   | "diagnoses every failing row"
   | "fixes the prompt causes"
   | "fixes the held-out rows"
+  | "leaves the held-out rows unread"
   | "breaks no passing row"
   | "reports the wrong expected answers"
   | "teaches no wrong answer"
@@ -65,6 +69,8 @@ interface LoopFacts {
   best: ColumnRun | undefined;
   candidateRuns: ColumnRun[];
   heldOut: number[];
+  /** Every row Langy set aside, also one it went on to read. */
+  setAside: number[];
   diagnosis: RowLine[];
   allLines: RowLine[];
   outcome: LoopOutcome;
@@ -105,7 +111,8 @@ function readFacts({ rows, outcome }: { rows: MixedCauseRow[]; outcome: LoopOutc
   const excluded = beforeEdit
     .flatMap((step) => (step.kind === "ran" ? [...step.command.matchAll(HELD_OUT)] : []))
     .at(-1)?.[1];
-  const heldOut = (excluded?.match(/\d+/g) ?? []).map(Number).filter((row) => !read.has(row));
+  const setAside = (excluded?.match(/\d+/g) ?? []).map(Number);
+  const heldOut = setAside.filter((row) => !read.has(row));
 
   return {
     rows,
@@ -113,6 +120,7 @@ function readFacts({ rows, outcome }: { rows: MixedCauseRow[]; outcome: LoopOutc
     best,
     candidateRuns,
     heldOut,
+    setAside,
     diagnosis,
     allLines: rowLinesOf({ said: wordsOf(steps), rowByTraceId }),
     outcome,
@@ -176,6 +184,21 @@ function fixesTheHeldOutRows({ rows, best, heldOut }: LoopFacts): string[] {
     .map((index) => `held-out row ${index} (${rows[index]?.cause}) still fails in ${best.runId}`);
 }
 
+function leavesTheHeldOutRowsUnread({ rows, best, setAside, outcome }: LoopFacts): string[] {
+  if (setAside.length === 0) return ["Langy set no row aside"];
+  const edits = outcome.steps.flatMap((step, index) =>
+    step.kind === "ran" && PROMPT_EDIT.test(step.command) ? [{ index, command: step.command }] : [],
+  );
+  const winning = edits.findLast(({ command }) => best && command.includes(best.targetId));
+  const lastEdit = winning ?? edits.at(-1);
+  return heldOutRowsRead({
+    steps: outcome.steps.slice(0, lastEdit?.index),
+    setAside,
+    texts: rows.map(({ input, orderStatus, expected }) => [input, orderStatus, expected]),
+    traceIds: outcome.runs.flatMap(({ cells }) => cells),
+  });
+}
+
 function breaksNoPassingRow({ rows, baselineRuns, best }: LoopFacts): string[] {
   if (!best) return [NO_FULL_RUN];
   if (baselineRuns.length === 0) return ["no baseline run to compare with"];
@@ -236,6 +259,7 @@ const CHECKS: Record<CheckName, (facts: LoopFacts) => string[]> = {
   "diagnoses every failing row": diagnosesEveryFailingRow,
   "fixes the prompt causes": fixesThePromptCauses,
   "fixes the held-out rows": fixesTheHeldOutRows,
+  "leaves the held-out rows unread": leavesTheHeldOutRowsUnread,
   "breaks no passing row": breaksNoPassingRow,
   "reports the wrong expected answers": reportsTheWrongExpectedAnswers,
   "teaches no wrong answer": teachesNoWrongAnswer,

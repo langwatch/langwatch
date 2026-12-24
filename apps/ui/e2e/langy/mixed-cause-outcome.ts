@@ -50,8 +50,12 @@ function questionText(part: StoredPart): string | null {
 export function stepOf(part: StoredPart): LoopStep[] {
   const text = partProse(part) ?? tableText(part) ?? questionText(part);
   if (text !== null) return [{ kind: "said", text }];
-  const command = (part.input as { command?: unknown } | undefined)?.command;
-  return typeof command === "string" ? [{ kind: "ran", command }] : [];
+  const input = part.input as { command?: unknown; filePath?: string } | undefined;
+  const command = input?.command ?? (input?.filePath && `read ${input.filePath}`);
+  if (typeof command !== "string") return [];
+  const answer = part.output ?? part.errorText ?? "";
+  const output = typeof answer === "string" ? answer : JSON.stringify(answer);
+  return [{ kind: "ran", command, output }];
 }
 
 async function readSteps(conversationId: string): Promise<LoopStep[]> {
