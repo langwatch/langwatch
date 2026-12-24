@@ -556,7 +556,8 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   the 2-second limit. An answer whose label its probability contradicts at the bands is no answer,
   so a refuse given as 0.92 for 92% is not read as allow; the schema's 0 and 100 bounds came after
   those runs. The repeatable check is `dev/dogfood/signup-screening` through the gateway, which must
-  pass before `enforce`. The old code asks `/v1/decisions` and the new code `/v1/messages`, so two
+  pass before `enforce`. The code before it asks `/v1/systemone` on the TypeSafe keys (v22 was not released) and the new code
+  `/v1/messages`, so two
   new keys are minted and swapped in by the same rollout, the old ones kept as they are for rollback,
   with `SIGN_UP_SCREENING_MODEL` at `watch` until the
   new pods serve. Amends decision 6 and v22.
