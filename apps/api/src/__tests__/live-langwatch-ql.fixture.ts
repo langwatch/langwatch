@@ -1,5 +1,6 @@
 /** LangWatchQL provisioned over the live test stores, for a suite that runs real queries. */
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 
 import { TASKS_APP_DIRECTORY } from "@langwatch/upgrade/gate";
 
@@ -58,4 +59,24 @@ export async function provisionLangWatchQL({
   if (outcome.code !== 0) {
     throw new Error(`lwql-provision exited ${outcome.code}: ${outcome.output.slice(-4000)}`);
   }
+}
+
+/**
+ * Lets LangWatchQL read projects seeded straight into Postgres: creating one through the
+ * application writes its key-map row, and the upgrade fills only those there when it ran.
+ */
+export async function mapLangWatchQLKeys({
+  projects,
+}: {
+  projects: readonly Readonly<{ id: string; lwqlKey: string }>[];
+}): Promise<void> {
+  const { client } = await startMigratedClickHouseEndpoint();
+  await client.insert({
+    table: "lwql_api_key_tenant_map",
+    values: projects.map(({ id, lwqlKey }) => ({
+      KeyHash: createHash("sha256").update(lwqlKey).digest("hex"),
+      TenantId: id,
+    })),
+    format: "JSONEachRow",
+  });
 }
