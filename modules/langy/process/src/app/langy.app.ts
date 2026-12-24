@@ -521,7 +521,7 @@ export class LangyModule implements LangyApiContract {
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
         conversations: persistence.langyConversationState,
-        events: conversationEvents,
+        events: setup.repositories.conversationEvents,
         projects: setup.dependencies.projects,
         users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
