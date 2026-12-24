@@ -113,7 +113,7 @@ export function noEffectAdvice({
 }: Pick<LangWatchQLReadReport, "view" | "wideColumns">): string {
   const step =
     wideColumns.length === 0
-      ? "read only the columns you need"
+      ? "choose only the columns you need"
       : `read fewer columns, and leave out ${wideColumns.join(", ")} if you can`;
   return `A time range or a filter on ${view} does not make this read shorter: ${step}`;
 }

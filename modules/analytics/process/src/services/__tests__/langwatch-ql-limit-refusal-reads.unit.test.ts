@@ -338,7 +338,7 @@ describe("given a timed-out read of a view no filter makes cheaper", () => {
     [
       "of no wide column",
       "SELECT count() AS n FROM prompt_versions",
-      `${NO_EFFECT}read only the columns you need.`,
+      `${NO_EFFECT}choose only the columns you need.`,
     ],
   ])("gives the one step that helps a read %s, and no other tip", async (_case, sql, hint) => {
     const error = await refusalOf({ sql, refusal: timeout });
