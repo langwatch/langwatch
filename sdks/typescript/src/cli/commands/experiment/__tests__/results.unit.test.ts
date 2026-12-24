@@ -623,6 +623,102 @@ describe("experimentResultsCommand()", () => {
       });
     });
 
+    describe("when --index names rows a recorded target may hold no entry for", () => {
+      const recorded = (...ids: string[]) => ids.map((id) => ({ id, name: id, type: "custom" }));
+      const missingIndexOf = async ({
+        results,
+        options,
+      }: {
+        results: object;
+        options: { index: string; target?: string };
+      }) => {
+        mockGetRunResults.mockResolvedValue(results);
+        const result = await experimentResultsCommand({ experimentSlug: "doc-qa", options });
+        const payload = result?.data as IndexPayload;
+        return payload.meta.missingIndex;
+      };
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists every named row for a --target that stored no entry", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_c"),
+            completeness: wholeRun({ rows: 4, evaluations: 4 }),
+          },
+          options: { target: "target_c", index: "0" },
+        });
+        expect(missingIndex).toEqual([0]);
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining("dataset rows 0"));
+      });
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists every named row on an unscoped read when a recorded target stored no entry", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_c"),
+          },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([0, 1]);
+      });
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it.each([
+        ["no recorded target", null],
+        ["a recorded target", recorded("target_a")],
+      ])("lists every named row of a run with no entries and %s", async (_, targets) => {
+        const missingIndex = await missingIndexOf({
+          results: { ...comparisonResults, targets, dataset: [], evaluations: [] },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([0, 1]);
+      });
+
+      /** @scenario "Recorded targets that never store entries are not gaps" */
+      it("owes no entry to a recorded comparison column", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_comparison"),
+          },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([]);
+      });
+
+      /** @scenario "Recorded targets that never store entries are not gaps" */
+      it("owes no per-target entry when the run stored its rows without a target", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...sampleResults,
+            targets: recorded("target_a"),
+            evaluations: sampleResults.evaluations.map((e) => ({ ...e, targetId: "target_a" })),
+          },
+          options: { index: "0,9" },
+        });
+        expect(missingIndex).toEqual([9]);
+      });
+
+      /** @scenario "Recorded targets that never store entries are not gaps" */
+      it("lists only the row that failed before it reached its target", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a"),
+            dataset: [
+              { index: 0, targetId: "target_a", entry: { input: "q1" } },
+              { index: 1, entry: { input: "q2" }, error: "boom" },
+            ],
+            evaluations: [],
+          },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([1]);
+      });
+    });
+
     describe("when a dropped row carries a comparison verdict", () => {
       /** @scenario "User drops chosen rows by index" */
       it("drops every target of that row and its verdict", async () => {

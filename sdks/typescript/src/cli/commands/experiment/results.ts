@@ -217,22 +217,48 @@ const selectByIndex = <Row extends { entry: { index: number } }>({
   });
 
 /**
- * Rows `--index` named that lack an entry for some target in scope (every target the run's
- * entries name, or the `--target` one) or some repetition. Warned on stderr so a gap never
- * reads as a pass.
+ * The targets every named row owes an entry for. A recorded target counts with no entry stored,
+ * since a target whose calls all threw stores none. Two kinds never owe one: a comparison column,
+ * which stores only verdicts under its own id, and scores logged on rows stored without a target.
+ */
+const expectedTargetsOf = ({
+  results,
+  target,
+}: {
+  results: ExperimentRunResultsResponse;
+  target: string | null;
+}): string[] => {
+  if (target !== null) return [target];
+  const stored = results.dataset.map(({ targetId }) => targetId ?? "");
+  if (stored.length > 0 && !stored.some(Boolean)) return [""];
+  const comparisons = new Set(
+    results.evaluations
+      .filter(({ evaluator, targetId }) => evaluator === targetId)
+      .map(({ evaluator }) => evaluator),
+  );
+  const recorded = (results.targets ?? []).map(({ id }) => id).filter((id) => !comparisons.has(id));
+  const named = new Set([...recorded, ...stored].filter(Boolean));
+  return named.size > 0 ? [...named] : [""];
+};
+
+/**
+ * Rows `--index` named that lack an entry for some expected target or some repetition. Warned on
+ * stderr so a gap never reads as a pass.
  */
 const missingRowsOf = ({
-  rows,
+  results,
+  target,
   keep,
   repeat,
 }: {
-  rows: { entry: { index: number; targetId?: string | null } }[];
+  results: ExperimentRunResultsResponse;
+  target: string | null;
   keep: number[] | null;
   repeat: number;
 }): number[] | null => {
   if (keep === null) return null;
-  const present = new Set(rows.map(({ entry }) => rowKey(entry.index, entry.targetId)));
-  const targets = [...new Set(rows.map(({ entry }) => entry.targetId ?? ""))];
+  const present = new Set(results.dataset.map((entry) => rowKey(entry.index, entry.targetId)));
+  const targets = expectedTargetsOf({ results, target });
   const repetitions = Array.from({ length: repeat }, (_, k) => k);
   const missing = keep.filter((datasetRow) =>
     targets.some((targetId) =>
@@ -589,7 +615,7 @@ export const experimentResultsCommand = async ({
         entry,
         evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
       }));
-    const missingIndex = missingRowsOf({ rows, keep: selection.keep, repeat });
+    const missingIndex = missingRowsOf({ results, target, keep: selection.keep, repeat });
     rows = selectByIndex({ rows, selection, repeat });
     if (filter === "failed") {
       rows = keepFailedRows({ rows, rowIndependentEvaluations });

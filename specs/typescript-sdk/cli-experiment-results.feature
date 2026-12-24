@@ -121,6 +121,26 @@ Feature: CLI evaluation results command
     And the table says no rows matched when none of the indices exist
     And `meta.missingIndex` lists every named row that some target or repetition holds no entry for, with a warning on stderr
 
+  # A target whose every call threw is recorded on the run and stores no entry.
+  # An empty `meta.missingIndex` reads as a full check of the named rows, so a
+  # target like that has to show up there.
+
+  @unit
+  Scenario: A target that stored no entry leaves every named row missing
+    Given an experiment whose latest run recorded the target "candidate" and stored no entry for it
+    When I run `langwatch experiment results <experiment> --index 0`
+    Then `meta.missingIndex` lists row 0, with a warning on stderr
+    And it lists row 0 as well when `--target candidate` narrows the read
+    And it lists every named row when the run stored no entries at all
+
+  @unit
+  Scenario: Recorded targets that never store entries are not gaps
+    Given an experiment whose latest run stored an entry for each named row
+    When I run `langwatch experiment results <experiment> --index 0,1`
+    Then a recorded comparison column, which stores only verdicts, leaves `meta.missingIndex` empty
+    And so does a target that only scores name, on a run whose rows were stored without a target
+    And a row that failed before it reached its target is the only one listed
+
   @unit
   Scenario: User keeps only one target of a run that compares several
     Given an experiment whose latest run compares targets "baseline" and "candidate"
