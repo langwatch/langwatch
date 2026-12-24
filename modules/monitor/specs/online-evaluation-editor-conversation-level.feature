@@ -169,6 +169,13 @@ Feature: Conversation level in the online evaluation editor
     And Run is not blocked by the level
 
   @integration
+  Scenario: Test it says when traces carry no conversation id
+    Given a project whose traces carry no conversation id
+    When the member picks Conversation
+    Then Test it says the traces have no conversation id and names the attribute to set
+    But a query that leaves out every conversation still says no trace matches it
+
+  @integration
   Scenario: A Test it row at conversation level reads its turns and last user message
     Given Test it lists a conversation whose transcript has 3 turns
     When the member picks Conversation

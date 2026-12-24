@@ -11,6 +11,7 @@ import {
   Badge,
   Box,
   Button,
+  Code,
   HStack,
   IconButton,
   Skeleton,
@@ -659,6 +660,7 @@ function YourTraces({
   run,
   rows,
   preview: listed,
+  hasNoConversationIds = false,
   blockedReason,
   onRun,
   onRunOne,
@@ -736,7 +738,14 @@ function YourTraces({
       )}
       {hasNoMatch && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-empty">
-          No trace in this window matches the query.
+          {hasNoConversationIds ? (
+            <>
+              Your traces have no conversation id. Set <Code>gen_ai.conversation.id</Code> on your
+              spans.
+            </>
+          ) : (
+            "No trace in this window matches the query."
+          )}
         </Text>
       )}
       {traces.length > 0 && (
@@ -802,6 +811,8 @@ type TestItPanelProps = Readonly<{
   /** Listed traces run on their own, by trace id. */
   rows: Readonly<Record<string, RowRun>>;
   preview: TestPreview;
+  /** Whether the list is empty because the range's traces carry no conversation id. */
+  hasNoConversationIds?: boolean;
   /** Whether the member holds `cost:view`; without it every cost reads as hidden. */
   canViewCost: boolean;
   blockedReason: string | undefined;

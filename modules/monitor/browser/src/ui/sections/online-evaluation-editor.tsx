@@ -26,6 +26,7 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
 import {
   useOnlineEvaluationEstimate,
   type CostEstimate,
@@ -217,6 +218,11 @@ function useEditorTest({
     ...reads,
     parses,
   });
+  const hasNoConversationIds = useMissingConversationIds({
+    projectId,
+    window: reads.window,
+    isListEmpty: level === "conversation" && preview.data?.traces.length === 0,
+  });
   const savedCode = savedCodeOf(edit);
   const savedCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
   const blockedReason = edit?.judgeReadOnlyReason
@@ -253,6 +259,7 @@ function useEditorTest({
     run,
     rows: test.rowsOf(draft),
     preview: listed,
+    hasNoConversationIds,
     reads: {
       controls: {
         range,
@@ -694,6 +701,7 @@ export function OnlineEvaluationEditor({
               run={test.run}
               rows={test.rows}
               preview={test.preview}
+              hasNoConversationIds={test.hasNoConversationIds}
               reads={test.reads}
               canViewCost={canViewCost}
               blockedReason={test.runBlockedReason}
