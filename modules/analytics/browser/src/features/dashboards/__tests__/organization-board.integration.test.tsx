@@ -541,6 +541,115 @@ describe("a board opened at /dashboards/<id>", () => {
     });
   });
 
+  describe.each<DashboardHomeProduct>(["llm-ops", "me"])(
+    "when it is a shared board homed in %s and stored in a personal project",
+    (homeProduct) => {
+      /** The project that stores the board, as the server names it to its owner. */
+      const MY_PERSONAL = { ...SHOP, name: "Ada's project", isOwnPersonal: true as const };
+      /** A colleague's, as the server names it to a reader with overseer access. */
+      const THEIR_PERSONAL = { ...SHOP, name: "Bo's project", isOthersPersonal: true as const };
+
+      /** @scenario "A shared board stored in my personal project keeps reading it" */
+      it("keeps reading my personal project, whatever the top bar has in view", async () => {
+        const { hosts, calls, user } = renderBoard({
+          answer: resolved({
+            id: "board-org",
+            scope: "ORGANIZATION",
+            project: MY_PERSONAL,
+            homeProduct,
+          }),
+          homeProduct,
+          projectInView: inView(OPS),
+          switchTo: [inView(CHECKOUT)],
+        });
+        expect(await screen.findByLabelText(`Data from ${MY_PERSONAL.name}`)).toBeVisible();
+
+        await user.click(screen.getByRole("button", { name: `Switch to ${CHECKOUT.name}` }));
+
+        expect(await screen.findByLabelText(`Data from ${MY_PERSONAL.name}`)).toBeVisible();
+        expect(listReadProjects(calls)).toEqual([MY_PERSONAL.id]);
+        expect(hosts.flatMap((host) => host.navigations)).toEqual([]);
+      });
+
+      /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+      /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+      it("reads the project in view for a colleague, whom the server names no owner", async () => {
+        const { calls } = renderBoard({
+          answer: resolved({
+            id: "board-org",
+            scope: "ORGANIZATION",
+            project: null,
+            openProject: CHECKOUT,
+            homeProduct,
+          }),
+          homeProduct,
+          projectInView: inView(OPS),
+        });
+
+        expect(await screen.findByLabelText(`Data from ${OPS.name}`)).toBeVisible();
+        expect(listReadProjects(calls)).toEqual([OPS.id]);
+      });
+
+      /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+      /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+      it("reads the project in view for an overseer who may read the colleague's project", async () => {
+        const { calls } = renderBoard({
+          answer: resolved({
+            id: "board-org",
+            scope: "ORGANIZATION",
+            project: THEIR_PERSONAL,
+            homeProduct,
+          }),
+          homeProduct,
+          projectInView: inView(OPS),
+        });
+
+        expect(await screen.findByLabelText(`Data from ${OPS.name}`)).toBeVisible();
+        expect(listReadProjects(calls)).toEqual([OPS.id]);
+        expect(screen.queryByText(new RegExp(THEIR_PERSONAL.name))).not.toBeInTheDocument();
+      });
+    },
+  );
+
+  describe("when it is a Coding agents Organization board stored in a shared project", () => {
+    /** @scenario "A shared Coding agents board stored in a shared project keeps reading it" */
+    it("reads the project that stores it, whatever project is in view", async () => {
+      const { calls } = renderBoard({
+        answer: resolved({
+          id: "board-org",
+          scope: "ORGANIZATION",
+          project: SHOP,
+          homeProduct: "me",
+        }),
+        homeProduct: "me",
+        projectInView: inView(OPS),
+      });
+
+      expect(await screen.findByLabelText(`Data from ${SHOP.name}`)).toBeVisible();
+      expect(listReadProjects(calls)).toEqual([SHOP.id]);
+    });
+  });
+
+  describe("when it is a Coding agents Organization board and no project is in view", () => {
+    /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+    it("reads the project the server opens it in", async () => {
+      const { calls } = renderBoard({
+        answer: resolved({
+          id: "board-org",
+          scope: "ORGANIZATION",
+          project: null,
+          openProject: SHOP,
+          homeProduct: "me",
+        }),
+        homeProduct: "me",
+        projectInView: null,
+      });
+
+      expect(await screen.findByLabelText(`Data from ${SHOP.name}`)).toBeVisible();
+      expect(listReadProjects(calls)).toEqual([SHOP.id]);
+    });
+  });
+
   describe("when it is a Project board and another project is in view", () => {
     /** @scenario "A Project board reads its own project, whatever project is in view" */
     it("draws its own project, whatever the top bar has in view", async () => {

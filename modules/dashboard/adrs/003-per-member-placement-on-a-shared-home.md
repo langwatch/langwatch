@@ -170,6 +170,20 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
   stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
   the member can no longer open that project, and is not listed the next time that submenu opens.
 
+- **R12. A shared board stored in a personal project keeps its data (24 Dec 2026).** An
+  Organization board homed in LLM Ops or Coding agents, stored in the reader's own personal
+  project with no Data from picked, reads that project wherever it is opened, and its header says
+  so. Any other reader, overseer access included, reads the project in view, or with none in view
+  the project the server opens the board in. The server marks the project as the reader's own, so
+  the first read is already in the right project. To a reader who may read a colleague's personal
+  project it marks it as somebody else's. To one who may not, it names no project and does not say
+  why, so a Coding agents board stored in any project they may not read reads the project in view.
+  A Coding agents board stored in a shared project the reader may read keeps reading that project
+  at `/dashboards/<id>`; at a project's own address (`/<project>/dashboards/<id>`) it reads the
+  project in the address. Deriving the owner from the browser's scope graph was rejected because the
+  first read would wait for it; storing a Data from on such boards was rejected because it would
+  change what colleagues read.
+
 ### Storage chosen for R8 (build, 9 Dec 2026)
 
 One model, two tables. `boards.sidebarPlacements` answers every sidebar of the member at once, and

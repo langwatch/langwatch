@@ -1,9 +1,10 @@
 /**
- * The board `/dashboards/<id>` names, by `boards.resolve` (ADR-002, decision 3), and where it runs
- * (D2): an LLM Ops Organization board in the project in view, which the top bar switches; any
- * other where `resolve` opens it. Failures travel raw: the page tells not found from a failed read.
+ * The board `/dashboards/<id>` names, by `boards.resolve` (ADR-002, decision 3), and where it
+ * runs (D2): in the project in view where `followsProjectInView` says so, else where `resolve`
+ * opens it. Failures travel raw, for the page to tell apart.
  */
 
+import { followsProjectInView } from "@langwatch/analytics-client";
 import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
@@ -15,14 +16,6 @@ import {
 } from "../model/organization-board.ts";
 
 type HomedBoard = ResolvedBoard & { readonly homeProduct: DashboardHomeProduct };
-
-/**
- * Only an LLM Ops Organization board follows the project in view. An Only me board stays in its
- * owner: the server lists it in no other project, so elsewhere it would read as deleted.
- */
-function followsProjectInView({ homeProduct, scope }: HomedBoard): boolean {
-  return homeProduct === "llm-ops" && scope === "ORGANIZATION";
-}
 
 function placeOf({
   board,

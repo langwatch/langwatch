@@ -1,3 +1,4 @@
+export * from "./analytics-board-project.ts";
 export * from "./analytics-dashboards-address.ts";
 export * from "./analytics-dashboards-flags.ts";
 export * from "./analytics-lent.ts";

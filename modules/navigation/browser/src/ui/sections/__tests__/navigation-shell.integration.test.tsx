@@ -17,7 +17,16 @@ let areOrgFlagsLoading = false;
 /** What `boards.resolve` answers per board id; a board not named fails to resolve. */
 let resolvedBoards: Record<
   string,
-  { homeProduct: string; scope: string; project?: { id: string; slug: string } | null }
+  {
+    homeProduct: string;
+    scope: string;
+    project?: {
+      id: string;
+      slug: string;
+      isOwnPersonal?: true;
+      isOthersPersonal?: true;
+    } | null;
+  }
 > = {};
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
@@ -51,6 +60,7 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
       recordWorkspaceView: { useMutation: () => ({ mutate: vi.fn() }) },
     },
     user: { getSsoStatus: { useQuery: () => ({}) } },
+    authz: { effectivePermissions: { useQuery: () => ({ data: undefined }) } },
     project: {
       personalPrivacy: {
         useQuery: () => ({
@@ -60,6 +70,24 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
     },
   },
 }));
+
+/**
+ * The per-project Dashboards section in Gateway and Coding agents asks the release flag through
+ * the feature-flag client; it answers off here, as these tests are about other chrome.
+ */
+vi.mock("@langwatch/api/web", async (importOriginal) => {
+  const original = await importOriginal<{ createModuleApi: () => object }>();
+  const featureFlag = {
+    isEnabled: { useQuery: () => ({ data: { enabled: false }, isLoading: false }) },
+  };
+  return {
+    ...original,
+    createModuleApi: () =>
+      new Proxy(original.createModuleApi(), {
+        get: (target, key) => (key === "featureFlag" ? featureFlag : Reflect.get(target, key)),
+      }),
+  };
+});
 
 import type { NavigationHistoryAction } from "../../../model/navigation-host.ts";
 import { SHELL_SIDEBAR_WIDTH_EXPANDED } from "../../../model/shell-layout.ts";
@@ -1039,8 +1067,7 @@ describe("the product-switcher top bar", () => {
       });
     });
 
-    /** @scenario "With the flag off, the Dashboards area is as it was" */
-    it("names Dashboards in the switcher and keeps the project chip on a board, the area off", () => {
+    it("names Dashboards in the switcher and keeps the project chip, the library shut", () => {
       renderShell({
         readings: { ...dashboardsReadings, pathname: "/demo/dashboards/agent-flight-deck" },
       });
@@ -1056,17 +1083,12 @@ describe("the product-switcher top bar", () => {
       orgFlags = {
         ...orgFlags,
         release_dashboards: { org_1: true },
-        release_dashboards_organization_area: { org_1: true },
       };
       resolvedBoards = { "agent-flight-deck": { homeProduct: "llm-ops", scope: "ORGANIZATION" } };
       renderShell({
         readings: {
           ...dashboardsReadings,
           pathname: "/demo/dashboards/agent-flight-deck",
-          flags: {
-            ...dashboardsReadings.flags,
-            release_dashboards_organization_area: { enabled: true, isLoading: false },
-          },
         },
       });
 
@@ -1306,19 +1328,14 @@ describe("the organization's Dashboards library at /dashboards", () => {
     flags: {
       ...BASE_READINGS.flags,
       release_dashboards: { enabled: true, isLoading: false },
-      release_dashboards_organization_area: { enabled: true, isLoading: false },
     },
     notFound: <div data-testid="not-found" />,
   };
   const releasedTo = (organizations: Record<string, boolean>) => {
-    orgFlags = {
-      ...orgFlags,
-      release_dashboards: organizations,
-      release_dashboards_organization_area: organizations,
-    };
+    orgFlags = { ...orgFlags, release_dashboards: organizations };
   };
 
-  describe("when both flags are on for the organization", () => {
+  describe("when Dashboards is on for the organization", () => {
     /** @scenario "The library shows only the organization in the top bar" */
     it("draws the page with the organization and no project chip, Dashboards current", () => {
       releasedTo({ org_1: true });
@@ -1432,16 +1449,38 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
   });
 
-  describe("when the organization has the new flag off", () => {
-    /** @scenario "With the flag off, /dashboards forwards to my project as before" */
+  describe("when the organization's Dashboards read is off and the reader has a project", () => {
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
     it("forwards to the reader's project, as the address did before, drawing no page", async () => {
       replaceMock.mockReset();
-      orgFlags = {
-        ...orgFlags,
-        release_dashboards: { org_1: true },
-        release_dashboards_organization_area: { org_1: false },
-      };
+      orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
       renderShell({ readings: libraryReadings });
+
+      await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/demo"));
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+    });
+
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it("shows neither not-found nor the page while the workspace loads, then forwards to my project", async () => {
+      replaceMock.mockReset();
+      orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
+      const shellReading = (isLoading: boolean) => (
+        <WithStubNavigationHost
+          readings={{ ...BASE_READINGS, ...libraryReadings, isLoading }}
+          actions={{ navigate: navigateMock, replace: replaceMock }}
+        >
+          <NavigationShell>
+            <div data-testid="page-body" />
+          </NavigationShell>
+        </WithStubNavigationHost>
+      );
+      const view = renderWithDesignSystem(shellReading(true));
+
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+
+      view.rerender(shellReading(false));
 
       await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/demo"));
       expect(screen.queryByTestId("not-found")).toBeNull();
@@ -1449,15 +1488,50 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
   });
 
+  describe("when the organization's Dashboards read is off, whatever its primary intent", () => {
+    const INTENTS = [null, "AGENT_GOVERNANCE", "LLM_OPS"];
+    const readingsWith = (primaryIntent: string | null): Partial<StubNavigationReadings> => {
+      const organization = { ...orgA, primaryIntent };
+      return { ...libraryReadings, organization, organizations: [organization] };
+    };
+
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it.each(INTENTS)("forwards to the reader's project with the intent %s", async (intent) => {
+      replaceMock.mockReset();
+      releasedTo({ org_1: false });
+      renderShell({ readings: readingsWith(intent) });
+
+      await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/demo"));
+      expect(replaceMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+    });
+
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it.each(INTENTS)("answers not-found with no project and the intent %s", (intent) => {
+      replaceMock.mockReset();
+      releasedTo({ org_1: false });
+      renderShell({ readings: { ...readingsWith(intent), project: void 0, team: void 0 } });
+
+      expect(screen.getByTestId("not-found")).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when Dashboards is off for the organization", () => {
     /** @scenario "Dashboards off in every project" */
-    it("answers not-found from the organization's flags, whatever the project in view says", () => {
-      orgFlags = {
-        ...orgFlags,
-        release_dashboards: { org_1: false },
-        release_dashboards_organization_area: { org_1: true },
-      };
-      renderShell({ readings: libraryReadings });
+    it("answers not-found from the organization's flag when there is no project to forward to", () => {
+      orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
+      renderShell({
+        readings: {
+          ...libraryReadings,
+          organizations: [{ ...orgA, teams: [] }],
+          openableTeams: [],
+          // The host resolves both from the teams, so with none there is neither.
+          project: void 0,
+          team: void 0,
+        },
+      });
 
       expect(screen.getByTestId("not-found")).toBeInTheDocument();
       expect(screen.queryByTestId("page-body")).toBeNull();
@@ -1527,18 +1601,11 @@ describe("a page of a project still holding the slug dashboards", () => {
     notFound: <div data-testid="not-found" />,
   };
 
-  describe.each([
-    { state: "off", isAreaOn: false },
-    { state: "on", isAreaOn: true },
-  ])("when the organization's area flag is $state", ({ isAreaOn }) => {
+  describe("when Dashboards is on for the organization", () => {
     /** @scenario A project still holding the dashboards slug keeps its deeper pages */
     it("draws the project's page in LLM Ops with its project chip, not a not-found page", () => {
       replaceMock.mockReset();
-      orgFlags = {
-        ...orgFlags,
-        release_dashboards: { org_1: true },
-        release_dashboards_organization_area: { org_1: isAreaOn },
-      };
+      orgFlags = { ...orgFlags, release_dashboards: { org_1: true } };
       renderShell({ readings: projectPageReadings });
 
       expect(screen.queryByTestId("not-found")).toBeNull();
@@ -1558,15 +1625,10 @@ describe("a board with the organization's library released", () => {
     flags: {
       ...BASE_READINGS.flags,
       release_dashboards: { enabled: true, isLoading: false },
-      release_dashboards_organization_area: { enabled: true, isLoading: false },
     },
   };
   const releaseLibrary = () => {
-    orgFlags = {
-      ...orgFlags,
-      release_dashboards: { org_1: true },
-      release_dashboards_organization_area: { org_1: true },
-    };
+    orgFlags = { ...orgFlags, release_dashboards: { org_1: true } };
   };
   const productLabel = () => screen.getByRole("button", { name: "Switch product" });
 
@@ -1635,6 +1697,55 @@ describe("a board with the organization's library released", () => {
         });
       });
       expect(navigateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a shared board stored in my personal project opens at the organization's address", () => {
+    /** @scenario "A shared board stored in my personal project keeps reading it" */
+    it("stays there in Dashboards, with no project to switch to", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "llm-ops",
+          scope: "ORGANIZATION",
+          project: { id: "project_personal", slug: "personal-ada-abc123", isOwnPersonal: true },
+        },
+      };
+      renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
+
+      expect(productLabel()).toHaveTextContent("Dashboards");
+      expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replaceMock).not.toHaveBeenCalled();
+      expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a shared Coding agents board opens at the organization's address", () => {
+    const open = (project: (typeof resolvedBoards)[string]["project"]) => {
+      releaseLibrary();
+      resolvedBoards = { board_1: { homeProduct: "me", scope: "ORGANIZATION", project } };
+      renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
+    };
+    const THEIRS = { id: "project_bo", slug: "personal-bo", isOthersPersonal: true } as const;
+
+    /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+    it.each([
+      { reader: "a reader told no owner", project: null },
+      { reader: "an overseer who may read the owner", project: THEIRS },
+    ])("offers the switcher of the project it reads to $reader", ({ project }) => {
+      open(project);
+
+      expect(screen.getByRole("button", { name: "Switch project" })).toHaveTextContent("Demo");
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A shared Coding agents board stored in a shared project keeps reading it" */
+    it("offers no switcher when a shared project stores it, which it keeps reading", () => {
+      open({ id: "project_2", slug: "support-bot" });
+
+      expect(productLabel()).toHaveTextContent("Dashboards");
+      expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
     });
   });
 
@@ -1859,7 +1970,6 @@ describe("a board's chrome is in its address (dashboards v4, item 5)", () => {
     flags: {
       ...BASE_READINGS.flags,
       release_dashboards: { enabled: true, isLoading: false },
-      release_dashboards_organization_area: { enabled: true, isLoading: false },
     },
   };
   const tree = (
@@ -1886,7 +1996,6 @@ describe("a board's chrome is in its address (dashboards v4, item 5)", () => {
     orgFlags = {
       ...orgFlags,
       release_dashboards: { org_1: true },
-      release_dashboards_organization_area: { org_1: true },
     };
     replaceMock.mockReset();
     resolvedBoards = {

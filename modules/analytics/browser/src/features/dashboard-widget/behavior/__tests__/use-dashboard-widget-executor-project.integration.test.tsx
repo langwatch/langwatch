@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * A card reads the project it is opened under: on an Organization board that is the project
- * the Project chip names, whoever owns the board, and a query that stores no projects names none.
+ * the header names, whoever owns the board, and a query that stores no projects names none.
  * @see modules/dashboard/specs/dashboards-v2.feature AC206c
  */
 import type { DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";

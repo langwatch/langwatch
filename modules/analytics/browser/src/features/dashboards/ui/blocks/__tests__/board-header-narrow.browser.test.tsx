@@ -20,7 +20,6 @@ import { BoardDataFromPicker, BoardDataSourceLabel } from "../board-data-source-
 import { BoardHeader } from "../board-header.tsx";
 import { BoardPage } from "../board-page.tsx";
 import { BoardPeriodControl } from "../board-period-control.tsx";
-import { BoardProjectChip } from "../board-project-chip.tsx";
 import { BoardScopeControl } from "../board-scope-control.tsx";
 
 afterEach(cleanup);
@@ -32,7 +31,6 @@ const DESCRIPTION = "How often the agent's suggestions match what people buy.";
 const SHORT_DESCRIPTION = "Weekly sales";
 const NAMES = { project: "Storefront production", organization: "Acme Retail" };
 const UNBROKEN_NAME = "Storefront".repeat(6);
-const PROJECT = { id: "proj-1", slug: "storefront", name: NAMES.project };
 /** A title narrower than this breaks inside its words. */
 const READABLE_TITLE_PX = 120;
 /** Two 24px lines and the title button's border. */
@@ -87,20 +85,6 @@ const BOARDS: readonly { kind: string; board: Board }[] = [
       scope: scopeControl({ scope: "ORGANIZATION", lock: "guest" }),
       action: null,
       project: <BoardDataSourceLabel name={NAMES.project} />,
-    },
-  },
-  {
-    kind: "a shared board with the project chip",
-    board: {
-      ...READ_ONLY,
-      project: (
-        <BoardProjectChip
-          current={PROJECT}
-          ownerProject={PROJECT}
-          projects={[PROJECT]}
-          onPick={nothing}
-        />
-      ),
     },
   },
   {

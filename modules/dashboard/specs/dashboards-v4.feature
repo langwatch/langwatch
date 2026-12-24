@@ -22,7 +22,6 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   Background:
     Given an organization "Acme" with projects "Shop" and "Ops", where release_dashboards is on
-    And "the organization's Dashboards area" and "Dashboards in every product" are on
     And I read both projects and may create and edit dashboards in both, unless a scenario says otherwise
     And "the colleague" is another member of "Acme" who reads "Shop" only
 

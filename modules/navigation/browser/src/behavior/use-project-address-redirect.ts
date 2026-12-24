@@ -5,11 +5,11 @@ import { isOrganizationLibraryPath } from "../model/products.ts";
 import { projectAddressRedirect, refusedProjectSlug } from "../model/project-address-redirect.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 
-/** Whether `/dashboards` still names a project, as it did before the library (ADR-002). */
+/** With the organization's Dashboards read off, `/dashboards` still names a project (ADR-002). */
 function useReadsLibraryAsProject(): boolean {
   const host = useNavigationHost();
   const libraryArea = useOrganizationDashboardsArea();
-  return libraryArea === "legacy" && isOrganizationLibraryPath(host.pathname());
+  return libraryArea === "closed" && isOrganizationLibraryPath(host.pathname());
 }
 
 /** Where an address naming a reserved word or the placeholder goes, or null. */
@@ -17,7 +17,7 @@ export function useProjectAddressDestination(): string | null {
   const host = useNavigationHost();
   const project = host.project();
   const readsLibraryAsProject = useReadsLibraryAsProject();
-  // With the library's flag off, `/dashboards` opens the reader's project home, as it did.
+  // With that read off, `/dashboards` opens the reader's project home, as it did.
   if (readsLibraryAsProject) return project && !host.isLoading() ? `/${project.slug}` : null;
   return projectAddressRedirect({
     projectParam: host.projectParam(),

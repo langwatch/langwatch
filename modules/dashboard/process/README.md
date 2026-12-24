@@ -920,7 +920,7 @@ Permission `analytics:create`. Declared at `src/transport/dashboard.rest.ts:157`
 Answers at `/api/v1/analytics/reports`.
 
 ```typescript
-// Body: dashboardRestNameSchema, ../contract/src/dashboard.ts:437
+// Body: dashboardRestNameSchema, ../contract/src/dashboard.ts:445
 interface Body {
   name: string;
 }
@@ -944,7 +944,7 @@ Permission `analytics:update`. Declared at `src/transport/dashboard.rest.ts:172`
 Answers at `/api/v1/analytics/reports/reorder`.
 
 ```typescript
-// Body: dashboardRestReorderSchema, ../contract/src/dashboard.ts:446
+// Body: dashboardRestReorderSchema, ../contract/src/dashboard.ts:454
 interface Body {
   dashboardIds: string[];
 }
@@ -963,7 +963,7 @@ Permission `analytics:view`. Declared at `src/transport/dashboard.rest.ts:192`.
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-// Params: reportRestParamsSchema, ../contract/src/dashboard.ts:458
+// Params: reportRestParamsSchema, ../contract/src/dashboard.ts:466
 interface Params {
   reportId: string;
 }
@@ -979,8 +979,8 @@ Permission `analytics:update`. Declared at `src/transport/dashboard.rest.ts:210`
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:458
-type Body = z.infer<typeof dashboardRestNameSchema>; // ../contract/src/dashboard.ts:437
+type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:466
+type Body = z.infer<typeof dashboardRestNameSchema>; // ../contract/src/dashboard.ts:445
 type Response = z.infer<typeof dashboardResponseSchema>; // ../contract/src/dashboard.responses.ts:101
 ```
 
@@ -993,7 +993,7 @@ Permission `analytics:manage`. Declared at `src/transport/dashboard.rest.ts:230`
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:458
+type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:466
 type Response = z.infer<typeof dashboardDeletedResponseSchema>; // ../contract/src/dashboard.responses.ts:123
 ```
 
@@ -1280,7 +1280,7 @@ interface Input {
   organizationId: string;
   dashboardId: string;
 }
-type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:261
+type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:269
 
 // boards.storeProjects
 type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.trpc.ts:36
@@ -1289,6 +1289,8 @@ type Output = {
   id: string;
   name: string;
   slug: string;
+  isOwnPersonal?: true;
+  isOthersPersonal?: true;
 }[];
 
 // boards.getById
@@ -1337,7 +1339,7 @@ interface Input {
   dashboardId: string;
   homeProduct: "llm-ops" | "me" | "gateway" | "governance";
 }
-type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:261
+type Output = z.infer<typeof organizationBoardSchema>; // ../contract/src/dashboard.ts:269
 
 // boards.delete
 type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:37
@@ -1354,12 +1356,14 @@ type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.r
 
 // boards.dataFromSources
 type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.trpc.ts:36
-// Output: dashboardDataFromSourcesSchema, ../contract/src/dashboard.ts:279
+// Output: dashboardDataFromSourcesSchema, ../contract/src/dashboard.ts:287
 interface Output {
   projects: {
     id: string;
     name: string;
     slug: string;
+    isOwnPersonal?: true;
+    isOthersPersonal?: true;
   }[];
   gateway: boolean;
   governance: boolean;
@@ -1371,36 +1375,24 @@ type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.r
 
 // boards.scopeImpact
 type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:37
-// Output: dashboardScopeImpactSchema, ../contract/src/dashboard.ts:290
+// Output: dashboardScopeImpactSchema, ../contract/src/dashboard.ts:298
 interface Output {
   otherStars: number;
 }
 
 // boards.scopeProjects
 type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:37
-// Output: dashboardScopeProjectsSchema, ../contract/src/dashboard.ts:301
-interface Output {
-  ownerProject: {
-    id: string;
-    name: string;
-    slug: string;
-  };
-  projects: {
-    id: string;
-    name: string;
-    slug: string;
-  }[];
-}
+type Output = z.infer<typeof dashboardScopeProjectsSchema>; // ../contract/src/dashboard.ts:309
 
 // boards.listStarred
 // Input: projectScopeSchema, ../contract/src/board.trpc.ts:35
 interface Input {
   projectId: string;
 }
-// Output: starredDashboardSchema.array() (inline, ../contract/src/board.trpc.ts:169)
+// Output: starredDashboardSchema.array() (inline, ../contract/src/board.trpc.ts:170)
 
 // boards.star
-// Input: inline, ../contract/src/board.trpc.ts:173
+// Input: inline, ../contract/src/board.trpc.ts:174
 interface Input {
   projectId: string;
   star:
@@ -1416,7 +1408,7 @@ interface Input {
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
 
 // boards.unstar
-// Input: inline, ../contract/src/board.trpc.ts:177
+// Input: inline, ../contract/src/board.trpc.ts:178
 interface Input {
   projectId: string;
   star:
@@ -1432,11 +1424,11 @@ interface Input {
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
 
 // boards.reorderStars
-// Input: z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }) (inline, ../contract/src/board.trpc.ts:182)
+// Input: z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }) (inline, ../contract/src/board.trpc.ts:183)
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
 
 // boards.sidebarOrder
-// Input: inline, ../contract/src/board.trpc.ts:188
+// Input: inline, ../contract/src/board.trpc.ts:189
 interface Input {
   organizationId: string;
   homeProduct: "dashboards" | "llm-ops" | "me" | "gateway" | "governance";
@@ -1447,7 +1439,7 @@ interface Output {
 }
 
 // boards.reorderSidebar
-// Input: inline, ../contract/src/board.trpc.ts:195
+// Input: inline, ../contract/src/board.trpc.ts:196
 interface Input {
   organizationId: string;
   homeProduct: "dashboards" | "llm-ops" | "me" | "gateway" | "governance";
@@ -1460,7 +1452,7 @@ type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/board.t
 type Output = z.infer<typeof dashboardSidebarPlacementsSchema>; // ../contract/src/dashboard.ts:147
 
 // boards.addToSidebar
-// Input: inline, ../contract/src/board.trpc.ts:211
+// Input: inline, ../contract/src/board.trpc.ts:212
 interface Input {
   organizationId: string;
   sidebar:
@@ -1476,7 +1468,7 @@ interface Input {
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:130
 
 // boards.removeFromSidebar
-// Input: inline, ../contract/src/board.trpc.ts:222
+// Input: inline, ../contract/src/board.trpc.ts:223
 interface Input {
   organizationId: string;
   sidebar:
@@ -1660,7 +1652,7 @@ type Output = {
 
 // dashboards.sourcePresence
 type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/dashboard.trpc.ts:17
-// Output: dashboardSourcePresenceSchema, ../contract/src/dashboard.ts:428
+// Output: dashboardSourcePresenceSchema, ../contract/src/dashboard.ts:436
 interface Output {
   traces: "present" | "absent" | "failed" | "unavailable_here";
   scenarios: "present" | "absent" | "failed" | "unavailable_here";

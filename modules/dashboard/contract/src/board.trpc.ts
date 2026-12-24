@@ -159,6 +159,7 @@ export const boardTrpc = defineTrpcContract("boards")
   .withOutput(dashboardScopeImpactSchema)
 
   /** The projects an Organization board can be opened under by this reader. */
+  // Only browser tabs still open on the previous version ask this; remove it a release later.
   .query("scopeProjects")
   .withInput(boardRefSchema)
   .withOutput(dashboardScopeProjectsSchema)

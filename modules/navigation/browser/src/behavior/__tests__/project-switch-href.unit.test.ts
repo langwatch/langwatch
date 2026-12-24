@@ -71,7 +71,7 @@ describe("projectPickHref", () => {
       routePattern: "/:project/dashboards/:dashboardId",
       currentSlug: "shop",
       nextSlug: "beta",
-      openBoard: isProjectShared === null ? null : { homeProduct: "llm-ops", isProjectShared },
+      openBoard: isProjectShared === null ? null : { hasProjectSwitcher: true, isProjectShared },
     });
 
   describe("given a board that reads the project in view, at a project's address", () => {
