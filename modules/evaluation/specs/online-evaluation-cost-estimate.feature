@@ -118,6 +118,7 @@ Feature: Cost strip for a draft online evaluation
       Then the count reads the conversations view, so a condition on its columns such as TraceCount holds
       And the LastTraceAt window bound the editor writes is left out of the count, never an error
       And the turns and the size of a call are read from the traces of the matched conversations
+      And the answer says which of the two it counted
       And a batch over traces still counts traces
 
     @unit
@@ -326,3 +327,29 @@ Feature: Cost strip for a draft online evaluation
     Scenario: The estimate asks for the viewer's trace read permission
       When the estimate procedure is mounted
       Then it needs both evaluations:view and traces:view
+
+  Rule: A caller with an API key gets the same estimate
+
+    @unit
+    Scenario: An API key's estimate counts what that key may read
+      Given a request with an API key instead of a signed-in member
+      When the key asks for the estimate
+      Then every read runs with the protections of that key
+      And no member's protections are resolved
+
+    @integration
+    Scenario: The REST API answers the estimate of a draft
+      When a draft is sent to POST /api/v1/monitors/estimate
+      Then the application is asked for the estimate of the key's project, with the key's credential
+      And the answer carries numbers only
+
+    @integration
+    Scenario: The REST estimate answers issues, not an error, for a query it cannot count
+      When a draft whose query does not parse is sent to POST /api/v1/monitors/estimate
+      Then the request succeeds with valid false and the query issues
+
+    @integration
+    Scenario: The REST estimate needs permission to view evaluations and traces
+      Given a key that may view only one of evaluations and traces
+      When a draft is sent to POST /api/v1/monitors/estimate
+      Then the request is refused with 403

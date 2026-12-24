@@ -727,7 +727,8 @@ const EVALUATIONS: UngatedViewDefinition = {
     {
       name: "Reason",
       type: "Nullable(String)",
-      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      description:
+        "Why the run did not pass: the reason code the judge gave for a fail, the cause of an error, or the code of a skip. Null when none was given.",
       sourceColumns: ["Reason"],
       nullIsValue: true,
     },

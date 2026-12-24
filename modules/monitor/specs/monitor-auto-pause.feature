@@ -27,6 +27,13 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And the second delivery sends no email
 
   @unit
+  Scenario: The email about an evaluation with a query opens a page the project has
+    Given a monitor with a query that paused itself
+    When the admins are emailed
+    Then the link opens its own page where release_online_evaluations_editor is on
+    And it opens the monitor's drawer where it is off
+
+  @unit
   Scenario: A failed email leaves the monitor paused
     Given an enabled on-message monitor at revision R whose admins cannot be emailed
     When evaluation reports that its error rate was exceeded at revision R
@@ -63,6 +70,21 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When the monitor pauses itself at revision R
     Then the row reads back disabled with its pause time and reason
     And a second pause at the same revision changes nothing
+
+  @integration
+  Scenario: The cause of a pause is stored beside its reason
+    Given evaluation reports the most common error with its cause
+    When the monitor pauses itself
+    Then the monitor row stores that cause
+    And enabling the monitor again clears it with the reason
+    And a report from a release that names no cause stores none
+
+  @unit
+  Scenario: The pause notice is chosen by the stored cause, not by its text
+    Given a monitor paused with the cause evaluator_free_evals_used_up
+    Then the notice says the free evals are used up, whatever the reason's text says
+    And a code error whose text mentions a free budget reads as "Paused automatically"
+    And a monitor paused before the cause was stored reads its notice from the reason's text
 
   @integration
   Scenario: The REST API shows why a monitor paused itself

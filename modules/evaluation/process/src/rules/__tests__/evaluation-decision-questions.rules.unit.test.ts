@@ -123,7 +123,7 @@ describe("Feature: A decision model judge asks several questions in one request"
       expect(decisionReasonFieldOf(result)).toEqual({ reason: "wrong_order" });
     });
 
-    /** @scenario A run the judge did not answer records no reason and no extra lines */
+    /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
     it("leaves a skipped result as it was", () => {
       const skipped = { status: "skipped" as const, details: "Instant Evals skipped this" };
 

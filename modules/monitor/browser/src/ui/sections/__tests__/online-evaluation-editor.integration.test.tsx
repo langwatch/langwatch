@@ -944,6 +944,7 @@ describe("given an estimate before an engine is picked", () => {
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
       traces: { perDay: 100, isAtLeast: false },
       matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
       calls: { perDay: 100, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.04,
@@ -976,6 +977,7 @@ describe("given a priced model", () => {
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
       traces: { perDay: 100, isAtLeast: false },
       matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
       calls: { perDay: 100, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.04,
@@ -3012,6 +3014,10 @@ function renderWithLentQueryEditor() {
 
 const openQueryTab = () => user().click(screen.getByText("Query", { selector: "span" }));
 
+/** A pick lands before the next click, however slow the machine is. */
+const isPicked = (name: string) =>
+  waitFor(() => expect(screen.getByRole("radio", { name })).toBeChecked(), { timeout: 5000 });
+
 describe("given analytics lends its LangWatchQL editor", () => {
   /** @scenario "The Query editor completes from the project schema" */
   it("edits the statement in the lent editor for this project", async () => {
@@ -3034,9 +3040,12 @@ describe("given analytics lends its LangWatchQL editor", () => {
     expect(drawn.props?.parameters).toEqual([]);
 
     await user().click(screen.getByText("Variables", { selector: "span" }));
+    await isPicked("Variables");
     await user().click(within(screen.getByTestId("level-picker")).getByText("Batch"));
+    await isPicked("Batch");
     await openQueryTab();
-    await screen.findByTestId("lent-query-editor");
+    await isPicked("Query");
+    await screen.findByTestId("lent-query-editor", undefined, { timeout: 5000 });
 
     expect(drawn.props?.parameters?.map((parameter) => parameter.name)).toEqual([
       "dashboard_context_period_start",
