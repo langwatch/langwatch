@@ -597,6 +597,10 @@ Feature: The daily insights run before a wider rollout
       Then it is refused as bad_output and the run is recorded as failed
       And an empty card still reads as nothing to report
 
+    # Known limits (langwatch/tasks#1468): a query after a call's first command, when Langy kept
+    # that command's result alone, is unknown, so a run whose every query failed that way, or never
+    # ran after `&&`, reads as quiet. A failure the call hid (`> file`, `|| true`) reads as a read
+    # that worked. A query behind `bash -c`, `xargs` or `timeout -s KILL` is not seen as one.
     @unit
     Scenario: An empty answer from a run whose every query failed is refused
       Given a run whose every query failed, as a failed call or as a result that holds the error
@@ -632,6 +636,29 @@ Feature: The daily insights run before a wider rollout
       When the run checks the answer
       Then it is taken with nothing to report when the analytics query returned numbers
       And it is refused as bad_output when the analytics query failed too
+
+    @unit
+    Scenario: A query whose result the clean-up dropped leaves a quiet day quiet
+      Given a run whose one shell call ran a langwatch command and then a query
+      And Langy kept the result of the call's first command only
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then the query's result counts as unknown and the answer is taken with nothing to report
+
+    @unit
+    Scenario: A query in a loop, behind timeout or inside an if counts as a query
+      Given a run that ran a query in a one-line loop, behind timeout or inside an if
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report when a query returned rows
+      And it is refused as bad_output when every query failed
+
+    @unit
+    Scenario: A query is known by its command, not by an option's value
+      Given a run whose only query failed, with "help" as an option's value or the root --json option before it
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is refused as bad_output
 
     @unit
     Scenario: Failed queries do not refuse an answer that holds a finding

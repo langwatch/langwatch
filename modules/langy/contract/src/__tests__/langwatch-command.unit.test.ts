@@ -276,6 +276,31 @@ describe("findLangwatchInvocations", () => {
     });
   });
 
+  describe("given a program a shell keyword or timeout starts", () => {
+    it.each([
+      ["a one-line loop", 'for d in 1 2; do langwatch query "SELECT 1"; done'],
+      ["an if", 'if langwatch query "SELECT 1"; then echo read; fi'],
+      ["a while", 'while langwatch query "SELECT 1"; do sleep 1; done'],
+      ["timeout", 'timeout 60 langwatch query "SELECT 1"'],
+      ["timeout with its options", 'timeout --preserve-status 2m langwatch query "SELECT 1"'],
+    ])("finds it in %s", (_what, command) => {
+      expect(findLangwatchInvocations(command)[0]).toEqual(["query", "SELECT 1"]);
+    });
+
+    it("finds none when the keyword is only another program's argument", () => {
+      expect(findLangwatchInvocations('echo then langwatch query "SELECT 1"')).toEqual([]);
+      expect(findLangwatchInvocations('echo 60 langwatch query "SELECT 1"')).toEqual([]);
+    });
+  });
+
+  describe("given the root --json option with its fields", () => {
+    it("skips the fields to the command", () => {
+      expect(findLangwatchInvocations('langwatch --json rows query "SELECT 1"')).toEqual([
+        ["query", "SELECT 1"],
+      ]);
+    });
+  });
+
   describe("given a command that only mentions the program", () => {
     it("finds none", () => {
       expect(findLangwatchInvocations('echo langwatch query "SELECT 1"')).toEqual([]);

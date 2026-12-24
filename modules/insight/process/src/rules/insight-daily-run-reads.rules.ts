@@ -22,11 +22,13 @@ const shellCallSchema = z.object({
 });
 
 type ReadKind = "query" | "definition";
-/** One read a run tried, and whether it is known to have worked. */
-type Read = Readonly<{ kind: ReadKind; succeeded: boolean }>;
+/** How a read a run tried ended; `unknown` when what it printed was not kept. */
+type ReadOutcome = "worked" | "failed" | "unknown";
+type Read = Readonly<{ kind: ReadKind; outcome: ReadOutcome }>;
 
-/** Words that make a query command describe the language, or itself, and read no data. */
-const QUERY_HELP_WORDS = new Set(["schema", "reference", "examples", "help", "--help", "-h"]);
+/** Subcommands of `langwatch query` that describe the language and read no data. */
+const QUERY_HELP_SUBCOMMANDS = new Set(["schema", "reference", "examples", "help"]);
+const HELP_FLAGS = new Set(["--help", "-h"]);
 
 /**
  * A failure the CLI printed though the shell call ended well, as when its output is piped: the
@@ -34,7 +36,7 @@ const QUERY_HELP_WORDS = new Set(["schema", "reference", "examples", "help", "--
  * Only at a line's start, so a row that quotes an error is not one.
  */
 const PRINTED_FAILURE =
-  /^(?:\{\s*"ok"\s*:\s*false\s*,\s*"error"\s*:|(?:✖ )?Failed to (?:run statement|run query|query analytics|fetch dashboard)\b)/m;
+  /^(?:\{\s*"ok"\s*:\s*false\s*,\s*"error"\s*:|(?:✖ )?Failed to (?:run statement|run query|query analytics|fetch dashboard)\b|Error: )/m;
 
 /**
  * An answer only a query that ran prints: the start of its JSON, or the line its table comes
@@ -45,8 +47,13 @@ const PRINTED_ANSWER =
 
 function commandKindOf(words: readonly string[]): ReadKind | "other" {
   const [resource, verb, subverb] = words;
-  if (resource === "query" || (resource === "analytics" && verb === "query")) {
-    return words.some((word) => QUERY_HELP_WORDS.has(word)) ? "other" : "query";
+  const isQuery = resource === "query" || (resource === "analytics" && verb === "query");
+  if (isQuery) {
+    // Only the subcommand's place or a help flag asks for help: `--project help` names a project.
+    const subcommand = resource === "query" ? verb : subverb;
+    const asksHelp =
+      QUERY_HELP_SUBCOMMANDS.has(subcommand ?? "") || words.some((word) => HELP_FLAGS.has(word));
+    return asksHelp ? "other" : "query";
   }
   if (resource !== "dashboard") return "other";
   const read = verb === "widget" ? subverb : verb;
@@ -59,32 +66,36 @@ function printsFailure(output: string): boolean {
   );
 }
 
-/** The reads one part tried. A chain that printed no answer fails whole when any of it did. */
+/**
+ * The reads one part tried. A chain that printed no answer fails whole when any of it did. A
+ * call Langy re-typed by its first command keeps that command's result alone, so the rest of
+ * its chain is unknown.
+ */
 function readsOf(part: unknown): Read[] {
   const parsed = shellCallSchema.safeParse(part);
   if (!parsed.success) return [];
-  const { state, input, errorText = "", output = errorText } = parsed.data;
+  const { type, state, input, errorText = "", output = errorText } = parsed.data;
   const result = parseCliToolResult(output);
-  const invocations = findLangwatchInvocations(input.command);
-  // Langy keeps a typed result of a chain's first command only: the rest say nothing either way.
-  const seen = result && result.kind !== "text" ? invocations.slice(0, 1) : invocations;
+  const keptFirstOnly = result ? result.kind !== "text" : type.startsWith("tool-langwatch.");
   const printed = result?.kind === "text" ? result.text : output;
-  const succeeded =
+  const worked =
     PRINTED_ANSWER.test(printed) || (state === "output-available" && !printsFailure(printed));
-  return seen.flatMap((words) => {
+  return findLangwatchInvocations(input.command).flatMap((words, index): Read[] => {
     const kind = commandKindOf(words);
-    return kind === "other" ? [] : [{ kind, succeeded }];
+    if (kind === "other") return [];
+    if (keptFirstOnly && index > 0) return [{ kind, outcome: "unknown" }];
+    return [{ kind, outcome: worked ? "worked" : "failed" }];
   });
 }
 
 /**
- * Whether the turn tried to read the board and no read succeeded. A widget's definition holds
+ * Whether the turn tried to read the board and every read failed. A widget's definition holds
  * its queries and none of its numbers, so once a query was tried only a query counts. A turn
- * that tried no read answers false.
+ * that tried no read, or one whose result is unknown, answers false.
  */
 export function hasOnlyFailedReads({ parts }: { parts: readonly unknown[] }): boolean {
   const reads = parts.flatMap(readsOf);
   const queries = reads.filter(({ kind }) => kind === "query");
   const counted = queries.length > 0 ? queries : reads;
-  return counted.length > 0 && counted.every(({ succeeded }) => !succeeded);
+  return counted.length > 0 && counted.every(({ outcome }) => outcome === "failed");
 }

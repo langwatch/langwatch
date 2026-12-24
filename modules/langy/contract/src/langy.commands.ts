@@ -37,6 +37,12 @@ const COMMAND_WRAPPERS = new Set([
   "nohup",
 ]);
 
+/** Shell keywords a command may follow, as in `if lw ...; then` or `for d in 1 2; do lw ...`. */
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until"]);
+
+/** A `timeout` duration (`60`, `2m`, `1.5h`): the program after it is still in command position. */
+const DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
+
 /** Shell tokens that end one command and start the next. */
 const COMMAND_SEPARATORS = new Set(["&&", "||", ";", "|", "&", "(", ")", "\n"]);
 
@@ -141,10 +147,23 @@ function isInCommandPosition(tokens: string[], index: number): boolean {
     const previous = tokens[i]!;
     if (COMMAND_SEPARATORS.has(previous)) return true;
     if (ENV_ASSIGNMENT.test(previous)) continue;
-    if (COMMAND_WRAPPERS.has(previous)) continue;
-    return false;
+    if (COMMAND_WRAPPERS.has(previous) || SHELL_KEYWORDS.has(previous)) continue;
+    const timeout = timeoutIndexBefore(tokens, i);
+    if (timeout === -1) return false;
+    i = timeout;
   }
   return true;
+}
+
+/** Where `timeout [options] <duration>` ends at `index` starts, or -1 when it is not one. */
+function timeoutIndexBefore(tokens: string[], index: number): number {
+  if (!DURATION.test(tokens[index]!)) return -1;
+  for (let i = index - 1; i >= 0; i--) {
+    const token = tokens[i]!;
+    if (token === "timeout") return i;
+    if (!isFlagToken(token) && !DURATION.test(token)) return -1;
+  }
+  return -1;
 }
 
 /** A flag token (`--query`, `-q`), as opposed to a value or a positional. */
@@ -157,7 +176,7 @@ function isFlagToken(token: string): boolean {
  * skipping past to find the resource. Other globals are treated as boolean:
  * mistaking one for a value-taker would swallow the resource.
  */
-const VALUE_TAKING_GLOBAL_FLAGS = new Set(["--output", "-o", "--jq"]);
+const VALUE_TAKING_GLOBAL_FLAGS = new Set(["--output", "-o", "--json", "--jq"]);
 
 /**
  * Flags/positionals from after the verb to the next separator.

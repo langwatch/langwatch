@@ -34,6 +34,11 @@ const errored = (command = QUERY) =>
   call({ command, state: "output-error", errorText: `${FAILURE}\nCommand exited with code 1` });
 const printed = (output: string, command = QUERY) =>
   call({ command, state: "output-available", output });
+/** A shell call Langy re-typed by its first command, which kept only that command's failure. */
+const typedFailure = ({ command, tool }: { command: string; tool: string }) => ({
+  ...call({ command, state: "output-error", errorText: FAILURE }),
+  type: `tool-langwatch.${tool}`,
+});
 const definitionRead = (command = WIDGET_GET) => ({
   ...printed(JSON.stringify({ kind: "json", payload: { id: "widget-cost" } }), command),
   type: "tool-langwatch.dashboard.widget",
@@ -169,6 +174,78 @@ describe("given an answer with no findings", () => {
   });
 });
 
+describe("given an answer with no findings, from a query hidden from the check", () => {
+  describe("when the clean-up kept only the failure of a call's first command", () => {
+    /** @scenario "A query whose result the clean-up dropped leaves a quiet day quiet" */
+    it.each([
+      ["an analytics query", ANALYTICS, "analytics.query"],
+      ["a widget read", WIDGET_GET, "dashboard.widget"],
+    ])("takes the answer when %s failed before a query", (_what, first, tool) => {
+      expect(check({ calls: [typedFailure({ command: `${first}; ${QUERY}`, tool })] })).toEqual(
+        QUIET,
+      );
+    });
+
+    /** @scenario "A query whose result the clean-up dropped leaves a quiet day quiet" */
+    it("takes the answer when a query followed another langwatch command that ran", () => {
+      expect(check({ calls: [errored(), definitionRead(`${WIDGET_GET}; ${QUERY}`)] })).toEqual(
+        QUIET,
+      );
+    });
+
+    /** @scenario "A query whose result the clean-up dropped leaves a quiet day quiet" */
+    it("refuses the answer when the failed command was the call's only one", () => {
+      expect(
+        check({ calls: [typedFailure({ command: ANALYTICS, tool: "analytics.query" })] }),
+      ).toEqual(REFUSED);
+    });
+  });
+
+  describe("when a failed query was followed by one that ran", () => {
+    /** @scenario "A query in a loop, behind timeout or inside an if counts as a query" */
+    it.each([
+      ["a one-line loop", `for day in 1 2; do ${QUERY} --param day=$day; done`],
+      ["timeout", `timeout 60 ${QUERY}`],
+      ["an if", `if ${QUERY} > /tmp/day.json; then cat /tmp/day.json; fi`],
+    ])("takes the answer when the good one ran in %s", (_what, command) => {
+      expect(check({ calls: [errored(), printed(ROWS, command)] })).toEqual(QUIET);
+    });
+  });
+});
+
+describe("given an answer with no findings, from a run whose every query failed", () => {
+  /** @scenario "A query is known by its command, not by an option's value" */
+  it.each([
+    ["a help word as an option's value", `${QUERY} --project help`],
+    ["the root --json option before the command", 'langwatch --json rows query "SELECT 1"'],
+  ])("refuses the answer for %s", (_what, command) => {
+    expect(check({ calls: [errored(command)] })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A query is known by its command, not by an option's value" */
+  it("refuses the answer when an analytics query asked for a metric named help", () => {
+    const listed =
+      'Error: "help" is not a metric preset or a metric path.\nAvailable presets: cost';
+    const command = "langwatch analytics query --metric help 2>&1 | head";
+
+    expect(check({ calls: [errored(), printed(listed, command)] })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A query in a loop, behind timeout or inside an if counts as a query" */
+  it("refuses the answer when every query of a one-line loop failed", () => {
+    const command = `for day in 1 2; do ${QUERY} --param day=$day | head -c 4000; done`;
+
+    expect(check({ calls: [printed(`${FAILURE}\n${FAILURE}`, command)] })).toEqual(REFUSED);
+  });
+
+  /** @scenario "An empty answer from a run whose every query failed is refused" */
+  it("refuses the answer when a pipe kept only the error line the CLI printed", () => {
+    const output = "Error: The statement could not be parsed\n  at line 1";
+
+    expect(check({ calls: [printed(output, `${QUERY} 2>&1 | head`)] })).toEqual(REFUSED);
+  });
+});
+
 describe("given an answer with a finding", () => {
   /** @scenario "Failed queries do not refuse an answer that holds a finding" */
   it("takes the finding though every query failed", () => {
@@ -190,6 +267,7 @@ describe("hasOnlyFailedReads", () => {
     ["no tool call", []],
     ["a command that is no read", [errored("ls /missing")]],
     ["the query language's reference", [errored("langwatch query schema --format json")]],
+    ["a query asking for its own help", [errored(`${QUERY} --help`)]],
     ["a definition read and no query", [definitionRead()]],
     ["a query whose result a chain hid", [definitionRead(`${WIDGET_GET}; ${QUERY} | head`)]],
   ])("answers false for %s", (_what, parts) => {
