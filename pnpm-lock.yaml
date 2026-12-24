@@ -18948,9 +18948,15 @@ importers:
       '@testcontainers/clickhouse':
         specifier: 'catalog:'
         version: 12.1.0(supports-color@10.2.2)
+      '@types/js-yaml':
+        specifier: 'catalog:'
+        version: 4.0.9
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
+      js-yaml:
+        specifier: 'catalog:'
+        version: 5.5.0
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -20118,6 +20124,9 @@ importers:
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../clickhouse-client
+      '@langwatch/clickhouse-migrations':
+        specifier: workspace:*
+        version: link:../clickhouse-migrations
       '@langwatch/prisma-client':
         specifier: workspace:*
         version: link:../prisma-client
