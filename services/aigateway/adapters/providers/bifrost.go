@@ -293,6 +293,9 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 // forwarding an Anthropic body verbatim hands the provider JSON it
 // cannot parse.
 func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred domain.Credential) (*domain.Response, error) {
+	if isFirstBedrockTry(ctx, cred) {
+		return withToolAttachments(ctx, func(ctx context.Context) (*domain.Response, error) { return r.Dispatch(ctx, req, cred) })
+	}
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -380,7 +383,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	if req.Type == domain.RequestTypeResponses {
-		if responsesNeedTranslation(cred) {
+		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslated(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
 		return r.dispatchResponses(ctx, req, r.responsesProvider(cred, provider), model, cred)
@@ -441,9 +444,16 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		}
 	}
 
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
+	}
+	asked, err := settleChatSchema(bfReq, bedrockModelID(model, cred))
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
 	}
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
@@ -463,6 +473,8 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		}
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+
+	asked.liftChat(resp)
 
 	// /v1/messages callers (Anthropic SDK, claude-code, ...) expect the
 	// provider's native response shape — not Bifrost's OpenAI-normalized
@@ -740,6 +752,9 @@ func (r *BifrostRouter) dispatchVoyageDirect(
 //   - RequestTypePassthrough: dedicated dispatchPassthroughStream (Gemini
 //     /v1beta/...:streamGenerateContent).
 func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request, cred domain.Credential) (domain.StreamIterator, error) {
+	if isFirstBedrockTry(ctx, cred) {
+		return withToolAttachments(ctx, func(ctx context.Context) (domain.StreamIterator, error) { return r.DispatchStream(ctx, req, cred) })
+	}
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -769,7 +784,14 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return r.dispatchElevenLabsSpeechStream(ctx, req, cred)
 	}
 
-	// The OpenAI-wire audio routes. See audio_dispatch.go.
+	// The OpenAI-wire audio routes. See audio_dispatch.go. An Azure credential
+	// with no key is reported as such here, as on every other streamed route.
+	if (req.Type == domain.RequestTypeSpeech || req.Type == domain.RequestTypeTranscription) &&
+		cred.ProviderID == domain.ProviderAzure {
+		if err := credentialGap(ctx, credentialTarget{cred: cred, provider: r.mapProviderForDispatch(cred), model: model}); err != nil {
+			return nil, err
+		}
+	}
 	if req.Type == domain.RequestTypeSpeech {
 		return r.dispatchSpeechStream(ctx, audioCall{req: req, model: model, cred: cred})
 	}
@@ -809,7 +831,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	}
 
 	if req.Type == domain.RequestTypeResponses {
-		if responsesNeedTranslation(cred) {
+		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslatedStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
 		return r.dispatchResponsesStream(ctx, req, r.responsesProvider(cred, provider), model, cred)
@@ -849,9 +871,16 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		req.Body = ensureStreamIncludeUsage(req.Body)
 	}
 
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
+	}
+	asked, err := settleChatSchema(bfReq, bedrockModelID(model, cred))
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
 	}
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
@@ -867,7 +896,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 
-	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped}, nil
+	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped, asked: asked.chatStream()}, nil
 }
 
 // classifyRequestBuildError turns a request-build failure (buildChatRequest,
@@ -1811,7 +1840,8 @@ type credentialTarget struct {
 
 // credentialProblem names what a credential is missing. A Bedrock credential with
 // no key pair is refused unless ambientAWS is set: bifrost would sign it with the
-// AWS identity this process runs as.
+// AWS identity this process runs as. An Azure credential needs its own key, as a
+// Bedrock one needs its key pair.
 func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider, ambientAWS bool) domain.ConfigProblem {
 	base := provider
 	if isURLDerivedProvider(provider) {
@@ -1826,6 +1856,9 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider,
 		return domain.ConfigProblemEndpointMissing
 	}
 	if base == bfschemas.Bedrock && !ambientAWS && !bedrockKeyPairSet(key) {
+		return domain.ConfigProblemAPIKeyMissing
+	}
+	if base == bfschemas.Azure && strings.TrimSpace(key.Value.GetValue()) == "" {
 		return domain.ConfigProblemAPIKeyMissing
 	}
 	if strings.TrimSpace(key.Value.GetValue()) == "" && !bifrost.CanProviderKeyValueBeEmpty(base) {
@@ -2436,6 +2469,8 @@ type bifrostStreamIterator struct {
 	paramsDropped []string
 	// cancel stops a stream the gateway reads itself (mistral_stream.go).
 	cancel context.CancelFunc
+	// asked reads the answer out of a schema tool the gateway sent itself.
+	asked *askedChatStream
 	// usageTail carries the unterminated remainder of the previous
 	// passthrough chunk. Bifrost's passthrough adapter forwards raw
 	// socket reads, not whole SSE events, so a usage-bearing frame can
@@ -2464,6 +2499,9 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 		return false
 	case chunk, ok := <-it.ch:
 		if !ok {
+			if it.showHeld(nil) {
+				return true
+			}
 			it.done = true
 			return false
 		}
@@ -2471,13 +2509,35 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 	}
 }
 
+// showHeld gives the words an asked schema tool still held when the stream ends
+// on an error, or on none. It keeps the error for the next call.
+func (it *bifrostStreamIterator) showHeld(failed *bfschemas.BifrostStreamChunk) bool {
+	held := it.asked.cut()
+	if held == nil {
+		return false
+	}
+	it.pending = failed
+	return it.show(&bfschemas.BifrostStreamChunk{BifrostChatResponse: held})
+}
+
 // take makes one received chunk the iterator's current one.
 func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool {
+	if chunk.BifrostError != nil && it.showHeld(chunk) {
+		return true
+	}
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
 		return false
 	}
+	if chunk.BifrostChatResponse != nil {
+		it.asked.take(chunk.BifrostChatResponse)
+	}
+	return it.show(chunk)
+}
+
+// show renders a chunk as the current one.
+func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool {
 	if chunk.BifrostChatResponse != nil {
 		it.ensureLeadingRoleDelta(chunk.BifrostChatResponse)
 		data := publicWireBody(chunk.BifrostChatResponse)

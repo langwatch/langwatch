@@ -144,12 +144,19 @@ const onlineEvaluationSummarySchema = z.object({
    * run recorded judge tokens.
    */
   promptCacheShare: z.number().min(0).max(1).nullable(),
-  /** When it runs again after reaching its daily cap; null while it is not capped (ADR-241). */
+  /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
   cappedUntil: z.number().int().nullable(),
   /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
   lastRunAt: z.number().int().nullable().optional(),
+  /**
+   * While it judged nothing: the project's traces that arrived too late to be judged. Left out
+   * when it does not judge arriving traces, or by a previous release.
+   */
+  lateTraces: z.number().int().nonnegative().optional(),
   /** The stored text of its most common skip when it skipped everything it ran; else null. */
   topSkipReason: z.string().nullable().optional(),
+  /** The code that skip was stored with; null for a row older than the code. */
+  topSkipCode: z.string().nullable().optional(),
 });
 
 const resultWindowSchema = z.object({
@@ -215,6 +222,8 @@ const onlineEvaluationFailureReasonSchema = z.object({
   status: z.enum(["error", "skipped"]),
   message: z.string(),
   count: z.number().int().positive(),
+  /** The code a skip was stored with; left out for an error and for a row older than the code. */
+  skipCode: z.string().optional(),
 });
 export type OnlineEvaluationFailureReason = z.infer<typeof onlineEvaluationFailureReasonSchema>;
 
@@ -255,6 +264,8 @@ const onlineEvaluationResultsSchemaDefinition = z.object({
    * first. Optional on the wire, as a previous release answers without it.
    */
   failureReasons: z.array(onlineEvaluationFailureReasonSchema).optional(),
+  /** The project's traces in the window that arrived too late to be judged; optional likewise. */
+  lateTraces: z.number().int().nonnegative().optional(),
 });
 export interface OnlineEvaluationResultsSchema extends Named<
   typeof onlineEvaluationResultsSchemaDefinition
@@ -313,6 +324,8 @@ const onlineEvaluationLatestResultSchemaDefinition = z.object({
   label: z.string().nullable(),
   /** The details when judged, the error text when it errored, the skip details when skipped. */
   details: z.string().nullable(),
+  /** The code a skip was stored with; left out for any other result and for older rows. */
+  skipCode: z.string().optional(),
 });
 export interface OnlineEvaluationLatestResultSchema extends Named<
   typeof onlineEvaluationLatestResultSchemaDefinition
@@ -371,6 +384,8 @@ const onlineEvaluationBatchSchemaDefinition = z.object({
   error: z.string().nullable(),
   startedAt: z.number().int(),
   finishedAt: z.number().int().nullable(),
+  /** Its items were sent, but no run of them is kept any more, so nothing can be counted. */
+  resultsGone: z.boolean().optional(),
 });
 export interface OnlineEvaluationBatchSchema extends Named<
   typeof onlineEvaluationBatchSchemaDefinition

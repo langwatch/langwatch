@@ -1,16 +1,16 @@
 import { type ClickHouseClientResolver, withoutRemovedTraces } from "@langwatch/clickhouse-client";
-import { OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
+import { EVALUATION_SPEND_SKIP_REASONS, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
-import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   LOG_REFERENCE_RE2,
   rawFailureReasonsLimitOf,
   shownFailureReasons,
+  skipCodeFieldOf,
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
@@ -54,6 +54,12 @@ const LATE_COLUMNS = {
   JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
   JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
   ConversationId: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/** The counted runs' late columns with goose 00141's `Reason`, where a skip keeps its code. */
+const REASON_LATE_COLUMNS = {
+  ...LATE_COLUMNS,
+  Reason: "CAST(NULL AS Nullable(String))",
 } as const;
 
 /** The run's second, and its zone's offset then; an hour is the run's own wall-clock hour. */
@@ -110,7 +116,7 @@ const latestRunsSql = (late: string, extras: RunExtras = "none"): string => `
         ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
         ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.Status AS Status,
         ${RUNS}.Score AS Score, ${RUNS}.Passed AS Passed, ${RUNS}.Label AS Label,
-        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}${RUN_EXTRAS[extras].map((extra) => `,\n        ${extra.column}`).join("")}
+        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}${RUN_EXTRAS[extras].map(({ column }) => (column ? `,\n        ${column}` : "")).join("")}
       FROM ${TABLE_NAME} AS ${RUNS}
       WHERE TenantId = {tenantId:String}
         AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
@@ -151,11 +157,15 @@ const MESSAGE_COLUMN = `multiIf(
           CAST(NULL AS Nullable(String))
         ) AS Message`;
 
-/** The columns a read adds past the counted ones: none, or why a run failed. */
-type RunExtras = "none" | "message";
-const RUN_EXTRAS: Record<RunExtras, readonly { name: string; column: string }[]> = {
+/**
+ * The columns a read adds past the counted ones: none, a run's stored code, or that and its text.
+ * `Reason` has no column here, as {@link REASON_LATE_COLUMNS} already names it.
+ */
+type RunExtras = "none" | "reason" | "message";
+const RUN_EXTRAS: Record<RunExtras, readonly { name: string; column?: string }[]> = {
   none: [],
-  message: [{ name: "Message", column: MESSAGE_COLUMN }],
+  reason: [{ name: "Reason" }],
+  message: [{ name: "Reason" }, { name: "Message", column: MESSAGE_COLUMN }],
 };
 
 /**
@@ -166,9 +176,10 @@ const failureReasonsSql = (late: string): string => `
   SELECT
     Status,
     Text AS ReadText,
+    max(Reason) AS StoredCode,
     count() AS Count
   FROM (
-    SELECT Status, trimBoth(replaceRegexpAll(ifNull(Message, ''), '${LOG_REFERENCE_RE2}', '')) AS Text
+    SELECT Status, Reason, trimBoth(replaceRegexpAll(ifNull(Message, ''), '${LOG_REFERENCE_RE2}', '')) AS Text
     FROM (${countedRunsSql(late, "message")})
     WHERE Counted AND Status IN ('error', 'skipped')
   )
@@ -187,8 +198,9 @@ const latestResultsSql = (late: string): string => `
     Status,
     Passed,
     Score,
-    Label
-  FROM (${countedRunsSql(late)})
+    Label,
+    Reason AS StoredCode
+  FROM (${countedRunsSql(late, "reason")})
   WHERE Counted AND Status IN ('processed', 'error', 'skipped')
   ORDER BY ScheduledAt DESC, EvaluationId DESC
   LIMIT {limit:UInt32}
@@ -291,8 +303,8 @@ const batchCountsSql = (late: string): string => `
   SELECT
     PeriodEndMs,
     countIf(Status = 'processed') AS Judged,
-    countIf(Status = 'skipped' AND ifNull(Reason, '') = {capReason:String}) AS Capped,
-    countIf(Status = 'skipped' AND ifNull(Reason, '') != {capReason:String}) AS Skipped,
+    countIf(Status = 'skipped' AND has({capReasons:Array(String)}, ifNull(Reason, ''))) AS Capped,
+    countIf(Status = 'skipped' AND NOT has({capReasons:Array(String)}, ifNull(Reason, ''))) AS Skipped,
     countIf(Status = 'error') AS Failed,
     countIf(Status = 'processed' AND Passed = 1) AS PassedCount,
     countIf(Status = 'processed' AND Passed IS NOT NULL) AS WithVerdict,
@@ -439,6 +451,7 @@ type ClickHouseLatestResultRow = {
   Passed: number | boolean | null;
   Score: number | null;
   Label: string | null;
+  StoredCode: string | null;
 };
 
 type ClickHouseLatestResultText = {
@@ -447,7 +460,12 @@ type ClickHouseLatestResultText = {
   Message: string | null;
 };
 
-type ClickHouseFailureReasonRow = { Status: string; ReadText: string; Count: number | string };
+type ClickHouseFailureReasonRow = {
+  Status: string;
+  ReadText: string;
+  StoredCode: string | null;
+  Count: number | string;
+};
 
 type ClickHouseTopicOverlapRow = { EvaluatorId: string; Shared: number | string };
 type ClickHouseTopicCountsRow = {
@@ -632,7 +650,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         monitorId: input.monitorId,
         periodEndsMs: [...input.periodEndsMs],
         earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
-        capReason: DAILY_CAP_SKIP.reason,
+        capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
       },
     });
     const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));
@@ -717,7 +735,9 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
     const rows = await this.read<ClickHouseFailureReasonRow>({
       tenantId: input.tenantId,
       monitorCount: 1,
-      query: failureReasonsSql(await this.lateColumns({ tenantId: input.tenantId })),
+      query: failureReasonsSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: REASON_LATE_COLUMNS }),
+      ),
       params: {
         monitorIds: [input.monitorId],
         conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
@@ -731,6 +751,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         status: row.Status as FailureReason["status"],
         message: row.ReadText,
         count: Number(row.Count),
+        ...skipCodeFieldOf({ status: row.Status, reason: row.StoredCode }),
       })),
       limit: input.limit,
     });
@@ -745,7 +766,9 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
     const rows = await this.read<ClickHouseLatestResultRow>({
       tenantId: input.tenantId,
       monitorCount: 1,
-      query: latestResultsSql(await this.lateColumns({ tenantId: input.tenantId })),
+      query: latestResultsSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: REASON_LATE_COLUMNS }),
+      ),
       params: {
         monitorIds: [input.monitorId],
         conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
@@ -768,6 +791,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       score: row.Score === null ? null : Number(row.Score),
       label: row.Label,
       text: texts.get(row.EvaluationId)?.Message ?? null,
+      ...skipCodeFieldOf({ status: row.Status, reason: row.StoredCode }),
     }));
   }
 

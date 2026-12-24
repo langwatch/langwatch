@@ -62,6 +62,7 @@ type AuthzPermissionGateOptions = {
     principal: AuthzPrincipalRef;
     permission: AuthzPermission;
     scope: AuthzScopeRef;
+    recordsLook?: boolean | undefined;
   }) => Promise<boolean>;
   canAnyByIds: (args: AuthzCanAnyByIdsInput) => Promise<AuthzCanAnyByIdsOutput>;
   checkByIds: (args: AuthzCheckByIdsInput) => Promise<AuthzCheckByIdsOutput>;
@@ -92,7 +93,7 @@ export class AuthzPermissionGateService {
     principal: AuthzPrincipalRef;
     permission: Permission;
     scope: Extract<AuthzScopeRef, { type: Tier }>;
-    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose }>;
+    proof?: Readonly<{ actor: Actor; purpose: AuthorizationPurpose; apiKeyId?: string }>;
   }): Promise<Authorized<Tier, Permission> & Readonly<{ authorization: Authorization | null }>> {
     const resolved: AuthzScopeRef = scope;
     if (proof && resolved.type === "project") {
@@ -104,10 +105,18 @@ export class AuthzPermissionGateService {
           permission,
           scope: { projectId: resolved.id },
           purpose: proof.purpose,
+          apiKeyId: proof.apiKeyId,
         })
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           if (!(error instanceof AccessNotGrantedError)) throw error;
-          throw new PermissionDeniedError({ permission, scope, denialReason: "no-grant" });
+          // The mint gives no reason: ask again, on refusal alone, for the reason and the log.
+          const { denialReason } = await this.deps.check({ principal, permission, scope });
+          const isPrivate = denialReason === "personal-project-private";
+          throw new PermissionDeniedError({
+            permission,
+            scope,
+            denialReason: isPrivate ? denialReason : "no-grant",
+          });
         });
       const witness = this.mintAuthorizationWitness({
         tier: "project",
@@ -164,6 +173,8 @@ export class AuthzPermissionGateService {
     userId,
     permission,
     scope,
+    impersonatorId,
+    recheck,
   }: AuthzGetDecisionInput): Promise<PermissionDecision> {
     const ids: ScopeIds = {};
     if (scope.tier === "project") {
@@ -181,6 +192,8 @@ export class AuthzPermissionGateService {
     const result = await this.deps.checkByIds({
       principal: { type: "user", id: userId },
       permission,
+      impersonatorId,
+      recheck,
       ...ids,
     });
 
@@ -195,11 +208,15 @@ export class AuthzPermissionGateService {
     userId,
     projectId,
     permissions,
+    impersonatorId,
+    recheck,
   }: AuthzGetProjectAnyDecisionInput): Promise<PermissionDecision> {
     const result = await this.deps.canAnyByIds({
       principal: { type: "user", id: userId },
       projectId,
       permissions,
+      impersonatorId,
+      recheck,
     });
 
     return {
@@ -213,6 +230,7 @@ export class AuthzPermissionGateService {
     check: {
       userId: string;
       permission: Permission;
+      recordsLook?: boolean | undefined;
     } & PermissionScopeArg<Permission>,
   ): Promise<boolean> {
     const scope = this.tryScopeOf(check);
@@ -224,6 +242,7 @@ export class AuthzPermissionGateService {
       userId: check.userId,
       permission: check.permission,
       scope,
+      recheck: check.recordsLook === false,
     });
 
     return decision.permitted;
@@ -298,6 +317,7 @@ export class AuthzPermissionGateService {
     organizationId,
     scope,
     permission,
+    recordsLook,
   }: ApiKeyPermissionCheck): Promise<boolean> {
     let resolvedScope: AuthzScopeRef;
     if (scope.type === "project") {
@@ -317,6 +337,7 @@ export class AuthzPermissionGateService {
       principal: { type: "apiKey", id: apiKeyId },
       permission,
       scope: resolvedScope,
+      recordsLook,
     });
   }
 

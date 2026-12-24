@@ -47,6 +47,20 @@ describe("given an OpenAI provider in a chat picker", () => {
 
       expect(ids).toContain("openai/my-finetune");
     });
+
+    /** @scenario A custom model of a switched-off provider is not offered */
+    it("offers no custom model of a switched-off row beside an enabled one", () => {
+      const ids = offered([
+        openai({
+          enabled: false,
+          customModels: [{ modelId: "my-finetune", displayName: "Mine", mode: "chat" }],
+        }),
+        openai({ servedModels: ["gpt-6-luna"] }),
+      ]);
+
+      expect(ids).toContain("openai/gpt-6-luna");
+      expect(ids).not.toContain("openai/my-finetune");
+    });
   });
 
   describe("when its own model list is not known", () => {

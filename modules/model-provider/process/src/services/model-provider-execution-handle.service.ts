@@ -7,6 +7,7 @@ import {
   type ModelProviderApi,
   ModelProviderUnavailableError,
   type PrivateEndpointsHeaders,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import type { EmbeddingModel, LanguageModel } from "ai";
 
@@ -51,6 +52,8 @@ type ModelProviderExecutionHandleInput = {
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
   /** Claude on Anthropic or Bedrock takes the Messages route, which carries cache breakpoints. */
   preferMessagesDialect?: boolean;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
   /** A JSON answer carries its schema to the provider. */
   sendsJsonSchema?: boolean;
 };
@@ -311,8 +314,12 @@ export class ModelProviderExecutionHandleService {
       ? input.metering.metered(handle, {
           projectId,
           model: model_,
-          modelProviderId: modelProvider.id,
+          // An empty id leaves the spend ledger to name the row execution picked.
+          modelProviderId: rowNamesModel({ row: modelProvider, model: model_ })
+            ? modelProvider.id
+            : "",
           featureKey,
+          onlineEvaluation: input.onlineEvaluation,
         })
       : handle;
     return { handle: metered, model: model_, dialect };
@@ -333,8 +340,8 @@ export class ModelProviderExecutionHandleService {
   ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
     return ModelProviderExecutionHandleService.prepareVercelAIModel({
       ...this.options,
-      ...input,
       sendsJsonSchema: true,
+      ...input,
     });
   }
 }

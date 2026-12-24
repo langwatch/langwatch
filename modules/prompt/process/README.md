@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable prompt operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/prompt.api.ts:64`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/prompt.api.ts:71`; nothing else in this package is public.
 
 #### `executePlayground`
 
@@ -282,6 +282,14 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<PromptUsageCount>;
+```
+
+#### `countByModel`
+
+Prompts whose latest or a tagged version runs one of the models, in every project.
+
+```typescript
+countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]>;
 ```
 
 #### `countVersionedPrompts`

@@ -37,9 +37,15 @@ export type MonitorErrorRateCounts = Readonly<{
   setupErrors?: number;
 }>;
 
-/** Whether an error message names a cause the project must fix before any run can pass. */
-export function isMonitorSetupError(error: string | null | undefined): boolean {
-  return !!error && SETUP_ERROR_CAUSES.has(evaluatorFailureOf(error).cause);
+/** Whether an error's cause, or its text without one, is the project's to fix before any pass. */
+export function isMonitorSetupError({
+  error,
+  cause,
+}: {
+  error?: string | null | undefined;
+  cause?: EvaluatorFailureCause | undefined;
+}): boolean {
+  return !!error && SETUP_ERROR_CAUSES.has(cause ?? evaluatorFailureOf(error).cause);
 }
 
 /** Only runs LangWatch executes for an on-message monitor count; guardrails never pause. */

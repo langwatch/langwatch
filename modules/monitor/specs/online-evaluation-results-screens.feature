@@ -131,6 +131,22 @@ Feature: The online evaluations list and an evaluation's Results tab
       And its Results tab reads "All 12 conversations skipped" too
 
     @integration
+    Scenario: An evaluation that judged nothing because traces arrived too late says so
+      Given an evaluation that has not run this week
+      And 120 traces of the project arrived more than 3 days after they ran
+      When the viewer opens the online evaluations list
+      Then its last seven days read "120 traces in this project arrived more than 3 days after they ran, so they weren't judged"
+      And an evaluation with no late traces still reads "Waiting for traces"
+
+    @integration
+    Scenario: The Results tab says how many traces arrived too late to be judged
+      Given 120 traces of the project arrived more than 3 days after they ran within the window
+      When the viewer opens an evaluation's Results tab
+      Then it reads "120 traces in this project arrived more than 3 days after they ran, so they weren't judged"
+      And it says so whether or not the evaluation judged anything in the window
+      And nothing is said when no trace arrived too late
+
+    @integration
     Scenario: An evaluation whose runs all errored says so instead of waiting for traces
       Given an evaluation whose 8 runs this week all errored before judging
       When the viewer opens the online evaluations list
@@ -143,6 +159,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its last seven days read "All 12 conversations skipped" over "nothing to judge", without a graph
 
     @unit
+    Scenario: A skip reads by the code it was stored with, whatever its text says
+      Given a skip stored with the code "nothing_to_judge" and a sentence that does not name it
+      When the viewer reads it in the list, among the reasons and among the latest results
+      Then each reads "nothing to judge"
+      And a skip whose stored code has no plain words reads by its text
+
+    @unit
     Scenario: A skip for a missing field names the field
       Given an evaluation whose 8 runs this week were all skipped because the traces have no expected output
       When the viewer opens the online evaluations list
@@ -153,6 +176,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation whose 3 runs this week were all skipped with "The trace had no output to judge."
       When the viewer opens the online evaluations list
       Then its last seven days read, in one line, "All 3 traces skipped: The trace had no output to judge"
+
+    @unit
+    Scenario: A skip for a spent cap or budget names the cap or the budget
+      Given an evaluation whose 3 runs this week were all skipped because the budget "Company AI" is spent
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 3 traces skipped: the budget \"Company AI\" is spent"
 
     @unit
     Scenario: A skip code the list does not know reads as skipped without a reason
@@ -192,16 +221,16 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the headline reads "No verdict or score"
 
     @integration
-    Scenario: A capped evaluation reads as capped until tomorrow
-      Given an evaluation that reached its daily cap and runs again at midnight
+    Scenario: A stopped evaluation reads as stopped until tomorrow
+      Given an evaluation its daily cap or a budget stopped, that runs again at midnight
       When the viewer opens the online evaluations list
-      Then its row reads "Capped until tomorrow"
+      Then its row reads "Stopped until tomorrow"
 
     @integration
     Scenario: A guardrail never reads as capped
       Given a guardrail whose row carries a cap that has not passed
       When the viewer opens the online evaluations list
-      Then its row shows no cap, because a guardrail's runs never count toward the daily cap
+      Then its row shows no cap, because no cap or budget stops a guardrail
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
@@ -553,6 +582,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then a trace evaluation's links open exactly the window
       And a conversation evaluation's reach back over its quiet period and one more hour
       And a batch evaluation's reach back over the span its batches read
+      And a link that reaches back still counts only the results run inside the window
 
     @integration
     Scenario: A conversation-level evaluation names conversations in its failure reasons

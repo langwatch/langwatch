@@ -166,6 +166,7 @@ export function mountableModelProviderApp(options: {
     repositories,
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
+        passesOwnerOnlyRule: async () => true,
         getDecision: async ({ permission, scope }) => ({
           permitted: permits(permission, scope),
           organizationRole: null,
@@ -207,6 +208,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
   return {
     estimateCost: (...args) => app.estimateCost(...args),
     countUsage: (...args) => app.countUsage(...args),
+    countDefaultsByModel: (...args) => app.countDefaultsByModel(...args),
     findOpsFactsForOrganization: (...args) => app.findOpsFactsForOrganization(...args),
     countEnabledInScopes: (...args) => app.countEnabledInScopes(...args),
     countInOrganization: (...args) => app.countInOrganization(...args),

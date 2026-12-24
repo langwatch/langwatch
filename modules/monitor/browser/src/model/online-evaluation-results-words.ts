@@ -19,8 +19,9 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
 import { batchItemOf } from "./online-evaluation-batch.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
@@ -37,12 +38,15 @@ export type OnlineEvaluationSummaryRow = {
   query?: string | null | undefined;
   enabled: boolean;
   autoPausedReason: string | null;
+  autoPausedCause?: string | null;
   executionMode: string;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
   createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
+  /** What to say when its model shut down, or shuts down within 30 days. */
+  modelNotice?: SavedModelNotice | undefined;
 };
 
 const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
@@ -236,7 +240,7 @@ export function failureReasonRowsOf({
       return {
         status: reason.status,
         kind: KIND[reason.status],
-        message: reasonTextOf(reason.message),
+        message: reasonTextOf(reason.message, reason),
         count: judgedCountOf({ value: reason.count, level }),
         share,
         shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
@@ -244,6 +248,7 @@ export function failureReasonRowsOf({
     });
 }
 
+const LATE_TRACE_LIMIT_DAYS = LATE_TRACE_LIMIT_MS / (24 * 60 * 60 * 1000);
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -287,14 +292,17 @@ export function allSkippedWordsOf({
   skipped,
   level,
   skipReason,
+  skipCode,
 }: {
   skipped: number;
   level?: string | undefined;
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): string {
   const counted = judgedCountOf({ value: skipped, level });
   const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
-  const words = skipDetailOf(skipReason);
+  const words = skipDetailOf(skipReason, { skipCode });
   return words ? `${head}: ${words}` : head;
 }
 
@@ -304,11 +312,13 @@ function scoreOrLabelOf({
   totals,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   level: string | undefined;
   skipReason: string | null | undefined;
+  skipCode: string | null | undefined;
 }): WeekResult {
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
@@ -343,14 +353,23 @@ function scoreOrLabelOf({
   }
   if (totals.skipped > 0) {
     return {
-      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason }),
+      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason, skipCode }),
       headline: allSkippedWordsOf({ skipped: totals.skipped, level }),
-      detail: skipDetailOf(skipReason),
+      detail: skipDetailOf(skipReason, { skipCode }),
       bar: [],
       waiting: false,
     };
   }
   return { ...resultWords({ headline: "Waiting for traces" }), bar: [], waiting: true };
+}
+
+/** How many traces arrived too late to be judged; null when none did, or it was not counted. */
+export function lateTracesWordsOf(lateTraces: number | undefined): string | null {
+  if (!lateTraces) return null;
+  const isOne = lateTraces === 1;
+  const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
+  const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
 }
 
 /**
@@ -363,6 +382,7 @@ export function resultOf({
   matches,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
@@ -371,6 +391,8 @@ export function resultOf({
   level?: string | undefined;
   /** The stored text of the most common skip, for a window that skipped everything. */
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
@@ -400,7 +422,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  return scoreOrLabelOf({ metric, totals, level, skipReason });
+  return scoreOrLabelOf({ metric, totals, level, skipReason, skipCode });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
@@ -504,9 +526,9 @@ function nextDayKey(key: string): string {
 }
 
 /**
- * When a capped evaluation runs again, in the viewer's zone: "tomorrow" when that is the next
- * calendar day, the time when it is later today, the date when it is further out; null when the
- * cap has passed.
+ * When an evaluation stopped by its daily cap or a budget runs again, in the viewer's zone:
+ * "tomorrow" when that is the next calendar day, the time when it is later today, the date when
+ * it is further out; null when that time has passed.
  */
 export function cappedWordsOf({
   cappedUntil,
@@ -519,7 +541,7 @@ export function cappedWordsOf({
   now: number;
   timeZone: string;
 }): string | null {
-  // A guardrail's runs never count toward the daily cap (ADR-241), so it never reads as capped.
+  // No cap or budget stops a guardrail (ADR-275), so it never reads as stopped.
   if (executionMode === "AS_GUARDRAIL") return null;
   if (cappedUntil === null || cappedUntil <= now) return null;
   const until = dayKey({ at: cappedUntil, timeZone });
@@ -529,16 +551,16 @@ export function cappedWordsOf({
       hour: "2-digit",
       minute: "2-digit",
     }).format(cappedUntil);
-    return `Capped until ${time}`;
+    return `Stopped until ${time}`;
   }
   // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
-  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Capped until tomorrow";
+  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Stopped until tomorrow";
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     day: "numeric",
     month: "short",
   }).format(cappedUntil);
-  return `Capped until ${date}`;
+  return `Stopped until ${date}`;
 }
 
 export const RESULT_WINDOWS = [

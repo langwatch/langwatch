@@ -33,11 +33,13 @@ export function BoardProjectChip({
           variant="outline"
           size="sm"
           height={8}
+          maxWidth="full"
           paddingX={2.5}
           gap={1.5}
           borderRadius="lg"
           textStyle="bodySm"
           fontWeight="normal"
+          _icon={{ flexShrink: 0 }}
           aria-label={`${PROJECT_CHIP.name}: ${current.name}`}
         >
           <Text color="fg.muted">{PROJECT_CHIP.name}</Text>

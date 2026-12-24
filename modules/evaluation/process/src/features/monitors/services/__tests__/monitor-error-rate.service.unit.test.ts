@@ -16,6 +16,7 @@ import type {
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
   RecordOnlineEvaluationCappedCommandData,
+  RecordOnlineEvaluationResumedCommandData,
   RecordBatchWindowSettledCommandData,
   RecordTraceRowsErasedCommandData,
   RecordTraceRowsEraseFailedCommandData,
@@ -64,6 +65,7 @@ function harness({
     recordEvaluationLifecycleCompleted: recorder<RecordEvaluationLifecycleCompletedCommandData>([]),
     recordMonitorErrorRateExceeded: recorder(reported),
     recordOnlineEvaluationCapped: recorder<RecordOnlineEvaluationCappedCommandData>([]),
+    recordOnlineEvaluationResumed: recorder<RecordOnlineEvaluationResumedCommandData>([]),
     recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
     recordBatchWindowSettled: recorder<RecordBatchWindowSettledCommandData>([]),
     recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
@@ -171,6 +173,33 @@ describe("MonitorErrorRateService", () => {
       await settle(ERROR, 1);
 
       expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when a monitor's own code raises on every run", () => {
+    const RAISED: EvaluationExecutionResult = {
+      status: "error",
+      error: "ValueError: order 401 has no items",
+      reason: "evaluator_error",
+    };
+
+    /** @scenario "A code evaluator's own errors never count as setup errors" */
+    it("waits for the usual volume, then records the code's own message and cause", async () => {
+      const { settle, reported } = harness();
+
+      await settle(RAISED, 49);
+      expect(reported).toEqual([]);
+
+      await settle(RAISED, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 50,
+          errors: 50,
+          topError: "ValueError: order 401 has no items",
+          topCause: "evaluator_error",
+        }),
+      ]);
     });
   });
 

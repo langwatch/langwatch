@@ -39,11 +39,13 @@ import {
   engineBadgeOf,
   evaluationModelsOf,
   matchReadingOf,
+  lateTracesWordsOf,
   resultsLevelOf,
   type OnlineEvaluationSummaryRow,
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
@@ -101,6 +103,7 @@ function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
     matches: matchReadingOf(row.evaluator),
     level: resultsLevelOf({ level: row.level, query: row.query }),
     skipReason: summary.topSkipReason,
+    skipCode: summary.topSkipCode,
     isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
   return result.waiting ? idle : result;
@@ -160,17 +163,29 @@ function WeekCell({
       })
     : null;
   const result = weekResultOf(row);
+  const late = result.waiting ? lateTracesWordsOf(summary?.lateTraces) : null;
   const runs = summary?.totals.runs ?? 0;
   return (
     <VStack align="start" gap={1} minWidth={0}>
-      <WeekTrend
-        graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
-        headline={result.headline}
-        detail={result.detail ?? judgedWordsOf(runs)}
-        waiting={result.waiting}
-        title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
-        testId={`monitor-result-${row.id}`}
-      />
+      {late ? (
+        <Text
+          textStyle="xs"
+          color="fg.subtle"
+          whiteSpace="normal"
+          data-testid={`monitor-result-${row.id}`}
+        >
+          {late}
+        </Text>
+      ) : (
+        <WeekTrend
+          graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
+          headline={result.headline}
+          detail={result.detail ?? judgedWordsOf(runs)}
+          waiting={result.waiting}
+          title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
+          testId={`monitor-result-${row.id}`}
+        />
+      )}
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
@@ -249,13 +264,11 @@ function StatusCell({
     />
   );
   if (!row.autoPausedReason) return toggle;
+  const { badge } = autoPausedWordsOf({ reason: row.autoPausedReason, cause: row.autoPausedCause });
   return (
     <VStack align="start" gap={1}>
       {toggle}
-      <Tooltip
-        content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
-        showArrow
-      >
+      <Tooltip content={`${badge}: ${row.autoPausedReason}`} showArrow>
         <Badge
           colorPalette="orange"
           variant="subtle"
@@ -354,6 +367,7 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
+          <ModelNotice notice={row.modelNotice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>

@@ -172,6 +172,7 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateTraceCountInput,
   type TraceCost,
   type TraceHeadline,
   type TraceHeadlinesInput,
@@ -1668,6 +1669,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       store: TraceRemovalsStore.create({ removals: repositories.removals }),
       requests: repositories.erasureRequests,
       removals: TraceRemovalService.create({
+        authz: dependencies.authz,
         removals: repositories.removals,
         retention: dependencies.dataRetention,
         users: dependencies.users,
@@ -3009,6 +3011,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceIds: readonly string[];
   }): Promise<string[]> {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
+  }
+
+  countLateTraces(input: LateTraceCountInput): Promise<number[]> {
+    return this.#dependencies.traces.existence.countLateTraces(input);
   }
 
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {

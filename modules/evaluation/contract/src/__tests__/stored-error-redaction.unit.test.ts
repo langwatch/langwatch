@@ -306,6 +306,234 @@ describe("redactStoredErrorTexts", () => {
     expect(report.pendingErasureCheck).toBeNull();
     expect(report.rowsRewritten).toBe(1);
   });
+  it("passes a tenant the router cannot place, names it, and sweeps the tenants after it", async () => {
+    const rows = rowsOf(seed);
+    const findRows = rows.findRowsWithSecretShapedErrors.bind(rows);
+    rows.findRowsWithSecretShapedErrors = async (params) => {
+      if (params.tenantId !== "tenant_a") return findRows(params);
+      throw Object.assign(new Error('tenant "tenant_a" has no known organisation'), {
+        name: "UnknownTenantError",
+        tenantId: "tenant_a",
+      });
+    };
+
+    const report = await sweep(rows);
+
+    expect(report.tenantsSkipped).toBe(1);
+    expect(report.skippedTenants).toEqual(["tenant_a"]);
+    expect(report.rowsRewritten).toBe(1);
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+  });
+
+  /** @scenario "The stored-error cleanup keeps the erasure check of a tenant it passes" */
+  it("keeps a pending erasure check of a tenant the router can no longer place, and fails to stay retryable", async () => {
+    const rows = rowsOf(seed);
+    rows.eraseRows = async () => {
+      throw Object.assign(new Error("gone"), { name: "UnknownTenantError", tenantId: "tenant_a" });
+    };
+    const erasedOnlyOfTenantA = async ({
+      tenantId,
+      traceIds,
+    }: {
+      tenantId: string;
+      traceIds: string[];
+    }) => (tenantId === "tenant_a" ? traceIds : []);
+    const resumeFrom: StoredErrorRedactionReport = {
+      afterTenantId: "",
+      inTenant: { tenantId: "tenant_a", afterKey: "a1" },
+      tenants: 0,
+      rowsSeen: 2,
+      rowsRewritten: 0,
+      rowsKept: 0,
+      keptRows: [],
+      tenantsSkipped: 0,
+      skippedTenants: [],
+      pendingErasureCheck: {
+        tenantId: "tenant_a",
+        rows: [{ key: "a1", traceIds: ["trace_a1"] }],
+        writtenKeys: ["a1"],
+      },
+      unroutableErasureChecks: [],
+    };
+
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (from: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: erasedOnlyOfTenantA,
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom: from,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(resumeFrom)).rejects.toMatchObject({
+      code: "stored_error_erasure_checks_owed",
+      tenantIds: ["tenant_a"],
+    });
+    const report = saved.at(-1)!;
+    await expect(run(report)).rejects.toMatchObject({ code: "stored_error_erasure_checks_owed" });
+
+    expect(report.skippedTenants).toEqual(["tenant_a"]);
+    expect(report.tenants).toBe(2);
+    expect(report.pendingErasureCheck).toBeNull();
+    expect(report.unroutableErasureChecks).toEqual([resumeFrom.pendingErasureCheck]);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+  });
+
+  it("runs a kept erasure check once the tenant's route answers again", async () => {
+    const rows = rowsOf(seed);
+    const check = {
+      tenantId: "tenant_a",
+      rows: [{ key: "a1", traceIds: ["trace_a1"] }],
+      writtenKeys: ["a1"],
+    };
+    const resumeFrom = {
+      afterTenantId: "tenant_b",
+      inTenant: null,
+      tenants: 2,
+      rowsSeen: 3,
+      rowsRewritten: 1,
+      tenantsSkipped: 1,
+      skippedTenants: ["tenant_a"],
+      unroutableErasureChecks: [check],
+    };
+
+    const report = await redactStoredErrorTexts({
+      rows,
+      redact,
+      findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => id === "trace_a1"),
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom,
+      save: async () => undefined,
+    });
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(report.unroutableErasureChecks).toEqual([]);
+  });
+
+  /** @scenario "A cleanup run that fails while writing a page still checks that page for erased traces" */
+  it("checks the copies of a page whose rewrite failed after writing, on retry", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
+      ],
+    });
+    const rewrite = rows.rewriteErrorTexts.bind(rows);
+    let failAfterWrite = true;
+    const readBackFailed = new Error("read back failed");
+    rows.rewriteErrorTexts = async (params) => {
+      const outcome = await rewrite(params);
+      if (failAfterWrite && params.row.key === "a1") throw readBackFailed;
+      return outcome;
+    };
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => id === "trace_a1"),
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toBe(readBackFailed);
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a1", "a2"]);
+    failAfterWrite = false;
+    const report = await run(saved.at(-1));
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(report.pendingErasureCheck).toBeNull();
+    expect(rows.tables.tenant_a![0]!.text).toBe("401 Incorrect API key provided: [redacted]");
+  });
+
+  it("fails on a routing refusal that names another tenant", async () => {
+    const rows = rowsOf(seed);
+    rows.findRowsWithSecretShapedErrors = async () => {
+      throw Object.assign(new Error("other"), {
+        name: "UnknownTenantError",
+        tenantId: "elsewhere",
+      });
+    };
+
+    await expect(sweep(rows)).rejects.toMatchObject({
+      name: "UnknownTenantError",
+      tenantId: "elsewhere",
+    });
+  });
+});
+
+describe("redactStoredErrorTexts after a failed page", () => {
+  /** @scenario "A cleanup run that fails partway through a page counts the rows it wrote, on retry" */
+  it("saves the rows a failed page wrote before its failure, and counts them on retry", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
+      ],
+    });
+    const rewrite = rows.rewriteErrorTexts.bind(rows);
+    const writeFailed = new Error("write failed");
+    let fail = true;
+    rows.rewriteErrorTexts = async (params) => {
+      if (fail && params.row.key === "a2") throw writeFailed;
+      return rewrite(params);
+    };
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: async () => [],
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toBe(writeFailed);
+    const stopped = saved.at(-1)!;
+    fail = false;
+    const report = await run(stopped);
+
+    expect(stopped.pendingErasureCheck?.writtenKeys).toEqual(["a1"]);
+    expect(report.rowsRewritten).toBe(2);
+  });
+
+  it("keeps the rewrite's error when the checkpoint after it cannot be saved", async () => {
+    const rows = rowsOf(seed);
+    const writeFailed = new Error("write failed");
+    const saveFailed = new Error("save failed");
+    rows.rewriteErrorTexts = async () => {
+      throw writeFailed;
+    };
+    let saves = 0;
+
+    const run = redactStoredErrorTexts({
+      rows,
+      redact,
+      findErasedTraceIds: async () => [],
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => {
+        saves += 1;
+        if (saves > 1) throw saveFailed;
+      },
+    });
+
+    await expect(run).rejects.toMatchObject({
+      name: "AggregateError",
+      cause: writeFailed,
+      errors: [writeFailed, saveFailed],
+    });
+  });
 });
 
 describe("SECRET_SHAPED_TEXT_RE2", () => {
