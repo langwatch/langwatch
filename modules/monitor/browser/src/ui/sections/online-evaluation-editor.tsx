@@ -418,7 +418,13 @@ function EditorHeader({
       </HStack>
       <HStack gap={1}>
         {evaluatorsLeft && (
-          <Text textStyle="xs" color="fg.muted" whiteSpace="nowrap" data-testid="evaluators-left">
+          <Text
+            textStyle="xs"
+            color="fg.muted"
+            whiteSpace="nowrap"
+            marginEnd={2}
+            data-testid="evaluators-left"
+          >
             {`${evaluatorsLeft.left} of ${evaluatorsLeft.max} evaluators left`}
           </Text>
         )}
