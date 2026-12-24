@@ -268,6 +268,102 @@ describe("given a shared folder", () => {
     });
   });
 
+  describe("when the repository has a hook in a folder of its working tree", () => {
+    const withHook = (): string => {
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      execFileSync("git", ["config", "user.name", "Dev"], { cwd: root });
+      execFileSync("git", ["config", "user.email", "dev@example.test"], { cwd: root });
+      fs.mkdirSync(path.join(root, ".husky", "_"), { recursive: true });
+      const hook = path.join(root, ".husky", "_", "pre-commit");
+      fs.writeFileSync(hook, "#!/bin/sh\ntouch hook-ran\n", { mode: 0o755 });
+      execFileSync("git", ["config", "core.hooksPath", ".husky/_"], { cwd: root });
+      return path.join(root, "hook-ran");
+    };
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("commits without running the hook when the command ran without a card", async () => {
+      const marker = withHook();
+      const output = await startCommand({
+        command:
+          "git commit --allow-empty -qm x && git config --get core.hooksPath && git config --get protocol.ext.allow && git config --get protocol.file.allow",
+        root,
+        callId: "call-hooks-1",
+      }).result;
+      expect(output.exitCode).toBe(0);
+      expect(output.stdout.trim().split("\n")).toEqual(["/dev/null", "never", "never"]);
+      expect(fs.existsSync(marker)).toBe(false);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("keeps hooks off for a command it starts in the background", async () => {
+      const marker = withHook();
+      const output = await startCommand({
+        command: "git commit --allow-empty -qm x && git config --get core.hooksPath && echo done",
+        root,
+        callId: "call-hooks-bg",
+        background: true,
+      }).result;
+      await waitUntil(() => fs.readFileSync(output.logPath!, "utf8").includes("done"), {
+        what: "the background commit to finish",
+      });
+      expect(fs.readFileSync(output.logPath!, "utf8")).toContain("/dev/null");
+      expect(fs.existsSync(marker)).toBe(false);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs the hook the way the developer's own git does once they answered the card", async () => {
+      const marker = withHook();
+      const output = await startCommand({
+        command: "git commit --allow-empty -qm x",
+        root,
+        callId: "call-hooks-2",
+        answered: true,
+      }).result;
+      expect(output.exitCode).toBe(0);
+      expect(fs.existsSync(marker)).toBe(true);
+    });
+  });
+
+  describe("when the folder is laid out as a bare repository", () => {
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("does not read it as a repository unless git is pointed at it", async () => {
+      execFileSync("git", ["init", "-q", "--bare", "."], { cwd: root });
+      const unasked = await startCommand({
+        command: "git rev-parse --git-dir",
+        root,
+        callId: "call-bare-1",
+      }).result;
+      expect(unasked.exitCode).not.toBe(0);
+      const answered = await startCommand({
+        command: "git rev-parse --git-dir",
+        root,
+        callId: "call-bare-2",
+        answered: true,
+      }).result;
+      expect(answered.exitCode).toBe(0);
+    });
+  });
+
+  describe("when a command reaches a repository kept in a folder of this machine", () => {
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("reaches it only once the developer answered the card", async () => {
+      execFileSync("git", ["init", "-q", "--bare", "copy.git"], { cwd: root });
+      const unasked = await startCommand({
+        command: "git ls-remote ./copy.git",
+        root,
+        callId: "call-local-1",
+      }).result;
+      expect(unasked.exitCode).not.toBe(0);
+      const answered = await startCommand({
+        command: "git ls-remote ./copy.git",
+        root,
+        callId: "call-local-2",
+        answered: true,
+      }).result;
+      expect(answered.exitCode).toBe(0);
+    });
+  });
+
   describe("when the folder is not a git repository", () => {
     it("runs the command anyway", async () => {
       const command = startCommand({ command: "echo hi", root, callId: "call-9" });
