@@ -66,7 +66,7 @@ import { ID_BOUND_PARAM_PREFIX, StatementScopeError } from "./statementScopeErro
 import { extractQueryType, extractTableName } from "./statementShape.ts";
 import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
-import type { QueryTracer } from "./tracing.ts";
+import type { QueryTracer, StatementPlace } from "./tracing.ts";
 
 export interface ClickHouseQueryClientOptions {
   /**
@@ -100,6 +100,8 @@ export interface ClickHouseQueryClientOptions {
   privateRoutes?: ReadonlyMap<string, string> | undefined;
   /** Every private route variable this process parsed, usable or not; none by default. */
   privateRouteVariables?: readonly PrivateRouteVariable[] | undefined;
+  /** Host name per target (`shared`, or an organisation), for spans; none by default. */
+  serverAddresses?: ReadonlyMap<string, string> | undefined;
   /** The organisation a tenant belongs to, from the router's cache; needed once a route exists. */
   organizationOf?: ((tenantId: string) => Promise<string>) | undefined;
   /** Where a declared tenant set is answered, refusing as the connection does; shared if absent. */
@@ -217,6 +219,14 @@ type BuiltRead<Row> = {
   signal?: QueryRequest["signal"];
 };
 
+/** A statement whose target no route names: its lookup was refused, or it was abandoned. */
+export const UNRESOLVED_CLICKHOUSE_TARGET = "unresolved";
+
+/** A statement's place, with the router's refusal when it has none. */
+interface RoutedPlace extends StatementPlace {
+  refusal?: { error: unknown } | undefined;
+}
+
 /** One statement as it leaves: the identity's driver, and the request that driver receives. */
 interface Sending {
   driver: QueryDriver;
@@ -238,6 +248,7 @@ export class ClickHouseQueryClient {
   private readonly reporter: StatementReporter | undefined;
   private readonly routes: ReadonlyMap<string, string>;
   private readonly routeVariables: readonly PrivateRouteVariable[];
+  private readonly serverAddresses: ReadonlyMap<string, string>;
   private readonly organizationOf: ((tenantId: string) => Promise<string>) | undefined;
   private readonly routeTenantSet: TenantSetRouting | undefined;
   private readonly placement:
@@ -268,6 +279,7 @@ export class ClickHouseQueryClient {
     overloadErrorFactory,
     systemIdentityAbsentErrorFactory,
     shadowSampler,
+    serverAddresses,
     organizationOf,
     routeTenantSet,
     placementOf,
@@ -291,6 +303,7 @@ export class ClickHouseQueryClient {
     this.overloaded = overloadErrorFactory;
     this.systemAbsent = systemIdentityAbsentErrorFactory;
     this.shadow = shadowSampler;
+    this.serverAddresses = serverAddresses ?? new Map();
     this.organizationOf = organizationOf;
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
@@ -312,19 +325,24 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * The bound a statement runs under: its private organisation's own, else the shared one. Asks
-   * the router only once a private bound and a private route exist; a refusal throws as the
-   * driver's would. An aborted statement skips the lookup: the slot refuses it at once.
+   * The bound a statement runs under: its private organisation's own, else the shared one. A
+   * refused lookup throws as the driver would. An aborted statement gets the shared bound, whose
+   * slot refuses it at once.
    */
-  private async slotsFor(
-    request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds" | "signal">,
-  ): Promise<StatementSlots | undefined> {
+  private slotsFor({
+    request,
+    place,
+  }: {
+    request: Pick<QueryRequest, "signal">;
+    place: RoutedPlace;
+  }): StatementSlots | undefined {
     if (this.limiter === undefined || this.coalescer === undefined) return undefined;
     const shared = { limiter: this.limiter, coalescer: this.coalescer };
     const build = this.privateTargetLimiter;
     if (build === undefined || this.routes.size === 0) return shared;
     if (request.signal?.aborted === true) return shared;
-    const target = await this.statementTarget(request);
+    if (place.refusal !== undefined) throw place.refusal.error;
+    const { target } = place;
     if (target === SHARED_CLICKHOUSE_TARGET) return shared;
     const known = this.privateTargetSlots.get(target);
     if (known !== undefined) return known;
@@ -332,6 +350,24 @@ export class ClickHouseQueryClient {
     const slots = { limiter, coalescer: this.coalescerUnder(limiter) };
     this.privateTargetSlots.set(target, slots);
     return slots;
+  }
+
+  /**
+   * Where a statement goes, for its slot, its metrics and its span. The router keeps its answers,
+   * and is not asked for an aborted statement or while no private route exists.
+   */
+  private async placeOf(
+    request: StatementRouteKey & Pick<QueryRequest, "signal">,
+  ): Promise<RoutedPlace> {
+    if (this.routes.size > 0 && request.signal?.aborted === true) {
+      return { target: UNRESOLVED_CLICKHOUSE_TARGET };
+    }
+    try {
+      const target = await this.statementTarget(request);
+      return { target, serverAddress: this.serverAddresses.get(target) };
+    } catch (error) {
+      return { target: UNRESOLVED_CLICKHOUSE_TARGET, refusal: { error } };
+    }
   }
 
   /** The target a statement lands on, by the routing driver's own order (`byStatementRoute`). */
@@ -658,11 +694,14 @@ export class ClickHouseQueryClient {
       table: request.table,
       SKIP_COLD_SCAN_CHECK: request.SKIP_COLD_SCAN_CHECK,
     };
-    const withReport = () => this.reported({ operation: "query", params, task: withRetries });
+    const place = await this.placeOf(request);
+    const { target } = place;
+    const withReport = () =>
+      this.reported({ operation: "query", target, params, task: withRetries });
 
     // The slot wraps the retries, so it is held for the whole statement.
     const withSlot = async (): Promise<QueryResult<Row>> => {
-      const slots = await this.slotsReported({ request, operation: "query", params });
+      const slots = await this.slotsReported({ request, place, operation: "query", params });
       if (slots === undefined) return withReport();
       return slots.limiter.run({
         operation: "query",
@@ -674,7 +713,7 @@ export class ClickHouseQueryClient {
     try {
       const result = await (this.tracer === undefined
         ? withSlot()
-        : this.tracer.trace({ request: sending.request, task: withSlot }));
+        : this.tracer.trace({ request: sending.request, place, task: withSlot }));
       if (sending.driver === this.readerDriver && origin !== "metadata") {
         void this.shadow?.observe({ request: sending.request, returned: result.rows.length });
       }
@@ -722,12 +761,22 @@ export class ClickHouseQueryClient {
       });
 
     // The driver's own error reaches the caller: the id-index fill halves its batch on a timeout.
-    const slots = await this.slotsFor(request);
-    if (slots === undefined) return withRetries();
-    await slots.limiter.run({
+    const place = await this.placeOf(request);
+    const withSlot = async (): Promise<void> => {
+      const slots = this.slotsFor({ request, place });
+      if (slots === undefined) return withRetries();
+      await slots.limiter.run({
+        operation: "command",
+        task: withRetries,
+        signal: request.signal,
+      });
+    };
+    if (this.tracer === undefined) return withSlot();
+    return this.tracer.traceWrite({
       operation: "command",
-      task: withRetries,
-      signal: request.signal,
+      write: request,
+      place,
+      task: withSlot,
     });
   }
 
@@ -770,9 +819,35 @@ export class ClickHouseQueryClient {
     this.inserterFor({ table: request.table });
     if (request.rows.length === 0) return;
 
+    const place = await this.placeOf(request);
+    const task = () => this.admittedInsert({ request, place });
+    if (this.tracer === undefined) return task();
+    const { tenantId, table, rows, SKIP_TENANT_CHECK } = request;
+    return this.tracer.traceWrite({
+      operation: "insert",
+      write: {
+        tenantId,
+        table,
+        rowCount: rows.length,
+        ...(SKIP_TENANT_CHECK === undefined ? {} : { SKIP_TENANT_CHECK }),
+      },
+      place,
+      task,
+    });
+  }
+
+  /** One insert under its slot, alone or in the statement it joined. */
+  private async admittedInsert({
+    request,
+    place,
+  }: {
+    request: InsertRequest;
+    place: RoutedPlace;
+  }): Promise<void> {
     // An async insert that would wait for a slot joins others of its route and table (ADR-187).
     const slots = await this.slotsReported({
       request,
+      place,
       operation: "insert",
       params: { table: request.table },
     });
@@ -795,7 +870,7 @@ export class ClickHouseQueryClient {
   }
 
   /** One insert statement under the slot already held: retried only when refused, and reported. */
-  private sendInsert(request: InsertRequest): Promise<void> {
+  private async sendInsert(request: InsertRequest): Promise<void> {
     const driver = this.inserterFor({ table: request.table });
     const runOnce = () => driver.insert(request);
     const refusedOnly = async (): Promise<void> => {
@@ -830,8 +905,10 @@ export class ClickHouseQueryClient {
         throw error;
       }
     };
+    const { target } = await this.placeOf(request);
     return this.reported({
       operation: "insert",
+      target,
       params: { table: request.table },
       task: marked,
     });
@@ -840,17 +917,20 @@ export class ClickHouseQueryClient {
   /** The statement's bound; a refused route lookup is reported as the driver's refusal was. */
   private async slotsReported({
     request,
+    place,
     operation,
     params,
   }: {
-    request: StatementRouteKey & Pick<QueryRequest, "signal">;
+    request: Pick<QueryRequest, "signal">;
+    place: RoutedPlace;
     operation: StatementOperation;
     params: Record<string, unknown>;
   }): Promise<StatementSlots | undefined> {
     try {
-      return await this.slotsFor(request);
+      return this.slotsFor({ request, place });
     } catch (error) {
-      return this.reported({ operation, params, task: () => Promise.reject(error) });
+      const { target } = place;
+      return this.reported({ operation, target, params, task: () => Promise.reject(error) });
     }
   }
 
@@ -927,10 +1007,12 @@ export class ClickHouseQueryClient {
   /** One statement's outcome, reported the way the vendor client policy reports it. */
   private async reported<T>({
     operation,
+    target,
     params,
     task,
   }: {
     operation: StatementOperation;
+    target: string;
     params: Record<string, unknown>;
     task: () => Promise<T>;
   }): Promise<T> {
@@ -944,12 +1026,12 @@ export class ClickHouseQueryClient {
       const result = await task();
       const durationMs = now() - start;
       reporter.success({ operation, durationMs, params });
-      reporter.outcome({ queryType, table, durationMs, outcome: "success" });
+      reporter.outcome({ queryType, table, target, durationMs, outcome: "success" });
       return result;
     } catch (error) {
       const durationMs = now() - start;
-      reporter.failure({ operation, error, durationMs, params });
-      reporter.outcome({ queryType, table, durationMs, outcome: "error" });
+      reporter.failure({ operation, target, error, durationMs, params });
+      reporter.outcome({ queryType, table, target, durationMs, outcome: "error" });
       throw error;
     }
   }

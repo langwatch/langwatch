@@ -6,7 +6,7 @@
 
 import { nowInstant } from "@langwatch/time";
 
-import type { QueryRequest, QueryResult } from "./query.ts";
+import type { InsertRequest, QueryRequest, QueryResult } from "./query.ts";
 import { quietly } from "./resilience.ts";
 
 /**
@@ -74,7 +74,23 @@ export const SPAN_ATTRIBUTES = {
   skipTenantCheck: "langwatch.skip_tenant_check",
   rows: "db.response.returned_rows",
   bytesRead: "db.response.read_bytes",
+  batchSize: "db.operation.batch.size",
+  server: "server.address",
+  target: "langwatch.clickhouse.target",
 } as const;
+
+/** The server a statement goes to: `shared`, or the organisation whose own server it is. */
+export interface StatementPlace {
+  target: string;
+  /** The host name alone: the endpoint's URL carries a login. */
+  serverAddress?: string | undefined;
+}
+
+/** What a write's span says about it: never the statement or the rows. */
+export type TracedWrite = Pick<InsertRequest, "tenantId" | "SKIP_TENANT_CHECK"> & {
+  table?: string | undefined;
+  rowCount?: number | undefined;
+};
 
 /**
  * Records one span per statement. Runs *outside* the concurrency limiter so
@@ -102,34 +118,21 @@ export class QueryTracer {
   /** Run `task` inside a span describing `request`. */
   async trace<Row>({
     request,
+    place,
     task,
   }: {
     request: QueryRequest;
+    place?: StatementPlace | undefined;
     task: () => Promise<QueryResult<Row>>;
   }): Promise<QueryResult<Row>> {
-    let span: Span | undefined;
-    quietly(() => {
-      span = this.tracer.startSpan(this.spanName);
-    });
     const startedAt = this.now();
-
-    quietly(() => {
-      if (span === undefined) return;
-      span.setAttribute(SPAN_ATTRIBUTES.system, "clickhouse");
-      span.setAttribute(SPAN_ATTRIBUTES.tenant, request.tenantId);
-      span.setAttribute(SPAN_ATTRIBUTES.operation, request.kind ?? "read");
-      if (request.table !== undefined) {
-        span.setAttribute(SPAN_ATTRIBUTES.table, request.table);
-      }
-      // Recorded so an audit can find every statement that skipped the tenant predicate.
-      if (request.SKIP_TENANT_CHECK === true) {
-        span.setAttribute(SPAN_ATTRIBUTES.skipTenantCheck, true);
-      }
-    });
-
-    try {
-      const result = await task();
-      quietly(() => {
+    return this.spanned({
+      name: this.spanName,
+      operation: request.kind ?? "read",
+      statement: request,
+      place,
+      task,
+      onSuccess: ({ span, result }) => {
         span?.setAttribute(SPAN_ATTRIBUTES.rows, result.rows.length);
         if (result.stats?.bytesRead !== undefined) {
           span?.setAttribute(SPAN_ATTRIBUTES.bytesRead, result.stats.bytesRead);
@@ -139,20 +142,100 @@ export class QueryTracer {
           durationMs: this.now() - startedAt,
           rowCount: result.rows.length,
         });
-      });
+      },
+      onFailure: (error) =>
+        this.onComplete?.({ request, durationMs: this.now() - startedAt, error }),
+    });
+  }
+
+  /** Run an insert or a command, which answers no rows, inside a span describing it. */
+  async traceWrite({
+    operation,
+    write,
+    place,
+    task,
+  }: {
+    operation: "insert" | "command";
+    write: TracedWrite;
+    place?: StatementPlace | undefined;
+    task: () => Promise<void>;
+  }): Promise<void> {
+    return this.spanned({
+      name: `clickhouse.${operation}`,
+      operation,
+      statement: write,
+      place,
+      task,
+      onSuccess: ({ span }) => {
+        if (write.rowCount !== undefined) {
+          span?.setAttribute(SPAN_ATTRIBUTES.batchSize, write.rowCount);
+        }
+      },
+    });
+  }
+
+  private async spanned<Result>({
+    name,
+    operation,
+    statement,
+    place,
+    task,
+    onSuccess,
+    onFailure,
+  }: {
+    name: string;
+    operation: string;
+    statement: TracedWrite;
+    place: StatementPlace | undefined;
+    task: () => Promise<Result>;
+    onSuccess: (input: { span: Span | undefined; result: Result }) => void;
+    onFailure?: ((error: unknown) => void) | undefined;
+  }): Promise<Result> {
+    let span: Span | undefined;
+    quietly(() => {
+      span = this.tracer.startSpan(name);
+    });
+    quietly(() => {
+      if (span !== undefined) describeStatement({ span, operation, statement, place });
+    });
+
+    try {
+      const result = await task();
+      quietly(() => onSuccess({ span, result }));
       return result;
     } catch (error) {
       quietly(() => {
         span?.recordError(describeQueryError(error));
-        this.onComplete?.({
-          request,
-          durationMs: this.now() - startedAt,
-          error,
-        });
+        onFailure?.(error);
       });
       throw error;
     } finally {
       quietly(() => span?.end());
     }
+  }
+}
+
+function describeStatement({
+  span,
+  operation,
+  statement,
+  place,
+}: {
+  span: Span;
+  operation: string;
+  statement: TracedWrite;
+  place: StatementPlace | undefined;
+}): void {
+  span.setAttribute(SPAN_ATTRIBUTES.system, "clickhouse");
+  span.setAttribute(SPAN_ATTRIBUTES.tenant, statement.tenantId);
+  span.setAttribute(SPAN_ATTRIBUTES.operation, operation);
+  if (statement.table !== undefined) span.setAttribute(SPAN_ATTRIBUTES.table, statement.table);
+  if (place !== undefined) span.setAttribute(SPAN_ATTRIBUTES.target, place.target);
+  if (place?.serverAddress !== undefined) {
+    span.setAttribute(SPAN_ATTRIBUTES.server, place.serverAddress);
+  }
+  // Recorded so an audit can find every statement that skipped the tenant predicate.
+  if (statement.SKIP_TENANT_CHECK === true) {
+    span.setAttribute(SPAN_ATTRIBUTES.skipTenantCheck, true);
   }
 }

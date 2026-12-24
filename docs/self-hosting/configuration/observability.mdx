@@ -107,7 +107,29 @@ max by (queue_name) (gq_oldest_backlog_age_milliseconds) / 1000
 
 # ClickHouse query p95 latency
 histogram_quantile(0.95, sum by (le) (rate(clickhouse_query_duration_seconds_bucket[5m])))
+
+# The same per ClickHouse server, when an organization has one of its own
+histogram_quantile(0.95, sum by (le, target) (rate(clickhouse_query_duration_seconds_bucket[5m])))
 ```
+
+`target` is `shared`, or the ID of an organization whose ClickHouse is separate. It is `unresolved` when LangWatch could not look up the organization.
+
+## Traces
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the app's and workers' own traces to an OpenTelemetry collector.
+
+Each trace shows the ClickHouse reads, inserts and commands that took a second or more, or failed. Of the faster ones, 1 in 100 gets a span. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans.
+
+| Span attribute                                | Value                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `langwatch.clickhouse.target`                 | The same as the metric's `target`                                                  |
+| `server.address`                              | Host name of the ClickHouse endpoint                                               |
+| `db.sql.table`, `db.operation`                | The table, and `read`, `insert` or `command`                                       |
+| `langwatch.tenant_id`                         | The project                                                                        |
+| `error.type`                                  | ClickHouse's error code, when the statement failed                                 |
+| `langwatch.clickhouse.span_share`             | On a fast statement, the share it was kept at. Divide a count by it for an estimate |
+
+A span never holds the SQL, its parameters or your data.
 
 ## Health & Readiness Checks
 

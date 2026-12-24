@@ -17,6 +17,7 @@ import {
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
   detectColdScan,
+  QueryTracer,
   RetryPolicy,
   routingDriver,
   setIdIndexMissLogger,
@@ -53,6 +54,7 @@ import {
   usernameOf,
 } from "./clickhouse-password-file.ts";
 import { privateRoutesOnTheSharedServer } from "./clickhouse-routes.ts";
+import { clickHouseStatementTracer } from "./clickhouse-statement-spans.ts";
 import type {
   ClickHouseConfig,
   ClickHousePrivateRoute,
@@ -140,10 +142,10 @@ function clickHouseStatementMetrics(): StatementMetrics {
   });
 
   return {
-    observeDuration: ({ queryType, table, durationSeconds }) =>
-      duration.observe(durationSeconds, { query_type: queryType, table }),
-    incrementCount: ({ queryType, outcome }) =>
-      total.inc({ query_type: queryType, status: outcome }),
+    observeDuration: ({ queryType, table, target, durationSeconds }) =>
+      duration.observe(durationSeconds, { query_type: queryType, table, target }),
+    incrementCount: ({ queryType, target, outcome }) =>
+      total.inc({ query_type: queryType, target, status: outcome }),
   };
 }
 
@@ -478,6 +480,25 @@ function clientRoutesOf({
   };
 }
 
+/** The host name of each server, by the target a statement names: never the URL, with its login. */
+function serverAddressesOf({
+  sharedUrl,
+  routes,
+}: {
+  sharedUrl: string | undefined;
+  routes: readonly ClickHousePrivateRoute[];
+}): ReadonlyMap<string, string> {
+  const endpoints = [
+    ...(sharedUrl === undefined ? [] : [{ target: SHARED_CLICKHOUSE_TARGET, url: sharedUrl }]),
+    ...routes.map(({ organizationId, url }) => ({ target: organizationId, url })),
+  ];
+  return new Map(
+    endpoints.flatMap(({ target, url }) =>
+      URL.canParse(url) ? [[target, new URL(url).hostname] as const] : [],
+    ),
+  );
+}
+
 /** Each present route's variable and each malformed one's, as refusals name them. */
 function routeVariablesOf({
   routes,
@@ -552,6 +573,10 @@ export function buildClickHouse(options: {
     readerDriver: reader && routingDriver(reader),
     writerDriver: writer && routingDriver(writer),
     tenantGuard: skippedTenantChecks(),
+    tracer: new QueryTracer({
+      tracer: clickHouseStatementTracer({ fastShare: config.fastStatementTraceShare }),
+    }),
+    serverAddresses: serverAddressesOf({ sharedUrl, routes }),
     retries: new RetryPolicy({
       transientMessageFragments: CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS,
       onRetry: ({ request, attempt, maxAttempts, delayMs, error, level }) =>
