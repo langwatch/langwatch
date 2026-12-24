@@ -54,6 +54,22 @@ const DESCRIBING_LAST_WORDS = new Set([
 
 const REDACTED = "[redacted]";
 
+/** The text as Postgres can hold it: a NUL and half of a surrogate pair read as U+FFFD. */
+function storableText(text: string): string {
+  return text.replace(/\p{Surrogate}/gu, "\uFFFD").replaceAll("\0", "\uFFFD");
+}
+
+/** A refused call is recorded too, so an entry carries whatever text its caller sent. */
+function storable<T>(value: T): T {
+  if (typeof value === "string") return storableText(value) as T;
+  if (Array.isArray(value)) return value.map(storable) as T;
+  if (value === null || typeof value !== "object") return value;
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [storableText(key), storable(item)]),
+  ) as T;
+}
+
 export class AuditLogService {
   private constructor(
     private readonly repository: AuditLogRepository,
@@ -71,7 +87,8 @@ export class AuditLogService {
   }
 
   async record(command: RecordAuditLogCommand): Promise<RecordedAuditLogEntry> {
-    const { idempotencyKey, occurredAt, ...parsed } = recordAuditLogCommandSchema.parse(command);
+    const { idempotencyKey, occurredAt, ...given } = recordAuditLogCommandSchema.parse(command);
+    const parsed = storable(given);
     const entry = {
       ...parsed,
       args:

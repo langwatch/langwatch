@@ -59,6 +59,25 @@ describe("AuditLogService.record", () => {
     });
   });
 
+  describe("given text the store cannot hold", () => {
+    /** @scenario "An entry holding text the store cannot hold is still recorded" */
+    it("stores the entry with each such character replaced", async () => {
+      const { create, service } = serviceWith();
+
+      await service.record({
+        action: "invite.acceptInvite",
+        userId: "user-1",
+        organizationId: "organization\0",
+        args: { inviteCode: "code\0", nested: [{ "key\0": "half \ud800" }] },
+      });
+
+      expect(create.mock.calls[0]?.[0]).toMatchObject({
+        organizationId: "organization\uFFFD",
+        args: { inviteCode: "code\uFFFD", nested: [{ "key\uFFFD": "half \uFFFD" }] },
+      });
+    });
+  });
+
   describe("given args over the cap", () => {
     it("stores a smaller version of them", async () => {
       const stored = await storedArgs({ note: "x".repeat(5000) }, 1024);
