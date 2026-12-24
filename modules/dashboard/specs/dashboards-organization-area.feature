@@ -42,6 +42,9 @@ Feature: Organization-wide Dashboards area
     When I open "/dashboards" or "/dashboards/<id>" and the read fails, its automatic retries spent
     Then I see "Couldn't load Dashboards" with a "Try again" button at the same address
     And I am forwarded nowhere and see no not-found page
+    And the product switcher and the sidebar stay around the message
+    And the message says what could not be checked, and never that LangWatch was notified
+    And drawing the menu around the message sends no read of its own
     And the message stays while a later read runs
     When a later read answers that Dashboards is on, whether I asked for it or not
     Then the page opens

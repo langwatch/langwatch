@@ -130,6 +130,39 @@ describe("a Dashboards address whose organization flag cannot be read", () => {
     );
 
     /** @scenario "A failed first read of the organization's Dashboards offers another try" */
+    it.each(["/dashboards", "/dashboards/board_1"])(
+      "keeps the menu around the message at %s, without asking again",
+      async (pathname) => {
+        answerFlagRead = fails;
+        openShellAt(pathname);
+        await failureTitle();
+        const readsBefore = flagReads.mock.calls.length;
+
+        expect(screen.getByRole("button", { name: "Switch product" })).toBeVisible();
+        expect(screen.getByRole("link", { name: "All dashboards" })).toBeVisible();
+        expect(screen.getByTestId("sidebar-bottom-block")).toBeVisible();
+        // Long enough for a read the menu's own mount would have sent.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(flagReads).toHaveBeenCalledTimes(readsBefore);
+        expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+      },
+    );
+
+    /** @scenario "A failed first read of the organization's Dashboards offers another try" */
+    it("says what could not be checked, and not that we were notified", async () => {
+      answerFlagRead = fails;
+      openShellAt("/dashboards");
+      await failureTitle();
+
+      expect(
+        screen.getByText(
+          "We couldn't check whether your organization has Dashboards. Try again in a moment.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/notified/i)).toBeNull();
+    });
+
+    /** @scenario "A failed first read of the organization's Dashboards offers another try" */
     it("keeps the message while Try again reads, then opens the page", async () => {
       answerFlagRead = fails;
       openShellAt("/dashboards");

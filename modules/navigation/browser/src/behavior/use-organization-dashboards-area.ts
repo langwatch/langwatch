@@ -6,11 +6,17 @@ import {
   type OrganizationDashboardsArea,
 } from "@langwatch/analytics-client";
 import { isForbiddenAnswer } from "@langwatch/browser-host/session-version";
-import { useRef } from "react";
+import { createContext, useContext, useRef } from "react";
 
 import { useNavigationHost } from "../model/navigation-host.ts";
 import { isOrganizationDashboardsPath } from "../model/products.ts";
 import { navigationApi } from "./navigation-api.ts";
+
+/**
+ * True inside a shell that shows the failed read: the menu around the message mounts without
+ * asking again, so only the reader's "Try again" does.
+ */
+export const DashboardsReadFailedContext = createContext(false);
 
 export type OrganizationDashboardsRead = {
   area: OrganizationDashboardsArea;
@@ -22,22 +28,21 @@ export type OrganizationDashboardsRead = {
 
 /**
  * The organization's Dashboards flag, asked of the organization, with what a failed read needs to
- * be shown and tried again. Asks only when enabled; `retryOnMount` false leaves a failed read be.
+ * be shown and tried again. Asks only when enabled, and leaves a failure the shell shows be.
  */
 export function useOrganizationDashboardsRead({
   enabled,
-  retryOnMount = true,
 }: {
   enabled: boolean;
-  retryOnMount?: boolean;
 }): OrganizationDashboardsRead {
+  const isFailureShown = useContext(DashboardsReadFailedContext);
   const organizationId = useNavigationHost().organization()?.id;
   const organizationIds = organizationId === void 0 ? [] : [organizationId];
   const options = {
     enabled: enabled && organizationId !== void 0,
     staleTime: ORGANIZATION_DASHBOARDS_FLAGS_STALE_TIME_MS,
     refetchOnWindowFocus: false,
-    retryOnMount,
+    retryOnMount: !isFailureShown,
   };
   const dashboards = navigationApi.featureFlag.isEnabledForEachOrganization.useQuery(
     { flag: ORGANIZATION_DASHBOARDS_FLAG, organizationIds },

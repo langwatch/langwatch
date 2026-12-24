@@ -15,6 +15,7 @@ import {
   type NavigationShellState,
 } from "../../behavior/use-navigation-shell-state.ts";
 import { OpenBoardContext, useAreaBoardFallbackRedirect } from "../../behavior/use-open-board.ts";
+import { DashboardsReadFailedContext } from "../../behavior/use-organization-dashboards-area.ts";
 import { useOrglessAddressRedirect } from "../../behavior/use-orgless-address-redirect.ts";
 import { useProjectAddressRedirect } from "../../behavior/use-project-address-redirect.ts";
 import { useSidebarLayout } from "../../behavior/use-sidebar-layout.ts";
@@ -64,7 +65,6 @@ export function NavigationShell({
   if (reading.status === "ready") lastReady.current = reading;
 
   if (reading.status === "not-found") return <>{host.notFound()}</>;
-  if (reading.status === "dashboards-failed") return <OrganizationDashboardsFailure />;
   if (reading.status === "project-refused") {
     const { organizationName, projectSlug } = reading;
     return <>{host.teamAccessWaiting({ organizationName, projectSlug }) ?? host.notFound()}</>;
@@ -74,7 +74,11 @@ export function NavigationShell({
   const settled = reading.status === "loading" ? lastReady.current : reading;
   if (settled === null) return <>{host.waiting()}</>;
   const page =
-    reading.status === "loading" ? null : <SeatGate state={reading}>{children}</SeatGate>;
+    reading.status === "loading" ? null : (
+      <SeatGate state={reading}>
+        <DashboardsReadGate state={reading}>{children}</DashboardsReadGate>
+      </SeatGate>
+    );
   if (settled.status === "chromeless") return <>{page}</>;
   if (fullScreen) return <PrivateProjectGate>{page}</PrivateProjectGate>;
   const state = { ...settled, ...sidebarLayout };
@@ -85,19 +89,19 @@ export function NavigationShell({
   // a full-screen menu replace the sidebar and the rail in both modes.
   if (state.isMobile) {
     return (
-      <OpenBoardContext.Provider value={state.openBoard}>
+      <ShellContexts state={state}>
         <Box width="full" minHeight="100vh" background="bg.page">
           <ShellTitle pageTitle={pageTitle} state={state} />
           <MobileShell state={state}>
             <ShellPageBody personalScope={personalScope}>{page}</ShellPageBody>
           </MobileShell>
         </Box>
-      </OpenBoardContext.Provider>
+      </ShellContexts>
     );
   }
 
   return (
-    <OpenBoardContext.Provider value={state.openBoard}>
+    <ShellContexts state={state}>
       <Box
         width="full"
         minHeight="100vh"
@@ -123,8 +127,35 @@ export function NavigationShell({
           </ShellContentRow>
         </Box>
       </Box>
-    </OpenBoardContext.Provider>
+    </ShellContexts>
   );
+}
+
+/** What the chrome and the page read of the shell without being handed it. */
+function ShellContexts({
+  state,
+  children,
+}: {
+  state: NavigationShellSettledState;
+  children: ReactNode;
+}) {
+  return (
+    <DashboardsReadFailedContext.Provider value={state.hasDashboardsReadFailed === true}>
+      <OpenBoardContext.Provider value={state.openBoard}>{children}</OpenBoardContext.Provider>
+    </DashboardsReadFailedContext.Provider>
+  );
+}
+
+/** Only the page needs the organization's Dashboards read: a failure replaces it, not the menu. */
+function DashboardsReadGate({
+  state,
+  children,
+}: {
+  state: NavigationShellState;
+  children: ReactNode;
+}) {
+  if (state.status !== "ready" || !state.hasDashboardsReadFailed) return <>{children}</>;
+  return <OrganizationDashboardsFailure />;
 }
 
 /**
