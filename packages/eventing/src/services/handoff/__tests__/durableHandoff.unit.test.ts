@@ -3,6 +3,7 @@
  * A lane that fails to stage is recorded in the outbox and re-driven.
  * See specs/durable-handoff.feature.
  */
+import { QueueStagingClosedError, TenantBacklogFullError } from "@langwatch/group-queue";
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -336,6 +337,13 @@ describe("durable hand-off", () => {
 
       expect(held.row?.state.count).toBe(3);
       expect(held.row?.cursor.eventId).toBe(last.id);
+      expect(
+        meter.valueOf("es_projection_rebuild_total", {
+          projection_kind: "state",
+          projection_name: "counterRow",
+          reason: "missed_handoff",
+        }),
+      ).toBe(1);
     });
   });
 
@@ -458,6 +466,41 @@ describe("durable hand-off", () => {
 
       expect(sendBatch).toHaveBeenCalledTimes(1);
       expect(sendBatch.mock.calls[0]?.[0]).toEqual([expect.objectContaining({ id: event.id })]);
+    });
+  });
+
+  describe("given a fold lane that cannot be staged", () => {
+    const queued = { queueName: "event-sourcing", operation: "sendBatch" } as const;
+
+    /** @scenario "A kept hand-off is counted by its lane and why it was refused" */
+    /** @scenario "A re-driven hand-off is counted by its lane" */
+    it.each([
+      { reason: "backlog_full", refusal: new TenantBacklogFullError(queued) },
+      { reason: "queue_closed", refusal: new QueueStagingClosedError(queued) },
+      { reason: "error", refusal: new Error("clickhouse refused") },
+    ])("counts the kept event as $reason, then as re-driven", async ({ reason, refusal }) => {
+      const { store } = foldStoreInMemory();
+      const fold = createMockFoldProjectionDefinition("counter", {
+        store,
+        init: () => ({ count: 0, seen: [], LastEventOccurredAt: 0 }),
+        apply: countEvent,
+      });
+      const { service, drain } = serviceWith({
+        handoffStore: InMemoryProcessStore.createForTesting(),
+        foldProjections: [sealFoldProjection(fold)],
+      });
+      const lane = { pipeline_name: pipelineName, lane_kind: "fold", lane_name: "counter" };
+      vi.mocked(store.store).mockRejectedValueOnce(refusal);
+
+      await service.storeEvents([appended()], { tenantId });
+
+      expect(meter.valueOf("es_handoff_total", { ...lane, reason, outcome: "recorded" })).toBe(1);
+      expect(meter.valueOf("es_handoff_total")).toBe(1);
+
+      await drain(Date.now());
+
+      const redriven = { ...lane, reason: "none", outcome: "redriven" };
+      expect(meter.valueOf("es_handoff_total", redriven)).toBe(1);
     });
   });
 

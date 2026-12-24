@@ -8,6 +8,7 @@ import {
   incrementEsFoldRefoldOnMissTotal,
   incrementEsFoldRefoldTotal,
   incrementEsFoldStoreMissProbeTotal,
+  incrementEsProjectionRebuildTotal,
   observeEsFoldBlindReapplyEvents,
 } from "../metrics.ts";
 import { ConfigurationError, FoldStateNotVisibleError } from "../services/errorHandling.ts";
@@ -115,6 +116,11 @@ function canRefold<State, E extends Event>(
     return false;
   }
   incrementEsFoldRefoldTotal(projection.name, "performed");
+  incrementEsProjectionRebuildTotal({
+    projectionKind: "fold",
+    projectionName: projection.name,
+    reason: "out_of_order",
+  });
   return true;
 }
 
@@ -1022,6 +1028,11 @@ export class FoldProjectionExecutor {
         `Fold "${projection.name}" has no event loader, so it cannot refold an aggregate.`,
       );
     }
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "fold",
+      projectionName: projection.name,
+      reason: "erasure",
+    });
     const history = await projection.eventLoader({
       tenantId: String(context.tenantId),
       aggregateId: context.aggregateId,
@@ -1060,6 +1071,11 @@ export class FoldProjectionExecutor {
     missed: E,
     context: ProjectionStoreContext,
   ): Promise<State> {
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "fold",
+      projectionName: projection.name,
+      reason: "missed_handoff",
+    });
     const key = context.key ?? context.aggregateId;
     const { state: loaded, appliedEventIds } = await this.loadWithApplied({
       projection,
@@ -1514,6 +1530,11 @@ export class FoldProjectionExecutor {
     delivered: E[],
     context: ProjectionStoreContext,
   ): Promise<State | null> {
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "fold",
+      projectionName: projection.name,
+      reason: "store_miss",
+    });
     const upToEvent = delivered.reduce((latest, e) => {
       if (e.createdAt !== latest.createdAt) {
         return e.createdAt > latest.createdAt ? e : latest;

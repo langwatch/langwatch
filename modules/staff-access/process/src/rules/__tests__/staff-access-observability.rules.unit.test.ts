@@ -20,11 +20,14 @@ const series = (labels: Record<string, string>, points: [number, number][]) => (
 });
 
 describe("the observability rules", () => {
-  /** @scenario "Each allowlisted counter is summed by its own label" */
+  /** @scenario "Each allowlisted counter is summed by its own labels" */
   it.each([
     ["pii_redaction_model_fallbacks_total", "reason"],
     ["pii_redaction_model_pressure_total", "kind"],
     ["pii_evaluation_model_failures_total", "reason"],
+    ["es_handoff_total", "pipeline_name, lane_name, reason, outcome"],
+    ["es_projection_rebuild_total", "projection_name, reason"],
+    ["es_fold_refold_on_miss_total", "projection_name, outcome"],
   ] as const)("sums %s by %s", (metric, label) => {
     expect(metricRateQuery({ metric, rateSeconds: 300 })).toBe(
       `sum by (${label}) (rate(${metric}[5m]))`,
@@ -76,6 +79,27 @@ describe("the observability rules", () => {
     ]);
   });
 
+  /** @scenario "A label that holds code names keeps them, and nothing shaped like an id" */
+  it("keeps a lane's code name, and reads an id or another label's camel case as other", () => {
+    const folded = foldSeries({
+      labels: ["lane_name", "reason"],
+      codeNames: ["lane_name"],
+      series: [
+        series({ lane_name: "traceSummary", reason: "backlog_full" }, [[1, 1]]),
+        series({ lane_name: "pm:automations", reason: "error" }, [[1, 2]]),
+        series({ lane_name: "project_1A2b", reason: "backlogFull" }, [[1, 3]]),
+        series({ reason: "error" }, [[1, 4]]),
+      ],
+    });
+
+    expect(folded.rows.map((row) => row.labelValue)).toEqual([
+      "traceSummary/backlog_full",
+      "pm:automations/error",
+      "other/other",
+      "unset/error",
+    ]);
+  });
+
   /** @scenario "Each allowlisted histogram is asked for its count, median, p99 and longest bucket" */
   it("writes the slot wait's four queries, grouped by context and outcome", () => {
     const bucketRate =
@@ -123,12 +147,18 @@ describe("the observability rules", () => {
       | "pii_redaction_model_fallbacks_total"
       | "pii_redaction_model_pressure_total"
       | "pii_evaluation_model_failures_total"
+      | "es_handoff_total"
+      | "es_projection_rebuild_total"
+      | "es_fold_refold_on_miss_total"
     >();
 
     expect(STAFF_ACCESS_METRIC_LABEL).toEqual({
       pii_redaction_model_fallbacks_total: "reason",
       pii_redaction_model_pressure_total: "kind",
       pii_evaluation_model_failures_total: "reason",
+      es_handoff_total: "pipeline_name/lane_name/reason/outcome",
+      es_projection_rebuild_total: "projection_name/reason",
+      es_fold_refold_on_miss_total: "projection_name/outcome",
       pii_redaction_model_slot_wait_milliseconds: "context/outcome",
       evaluation_duration_milliseconds: "evaluator_type",
     });

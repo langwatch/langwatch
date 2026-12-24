@@ -1,5 +1,5 @@
 /**
- * platform.metric_rate's pure decisions (ADR-202, amendments 2026-12-04 and 2026-12-09): reading
+ * platform.metric_rate's pure decisions (ADR-202, amendments 2026-12-04, -09 and -24): reading
  * Prometheus's matrix, writing the fixed PromQL shapes, folding series by their labels.
  * Spec: modules/staff-access/specs/staff-access-functions-observability.feature
  */
@@ -102,25 +102,30 @@ function durationOf(seconds: number): string {
   return seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`;
 }
 
+/** A name registered in code: camel case, a process manager's lane after `pm:`. */
+const CODE_NAME = /^(?:pm:)?[a-z][A-Za-z0-9]{0,59}$/;
+
 export type FoldedSeries = Readonly<{
   labelValue: string;
   points: ReadonlyMap<number, number>;
 }>;
 
 /**
- * Series by their values of `labels`, joined by "/": one carrying any other label is withheld, a
- * value that is not a plain word nor one of `known` reads as "other", a missing one as "unset".
- * Series that share a value are combined point by point: summed, or the larger kept.
+ * Series by their values of `labels`, joined by "/", those that share a value combined point by
+ * point. One carrying another label is withheld; a missing value reads "unset", and one that is
+ * no plain word, not `known` and no code name under a label of `codeNames` reads "other".
  */
 export function foldSeries({
   series,
   labels,
   known = [],
+  codeNames = [],
   combine = "sum",
 }: {
   series: readonly PrometheusSeries[];
   labels: readonly string[];
   known?: readonly string[];
+  codeNames?: readonly string[];
   combine?: "sum" | "max";
 }): { rows: FoldedSeries[]; withheld: number } {
   const byValue = new Map<string, Map<number, number>>();
@@ -131,7 +136,13 @@ export function foldSeries({
       withheld += 1;
       continue;
     }
-    const labelValue = labels.map((label) => wordOf(one.labels.get(label), known)).join("/");
+    const labelValue = labels
+      .map((label) => {
+        const raw = one.labels.get(label);
+        if (raw !== undefined && codeNames.includes(label) && CODE_NAME.test(raw)) return raw;
+        return wordOf(raw, known);
+      })
+      .join("/");
     const points = byValue.get(labelValue) ?? new Map<number, number>();
     addPoints({ into: points, points: one.points, combine });
     byValue.set(labelValue, points);

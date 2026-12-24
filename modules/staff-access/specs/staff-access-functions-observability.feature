@@ -1,12 +1,14 @@
 Feature: Observability ops functions
-  platform.metric_rate answers the rate of one allowlisted Prometheus counter, summed by its one
-  allowlisted label, so an agent keeping the PII redaction alerts in step sees how often a counter
+  platform.metric_rate answers the rate of one allowlisted Prometheus counter, summed by its
+  allowlisted labels, so an agent keeping the PII redaction alerts in step sees how often a counter
   moved. For an allowlisted histogram it answers, per step and per label values, the count, the
   median, the p99 and the upper bound of the bucket the slowest observation fell in, so an agent
   sees how long PII model calls waited for a slot and how long a PII check took. The module
   writes the PromQL; no caller text reaches Prometheus. Grafana's alert rules are not read here:
   the grafana-sync workflow publishes their metadata as a CI artifact.
-  ADR-202, amendments 2026-12-04 and 2026-12-09.
+  Counters of the hand-offs a queue refused, and of the projections rebuilt from their event
+  history, say which lane caused heavy history reads, and why.
+  ADR-202, amendments 2026-12-04, 2026-12-09 and 2026-12-24.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -21,15 +23,32 @@ Feature: Observability ops functions
     And it answers one series per reason with its times and per-second rates
 
   @unit
-  Scenario Outline: Each allowlisted counter is summed by its own label
+  Scenario Outline: Each allowlisted counter is summed by its own labels
     When the query for "<metric>" is written
-    Then it sums by "<label>"
+    Then it sums by "<labels>"
 
     Examples:
-      | metric                              | label  |
-      | pii_redaction_model_fallbacks_total | reason |
-      | pii_redaction_model_pressure_total  | kind   |
-      | pii_evaluation_model_failures_total | reason |
+      | metric                              | labels                                    |
+      | pii_redaction_model_fallbacks_total | reason                                    |
+      | pii_redaction_model_pressure_total  | kind                                      |
+      | pii_evaluation_model_failures_total | reason                                    |
+      | es_handoff_total                    | pipeline_name, lane_name, reason, outcome |
+      | es_projection_rebuild_total         | projection_name, reason                   |
+      | es_fold_refold_on_miss_total        | projection_name, outcome                  |
+
+  @integration
+  Scenario: platform.metric_rate answers projection rebuilds by projection and reason
+    Given a redeemed "ops:read" session naming "platform.metric_rate"
+    And Prometheus holds "es_projection_rebuild_total" for projection "traceSummary" and reason "missed_handoff"
+    When the agent calls "platform.metric_rate" for "es_projection_rebuild_total"
+    Then it answers one "traceSummary/missed_handoff" series with its times and per-second rates
+
+  @unit
+  Scenario: A label that holds code names keeps them, and nothing shaped like an id
+    Given a counter whose lane label holds names registered in code
+    When Prometheus answers "traceSummary", "pm:automations" and "project_1A2b"
+    Then the first two are answered as they are, and the last reads "other"
+    And a camel case value under any other label still reads "other"
 
   @integration
   Scenario: platform.metric_rate answers a histogram's count, median, p99 and longest bucket

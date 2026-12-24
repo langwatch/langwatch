@@ -1,5 +1,5 @@
 /**
- * The observability ops function (ADR-202, amendments 2026-12-04 and 2026-12-09): an allowlisted
+ * The observability ops function (ADR-202, amendments 2026-12-04, -09 and -24): an allowlisted
  * Prometheus counter's rate, or an allowlisted histogram's figures, by its fixed labels.
  * Spec: modules/staff-access/specs/staff-access-functions-observability.feature
  */
@@ -28,18 +28,37 @@ export const STAFF_ACCESS_OBSERVABILITY_LIMITS = {
   maxBytes: 8 * 1024 * 1024,
 } as const;
 
-/** One series platform.metric_rate reads; `only` keeps a histogram to these label values. */
+/**
+ * One series platform.metric_rate reads; `only` keeps a histogram to these label values.
+ * `codeNames` are labels holding names registered in code, such as a projection's.
+ */
 export type StaffAccessMetric = Readonly<{
   kind: "counter" | "histogram";
   labels: readonly [string, ...string[]];
   only?: Readonly<{ label: string; values: readonly [string, ...string[]] }>;
+  codeNames?: readonly string[];
 }>;
 
-/** A counter is summed by its one label; a histogram is grouped by its labels, joined by "/". */
+/** A counter is summed, and a histogram grouped, by its labels; an answer joins them by "/". */
 export const STAFF_ACCESS_METRICS = {
   pii_redaction_model_fallbacks_total: { kind: "counter", labels: ["reason"] },
   pii_redaction_model_pressure_total: { kind: "counter", labels: ["kind"] },
   pii_evaluation_model_failures_total: { kind: "counter", labels: ["reason"] },
+  es_handoff_total: {
+    kind: "counter",
+    labels: ["pipeline_name", "lane_name", "reason", "outcome"],
+    codeNames: ["pipeline_name", "lane_name"],
+  },
+  es_projection_rebuild_total: {
+    kind: "counter",
+    labels: ["projection_name", "reason"],
+    codeNames: ["projection_name"],
+  },
+  es_fold_refold_on_miss_total: {
+    kind: "counter",
+    labels: ["projection_name", "outcome"],
+    codeNames: ["projection_name"],
+  },
   pii_redaction_model_slot_wait_milliseconds: {
     kind: "histogram",
     labels: ["context", "outcome"],
@@ -153,7 +172,7 @@ const counterOutput = z
     series: staffAccessPageSchema(
       z
         .object({
-          /** The series' value of `label`, or "other" when it is not a plain word. */
+          /** The label values joined by "/", each "other" when it is not a plain word or name. */
           labelValue: z.string(),
           times: z.array(isoTime),
           perSecond: z.array(z.number()),
@@ -205,8 +224,10 @@ export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
     answers:
       "How often the PII redaction model fell back, came under pressure or failed, by reason or " +
       "kind; how long PII model calls waited for a slot, by context and outcome; how long a PII " +
-      "check took, by evaluator type; over 5 minutes to 7 days. Platform-wide; no organization " +
-      "or project label.",
+      "check took, by evaluator type; how many events a queue refused and kept for re-drive, by " +
+      "pipeline, lane, reason and outcome; how many aggregates were rebuilt from their event " +
+      "history, by projection and reason; over 5 minutes to 7 days. Platform-wide; no " +
+      "organization or project label.",
     input: metricRateInput,
     output: z.discriminatedUnion("kind", [counterOutput, histogramOutput]),
   }),

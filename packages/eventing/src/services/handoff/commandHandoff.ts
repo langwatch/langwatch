@@ -10,6 +10,7 @@ import type {
   QueueSendOptions,
   QueueSendResult,
 } from "../../queues/index.ts";
+import { type HandoffRefusal, handoffRefusalOf } from "./failedHandoff.ts";
 
 /**
  * A send the queue refused while keeping nothing: its drain had finished, or the tenant's backlog
@@ -49,7 +50,10 @@ export const commandHandoffPayloadSchema = z.object({
 export type CommandHandoffPayload = z.infer<typeof commandHandoffPayloadSchema>;
 
 /** Records refused sends in the hand-off outbox; a throw means the record failed too. */
-export type RecordRefusedCommands = (refused: readonly CommandHandoffPayload[]) => Promise<void>;
+export type RecordRefusedCommands = (request: {
+  refused: readonly CommandHandoffPayload[];
+  reason: HandoffRefusal;
+}) => Promise<void>;
 
 /** The refused send as a row payload, its dedup id computed now (the function cannot be stored). */
 function refusedSendOf({
@@ -121,11 +125,12 @@ export function withCommandHandoff({
     if (!isHandedOffRefusal(error)) throw error;
     const at = now();
     try {
-      await record(
-        payloads.map((payload) =>
+      await record({
+        refused: payloads.map((payload) =>
           refusedSendOf({ pipeline, command, payload, options, defaultDelayMs, now: at }),
         ),
-      );
+        reason: handoffRefusalOf(error),
+      });
     } catch {
       throw error;
     }

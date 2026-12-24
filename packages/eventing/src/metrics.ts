@@ -6,7 +6,7 @@ import {
 } from "@langwatch/observability/metrics";
 import type { Attributes } from "@opentelemetry/api";
 
-import type { HandoffLaneKind } from "./services/handoff/failedHandoff.ts";
+import type { HandoffLaneKind, HandoffRefusal } from "./services/handoff/failedHandoff.ts";
 
 function attributesOf(labelNames: readonly string[], values: readonly string[]): Attributes {
   return Object.fromEntries(labelNames.map((label, index) => [label, values[index]]));
@@ -114,7 +114,12 @@ const subscriberDuration = histogram({
 const handoffTotal = counter(
   "es_handoff_total",
   "First-hop hand-offs that failed to stage, by what became of them",
-  ["pipeline_name", "lane_kind", "outcome"],
+  ["pipeline_name", "lane_kind", "lane_name", "reason", "outcome"],
+);
+const projectionRebuildTotal = counter(
+  "es_projection_rebuild_total",
+  "Rebuilds of one aggregate's projection from its event history, by why they were needed",
+  ["projection_kind", "projection_name", "reason"],
 );
 const subscriberEnqueueTotal = counter(
   "es_subscriber_enqueue_total",
@@ -386,17 +391,34 @@ export const observeEsSubscriberDuration = ({
 }) => subscriberDuration.labels(pipelineName, subscriberName).observe(durationMs);
 /**
  * `unrecorded` is the residual loss: the outbox write itself failed, so
- * nothing will re-drive the lane. `redriven` counts a re-staged row.
+ * nothing will re-drive the lane. `redriven` counts a re-staged row, whose
+ * refusal is no longer known.
  */
 export const incrementEsHandoffTotal = ({
   pipelineName,
   laneKind,
+  laneName,
+  reason,
   outcome,
 }: {
   pipelineName: string;
   laneKind: HandoffLaneKind | "command";
-  outcome: "recorded" | "unrecorded" | "redriven";
-}) => handoffTotal.labels(pipelineName, laneKind, outcome).inc();
+  laneName: string;
+} & (
+  | { outcome: "recorded" | "unrecorded"; reason: HandoffRefusal }
+  | { outcome: "redriven"; reason: "none" }
+)) => handoffTotal.labels(pipelineName, laneKind, laneName, reason, outcome).inc();
+
+/** Counted as the history read starts, so a rebuild its job retries is counted again. */
+export const incrementEsProjectionRebuildTotal = ({
+  projectionKind,
+  projectionName,
+  reason,
+}: {
+  projectionKind: "fold" | "state";
+  projectionName: string;
+  reason: "missed_handoff" | "store_miss" | "out_of_order" | "erasure";
+}) => projectionRebuildTotal.labels(projectionKind, projectionName, reason).inc();
 export const incrementEsSubscriberEnqueueTotal = ({
   pipelineName,
   subscriberName,
