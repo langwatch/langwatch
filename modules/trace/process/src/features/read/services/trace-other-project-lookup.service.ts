@@ -12,7 +12,7 @@ type LookupDependencies = {
     ProjectApi,
     "getOrganizationId" | "findLiveNonGovernanceIdsByOrganization" | "listNamesByIds"
   >;
-  authz: Pick<AuthzApi, "canBatchByIds">;
+  authz: Pick<AuthzApi, "canBatchByIds" | "recordPersonalProjectLooks">;
   existence: Pick<TraceExistenceRepository, "findProjectsHoldingTrace">;
 };
 
@@ -25,6 +25,7 @@ type TraceOtherProjectLookup = {
 /**
  * Where a trace id that missed in the caller's project lives: only the organisation's other
  * projects the caller itself may read are searched, so a project it cannot read is never named.
+ * The search is recorded as one look inside the personal projects among them, before it runs.
  */
 export class TraceOtherProjectLookupService {
   private constructor(private readonly deps: LookupDependencies) {}
@@ -53,6 +54,12 @@ export class TraceOtherProjectLookupService {
     const readable = await this.readable({ principal, organizationId, identities });
     const searchable = identities.filter((p) => readable.has(p.id)).slice(0, MAX_PROJECTS_SEARCHED);
     if (searchable.length === 0) return { searchedProjectSlugs: [] };
+    await this.deps.authz.recordPersonalProjectLooks({
+      principal,
+      organizationId,
+      projectIds: searchable.map((p) => p.id),
+      permission: "traces:view",
+    });
 
     const holding = new Set(
       await this.deps.existence.findProjectsHoldingTrace({

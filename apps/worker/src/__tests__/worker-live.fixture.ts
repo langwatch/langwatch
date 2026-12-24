@@ -10,6 +10,7 @@ import { generate } from "@langwatch/ksuid";
 import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { processConfig, Server } from "@langwatch/process";
+import { assertOldWritersGone } from "@langwatch/upgrade/serving-roster";
 import { Redis } from "ioredis";
 
 import { processModules } from "../process-modules.generated.ts";
@@ -122,18 +123,54 @@ async function ownStores({ redisDbIndex }: { redisDbIndex: string }) {
   };
 }
 
+/**
+ * No older release ever served this database, so its steps need not wait for one to stop: the
+ * recorded fact an operator gives with `pnpm task upgrade old-writers-gone`.
+ */
+async function recordNoOlderRelease({ databaseUrl: ownUrl }: { databaseUrl: string }) {
+  const prisma = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(ownUrl).adapter,
+  });
+  try {
+    await assertOldWritersGone({
+      postgres: {
+        query: async (text, values = []) => ({
+          rows: await prisma.$queryRawUnsafe(text, ...values),
+        }),
+      },
+      actor: "live worker fixture",
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 /** {@link bootLiveWorker} over a Postgres database of its own, dropped on close. */
 export async function bootIsolatedLiveWorker({
   redisDbIndex,
+  environment = {},
 }: {
   redisDbIndex: string;
-}): Promise<LiveWorker> {
+  environment?: Readonly<Record<string, string>>;
+}): Promise<IsolatedLiveWorker> {
   const stores = await ownStores({ redisDbIndex });
   try {
     const worker = await bootLiveWorker({
-      environment: { REDIS_DB_INDEX: redisDbIndex, DATABASE_URL: stores.databaseUrl },
+      environment: {
+        ...environment,
+        REDIS_DB_INDEX: redisDbIndex,
+        DATABASE_URL: stores.databaseUrl,
+      },
     });
-    return { ...worker, close: () => worker.close().finally(stores.drop) };
+    await recordNoOlderRelease({ databaseUrl: stores.databaseUrl }).catch(async (error) => {
+      await worker.close();
+      throw error;
+    });
+    return {
+      ...worker,
+      databaseUrl: stores.databaseUrl,
+      close: () => worker.close().finally(stores.drop),
+    };
   } catch (error) {
     await stores.drop();
     throw error;
@@ -141,3 +178,5 @@ export async function bootIsolatedLiveWorker({
 }
 
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
+/** A worker on a database of its own, which a suite may also read and write by hand. */
+export type IsolatedLiveWorker = LiveWorker & Readonly<{ databaseUrl: string }>;

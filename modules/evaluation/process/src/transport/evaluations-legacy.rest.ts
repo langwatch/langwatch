@@ -26,8 +26,9 @@ import {
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
-  evaluatorErrorTextOf,
-  evaluatorFailureOf,
+  deriveEvaluatorResultCause,
+  evaluatorResultErrorTextOf,
+  evaluatorResultFailureOf,
   evaluatorCatalogueResponseSchema,
   evaluatorParamsSchema,
   getEvaluatorDataForParams,
@@ -75,6 +76,11 @@ import {
   stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
 } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  resultReasonFieldOf,
+  deriveThrownFailureCause,
+  type CausedEvaluationResult,
+} from "../rules/evaluation-failure-cause.rules.ts";
 import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
@@ -96,7 +102,7 @@ const COST_KSUID_PREFIX = "cost";
  * The model an evaluator falls back to when the project's cascade names none.
  * Same reason as the ksuid prefixes: the constants module is a browser one.
  */
-const DEFAULT_MODEL = "openai/gpt-5";
+const DEFAULT_MODEL = "openai/gpt-6-luna";
 const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
@@ -822,9 +828,12 @@ function failedRunResult({
   evaluatorId: string;
   evaluatorType: string;
   engine: EvaluatorEngine | null;
-}): SingleEvaluationResult {
-  const result = internalErrorResult(detailOf(error));
-  const { kind } = evaluatorFailureOf(result.details);
+}): CausedEvaluationResult {
+  const result = {
+    ...internalErrorResult(detailOf(error)),
+    reason: deriveThrownFailureCause({ error, engine, evaluatorType }),
+  };
+  const { kind } = evaluatorResultFailureOf(result);
   const err = redactedErrorOf(error);
   // A provider refusing the project's own key or limits is the project's to fix, not ours;
   // our own evaluator runtime failing is ours, whatever its message reads like.
@@ -888,6 +897,9 @@ async function runAndReport({
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),
+      ...(isGuardrail && monitor
+        ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
+        : {}),
       signal,
     });
 
@@ -1084,7 +1096,8 @@ async function reportVerdict({
       costId: costId ?? null,
       evaluatorVersion,
       occurredAt: nowInstant().epochMilliseconds,
-      error: result.status === "error" ? evaluatorErrorTextOf(details) : undefined,
+      error: result.status === "error" ? evaluatorResultErrorTextOf(result) : undefined,
+      ...(result.status === "processed" ? {} : resultReasonFieldOf(result)),
     });
   } catch (eventError) {
     logger.error(
@@ -1120,7 +1133,7 @@ function publishedResult({
   checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
-    const { kind, hint, message } = evaluatorFailureOf(result.details);
+    const { kind, hint, message } = evaluatorResultFailureOf(result);
 
     return {
       status: "error",
@@ -1252,6 +1265,8 @@ function stoppedAnswer({
 function timedOut(result: SingleEvaluationResult): boolean {
   if (result.status !== "error") return false;
 
+  const cause = deriveEvaluatorResultCause(result);
+  if (cause) return cause === "evaluator_timeout";
   return (result.details ?? "").toLowerCase().includes("timed out");
 }
 
@@ -1262,7 +1277,7 @@ function withRedactedError(result: SingleEvaluationResult): SingleEvaluationResu
   }
   if (result.status !== "error") return result;
 
-  return { ...result, details: evaluatorFailureOf(result.details).message };
+  return { ...result, details: evaluatorResultFailureOf(result).message };
 }
 
 /** The evaluate doors publish a thrown string as the detail. */

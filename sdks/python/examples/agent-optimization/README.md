@@ -85,8 +85,8 @@ It imports the four tools and the orders from `agent.py`, so the two files test
 the same behaviour. Use it when you want to run the suite from the platform or
 from the `langwatch` CLI instead of from DSPy.
 
-It declares two run parameters: `model`, a closed list of `gpt-5` and
-`gpt-5-mini`, and `plan`, free text appended to the system prompt.
+It declares two run parameters: `model`, a closed list of `gpt-5.4` and
+`gpt-5.4-mini`, and `plan`, free text appended to the system prompt.
 
 The tool contract is picked by an environment variable, so a comparison run has
 a real before and after side:

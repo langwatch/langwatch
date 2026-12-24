@@ -3,15 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   BATCH_CATCH_UP_WINDOWS,
-  BATCH_TALLY_TTL_MS,
-  batchCountsOf,
   batchCountsOfRuns,
   batchItemOutcomeOf,
   batchWindowEndingAt,
   batchWindowStatusOf,
   dueBatchWindows,
 } from "../evaluation-batch.rules.ts";
-import { DAILY_CAP_SKIP } from "../evaluation-daily-cap.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_UTC = { cron: "0 0 * * *", timezone: "UTC" };
@@ -85,7 +82,7 @@ describe("batch windows", () => {
 
   it("reads a run's outcome off its status and its reason code, never its text", () => {
     expect(batchItemOutcomeOf({ status: "processed", reason: null })).toBe("judged");
-    expect(batchItemOutcomeOf({ status: "skipped", reason: DAILY_CAP_SKIP.reason })).toBe("capped");
+    expect(batchItemOutcomeOf({ status: "skipped", reason: "daily_cap_reached" })).toBe("capped");
     expect(batchItemOutcomeOf({ status: "skipped", reason: null })).toBe("skipped");
     expect(batchItemOutcomeOf({ status: "error", reason: null })).toBe("failed");
     expect(batchItemOutcomeOf({ status: "scheduled", reason: null })).toBe("pending");
@@ -110,7 +107,7 @@ describe("a batch window's counts", () => {
     const counts = batchCountsOfRuns([
       run("trace-1", "error", 1),
       run("trace-1", "processed", 2),
-      run("trace-2", "skipped", 1, DAILY_CAP_SKIP.reason),
+      run("trace-2", "skipped", 1, "daily_cap_reached"),
       run("trace-3", "skipped", 1),
     ]);
 
@@ -124,25 +121,5 @@ describe("a batch window's counts", () => {
       skipped: 0,
       failed: 0,
     });
-  });
-
-  /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
-  it("reads the runs first, then the tally, then the sent items once the tally expired", () => {
-    const window = { sent: 7, startedAtMs: 0 };
-    const counts = { judged: 5, capped: 0, skipped: 1, failed: 1 };
-    const tally = { judged: 4, capped: 0, skipped: 0, failed: 0 };
-    const nowMs = BATCH_TALLY_TTL_MS + 1;
-
-    expect(batchCountsOf({ window, counts, tally, nowMs })).toEqual(counts);
-    expect(batchCountsOf({ window, counts: null, tally, nowMs })).toEqual(tally);
-    expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
-    expect(batchCountsOf({ window, counts: null, tally: null, nowMs: 1 }).judged).toBe(0);
-  });
-
-  /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
-  it("counts the expiry from the window's start, so a window that finished late reads its sent items", () => {
-    const window = { sent: 7, startedAtMs: 0 };
-    const nowMs = BATCH_TALLY_TTL_MS + 60_000;
-    expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
   });
 });

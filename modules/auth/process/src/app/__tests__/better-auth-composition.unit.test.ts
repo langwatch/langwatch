@@ -8,6 +8,7 @@ import type { SignInProviderMounts, SsoApi } from "@langwatch/enterprise-sso-con
  * session verification every door on the process reads runs through it.
  *
  * @see specs/auth/auth-rest-family-mounted.feature
+ * @see specs/features/customer-io-nurturing-integration.feature
  */
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
@@ -18,6 +19,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import type * as TestHarness from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { makeSignature } from "better-auth/crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -79,6 +81,7 @@ async function appFor(
     askedFor?: MountsRequest[];
     identity?: IdentityApi;
     repositories?: AuthRepositories;
+    organizations?: OrganizationApi;
   } = {},
 ): Promise<AuthModule> {
   return AuthModule.create({
@@ -114,7 +117,7 @@ async function appFor(
       identity:
         providers.identity ??
         createApiFixture<IdentityApi>({ createStorageAdapter: ({ legacyEngine }) => legacyEngine }),
-      organizations: createApiFixture<OrganizationApi>(),
+      organizations: providers.organizations ?? createApiFixture<OrganizationApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
       notifications: createApiFixture<NotificationService>(),
       sso: createApiFixture<SsoApi>({
@@ -363,5 +366,121 @@ describe("given enterprise SSO answers the deployment's sign-in providers", () =
     await askedFor[0]?.onMicrosoftProfile?.({ oid: "object-1", tid: "tenant-1" });
 
     expect(moved).toEqual([{ oid: "object-1", tid: "tenant-1" }]);
+  });
+});
+
+describe("when Better Auth renews a session on use", () => {
+  const PERSON = {
+    id: "user_1",
+    email: "person@example.test",
+    name: "Person",
+    emailVerified: true,
+  };
+  const TOKEN = "token_1";
+
+  /** The person and a session last renewed over `updateAge` ago, written beneath the hooks. */
+  async function seedDueSession(auth: Awaited<ReturnType<AuthModule["betterAuth"]>>) {
+    const context = await auth.$context;
+    const at = new Date();
+    await context.adapter.create<Record<string, unknown>>({
+      model: "user",
+      data: { ...PERSON, createdAt: at, updatedAt: at },
+      forceAllowId: true,
+    });
+    const { expiresIn, updateAge } = context.sessionConfig;
+    const lastRenewedOverADayAgo = new Date(Date.now() + (expiresIn - updateAge - 60) * 1000);
+    await context.adapter.create<Record<string, unknown>>({
+      model: "session",
+      data: {
+        id: "session_1",
+        userId: PERSON.id,
+        token: TOKEN,
+        expiresAt: lastRenewedOverADayAgo,
+        createdAt: at,
+        updatedAt: at,
+      },
+      forceAllowId: true,
+    });
+    const signed = `${TOKEN}.${await makeSignature(TOKEN, context.secret)}`;
+    const headers = new Headers({
+      cookie: `${context.authCookies.sessionToken.name}=${encodeURIComponent(signed)}`,
+    });
+    const expiresAt = async () =>
+      (
+        await context.adapter.findOne<{ expiresAt: Date }>({
+          model: "session",
+          where: [{ field: "token", value: TOKEN }],
+        })
+      )?.expiresAt;
+    return { headers, lastRenewedOverADayAgo, expiresAt };
+  }
+
+  /** The module with `memberships` organizations, its person holding a session due for renewal. */
+  async function renewing({ memberships }: { memberships: number }) {
+    const asked: string[] = [];
+    const renewed: unknown[] = [];
+    const app = await appFor(true, {
+      organizations: createApiFixture<OrganizationApi>({
+        countMembershipsForUser: async ({ userId }) => {
+          asked.push(userId);
+          return memberships;
+        },
+      }),
+    });
+    const ignored = { send: async () => undefined };
+    app.connectLifecycle({
+      recordSessionStarted: ignored,
+      recordSsoAutoAdded: ignored,
+      recordSignedUp: ignored,
+      recordAppPageOpened: ignored,
+      recordSignUpBlocked: ignored,
+      recordSessionRenewed: { send: async (data) => void renewed.push(data) },
+    });
+    const auth = await app.betterAuth();
+    return { app, auth, asked, renewed, ...(await seedDueSession(auth)) };
+  }
+
+  /** @scenario "A member's renewed session pushes last_active_at to Customer.io" */
+  it("records one renewal, under the person, ids only, when the door's read renews it", async () => {
+    const { app, headers, renewed } = await renewing({ memberships: 1 });
+
+    await expect(app.verifyBrowserSession({ headers })).resolves.toMatchObject({
+      kind: "verified",
+    });
+    await expect(app.verifyBrowserSession({ headers })).resolves.toMatchObject({
+      kind: "verified",
+    });
+
+    await vi.waitFor(() => expect(renewed).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(renewed).toEqual([
+      { tenantId: "user_1", userId: "user_1", occurredAt: expect.any(Number) },
+    ]);
+  });
+
+  /** @scenario "A renewed session of a person with no organization sends nothing" */
+  it("records nothing for a person still onboarding", async () => {
+    const { app, headers, asked, renewed } = await renewing({ memberships: 0 });
+
+    await app.verifyBrowserSession({ headers });
+    await vi.waitFor(() => expect(asked).toEqual(["user_1"]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(renewed).toEqual([]);
+  });
+
+  /** @scenario "A session written outside its daily renewal records no activity" */
+  it("asks and records nothing when /update-session is what renews the session", async () => {
+    const { auth, headers, asked, renewed, lastRenewedOverADayAgo, expiresAt } = await renewing({
+      memberships: 1,
+    });
+
+    // Its middleware renews the due session, then the route refuses: no session field takes input.
+    await auth.api.updateSession({ headers, body: {} }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect((await expiresAt())?.getTime()).toBeGreaterThan(lastRenewedOverADayAgo.getTime());
+    expect({ asked, renewed }).toEqual({ asked: [], renewed: [] });
   });
 });

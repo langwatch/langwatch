@@ -8,6 +8,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -85,6 +86,7 @@ function process(role: "api" | "worker") {
       testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({
         token: DataRetentionApi,
         instance: createApiFixture<DataRetentionApi>({

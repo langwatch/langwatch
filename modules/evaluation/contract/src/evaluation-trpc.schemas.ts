@@ -127,6 +127,11 @@ const onlineEvaluationDraftSchemaDefinition = z
     /** The engine the run is handed, as an online run hands the resolved version's (ADR-238). */
     engine: evaluatorEngineSchema.nullable().default(null),
     workflowId: z.string().nullable().optional(),
+    /**
+     * The saved evaluation's own mappings, null for its defaults: a query that selects no variable
+     * is judged on them, as its online runs are (ADR-274). Absent, such a query is refused.
+     */
+    mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
     /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
@@ -173,6 +178,16 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
+    /** The draft's own mappings and evaluator, listed when the query selects no variable. */
+    mapped: z
+      .object({
+        evaluatorType: z.string().min(1),
+        mappings: evaluationRunMappingsSchema,
+        /** The judge's model and max_tokens, which size how much of a trace it reads. */
+        settings: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict()
+      .optional(),
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })
   .strict();
@@ -259,6 +274,25 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "pii",
 ] as const;
 
+/** The engine a draft is priced as. */
+const onlineEvaluationEstimateEngineSchemaDefinition = z
+  .object({
+    kind: z.enum(ONLINE_EVALUATION_ESTIMATE_ENGINES),
+    /** The judge's model; a decision engine prices at the hosted Instant Evals rate. */
+    model: z.string().min(1).max(200).optional(),
+    /** The judge's prompt, counted into every call. */
+    prompt: z.string().max(100_000).optional(),
+    /** Questions a decision model asks in one request: the verdict, four extra and the reasons. */
+    questions: z.number().int().min(1).max(6).optional(),
+  })
+  .strict();
+export interface OnlineEvaluationEstimateEngineSchema extends Named<
+  typeof onlineEvaluationEstimateEngineSchemaDefinition
+> {}
+export const onlineEvaluationEstimateEngineSchema: OnlineEvaluationEstimateEngineSchema =
+  onlineEvaluationEstimateEngineSchemaDefinition;
+export type OnlineEvaluationEstimateEngine = z.infer<typeof onlineEvaluationEstimateEngineSchema>;
+
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
 const onlineEvaluationEstimateInputSchemaDefinition = z
   .object({
@@ -267,17 +301,7 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
     query: z.string().trim().min(1).max(20_000),
     /** The share of matches judged, 0 to 1; absent judges every match. */
     sample: z.number().min(0).max(1).optional(),
-    engine: z
-      .object({
-        kind: z.enum(ONLINE_EVALUATION_ESTIMATE_ENGINES),
-        /** The judge's model; a decision engine prices at the hosted Instant Evals rate. */
-        model: z.string().min(1).max(200).optional(),
-        /** The judge's prompt, counted into every call. */
-        prompt: z.string().max(100_000).optional(),
-        /** Questions a decision model asks in one request, the verdict question included. */
-        questions: z.number().int().min(1).max(5).optional(),
-      })
-      .strict(),
+    engine: onlineEvaluationEstimateEngineSchema,
   })
   .strict();
 export interface OnlineEvaluationEstimateInputSchema extends Named<
@@ -308,11 +332,14 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
     .object({
       valid: z.literal(true),
       /** The window counted: 7 days, or 1 when the project sends over 100,000 traces a day. */
-      window: z
-        .object({ days: z.union([z.literal(1), z.literal(7)]), start: z.string(), end: z.string() })
-        .strict(),
+      window: z.object({ days: z.literal([1, 7]), start: z.string(), end: z.string() }).strict(),
       traces: estimateDailySchema,
       matched: estimateDailySchema,
+      /** What matched counts; optional so a client reads a server that does not send it. */
+      matchedUnit: z
+        .enum(["trace", "conversation"])
+        .optional()
+        .describe("What matched counts: traces, or conversations."),
       calls: estimateDailySchema,
       /** Null when nothing prices the engine: an agent, a specialised evaluator, unknown model. */
       costPerCallUsd: z.number().min(0).nullable(),

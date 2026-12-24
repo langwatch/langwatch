@@ -28,8 +28,14 @@ const { state, calls } = vi.hoisted(() => ({
     experimentsPending: false,
     experimentsError: null as unknown,
     toggleError: null as unknown,
+    latest: null as { results: Record<string, unknown>[] } | null,
+    latestError: null as unknown,
+    /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
+    planFree: null as boolean | null,
+    planFailed: false,
   },
   calls: {
+    latestRefetch: vi.fn(),
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
     written: vi.fn(),
@@ -54,7 +60,12 @@ type DetailsClient = {
     };
   };
   experiments: { getAllByProjectId: Query };
-  evaluations: { getOnlineEvaluationResults: Query; listOnlineEvaluationTopics: Query };
+  plan: { getActivePlan: Query };
+  evaluations: {
+    getOnlineEvaluationResults: Query;
+    listOnlineEvaluationTopics: Query;
+    listOnlineEvaluationLatestResults: Query;
+  };
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
@@ -99,6 +110,18 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
         "monitorApi.monitors",
       ),
+      plan: createApiFixture<DetailsClient["plan"]>(
+        {
+          getActivePlan: {
+            useQuery: (_input, options) => ({
+              data:
+                options.enabled && state.planFree !== null ? { free: state.planFree } : undefined,
+              isError: options.enabled && state.planFailed,
+            }),
+          },
+        },
+        "monitorApi.plan",
+      ),
       experiments: createApiFixture<DetailsClient["experiments"]>(
         {
           getAllByProjectId: {
@@ -119,6 +142,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         {
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
+          listOnlineEvaluationLatestResults: {
+            useQuery: (_input, options) => ({
+              data: options.enabled && !state.latestError ? (state.latest ?? undefined) : undefined,
+              error: state.latestError,
+              isError: !!state.latestError,
+              refetch: calls.latestRefetch,
+            }),
           },
           getOnlineEvaluationResults: {
             useQuery: (input, options) => {
@@ -241,8 +272,12 @@ beforeEach(() => {
   state.resultsError = null;
   state.experiments = [];
   state.experimentsPending = false;
+  state.planFree = null;
+  state.planFailed = false;
   state.experimentsError = null;
   state.toggleError = null;
+  state.latest = { results: [] };
+  state.latestError = null;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -269,7 +304,34 @@ describe("given an online evaluation with results", () => {
       const facts = screen.getByTestId("monitor-details-facts");
       expect(within(facts).getByText("LLM judge")).toBeInTheDocument();
       expect(within(facts).getByText("Trace")).toBeInTheDocument();
-      expect(within(facts).getByText("Active")).toBeInTheDocument();
+      expect(within(facts).getByTestId("engine-chip").querySelector("svg")).not.toBeNull();
+      expect(
+        within(screen.getByTestId("monitor-details-status")).getByText("Active"),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario The details page has one header row with the name, engine, level, status and Edit */
+    it("puts everything about the evaluation in one header row, its name once", () => {
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
+      const header = heading.closest<HTMLElement>("[data-page-header]");
+      expect(header).not.toBeNull();
+      expect(screen.getAllByText("Refund within policy")).toHaveLength(1);
+      expect(header).toContainElement(screen.getByRole("link", { name: /Online evaluations/ }));
+
+      const facts = within(header as HTMLElement).getByTestId("monitor-details-facts");
+      expect(heading.nextElementSibling).toBe(facts);
+      expect(within(facts).getByTestId("engine-chip")).toHaveTextContent("LLM judge");
+      expect(within(facts).getByTestId("level-chip")).toHaveTextContent("Trace");
+
+      const status = within(header as HTMLElement).getByTestId("monitor-details-status");
+      expect(status).toHaveTextContent("Active");
+      expect(
+        within(status).getByRole("checkbox", { name: "Pause Refund within policy" }),
+      ).toBeChecked();
+      expect(status.nextElementSibling).toBe(screen.getByTestId("monitor-details-edit"));
+      expect(screen.queryByRole("navigation", { name: "Online evaluation pages" })).toBeNull();
     });
 
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
@@ -279,10 +341,11 @@ describe("given an online evaluation with results", () => {
       expect(screen.getByTestId("results-headline")).toHaveTextContent("Pass rate85%");
       expect(screen.getByTestId("results-runs")).toHaveTextContent("140");
       expect(screen.getByTestId("results-cost")).toHaveTextContent("$2.80");
-      const chart = screen.getByTestId("results-chart");
-      expect(chart.querySelector(".recharts-label")?.textContent).toBe("v8");
-      expect(chart.querySelector(".recharts-reference-line-line")?.getAttribute("x")).toBe(
-        "Fri 11 Dec",
+      const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
+      expect(marker).toHaveTextContent("v8");
+      expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
+        "title",
+        expect.stringMatching(/^Fri 11 Dec: /),
       );
       const v7 = screen.getByTestId("results-version-v7");
       expect(v7).toHaveTextContent("60");
@@ -601,10 +664,11 @@ describe("given a version whose first day only errored", () => {
     };
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
-    const chart = screen.getByTestId("results-chart");
-    expect(chart.querySelector(".recharts-label")?.textContent).toBe("v8");
-    expect(chart.querySelector(".recharts-reference-line-line")?.getAttribute("x")).toBe(
-      "Sat 12 Dec",
+    const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
+    expect(marker).toHaveTextContent("v8");
+    expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/^Sat 12 Dec: /),
     );
   });
 });
@@ -662,7 +726,7 @@ describe("given an evaluation not published from an experiment", () => {
   };
 
   /** @scenario Edit on the details page opens the evaluation in the editor */
-  it("opens the evaluation's editor page on Edit, not the drawer", async () => {
+  it("opens the evaluation's editor page from Edit, not the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = monitor(editable);
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
@@ -673,6 +737,19 @@ describe("given an evaluation not published from an experiment", () => {
     expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
     expect(fake.overlays).toEqual([]);
   });
+
+  /** @scenario A viewer who may not manage evaluations sees no Edit */
+  it("offers no Edit and no status change without manage", () => {
+    state.monitor = monitor(editable);
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({ grants: new Set(["evaluations:view"]) }),
+    );
+
+    expect(screen.queryByTestId("monitor-details-edit")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Pause Refund within policy" })).toBeDisabled();
+  });
+
   /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
   it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -783,6 +860,7 @@ describe("given an online evaluation that paused itself", () => {
 
   /** @scenario "The online evaluation page offers to upgrade when the free evals are used up" */
   it("names the used-up free evals and opens Plan & billing from Upgrade plan", async () => {
+    state.planFree = true;
     state.monitor = monitor({
       enabled: false,
       autoPausedAt: new Date(DAY_ONE),
@@ -790,7 +868,10 @@ describe("given an online evaluation that paused itself", () => {
         "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
     });
     const user = userEvent.setup();
-    const fake = host();
+    const fake = host({
+      scope: { organizationId: "org-1" },
+      grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+    });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
     const notice = screen.getByTestId("monitor-auto-paused-notice");
@@ -799,6 +880,62 @@ describe("given an online evaluation that paused itself", () => {
     await user.click(within(notice).getByRole("button", { name: "Upgrade plan" }));
 
     expect(fake.navigations).toEqual(["/settings/subscription"]);
+  });
+
+  /** @scenario "A pause reads the generic words while the organization's plan is unread" */
+  it.each([
+    ["is still loading", false],
+    ["could not be read", true],
+  ])(
+    "shows a free-words pause as paused, with no limit and no upgrade, while the plan %s",
+    (_name, failed) => {
+      state.planFailed = failed;
+      state.monitor = monitor({
+        enabled: false,
+        autoPausedAt: new Date(DAY_ONE),
+        autoPausedReason:
+          "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+      });
+      renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({
+          scope: { organizationId: "org-1" },
+          grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+        }),
+      );
+
+      const notice = screen.getByTestId("monitor-auto-paused-notice");
+      expect(notice).toHaveTextContent(
+        "This online evaluation paused itself100% of evaluations failed in the last hour (10 of 10). Most common error: Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.",
+      );
+      expect(notice).not.toHaveTextContent(/upgrade|free|Instant Evals limit/i);
+      expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+    },
+  );
+
+  /** @scenario "A pause stored with the free words reads right for an organization that now pays" */
+  it("gives a paying organization's older pause the limit words and no Upgrade plan", () => {
+    state.planFree = false;
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedReason:
+        "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+    });
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+      }),
+    );
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(notice).toHaveTextContent("Paused: your organization reached its Instant Evals limit");
+    expect(notice).toHaveTextContent(/Pick another model .* or contact LangWatch/);
+    expect(notice).not.toHaveTextContent(/upgrade|free/i);
+    expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+    expect(within(notice).getByRole("button", { name: "Turn back on" })).toBeInTheDocument();
   });
 
   it("offers no upgrade when the evaluation paused for another reason", () => {
@@ -820,5 +957,157 @@ describe("given an online evaluation that paused itself", () => {
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
     expect(screen.queryByTestId("monitor-auto-paused-notice")).toBeNull();
+  });
+});
+
+const latestResult = (overrides: Record<string, unknown> = {}) => ({
+  evaluationId: "eval_1",
+  traceId: "trace_1",
+  traceName: null,
+  durationMs: null,
+  conversationId: null,
+  occurredAt: DAY_ONE + 6 * DAY,
+  status: "processed",
+  passed: null,
+  score: null,
+  label: null,
+  details: null,
+  ...overrides,
+});
+
+describe("given an evaluation's latest results", () => {
+  /** @scenario "The Results tab lists the latest results with their verdicts" */
+  it("lists each with when it ran, its details and its verdict, and opens its trace", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.latest = {
+      results: [
+        latestResult({
+          evaluationId: "eval_fail",
+          traceId: "trace_fail",
+          passed: false,
+          details: "No read back before booking",
+        }),
+        latestResult({ evaluationId: "eval_pass", traceId: "trace_pass", passed: true }),
+      ],
+    };
+    const fake = host();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    const rows = within(screen.getByTestId("results-latest")).getAllByTestId("results-latest-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("14 Dec");
+    expect(within(rows[0]!).getByTestId("results-latest-detail")).toHaveTextContent(
+      "No read back before booking",
+    );
+    const fail = within(rows[0]!).getByTestId("results-latest-verdict");
+    expect(fail).toHaveTextContent("Fail");
+    expect(fail).toHaveAttribute("data-palette", "red");
+    const pass = within(rows[1]!).getByTestId("results-latest-verdict");
+    expect(pass).toHaveTextContent("Pass");
+    expect(pass).toHaveAttribute("data-palette", "green");
+
+    await user.click(within(rows[0]!).getByRole("button"));
+    expect(fake.overlays).toEqual([
+      { drawer: "traceV2Details", params: { traceId: "trace_fail" } },
+    ]);
+  });
+
+  /** @scenario "A pause stored with the free words reads right for an organization that now pays" */
+  it("rewords a paying organization's stored free-evals run error to the limit words", () => {
+    state.planFree = false;
+    state.latest = {
+      results: [
+        latestResult({
+          status: "error",
+          details:
+            "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+        }),
+      ],
+    };
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+      }),
+    );
+
+    const detail = screen.getByTestId("results-latest-detail");
+    expect(detail).toHaveTextContent("Your organization reached its Instant Evals limit");
+    expect(detail).not.toHaveTextContent(/upgrade|free/i);
+  });
+
+  it("leaves a judged result's explanation alone, even when it names the free budget", () => {
+    state.planFree = false;
+    const explanation =
+      "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.";
+    state.latest = { results: [latestResult({ passed: true, details: explanation })] };
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+      }),
+    );
+
+    expect(screen.getByTestId("results-latest-detail")).toHaveTextContent(explanation);
+  });
+
+  /** @scenario "A category, scored or skipped result reads as its label, score or reason" */
+  it("reads a label, a score and a skip in plain words", () => {
+    state.latest = {
+      results: [
+        latestResult({ evaluationId: "a", label: "billing" }),
+        latestResult({ evaluationId: "b", score: 0.82 }),
+        latestResult({
+          evaluationId: "c",
+          status: "skipped",
+          details: "Instant Evals skipped this evaluation: nothing_to_judge",
+        }),
+      ],
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const verdicts = screen.getAllByTestId("results-latest-verdict").map((v) => v.textContent);
+    expect(verdicts).toEqual(["billing", "0.82", "Skipped"]);
+    expect(screen.getByText("Nothing to judge")).toBeInTheDocument();
+  });
+
+  /** @scenario "A window where everything was skipped lists the skipped results" */
+  it("lists the skipped results under an all-skipped window, and nothing where nothing ran", () => {
+    state.results = versionedResults({
+      metric: null,
+      totals: totals({ skipped: 4 }),
+      series: [],
+      versions: [],
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByText("All 4 traces skipped")).toBeInTheDocument();
+    expect(screen.getByText("Latest results")).toBeInTheDocument();
+    cleanup();
+
+    state.results = versionedResults({ metric: null, totals: totals(), series: [], versions: [] });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByText("Nothing judged in this window")).toBeInTheDocument();
+    expect(screen.queryByText("Latest results")).toBeNull();
+  });
+
+  /** @scenario "A latest read that lists nothing says so, and one that failed offers a retry" */
+  it("says nothing was judged, and offers a retry when the read failed with the rest still shown", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("results-latest-empty")).toHaveTextContent(
+      "Nothing was judged in this window.",
+    );
+    cleanup();
+
+    state.latest = null;
+    state.latestError = new Error("internal_error");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    const banner = screen.getByTestId("results-latest-error");
+    expect(banner).toHaveTextContent("Couldn't load the latest results of this online evaluation");
+    expect(screen.getByTestId("results-chart")).toBeInTheDocument();
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(calls.latestRefetch).toHaveBeenCalled();
   });
 });

@@ -88,6 +88,7 @@ export interface LangWatchQLResourceLimits {
  */
 export const DEFAULT_LWQL_RESOURCE_LIMITS: LangWatchQLResourceLimits = {
   maxExecutionTimeSeconds: 60,
+  // Raising it: "Memory limit hits" in dev/docs/runbooks/lwql-dashboards-telemetry.md.
   maxMemoryUsageBytes: 1_000_000_000,
   maxThreads: 4,
   maxConcurrentQueriesForUser: 10,

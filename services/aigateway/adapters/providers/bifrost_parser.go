@@ -183,11 +183,17 @@ func buildChatRequest(
 			nil
 	}
 
-	messages, params, err := parseOpenAIChatRequest(req.Body)
+	body, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: provider, model: model}, req.Body)
 	if err != nil {
 		return nil, ctx, err
 	}
-	policy, err := applyParamPolicy(policyTarget{provider: provider, model: model}, req.Body, params)
+	messages, params, err := parseOpenAIChatRequest(body)
+	if err != nil {
+		return nil, ctx, err
+	}
+	policy, err := applyParamPolicy(policyTarget{
+		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(ctx)),
+	}, req.Body, params)
 	if err != nil {
 		return nil, ctx, err
 	}

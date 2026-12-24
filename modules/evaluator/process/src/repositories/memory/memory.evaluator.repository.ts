@@ -8,15 +8,19 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
-import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
+import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
+  AppendEngineMoveInput,
+  EngineMoveWrite,
   EvaluatorIdsInput,
   EvaluatorLabelRecord,
   EvaluatorRepository,
@@ -104,6 +108,27 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       .filter((row) => row.projectId === input.projectId)
       .toSorted(compareEvaluatorsForList)
       .map((row) => this.#withCopyCount(row));
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    const rows = this.#live().flatMap((row) => [
+      row,
+      ...this.#labelledVersionsOf(row.id).map(({ type, config }) => ({ ...row, type, config })),
+    ]);
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const pins = this.#live()
+      .flatMap((row) => [row, ...this.#labelledVersionsOf(row.id)])
+      .flatMap(({ workflowVersionId }) => workflowVersionId ?? []);
+    return [...new Set(pins)];
+  }
+
+  #labelledVersionsOf(evaluatorId: string) {
+    return this.#labels
+      .filter((label) => label.evaluatorId === evaluatorId)
+      .flatMap(({ versionId }) => this.#versions.filter((version) => version.id === versionId));
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
@@ -315,6 +340,56 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
         ),
     );
     return this.#labels.length < before;
+  }
+
+  async appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite> {
+    const existing = this.#rows.get(input.id);
+    if (
+      !existing ||
+      existing.projectId !== input.projectId ||
+      existing.archivedAt !== null ||
+      existing.updatedAt.getTime() !== input.readUpdatedAt.epochMilliseconds
+    ) {
+      return { kind: "stale" };
+    }
+    const latest = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
+    if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
+    if (readDiffers({ row: existing, read: input.read })) return { kind: "stale" };
+    await this.backfillFirstVersion({
+      evaluator: existing,
+      createdById: existing.createdById ?? null,
+    });
+    const from = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    // A write that landed while this one awaited replaced the row: the read is stale.
+    if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
+    const updated = evaluatorSchema.parse({
+      ...existing,
+      config: evaluatorConfigSchema.parse(input.config),
+      engine: input.engine,
+    });
+    this.#rows.set(updated.id, updated);
+    const version = this.#appendVersion({
+      evaluator: updated,
+      author: { authorId: null, authorKind: "system" },
+      commitMessage: input.commitMessage,
+    });
+    const to = this.#versions.find(
+      (row) => row.evaluatorId === input.id && row.version === version,
+    );
+    if (!from || !to) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
+    const labelsMoved: string[] = [];
+    this.#labels = this.#labels.map((label) => {
+      if (label.evaluatorId !== input.id || label.versionId !== from.id) return label;
+      labelsMoved.push(label.label);
+      return { ...label, versionId: to.id, updatedAt: nowInstant(), updatedById: null };
+    });
+    const labels = await this.findLabels({ projectId: input.projectId, ids: [input.id] });
+    const labelsLeft = labels
+      .filter((label) => label.versionId !== to.id)
+      .map(({ label, version: number }) => ({ label, version: number }));
+    return { kind: "written", version, labelsMoved, labelsLeft };
   }
 
   async findUnversioned(input: { afterId: string | null; limit: number }): Promise<Evaluator[]> {

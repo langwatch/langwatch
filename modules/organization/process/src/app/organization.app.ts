@@ -88,6 +88,7 @@ import {
   type EnsuredPersonalWorkspace,
   type FindPersonalWorkspaceInput,
   type PersonalFeatures,
+  type PersonalProjectLooks,
   type PersonalWorkspace,
   type PersonalWorkspaceInput,
   type PersonalWorkspaceFeaturesInput,
@@ -155,6 +156,8 @@ import {
   type TeamAccessContacts,
   type TeamAccessRequestOutcome,
   type OpenSeatRequests,
+  type OverseerAccessStatus,
+  type RequestOverseerAccessInput,
   type CompleteSeatApprovalInput,
   type MyAccessRequest,
   type RequestSeatAccessInput,
@@ -256,6 +259,7 @@ import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
 import { OrganizationAccessNoticeService } from "../services/organization-access-notice.service.ts";
+import { OrganizationAuditLogPrivacyService } from "../services/organization-audit-log-privacy.service.ts";
 import { OrganizationConfirmedMemberService } from "../services/organization-confirmed-member.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
@@ -287,6 +291,8 @@ import type { OrganizationSignals } from "../services/organization-signals.servi
 import { OrganizationVisibilityService } from "../services/organization-visibility.service.ts";
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
+import { OverseerAccessService } from "../services/overseer-access.service.ts";
+import { PersonalProjectLooksService } from "../services/personal-project-looks.service.ts";
 import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
 import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
@@ -330,6 +336,8 @@ interface OrganizationCaller {
   readonly email?: string | null;
   /** The key a management-API call arrived on; see the contract's OrganizationCaller. */
   readonly apiKeyId?: string | null;
+  /** The operator acting as this person; see the contract's OrganizationCaller. */
+  readonly impersonatorId?: string | null;
 }
 
 /** What the process composes this feature's application from. */
@@ -744,6 +752,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       organizations,
       seats: infrastructure.seats,
     });
+    application.#overseerAccess = OverseerAccessService.create({
+      requests: setup.repositories.overseerAccessRequests,
+      permissions: setup.dependencies.permissions,
+      users: setup.dependencies.users,
+      organizationName: async (input) => (await organizations.getBillingProfile(input)).name,
+      staffSlack: setup.channels.signUpCards,
+      appUrl: setup.config.publicBaseUrl ?? DEFAULT_APP_URL,
+      now: () => nowInstant().epochMilliseconds,
+      logger,
+    });
 
     return application;
   }
@@ -958,7 +976,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   private constructor(dependencies: ServerOrganizationAppDependencies) {
     this.#dependencies = dependencies;
+    this.#auditLogPrivacy = OrganizationAuditLogPrivacyService.create(dependencies.permissions);
+    this.#personalProjectLooks = PersonalProjectLooksService.create({
+      authz: dependencies.permissions,
+      auditTrail: dependencies.membership,
+    });
   }
+
+  readonly #auditLogPrivacy: OrganizationAuditLogPrivacyService;
+  readonly #personalProjectLooks: PersonalProjectLooksService;
 
   // Assigned once by `create`, immediately after the constructor: the door
   // services close over the application itself, which the constructor cannot
@@ -981,6 +1007,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #operatorDirectory!: OrganizationOperatorDirectoryService;
   #inviteFacts!: OrganizationInviteFactsService;
   #seatRequests!: SeatRequestService;
+  #overseerAccess!: OverseerAccessService;
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
@@ -1697,6 +1724,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
   }
 
+  getOverseerAccess(input: Readonly<{ organizationId: string }>): Promise<OverseerAccessStatus> {
+    return this.#overseerAccess.status(input);
+  }
+
+  requestOverseerAccess(
+    input: RequestOverseerAccessInput,
+    by: OrganizationCaller,
+  ): Promise<OverseerAccessStatus> {
+    return this.#overseerAccess.request({
+      organizationId: input.organizationId,
+      userId: by.id,
+      reason: input.reason ?? null,
+    });
+  }
+
   /**
    * Whether a user is a member of an organization — a door the feature-flag resolver asks on every
    * organization-targeted read, to gate whether the caller may see a flag's answer.
@@ -2241,6 +2283,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: ListMemberOrganizationGroupsInput,
   ): Promise<OrganizationGroupSummary[]> {
     return this.#dependencies.organizations.listGroupsForMember(input);
+  }
+
+  listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]> {
+    return this.#dependencies.organizations.groupService.listGroupIdsForMember(input);
   }
 
   resolveBindingScopeNames(input: {
@@ -2844,9 +2890,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   /**
-   * The audit trail. `auditLog:view` was asked at the organization tier by the
-   * declaration; a project FILTER earns the same question at the project tier,
-   * so a project-scoped grant cannot widen a read to rows outside it.
+   * The audit trail. `auditLog:view` was asked at the organization tier by the declaration; a
+   * project FILTER earns the same question at the project tier, so a project-scoped grant cannot
+   * widen a read to rows outside it. Details of a closed personal project stay with its owner.
    */
   async readAuditLogs(
     input: Readonly<{
@@ -2872,7 +2918,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       if (!permitted) throw new AuditTrailDeniedError();
     }
 
-    return this.getAuditLogs(input);
+    const page = await this.getAuditLogs(input);
+    const auditLogs = await this.#auditLogPrivacy.hideDetails({
+      organizationId: input.organizationId,
+      reader: by,
+      auditLogs: page.auditLogs,
+    });
+    return { ...page, auditLogs };
+  }
+
+  /** Who looked inside the caller's own personal project (ADR-272); refused to anyone else. */
+  getPersonalProjectLooks(
+    { organizationId, projectId }: Readonly<{ organizationId: string; projectId: string }>,
+    by: OrganizationCaller,
+  ): Promise<PersonalProjectLooks> {
+    return this.#personalProjectLooks.findForOwner({ organizationId, projectId, readerId: by.id });
   }
 
   /** The Directory's tab badges: each a count, so no tab's list is read to number it. */

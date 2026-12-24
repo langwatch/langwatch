@@ -76,14 +76,19 @@ function approvedViewShape({
       baseRelation: view.postgres.baseRelation,
       joins,
       ...(view.postgres.rowFilter !== undefined ? { rowFilter: view.postgres.rowFilter } : {}),
-      columns: view.columns.map((column) => ({
-        exposed: column.name,
-        // The tenant column is the one rename every mapping performs; the rest
-        // are the base relation's own names, taken from the catalog.
-        source:
-          column.name === TENANT_COLUMN ? tenant.column : singleSourceColumn(view, column.name),
-        ...(column.name === TENANT_COLUMN ? { alias: tenant.alias } : {}),
-      })),
+      columns: view.columns.map((column) => {
+        const expression = view.postgres.columnExpressions?.[column.name];
+        if (expression !== undefined) return { exposed: column.name, expression };
+
+        return {
+          exposed: column.name,
+          // The tenant column is the one rename every mapping performs; the rest
+          // are the base relation's own names, taken from the catalog.
+          source:
+            column.name === TENANT_COLUMN ? tenant.column : singleSourceColumn(view, column.name),
+          ...(column.name === TENANT_COLUMN ? { alias: tenant.alias } : {}),
+        };
+      }),
     },
   };
 }

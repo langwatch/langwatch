@@ -113,6 +113,9 @@
       "path": "../contract/tsconfig.build.json"
     },
     {
+      "path": "../../entitlement/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../dataset/contract/tsconfig.build.json"
     },
     {
@@ -138,6 +141,9 @@
     },
     {
       "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../trace/process/tsconfig.build.json"
     },
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"

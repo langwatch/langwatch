@@ -1141,7 +1141,7 @@
             {
               "name": "Reason",
               "type": "Nullable(String)",
-              "description": "Reason code the judge gave for a fail. Null when it gave none.",
+              "description": "Why the run did not pass: the reason code the judge gave for a fail, the cause of an error, or the code of a skip. Null when none was given.",
               "unit": null,
               "gates": [
                 "output"
@@ -2653,6 +2653,14 @@
               "name": "CustomerId",
               "type": "Nullable(String)",
               "description": "Customer account of the latest trace that names one.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Origin",
+              "type": "String",
+              "description": "Which product surface produced the latest trace. Empty until it is known, which counts as application.",
               "unit": null,
               "gates": [],
               "available": true
@@ -20276,6 +20284,14 @@
         "valueType": "categorical",
         "group": "eval",
         "facetable": true,
+        "knownValues": []
+      },
+      {
+        "name": "evaluatorRunAt",
+        "label": "Evaluator run time (epoch ms)",
+        "valueType": "range",
+        "group": "eval",
+        "facetable": false,
         "knownValues": []
       },
       {

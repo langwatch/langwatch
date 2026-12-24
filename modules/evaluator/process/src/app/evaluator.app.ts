@@ -6,6 +6,7 @@
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { PermissionDeniedError } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
   AVAILABLE_EVALUATORS,
@@ -23,8 +24,12 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorCreateInput,
+  type DecisionAsks,
+  type EvaluatorEngineMoveInput,
+  type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
+  type EvaluatorModelCount,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
@@ -69,6 +74,10 @@ import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import {
+  EvaluatorEngineMoveService,
+  type EngineMoveTenantOutcome,
+} from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
@@ -133,6 +142,8 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
+  engineMoves: EvaluatorEngineMoveService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -155,6 +166,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     plans: EntitlementApi,
     /** Whether a project's saves record the evaluator engine (online evaluations editor). */
     flags: FeatureFlagApi,
+    /** Whether the PII model runs for a project, which the upgrade's PII evaluator move asks. */
+    privacy: DataPrivacyApi,
   };
 
   static create(setup: EvaluatorSetup): EvaluatorModule {
@@ -223,6 +236,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       workflowVersions: EvaluatorWorkflowVersionService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
+      }),
+      engineMoves: EvaluatorEngineMoveService.create({
+        repository: repositories.evaluators,
+        projects: dependencies.projects,
+        flags: dependencies.flags,
+        privacy: dependencies.privacy,
+        isSaas: config.isSaas,
       }),
     });
   }
@@ -293,6 +313,14 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────────
+
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.#dependencies.evaluators.countByModel(input);
+  }
+
+  findPinnedWorkflowVersionIds(): Promise<string[]> {
+    return this.#dependencies.workflowVersions.findPinnedWorkflowVersionIds();
+  }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#dependencies.evaluators.getAll(input);
@@ -562,6 +590,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const type = input.type ?? "evaluator";
@@ -575,6 +605,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         type,
         config: type === "code" ? withCodeEvaluatorOutputFields(input.config) : input.config,
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
+        ...(input.failOn !== void 0 && { failOn: input.failOn }),
+        ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
         caller: input.caller,
       });
       // Flagged only once the row exists: a refused create (workflow_not_found included, from
@@ -599,6 +631,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       name: input.name,
       type: "evaluator",
       config: input.config,
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
       caller: input.caller,
       resolved: {
         defaultModel: resolvedDefault?.model ?? null,
@@ -812,7 +846,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return copies.filter((_, index) => decisions[index] === true);
   }
 
-  /** Null only when the project has no default model AND the evaluator type calls none. */
+  /** Null only when the project has no default model AND the evaluator needs none. */
   async #resolveDefaultModel(
     projectId: string,
     config: EvaluatorConfig,
@@ -829,9 +863,9 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /**
-   * Null only when the project has no default AND the evaluator type
-   * declares none (#7556); when the type DOES declare one, absence stays a
-   * failure rather than silently falling back to the catalog at RUN time.
+   * Null only when the project has no default AND the evaluator needs none
+   * (#7556); otherwise absence stays a failure rather than silently falling
+   * back to the catalog at RUN time.
    */
   async #resolveEmbeddingsModel(
     projectId: string,
@@ -881,6 +915,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       traces,
     });
   }
+
+  /** Moves the project's langevals-run evaluators onto LangWatch engines; system-only. */
+  moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport> {
+    return this.#dependencies.engineMoves.moveToEngines(input);
+  }
+
+  /** The `evaluator:move-to-engines` tenant step's pass over one organization. */
+  moveOrganizationToEngines(args: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<EngineMoveTenantOutcome> {
+    return this.#dependencies.engineMoves.migrateOrganization(args);
+  }
 }
 
 /** The settings the evaluator type declares, or none for a type the catalogue does not describe. */
@@ -894,13 +941,21 @@ function declaredSettings(config: EvaluatorConfig): Record<string, { default: un
   return definition.settings as Record<string, { default: unknown }>;
 }
 
-/** Whether the evaluator type's own settings declare an embeddings model. */
-function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
-  return "embeddings_model" in declaredSettings(config);
+/** Whether the evaluator being created names its own model for this setting. */
+function namesModel(config: EvaluatorConfig, setting: "model" | "embeddings_model"): boolean {
+  const settings = config.settings as Record<string, unknown> | null | undefined;
+  const named = settings?.[setting];
+  return typeof named === "string" && named.trim() !== "";
 }
 
-/** Whether the evaluator type's settings take the project's chat model (a fixed one does not). */
+/** Whether the evaluator type declares an embeddings model that this one does not name. */
+function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
+  return "embeddings_model" in declaredSettings(config) && !namesModel(config, "embeddings_model");
+}
+
+/** Whether this evaluator takes the project's chat model: a fixed or a named one does not. */
 function usesDefaultModel(config: EvaluatorConfig): boolean {
+  if (namesModel(config, "model")) return false;
   const model = declaredSettings(config).model;
   return model !== undefined && takesProjectModel(model);
 }

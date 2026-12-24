@@ -3919,6 +3919,61 @@
       ]
     },
     {
+      "name": "OverseerAccessRequest",
+      "tableName": "OverseerAccessRequest",
+      "documentation": "An admin asked for overseer access to the organization's personal projects (modules/organization/\nspecs/overseer-access-request.feature). One row per organization; it never turns access on.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "requestedByUserId",
+          "columnName": "requestedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "requestedAt",
+          "columnName": "requestedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "staffNotifiedAt",
+          "columnName": "staffNotifiedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When LangWatch staff were told; null while they were not."
+        }
+      ]
+    },
+    {
       "name": "OrganizationSeatLease",
       "tableName": "OrganizationSeatLease",
       "documentation": "Held by the one seat-taking write running on an organization (seat-requests.feature). A\nrow past expiresAt is free to take; a holder deletes its own row when its write is done.",
@@ -8506,6 +8561,15 @@
           "documentation": ""
         },
         {
+          "name": "autoPausedCause",
+          "columnName": "autoPausedCause",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "evaluatorLabel",
           "columnName": "evaluatorLabel",
           "type": "String",
@@ -8603,6 +8667,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "preconditionsAfterQuery",
+          "columnName": "preconditionsAfterQuery",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     },
@@ -8666,7 +8739,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "running, judged, capped, limited or failed"
+          "documentation": "running, judged, capped, limited, failed or crashed"
         },
         {
           "name": "matched",
@@ -10628,13 +10701,58 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The stable key a daily run matches a repeated finding by, so it renews the insight\nand files no twin. NULL for an insight saved from a chat and on a row folded before\nthe column existed."
+        },
+        {
+          "name": "actions",
+          "columnName": "actions",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Up to three `{ id, label, prompt }` a run proposed, the primary first. NULL on a row\nfolded before the column existed, which reads as none."
+        },
+        {
+          "name": "draft",
+          "columnName": "draft",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`{ body, header }` the card previews; NULL when there is none."
+        },
+        {
+          "name": "audience",
+          "columnName": "audience",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "person | team. A team insight is the project's, read by every reader, and its owner\ncolumn is NULL; every row folded before the column existed is \"person\"."
+        },
+        {
+          "name": "turnSource",
+          "columnName": "turnSource",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none."
+        },
+        {
+          "name": "turnSourceKey",
+          "columnName": "turnSourceKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by\nsource is an index probe and not a JSON comparison. NULL with `turnSource`."
         }
       ]
     },
     {
       "name": "InsightReaderProjection",
       "tableName": "InsightReaderProjection",
-      "documentation": "One reader's own state on one insight (seen, done, kept), folded from the same stream.\nAn insight has one reader today, its owner; a later forward may add more.",
+      "documentation": "One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the\nsame stream: a personal insight's owner, or each member reading a team insight.",
       "primaryKey": [
         "id"
       ],
@@ -10697,6 +10815,51 @@
           "name": "keptAt",
           "columnName": "keptAt",
           "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "postponedUntil",
+          "columnName": "postponedUntil",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Out of the reader's Inbox until then; NULL when not postponed."
+        },
+        {
+          "name": "postponedAt",
+          "columnName": "postponedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When they postponed it; NULL when not postponed."
+        },
+        {
+          "name": "actedAt",
+          "columnName": "actedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Their last press or comment on the card: when, action | comment, and the action a\npress named (NULL for a comment). NULL until they made one."
+        },
+        {
+          "name": "actionKind",
+          "columnName": "actionKind",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "actionId",
+          "columnName": "actionId",
+          "type": "String",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
@@ -10866,6 +11029,15 @@
           "documentation": ""
         },
         {
+          "name": "instructions",
+          "columnName": "instructions",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person's writing notes for the run: plain text, at most 500 characters. NULL when\nthey wrote none."
+        },
+        {
           "name": "lastRunId",
           "columnName": "lastRunId",
           "type": "String",
@@ -10927,6 +11099,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "conversationId",
+          "columnName": "conversationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The Langy conversation a card's actions and comments post into: the first one a settled\nrun named, kept. NULL until a run named one."
         },
         {
           "name": "consecutiveSkips",
@@ -11964,6 +12145,15 @@
           "name": "pausedAt",
           "columnName": "pausedAt",
           "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "savedById",
+          "columnName": "savedById",
+          "type": "String",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
@@ -15234,6 +15424,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "UserId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Who sent the message; null for an answer, an import, or a row from before it was kept."
         },
         {
           "name": "SourceEventId",
