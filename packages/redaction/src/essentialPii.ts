@@ -980,6 +980,8 @@ const LONGEST_VALUE = 64;
 const GROUPS_ON_BOTH_SIDES = /[\dA-Z][\s().-]{0,3}\|[\s().-]{0,3}[\dA-Z]/;
 /** Digit groups and what may stand between those of one phone number, up to the end of a text. */
 const DIGIT_GROUPS_BEFORE = /[+(\d][\d\s+().-]*$/;
+/** The same from the start of a text on, without digits that belong to a word. */
+const DIGIT_GROUPS_AFTER = /^[\d\s+().-]*(?![\dA-Za-z])/;
 
 /**
  * The card, IBAN or phone number that runs through `index`, as the detectors read the text from
@@ -1004,7 +1006,9 @@ export function valueAcross({
   const before = view.slice(Math.max(0, index - LONGEST_PHONE), index);
   const from = index - (DIGIT_GROUPS_BEFORE.exec(before)?.[0].length ?? 0);
   if (from === index) return undefined;
-  const phone = phonesIn(view.slice(from, index + LONGEST_PHONE).replaceAll(/\s/g, " ")).find(
+  const after = DIGIT_GROUPS_AFTER.exec(view.slice(index, index + LONGEST_PHONE))?.[0] ?? "";
+  const groups = view.slice(from, index + after.length).replaceAll(/\s/g, " ");
+  const phone = phonesIn(groups).find(
     (span) => from + span.start < index && from + span.end > index,
   );
   return phone && { start: from + phone.start, end: from + phone.end };

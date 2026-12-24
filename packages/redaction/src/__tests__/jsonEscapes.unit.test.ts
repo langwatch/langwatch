@@ -606,6 +606,8 @@ describe("redaction of JSON text", () => {
       ["Ada, 415-555-2671, 94107\n1001 2500 rows", "Ada, [PHONE_NUMBER]\n1001 2500 rows"],
       ["Ada\n415-555-2671, 12 100 2500 ok", "Ada\n[PHONE_NUMBER], 12 100 2500 ok"],
       ["x\napi_key=ada@example.com#020 768 4490 ok", "x\napi_key=[SECRET] ok"],
+      ["x\napi_key=ada@example.com:+31 6 7135 0584 8A7f", "x\napi_key=[SECRET] 8A7f"],
+      ["x\ncall +31 6 2471 8847; 5VHb ok", "x\ncall [PHONE_NUMBER]; 5VHb ok"],
       ["x\n2251 5367 6310 3734 8925", "x\n2251 [CREDIT_CARD]"],
       ["(415) 555-9736\t464\n", "[PHONE_NUMBER]\t464\n"],
       [
