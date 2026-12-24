@@ -443,6 +443,14 @@ Feature: Unified `langwatch login` UX — endpoint + auth-mode + storage discipl
     So the CLI's poll can still succeed when they come back
 
   @bdd @cli @login @integration
+  Scenario: a new sign-up is not told that the approved code is unrecognised
+    Given a reader who has just approved their device code
+    And the CLI has already exchanged that code
+    When the authorize page checks the code again
+    Then it still says they are signed in
+    And it does not say the code was not recognised
+
+  @bdd @cli @login @integration
   Scenario: an unrecognised code explains itself
     Given a device code nothing recognises
     When the authorize page looks it up
