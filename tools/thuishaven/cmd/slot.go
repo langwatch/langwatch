@@ -692,6 +692,9 @@ func (j *slotJob) waitReason() string {
 	reason := "an earlier run goes first"
 	if !j.room.Yield {
 		reason = fmt.Sprintf("this run needs %d", j.units)
+		if j.room.Reserved > 0 {
+			reason = fmt.Sprintf("the first %d are kept for an earlier run, %s", j.room.Reserved, reason)
+		}
 		if holders, ok := j.sem.(unitHolders); ok {
 			held := 0
 			for _, h := range holders.Holders(checkSlotName) {

@@ -112,9 +112,8 @@ type Capacity struct {
 	// run shares it, so all held units count against it, not only the low ones.
 	MachineWide bool
 	// MemoryUnread marks a budget held to one check because the memory could not
-	// be read; Stretched one cut because the cores are oversubscribed.
+	// be read.
 	MemoryUnread bool
-	Stretched    bool
 	// Headroom is the idle cores a quiet machine measured; it bounds how far a
 	// run's width may grow.
 	Headroom   int
@@ -160,7 +159,6 @@ func ResolveCapacity(r CapacityRequest) Capacity {
 	}
 	if !r.BootWork {
 		c.Units = loadedUnits(units, r.Reading.Load1, r.Machine.NumCPU)
-		c.Stretched = c.Units < units
 	}
 	if r.BootsWaited > 0 && !r.BootWork {
 		c.BootsAhead = r.BootsWaited

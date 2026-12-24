@@ -44,24 +44,18 @@ func TestTheGateReReadsTheBudgetWhileItWaits(t *testing.T) {
 	o.cfg.CheckEnv = domain.CheckEnv{}
 	o.sem = &takeOnceRoomy{}
 	o.sys = &fakeSystem{totalMemory: 64 << 30, memStat: domain.MemStat{TotalBytes: 64 << 30, AvailableBytes: 40 << 30}, now: time.Now()}
-	if o.checkUnits() <= domain.UnitsPerCheck {
-		t.Skip("this machine's full budget is one check")
-	}
 	o.cfg.CheckPressure = "red"
 	_, queued, release, err := o.acquireCheckSlot(context.Background(), 20*time.Second)
 	if err != nil || !queued {
-		t.Fatalf("queued=%v err=%v, want a wait that ends on the wider budget", queued, err)
+		t.Fatalf("queued=%v err=%v, want a wait that ends on the machine's own budget", queued, err)
 	}
 	release()
-	if got := o.sem.(*takeOnceRoomy).lastSlots; got <= domain.UnitsPerCheck {
-		t.Fatalf("admitted against %d units, want the machine's own budget", got)
-	}
 	release, admitted, err := o.holdTypecheckSlot(context.Background(), o.checkCapacity())
 	if err != nil {
 		t.Fatal(err)
 	}
 	release()
-	if admitted.Units <= domain.UnitsPerCheck {
-		t.Fatalf("the typecheck reports %d units, want the budget it was admitted against", admitted.Units)
+	if !admitted.MachineWide {
+		t.Fatalf("the typecheck reports %+v, want the budget it was admitted against", admitted)
 	}
 }

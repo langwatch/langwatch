@@ -895,24 +895,26 @@ func queueHome(t *testing.T, level string) *semaphore.Semaphore {
 	return semaphore.New(home)
 }
 
+// machineOnly refuses a run whose budget is still its launch hint.
+type machineOnly struct{ *semaphore.Semaphore }
+
+func (s machineOnly) TryAcquireUnits(name string, room domain.UnitRoom, claim domain.SlotClaim) (func(), bool, error) {
+	if !room.MachineWide {
+		return nil, false, nil
+	}
+	return s.Semaphore.TryAcquireUnits(name, room, claim)
+}
+
 // @scenario "A queued run re-reads the machine while it waits"
 func TestAQueuedRunLeavesItsLaunchHintBehind(t *testing.T) {
-	sem := queueHome(t, "green")
-	if got, _ := resolveSlotCapacity(true, domain.CheckEnv{}, nil); got.Units < 4 {
-		t.Skipf("a budget of %d units has none above the first check's", got.Units)
-	}
-	hold, ok, err := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 2}, domain.SlotClaim{PID: os.Getpid(), Units: 2, Label: "first"})
-	if err != nil || !ok {
-		t.Fatalf("holding the first units: ok=%v err=%v", ok, err)
-	}
-	defer hold()
+	sem := machineOnly{queueHome(t, "green")}
 	t.Setenv("CHECK_PRESSURE", "red")
 	var progress bytes.Buffer
 	job := &slotJob{sem: sem, label: "hinted", progress: &progress, argv: []string{"true"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if code := job.run(ctx); code != 0 {
-		t.Fatalf("exit %d: the run must start on units above its launch hint; it said %q", code, progress.String())
+		t.Fatalf("exit %d: the run must start on the machine's own budget; it said %q", code, progress.String())
 	}
 	if !strings.Contains(progress.String(), "memory pressure") {
 		t.Fatalf("the first wait must name the hinted level, got %q", progress.String())
@@ -988,6 +990,10 @@ func TestTheWaitingLineSaysWhy(t *testing.T) {
 	job.resolveCapacity(true)
 	if got := job.waitReason(); !strings.HasPrefix(got, "memory pressure, load ") || !strings.HasSuffix(got, "2 in use, this run needs 2") {
 		t.Fatalf("waitReason() = %q, want the memory and the units in use", got)
+	}
+	job.room = domain.QueueRoom{Reserved: 2}
+	if got := job.waitReason(); !strings.HasSuffix(got, "2 in use, the first 2 are kept for an earlier run, this run needs 2") {
+		t.Fatalf("waitReason() = %q, want the units kept for the earlier run", got)
 	}
 	job.room = domain.QueueRoom{Yield: true}
 	if got := job.waitReason(); !strings.HasSuffix(got, "an earlier run goes first") {
