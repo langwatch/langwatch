@@ -3,11 +3,12 @@ Feature: Background outbox work gives way when the database is busy
   The worker's process-manager outboxes share one Postgres with the requests people are waiting
   on. Each worker process times a trivial probe query on a connection of its own and bounds how
   many outbox intents it runs at once: the bound halves while the probe is slow, pauses at
-  nothing, and grows by one for each calm reading. A message held back spends no delivery
-  attempt, and no outbox's trouble stops another's work for good: without room, one intent still
-  starts every thirty seconds, the maximum pause. A deployment that states no mode observes only:
-  it measures, estimates what would be held, and holds nothing back (ADR-279). The outboxes the
-  runtime hosts for its own hand-offs are not gated.
+  nothing, and grows by one for each calm reading. A message handed back spends no delivery
+  attempt. Hung deliveries never stop all work for good: when no intent has started for thirty
+  seconds, the maximum pause, one starts without room. A full bound is not shared fairly: a busy
+  outbox can keep a quiet one waiting while its backlog lasts. A deployment that states no mode
+  observes only: it measures, estimates what would be held, and holds nothing back (ADR-279). The
+  outboxes the runtime hosts for its own hand-offs are not gated.
 
   Background:
     Given a worker process whose outboxes share one database pressure gate
@@ -90,6 +91,20 @@ Feature: Background outbox work gives way when the database is busy
     Then the bound keeps growing
 
   @unit
+  Scenario: The floor decides what is busy on a fast database
+    Given a quietest probe of 0.2 milliseconds and then probes of 1.5 milliseconds
+    When the gate takes readings
+    Then the bound keeps growing with a floor of two milliseconds
+    And it falls with a floor of half a millisecond
+
+  @unit
+  Scenario: The quietest probe counts for an hour
+    Given a gate that read quiet probes once and then none
+    When a probe forty times as slow comes just inside the hour after them
+    Then the bound tightens
+    But just past the hour that probe is the quietest one and the bound grows
+
+  @unit
   Scenario: Paused work restarts after the maximum pause
     Given background work has been paused for the maximum pause
     When an outbox asks to run an intent
@@ -135,6 +150,29 @@ Feature: Background outbox work gives way when the database is busy
     Then every intent is counted as held but the one enforce would start each maximum pause
 
   @unit
+  Scenario: Observe mode logs what would have happened
+    Given the gate is in observe mode
+    When the probe turns slow and then calms
+    Then the log says work would pause and would resume, never that it did
+
+  @unit
+  Scenario: The limit metric follows the bound and is nought while paused
+    When the gate takes a calm reading, a slow one and then pauses
+    Then the limit metric is the grown bound, the halved bound and nought
+
+  @unit
+  Scenario: Paused time is counted once, in seconds
+    Given background work is paused for a known time over several readings
+    When it resumes
+    Then the paused-seconds metric has grown by that time and grows no more
+
+  @unit
+  Scenario: Enforce mode counts each drain and intent it holds
+    Given the gate is in enforce mode with its bound full
+    When it refuses one intent and then one drain
+    Then one held intent and one held drain are counted
+
+  @unit
   Scenario: Worker processes do not take their readings in step
     When two gates draw different jitter
     Then they wait different times before their next reading
@@ -172,6 +210,12 @@ Feature: Background outbox work gives way when the database is busy
     And its handler never ran
 
   @unit
+  Scenario: A slot comes back when the acknowledgement cannot be written
+    Given an intent that ran and a store that can record neither its success nor its failure
+    When the drain ends with that error
+    Then the intent's slot is given back once
+
+  @unit
   Scenario: A held outbox keeps polling at its base interval
     Given a gate with no room
     When the outbox worker drains
@@ -189,6 +233,25 @@ Feature: Background outbox work gives way when the database is busy
     Given an outbox worker waiting on the gate's reading
     When the worker is stopped before the reading comes back
     Then it runs no drain
+
+  @unit
+  Scenario: Process managers of one runtime share one bound
+    Given the gate mode is enforce with a bound of one and two process managers with messages waiting
+    When the runtime delivers them
+    Then only one handler runs at once between the two
+
+  @unit
+  Scenario: A runtime in observe mode holds no process manager back
+    Given the gate mode is observe and a database whose probe fails
+    When two process managers each have ten messages waiting
+    Then each leases a full batch and all twenty handlers start
+
+  @unit
+  Scenario: A stated floor reaches the gate
+    Given the gate mode is enforce and probes that turn ten times as slow
+    When two process managers drain their backlogs
+    Then both backlogs drain where the stated floor is above those probes
+    And they are held back under the default floor
 
   @unit
   Scenario: The probe runs on its own connection when the composition supplies one
@@ -221,6 +284,19 @@ Feature: Background outbox work gives way when the database is busy
     When the gate takes more readings
     Then each reads as busy and no other connection is opened
     And the first reading after that connection has closed opens a new one
+
+  @unit
+  Scenario: A probe connection that is slow to open is kept
+    Given a database that takes three seconds to open a connection
+    When the gate's probe opens one, at first or again after an idle spell
+    Then the probe waits for it and no other client is opened
+    And the next probes answer on it at once
+
+  @unit
+  Scenario: A probe connection that never opens is given up after ten seconds
+    Given a database that never answers the connection's first probe
+    When ten seconds pass
+    Then that connection is given up
 
   @unit
   Scenario: A role with no gate opens no probe connection

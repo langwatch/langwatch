@@ -15,9 +15,15 @@ import { buildEventing, outboxGateProbe } from "../eventing-members.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
 
 const { opened, database } = vi.hoisted(() => ({
-  opened: [] as { url: string; statements: number; closed: boolean; endClose: () => void }[],
-  /** Whether a statement answers, and whether a close waits for `endClose`. */
-  database: { answers: true, holdsCloses: false },
+  opened: [] as {
+    url: string;
+    statements: number;
+    hasSession: boolean;
+    closed: boolean;
+    endClose: () => void;
+  }[],
+  /** If a statement answers, how long opening its session takes, if a close awaits `endClose`. */
+  database: { answers: true, connectMs: 0, holdsCloses: false },
 }));
 vi.mock("../datastore-members.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof datastoreMembers>()),
@@ -25,6 +31,7 @@ vi.mock("../datastore-members.ts", async (importOriginal) => ({
     const connection = {
       url: config.url,
       statements: 0,
+      hasSession: false,
       closed: false,
       endClose: (): void => undefined,
     };
@@ -32,7 +39,14 @@ vi.mock("../datastore-members.ts", async (importOriginal) => ({
     const client = new PrismaClient({ accelerateUrl: "prisma://localhost/test" });
     vi.spyOn(client, "$queryRaw").mockImplementation((() => {
       connection.statements += 1;
-      return database.answers ? Promise.resolve([]) : new Promise(() => undefined);
+      if (!database.answers) return new Promise(() => undefined);
+      if (connection.hasSession || database.connectMs === 0) return Promise.resolve([]);
+      return new Promise<unknown[]>((resolve) =>
+        setTimeout(() => {
+          connection.hasSession = true;
+          resolve([]);
+        }, database.connectMs),
+      );
     }) as never);
     return {
       value: client,
@@ -92,6 +106,7 @@ function runtimeWithOneOutbox() {
 beforeEach(() => {
   opened.length = 0;
   database.answers = true;
+  database.connectMs = 0;
   database.holdsCloses = false;
 });
 
@@ -133,6 +148,7 @@ describe("outboxGateProbe", () => {
     it("rejects without opening another connection until the dropped one has closed", async () => {
       vi.useFakeTimers();
       const own = outboxGateProbe({ config, probeDatabase });
+      await own?.probe();
       database.answers = false;
       database.holdsCloses = true;
       const unanswered = own?.probe().catch((error: unknown) => String(error));
@@ -145,12 +161,62 @@ describe("outboxGateProbe", () => {
         await expect(own?.probe()).rejects.toThrow("still closing");
       }
       expect(opened).toHaveLength(1);
-      expect(opened[0]).toMatchObject({ closed: true, statements: 1 });
+      expect(opened[0]).toMatchObject({ closed: true, statements: 2 });
 
       opened[0]?.endClose();
       await vi.advanceTimersByTimeAsync(0);
       await own?.probe();
       expect(opened).toHaveLength(2);
+    });
+
+    describe("when the database takes three seconds to open a connection", () => {
+      let own: ReturnType<typeof outboxGateProbe>;
+
+      beforeEach(async () => {
+        vi.useFakeTimers();
+        database.connectMs = 3_000;
+        own = outboxGateProbe({ config, probeDatabase });
+        const first = own?.probe();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await first;
+      });
+
+      /** @scenario "A probe connection that is slow to open is kept" */
+      it("keeps the connection, and the next probes answer on it at once", async () => {
+        await own?.probe();
+        await own?.probe();
+
+        expect(opened).toHaveLength(1);
+        expect(opened[0]).toMatchObject({ closed: false, statements: 3 });
+      });
+
+      /** @scenario "A probe connection that is slow to open is kept" */
+      it("keeps the client while it opens a session again after an idle spell", async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+        if (opened[0]) opened[0].hasSession = false;
+
+        const afterIdle = own?.probe();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await afterIdle;
+
+        expect(opened).toHaveLength(1);
+        expect(opened[0]?.closed).toBe(false);
+      });
+    });
+
+    /** @scenario "A probe connection that never opens is given up after ten seconds" */
+    it("gives up a connection that has not opened after ten seconds", async () => {
+      vi.useFakeTimers();
+      database.answers = false;
+      const own = outboxGateProbe({ config, probeDatabase });
+
+      const unopened = own?.probe().catch((error: unknown) => String(error));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(opened[0]?.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(await unopened).toContain("no answer within 10000 ms");
+      expect(opened[0]?.closed).toBe(true);
     });
 
     it("has no probe of its own when no database is stated", () => {

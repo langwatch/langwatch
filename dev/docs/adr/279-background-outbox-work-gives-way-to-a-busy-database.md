@@ -29,8 +29,12 @@ Longer runs with a strict request deadline then showed two faults in the first b
 
 ### What the gate held, and what it did not
 
-- **Lenient request deadline.** The gate held failed requests at none, at three and at six worker processes, where unbounded outbox work failed most of them.
-- **Strict two-second deadline.** The results varied from run to run, from nearly no failed requests to no better than unbounded work, with both faults above already corrected. The probe often reads a saturated database as calm, and the bound then keeps growing.
+Measured on the shipped code in `enforce`, on the same rig with three worker processes:
+
+- **Lenient 15-second request deadline.** Three runs failed 0%, 0% and about a quarter of the requests, against 58 to 68% with the gate off. In the run that failed a quarter, no worker process ever paused.
+- **Strict two-second deadline.** 39 to 67% of the requests failed, against about 91% with the gate off. The probe often reads a saturated database as calm, and the bound then keeps growing.
+
+An earlier result, no failed requests at three and at six worker processes under the lenient deadline, came from the prototype. The shipped code did not repeat it.
 
 A bound that depends on such a signal cannot be promised to every deployment, and one that pauses background work wrongly has a cost of its own. So the gate ships in `observe`, and enforcing it is the operator's choice until a stronger signal exists.
 
@@ -40,7 +44,7 @@ A bound that depends on such a signal cannot be promised to every deployment, an
 2. **The signal is a probe on a connection of its own.** The probe runs `SELECT 1`; the gate times it, and its reading is an exponentially weighted average that keeps 0.7 of the last reading and takes 0.3 of the new probe. It reads again about every 500 ms, with jitter so processes do not move in step. The stores composition opens one extra single-connection client for it at the first reading and closes it with the runtime, also when the runtime's own close fails (`outboxGateProbe`, `packages/process-stores/src/eventing-members.ts`), so the probe waits its turn like a request does. Where no such connection is supplied the gate falls back to `ProcessStore.probe()`; a store with no probe, the memory one, gets no gate. The gate keeps one probe in flight at most: while one is unanswered past its deadline, readings are busy and start no other, so the fallback never holds more than one slot of the shared pool.
 3. **Busy is relative.** A reading is busy when it exceeds the larger of a floor (2 ms) and three times the quietest probe of the last hour. A slow link raises every probe alike and so never reads as busy. One slow probe is enough to tighten the bound, and it keeps tightening for as many readings as the average stays over the threshold. The first probe pays for opening its connection and is not a reading, so the bound stays at one until a calm one follows. A probe that has not answered in two seconds, or that fails, reads as busy and leaves the average as it was.
 4. **Halve, pause, grow by one.** A busy reading halves the bound; at one it pauses background work. A calm reading grows the bound by one, up to a ceiling (32). The bound starts at one.
-5. **Never starve silently.** Whenever the gate has had no room and no intent has started for 30 seconds, one intent may start, whatever else is still running. That holds for both ways of having no room: a pause, and a bound full of deliveries that do not settle. The wait runs from the last start, or from the slow reading that took the last room if that came later. Pausing and resuming are each logged once, and three metrics say what the gate is doing: `es_process_outbox_pressure_limit`, `es_process_outbox_pressure_paused_seconds_total` and `es_process_outbox_pressure_held_total`.
+5. **Never starve silently.** Whenever the gate has had no room and no intent has started for 30 seconds, one intent may start, whatever else is still running. That holds for both ways of having no room: a pause, and a bound full of deliveries that do not settle. The wait runs from the last start, or from the slow reading that took the last room if that came later. Pausing and resuming are each logged once, in `observe` as what would have happened, and three metrics say what the gate is doing: `es_process_outbox_pressure_limit`, `es_process_outbox_pressure_paused_seconds_total` and `es_process_outbox_pressure_held_total`.
 6. **A held message spends nothing, and nothing is held for a drain.** A drain leases no more than the gate has room for, but the gate keeps no grant for it: the bound is taken one intent at a time, as each starts, and given back as each settles. A drain that hangs or runs its batch slowly therefore holds only the slots of the intents it has started, and decision 5 covers the case where those fill the bound. A message leased past the bound goes back through `releaseLease`, which hands back the attempt, as a batch tail out of lease budget already does. A held outbox keeps polling at its base interval, and a drain that had a message refused by the gate leaves any request for another drain to that poll. A message handed back for want of lease budget changes no scheduling, in any mode.
 7. **Three modes, one setting.** `OUTBOX_DATABASE_PRESSURE_GATE` is `observe` (the default: measure, log and count, admit everything), `enforce` or `off`; `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` moves the floor. Both are leaves of the stores config (`packages/process-stores/src/config-owner.ts`) and reach the runtime through `EventingConfig`. The default is one constant, `DEFAULT_DATABASE_PRESSURE_MODE`. In `observe` the metrics estimate what `enforce` would have held, so an operator can judge it on their own database first.
 8. **A statement timeout stays the operator's.** The driver already honours `statement_timeout` on a database URL. It is a backstop an operator may state for a role, not the mechanism, and this decision changes nothing about it.
@@ -48,30 +52,32 @@ A bound that depends on such a signal cannot be promised to every deployment, an
 
 ## Constants
 
-| name                                  | value      | purpose                                                                 |
-| ------------------------------------- | ---------- | ----------------------------------------------------------------------- |
-| `DEFAULT_DATABASE_PRESSURE_FLOOR_MS`  | 2 ms       | below this a probe never reads as busy                                  |
-| `BUSY_OVER_QUIETEST`                  | 3          | busy is this many times the quietest probe of the window                |
-| `QUIETEST_WINDOW_MS`                  | 1 hour     | how far back the quietest probe is looked for                           |
-| `SMOOTHING_KEPT`                      | 0.7        | how much of the last reading the weighted average keeps                 |
-| `PROBE_DEADLINE_MS`                   | 2 seconds  | a probe unanswered by then reads as busy                                |
-| `READING_INTERVAL_MS`                 | 500 ms     | between readings, scaled into 0.75 to 1.25 by jitter                    |
-| `DEFAULT_DATABASE_PRESSURE_MAX_LIMIT` | 32         | the most intents one process runs at once when calm                     |
-| `MAX_PAUSE_MS`                        | 30 seconds | the longest work stands still for want of room before one intent starts |
+| name                                  | value       | purpose                                                                 |
+| ------------------------------------- | ----------- | ----------------------------------------------------------------------- |
+| `DEFAULT_DATABASE_PRESSURE_FLOOR_MS`  | 2 ms        | below this a probe never reads as busy                                  |
+| `BUSY_OVER_QUIETEST`                  | 3           | busy is this many times the quietest probe of the window                |
+| `QUIETEST_WINDOW_MS`                  | 1 hour      | how far back the quietest probe is looked for                           |
+| `SMOOTHING_KEPT`                      | 0.7         | how much of the last reading the weighted average keeps                 |
+| `PROBE_DEADLINE_MS`                   | 2 seconds   | a probe unanswered by then reads as busy                                |
+| `PROBE_ANSWER_MS`                     | 1.5 seconds | how long the probe's own open connection may take to answer             |
+| `PROBE_CONNECT_MS`                    | 10 seconds  | the same for a probe that may have to open the connection first         |
+| `READING_INTERVAL_MS`                 | 500 ms      | between readings, scaled into 0.75 to 1.25 by jitter                    |
+| `DEFAULT_DATABASE_PRESSURE_MAX_LIMIT` | 32          | the most intents one process runs at once when calm                     |
+| `MAX_PAUSE_MS`                        | 30 seconds  | the longest work stands still for want of room before one intent starts |
 
 The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy background statements through unnoticed, so the floor is 2 ms. The ceiling, the window, the probe deadline and the maximum pause were not measured; they are chosen to be loose and are the first things to revisit with production readings.
 
 ## Invariants
 
-| invariant                                         | how                                                                                           |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| A held message spends no delivery attempt         | `releaseLease` hands the attempt back; dispatcher unit test and the Postgres integration test |
-| Background work never stops for good              | one intent per maximum pause, beside a long-running one or a full bound; gate unit tests      |
-| One outbox's trouble is never another's           | no grant is held for a drain; shared-gate unit tests with a hung handler and with backlogs    |
-| A hung probe holds no reading                     | the two-second deadline; gate unit test                                                       |
-| In `observe` no work is held                      | every drain gets its full batch and every intent starts; gate unit tests                      |
-| With the gate off nothing changes                 | no gate is built; an ungated drain leases in the same tick as before; runtime unit test       |
-| The gate asks nothing of the database but a probe | `SELECT 1` on one extra connection per worker process; no catalogue view, no extra permission |
+| invariant                                         | how                                                                                                                                   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A held message spends no delivery attempt         | `releaseLease` hands the attempt back, unless that write fails (Known limits); dispatcher unit test and the Postgres integration test |
+| Background work never stops for good              | one intent per maximum pause, beside a long-running one or a full bound; gate unit tests                                              |
+| A drain holds no room it does not use             | no grant is held for a drain; shared-gate unit tests with a hung handler and with backlogs                                            |
+| A hung probe holds no reading                     | the two-second deadline; gate unit test                                                                                               |
+| In `observe` no work is held                      | every drain gets its full batch and every intent starts; gate unit tests                                                              |
+| With the gate off nothing changes                 | no gate is built; an ungated drain leases in the same tick as before; runtime unit test                                               |
+| The gate asks nothing of the database but a probe | `SELECT 1` on one extra connection per worker process; no catalogue view, no extra permission                                         |
 
 ## Gates
 
@@ -85,16 +91,19 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 ## Known limits
 
 - The probe often reads a saturated database as calm, so under a strict request deadline enforcement helps in some runs and not in others.
-- The probe costs one more database connection per worker process whenever the gate is on, in `observe` as in `enforce`. It is opened at the first reading. A probe that does not answer gives its connection up, and none is opened beside it until it has closed; until then every reading is busy. So a worker process holds at most two for a moment, while the old one is closing at the server and the new one opens.
+- The probe costs one more database connection per worker process whenever the gate is on, in `observe` as in `enforce`. It is opened at the first reading. A probe that does not answer gives its connection up, after 1.5 seconds on an open one and ten where it may have to open it, and none is opened beside it until it has closed; until then every reading is busy. So a worker process holds at most two for a moment, while the old one is closing at the server and the new one opens.
+- Where opening the connection takes longer than the two-second probe deadline, the reading that opens it is busy. The pool closes a connection idle for ten seconds, so there every reading after a longer idle spell is busy too. The connection itself is kept, so the readings that follow close behind are not affected.
 - A given-up connection that never finishes closing, as on a network that drops packets, keeps the readings busy until the operating system gives up the socket. In `enforce` that leaves one intent per maximum pause.
 - A probe on the shared pool that never settles keeps the readings busy in the same way.
 - The `observe` metrics are estimates, not a replay of `enforce`: they come from what ran in `observe`, where intents `enforce` would have refused start and take up slots. The drain count of `es_process_outbox_pressure_held_total` is taken before the outbox is read, so in either mode it can rise when no message was pending.
-- In `enforce` a drain that finds the last reading old waits for the next one: usually a few milliseconds, at most the two-second probe deadline. In `observe` no drain waits; the reading lands for the next one.
+- In `enforce` a drain that finds the last reading old waits for the next one: usually a few milliseconds. The two-second deadline is per probe, and a reading after an idle spell may await two probes in a row, so the longest wait is about four seconds. In `observe` no drain waits; the reading lands for the next one.
 - A probe taken after more than five seconds without one may have paid for a new connection, so it is thrown away and a second one, taken at once, is the reading. Drains further apart than that still read the database.
 - In `enforce` a drain that had a message refused by the gate waits for the next poll rather than leasing again at once.
 - One slow probe tightens the bound for a few readings, and a very slow one can pause background work for several seconds before its weight wears off.
 - A gate that starts while the database is already saturated has no quiet probe to compare with. It then treats what it sees as normal, as it would a slow link, until a quieter minute arrives. The floor is the only guard in that window.
 - An outbox may lease a message the bound then refuses. It goes back unspent, at the cost of one lease and one release.
+- When that release itself fails, the message has spent an attempt: leasing charged it and only the release gives it back. The error also ends the drain, so at a concurrency of one the rest of its batch waits for the lease to lapse, one attempt spent each. This happens in `enforce` only, and is likeliest when the database is too busy to answer the release.
+- The gate does not share a full bound fairly. An outbox that finishes its intents drains again at once and takes the slot it gave back, while a refused outbox waits for its next poll. On a small bound a busy outbox can keep a quiet one waiting for as long as its backlog lasts, and the 30-second rule does not help, because intents do start. Follow-up under Open questions.
 - The rig has one database CPU and runs every worker in one Node process, so event-loop lag can colour the probe time. The three candidates were compared under the lenient deadline only.
 - A bound per process still multiplies by processes. The gate reacts to the database, so the sum settles, but the floor of one trickled intent per process per maximum pause does not.
 - A bound full of hung deliveries leaves the other outboxes one intent per maximum pause, not their usual rate. The slots come back only as the hung deliveries settle or the process restarts.
@@ -116,11 +125,13 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 
 ## Open questions
 
+- Follow-up, **a fair turn when the bound is full**: let the outbox refused longest ago go first when a slot frees. Settle it before `enforce` becomes the default. Owner: eventing.
 - Follow-up, **a stronger pressure signal**: read it from the database itself or from the latency of the requests it protects, then run the strict deadline again before `enforce` becomes the default. Owner: eventing.
 - Whether queue jobs that write to Postgres should ask the same gate. Owner: eventing.
 
 ## Revisions
 
+- v6, 2026-12-24: after a fourth review. The results are those of the shipped code, no longer the prototype's; `observe` logs what would have happened; a probe that may have to open its connection gets ten seconds, so a slow one is kept; a failed release and an unfair full bound are named as known limits.
 - v5, 2026-12-24: after a third review. No second probe starts while one is unanswered, which bounds the shared-pool fallback to one statement; only a message the gate refused, not one out of lease budget, defers the next drain, so `observe` leaves scheduling alone.
 - v4, 2026-12-24: a probe after an idle spell is taken again rather than skipped. Skipping it left a gate whose drains were more than five seconds apart, as they are under load, with no reading at all.
 - v3, 2026-12-24: after a second review. The one intent per 30 seconds now also covers a bound full of hung deliveries; a given-up probe connection must close before another opens; the first probe no longer counts as calm; the `observe` metrics are named as estimates.

@@ -8,11 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as metricsModule from "../../../metrics.ts";
 import { DatabasePressureGate, type DatabasePressureGateOptions } from "../databasePressureGate.ts";
 
-const { held, pausedSeconds } = vi.hoisted(() => ({ held: vi.fn(), pausedSeconds: vi.fn() }));
+const { held, pausedSeconds, limitGauge } = vi.hoisted(() => ({
+  held: vi.fn(),
+  pausedSeconds: vi.fn<(sample: { mode: string; seconds: number }) => void>(),
+  limitGauge: vi.fn(),
+}));
 vi.mock("../../../metrics.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof metricsModule>()),
   incrementEsProcessOutboxPressureHeld: held,
   addEsProcessOutboxPressurePausedSeconds: pausedSeconds,
+  setEsProcessOutboxPressureLimit: limitGauge,
 }));
 
 const INFO = 30;
@@ -67,6 +72,7 @@ async function pause(harness: ReturnType<typeof gateOver>): Promise<void> {
 beforeEach(() => {
   held.mockClear();
   pausedSeconds.mockClear();
+  limitGauge.mockClear();
 });
 
 afterEach(() => {
@@ -200,7 +206,6 @@ describe("DatabasePressureGate", () => {
       expect(await harness.read(6)).toEqual([4, 2, 1, 0, 0, 0]);
       expect(harness.gate.snapshot().paused).toBe(true);
       expect(harness.messages()).toEqual(["Outbox work paused: the database probe reads as busy"]);
-      expect(pausedSeconds).toHaveBeenCalledWith({ mode: "enforce", seconds: expect.any(Number) });
     });
   });
 
@@ -439,6 +444,112 @@ describe("DatabasePressureGate", () => {
       expect(early.database.probes).toBe(2);
       expect(late.database.probes).toBe(1);
     });
+  });
+});
+
+describe("DatabasePressureGate judging what is busy", () => {
+  describe("given a quietest probe of 0.2 ms and then probes of 1.5 ms", () => {
+    /** @scenario "The floor decides what is busy on a fast database" */
+    it.each([
+      { floorMs: 2, budgets: [3, 4, 5, 6] },
+      { floorMs: 0.5, budgets: [3, 1, 0, 0] },
+    ])("offers $budgets with a floor of $floorMs ms", async ({ floorMs, budgets }) => {
+      const harness = gateOver({ floorMs });
+      harness.database.probeMs = 0.2;
+      await harness.growTo(2);
+
+      harness.database.probeMs = 1.5;
+
+      expect(await harness.read(4)).toEqual(budgets);
+    });
+  });
+
+  describe("given one quiet minute and then probes forty times as slow", () => {
+    /** @scenario "The quietest probe counts for an hour" */
+    it.each([
+      { when: "just inside the hour", minutes: 59, limit: 2 },
+      { when: "just past the hour", minutes: 60, limit: 5 },
+    ])("moves a bound of four to $limit $when", async ({ minutes, limit }) => {
+      const harness = gateOver();
+      await harness.growTo(4);
+      harness.database.clock = minutes * 60_000;
+      harness.database.probeMs = 40;
+
+      await harness.budget();
+
+      expect(harness.gate.snapshot().limit).toBe(limit);
+    });
+  });
+});
+
+describe("DatabasePressureGate metrics", () => {
+  let harness: ReturnType<typeof gateOver>;
+
+  beforeEach(() => {
+    harness = gateOver();
+  });
+
+  /** @scenario "The limit metric follows the bound and is nought while paused" */
+  it("sets the gauge after a calm reading, a halving and a pause", async () => {
+    await harness.growTo(4);
+    expect(limitGauge).toHaveBeenLastCalledWith({ mode: "enforce", limit: 4 });
+
+    harness.database.probeMs = 200;
+    await harness.budget();
+    expect(limitGauge).toHaveBeenLastCalledWith({ mode: "enforce", limit: 2 });
+
+    await harness.read(2);
+    expect(harness.gate.snapshot().paused).toBe(true);
+    expect(limitGauge).toHaveBeenLastCalledWith({ mode: "enforce", limit: 0 });
+  });
+
+  /** @scenario "Paused time is counted once, in seconds" */
+  it("adds up to the length of the pause, and to nothing more once work resumes", async () => {
+    const total = () => pausedSeconds.mock.calls.reduce((sum, [{ seconds }]) => sum + seconds, 0);
+    await pause(harness);
+    expect(total()).toBe(0);
+    const pausedAt = harness.database.clock;
+
+    // Five readings, each a second apart and 200 ms long.
+    await harness.read(5);
+    expect(total()).toBeCloseTo(6);
+
+    harness.database.probeMs = 1;
+    while (harness.gate.snapshot().paused) await harness.budget();
+    const resumedAt = harness.database.clock;
+    await harness.read(3);
+    expect(total()).toBeCloseTo((resumedAt - pausedAt) / 1000);
+    expect(pausedSeconds).toHaveBeenLastCalledWith({
+      mode: "enforce",
+      seconds: expect.closeTo(1.001),
+    });
+  });
+
+  /** @scenario "Enforce mode counts each drain and intent it holds" */
+  it("counts one refused intent, then one refused drain", async () => {
+    await harness.budget();
+    expect(harness.gate.tryAcquire()).toBe(true);
+    expect(held).not.toHaveBeenCalled();
+
+    expect(harness.gate.tryAcquire()).toBe(false);
+    expect(held.mock.calls).toEqual([[{ mode: "enforce", held: "intent" }]]);
+
+    held.mockClear();
+    expect(await harness.gate.leaseBudget({ batchSize: BATCH })).toBe(0);
+    expect(held.mock.calls).toEqual([[{ mode: "enforce", held: "drain" }]]);
+  });
+
+  /** @scenario "Observe mode logs what would have happened" */
+  it("never says in observe mode that work paused or resumed", async () => {
+    const observing = gateOver({ mode: "observe" });
+    await pause(observing);
+    observing.database.probeMs = 1;
+    while (observing.gate.snapshot().paused) await observing.budget();
+
+    expect(observing.messages()).toEqual([
+      "Outbox work would pause: the database probe reads as busy",
+      "Outbox work would resume: the database probe calmed",
+    ]);
   });
 });
 

@@ -237,7 +237,12 @@ function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: L
   probe: () => Promise<void>;
   close: () => Promise<void>;
 } {
-  type Opened = { member: ReturnType<typeof buildPrisma>; store: PrismaProcessStore };
+  type Opened = {
+    member: ReturnType<typeof buildPrisma>;
+    store: PrismaProcessStore;
+    /** When a probe last answered on it, by the monotonic clock. */
+    answeredAt: number;
+  };
   let opened: Opened | undefined;
   /** The last connection given up, until it has closed: two at the most are ever held. */
   let closing: Promise<void> | undefined;
@@ -245,7 +250,8 @@ function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: L
     const url = new URL(config.url.trim());
     url.searchParams.set("connection_limit", "1");
     const member = buildPrisma({ config: { ...config, url: url.toString() }, logger });
-    return { member, store: PrismaProcessStore.create({ database: member.value }) };
+    const store = PrismaProcessStore.create({ database: member.value });
+    return { member, store, answeredAt: Number.NEGATIVE_INFINITY };
   };
   const drop = (stale: Opened): void => {
     opened = undefined;
@@ -260,7 +266,8 @@ function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: L
       opened ??= open();
       const using = opened;
       try {
-        await within({ ms: PROBE_ANSWER_MS, work: using.store.probe() });
+        await within({ ms: probeLimitMs(using), work: using.store.probe() });
+        using.answeredAt = performance.now();
       } catch (error) {
         // A probe that did not answer still holds its session: a later one takes a new one.
         if (opened === using) drop(using);
@@ -276,7 +283,17 @@ function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: L
 }
 
 const PROBE_ANSWER_MS = 1_500;
+/** For a probe that may have to open the session first, which a far database makes slow. */
+const PROBE_CONNECT_MS = 10_000;
+/** The pool closes a session idle for ten seconds, so a probe this late may open one again. */
+const PROBE_SESSION_FRESH_MS = 5_000;
 const PROBE_CLOSE_MS = 2_000;
+
+/** Dropping a session that is still opening would start the next one from nothing, for good. */
+function probeLimitMs({ answeredAt }: { answeredAt: number }): number {
+  const isFresh = performance.now() - answeredAt <= PROBE_SESSION_FRESH_MS;
+  return isFresh ? PROBE_ANSWER_MS : PROBE_CONNECT_MS;
+}
 
 /** The work, or a rejection once the time is up; the work itself is not cancelled. */
 async function within<T>({ ms, work }: { ms: number; work: Promise<T> | undefined }): Promise<T> {

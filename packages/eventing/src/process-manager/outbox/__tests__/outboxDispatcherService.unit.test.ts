@@ -193,6 +193,23 @@ describe("OutboxDispatcherService", () => {
         expect(report.retried).toEqual(["dispatch:turn_1:1"]);
         expect(release).toHaveBeenCalledTimes(1);
       });
+
+      /** @scenario "A slot comes back when the acknowledgement cannot be written" */
+      it("gives the slot back when neither outcome can be written and the drain ends", async () => {
+        const release = vi.fn();
+        const failure = new Error("connection terminated");
+        vi.spyOn(store, "markDispatched").mockRejectedValue(failure);
+        vi.spyOn(store, "markFailed").mockRejectedValue(failure);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": vi.fn().mockResolvedValue(undefined) },
+          admission: { tryAcquire: () => true, release },
+        });
+
+        await expect(dispatcher.runOnce({ now: T0 + 1 })).rejects.toBe(failure);
+
+        expect(release).toHaveBeenCalledTimes(1);
+      });
     });
 
     describe("when the dispatcher runs", () => {

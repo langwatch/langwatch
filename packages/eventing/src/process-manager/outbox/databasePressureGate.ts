@@ -42,6 +42,15 @@ const PROBE_DEADLINE_MS = 2_000;
 const COLD_PROBE_GAP_MS = 5_000;
 /** The longest work stands still for want of room, paused or full, before one intent starts. */
 const MAX_PAUSE_MS = 30_000;
+/** Observing holds nothing, so its lines say what would have happened, never that it did. */
+const PAUSE_LINES = {
+  enforce: "Outbox work paused: the database probe reads as busy",
+  observe: "Outbox work would pause: the database probe reads as busy",
+} as const;
+const RESUME_LINES = {
+  enforce: "Outbox work resumed: the database probe calmed",
+  observe: "Outbox work would resume: the database probe calmed",
+} as const;
 
 export interface DatabasePressureGateOptions {
   /** One trivial statement against the database the outbox shares; a rejection reads as busy. */
@@ -192,13 +201,13 @@ export class DatabasePressureGate {
   private pause(at: number): void {
     this.paused = true;
     this.pauseCountedAt = at;
-    this.logger.info(this.fields(), "Outbox work paused: the database probe reads as busy");
+    this.logger.info(this.fields(), PAUSE_LINES[this.mode]);
   }
 
   private loosen(): void {
     if (this.paused) {
       this.paused = false;
-      this.logger.info(this.fields(), "Outbox work resumed: the database probe calmed");
+      this.logger.info(this.fields(), RESUME_LINES[this.mode]);
       return;
     }
     this.limit = Math.min(this.maxLimit, this.limit + 1);
