@@ -1,4 +1,4 @@
-# ADR-279: Language detection runs in nlpgo, on a small copy of lingua-go
+# ADR-281: Language detection runs in nlpgo, on a small copy of lingua-go
 
 **Date:** 2026-12-23
 

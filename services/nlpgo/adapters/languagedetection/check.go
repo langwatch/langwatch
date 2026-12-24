@@ -1,5 +1,5 @@
 // Package languagedetection runs the "lingua/language_detection" evaluator in
-// process, with the settings, results and messages langevals gives (ADR-279).
+// process, with the settings, results and messages langevals gives (ADR-281).
 package languagedetection
 
 import (
@@ -20,7 +20,7 @@ const (
 	statusSkipped   = "skipped"
 
 	// maxReadBytes is how much of a text's start is read for its language. It
-	// bounds the CPU one long text can take (ADR-279).
+	// bounds the CPU one long text can take (ADR-281).
 	maxReadBytes = 100_000
 )
 

@@ -8,6 +8,7 @@ import {
 } from "@langwatch/analytics-contract";
 import type { CustomGraph, ReportChart } from "@langwatch/automation-contract";
 import type { CustomGraphInput } from "@langwatch/dashboard-contract";
+import type { TraceOutgoingMarker } from "@langwatch/trace-contract";
 
 type Buckets = AnalyticsTimeseriesResult["currentPeriod"];
 
@@ -110,6 +111,46 @@ function pieSegments({
       ),
     }))
     .filter((segment) => segment.value > 0);
+}
+
+/** The attributes behind a group whose field is not a metadata key. */
+const GROUP_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  "metadata.span_type": ["langwatch.span.type"],
+  "events.event_type": ["event.type"],
+  "sentiment.thumbs_up_down": ["event.metrics.vote"],
+};
+
+/** A slice's group value under every name a privacy rule may hide it by. */
+export function groupValueAttributes({
+  groupBy,
+  label,
+}: {
+  groupBy: string;
+  label: string;
+}): Record<string, unknown> {
+  const names = [groupBy.replace(/^metadata\./, ""), ...(GROUP_ATTRIBUTES[groupBy] ?? [])];
+  return Object.fromEntries(names.map((name) => [name, label]));
+}
+
+/**
+ * The slices with every hidden group value marked. The number comes first, so two hidden slices
+ * stay apart where a template cuts the label.
+ */
+export function redactSegments({
+  segments,
+  readable,
+  marker,
+}: {
+  segments: ReportChart["segments"];
+  /** Each slice's `groupValueAttributes`, as an anonymous viewer may read it. */
+  readable: readonly { attributes: Record<string, unknown> }[];
+  marker: TraceOutgoingMarker;
+}): ReportChart["segments"] {
+  return segments.map((segment, index) => {
+    const values = Object.values(readable[index]?.attributes ?? {});
+    const isShown = values.length > 0 && values.every((value) => value === segment.label);
+    return isShown ? segment : { ...segment, label: `${index + 1}. ${marker}` };
+  });
 }
 
 export function pieChartOf({

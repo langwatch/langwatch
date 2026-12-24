@@ -43,7 +43,7 @@ type EvaluationLanguageDetectionDeps = {
 };
 
 /**
- * Language detection, in nlpgo (ADR-279). langevals answers only where nlpgo has no route for it;
+ * Language detection, in nlpgo (ADR-281). langevals answers only where nlpgo has no route for it;
  * any other failure keeps the retry rules evaluations have. Only the log says which one ran.
  */
 export class EvaluationLanguageDetectionService {

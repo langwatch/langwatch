@@ -159,7 +159,8 @@ Reusable framework decisions live with their packages:
 | [274](./274-online-evaluations-move-to-engines-and-queries.md)                        | Online evaluations move to LangWatch engines and trace queries by two tenant steps                                         | Proposed                  |
 | [275](./275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md)  | Online evaluation spend is checked and charged on the gateway budget ledger                                                | Proposed                  |
 | [276](./276-the-models-playground-runs-through-the-models-door.md)                    | The Models Playground runs through the models door, paid as a model call                                                   | Accepted                  |
-| [279](./279-language-detection-runs-in-nlpgo.md)                                      | Language detection runs in nlpgo, on a small copy of lingua-go                                                             | Proposed                  |
+| [279](./279-background-outbox-work-gives-way-to-a-busy-database.md)                   | Background outbox work gives way to a busy database                                                                        | Accepted                  |
+| [281](./281-language-detection-runs-in-nlpgo.md)                                      | Language detection runs in nlpgo, on a small copy of lingua-go                                                             | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

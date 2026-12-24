@@ -58,7 +58,7 @@ every row the move writes, and so does this release with the editor flag turned 
    evaluator `pii_model_unavailable` is an automatic wait; decision 12 says how it ends.
 
    `lingua/language_detection` is not a candidate: it runs in nlpgo under its own type and settings
-   ([ADR-279](./279-language-detection-runs-in-nlpgo.md)), so there is nothing to move or report.
+   ([ADR-281](./281-language-detection-runs-in-nlpgo.md)), so there is nothing to move or report.
 
    `azure/*` and `openai/moderation` run today on the customer's own Azure or OpenAI key, and are
    mostly skipped without one. A model question would start judging and paying, so they stay.

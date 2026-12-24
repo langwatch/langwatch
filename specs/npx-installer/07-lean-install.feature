@@ -10,7 +10,7 @@ Feature: A laptop install only pays for what it uses
   # run, and two dominate everything else: the PII detector ships a
   # natural-language model larger than the entire rest of that environment,
   # and langevals' language detection carries its own stack of language models
-  # (the NLP service has its own small ones, ADR-279). Almost
+  # (the NLP service has its own small ones, ADR-281). Almost
   # nobody installing LangWatch for the first time needs either, and the
   # people who do can say so.
   #

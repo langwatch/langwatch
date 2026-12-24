@@ -1,5 +1,5 @@
 /**
- * Language detection in nlpgo (ADR-279), as this module reaches it: the langevals post and answer,
+ * Language detection in nlpgo (ADR-281), as this module reaches it: the langevals post and answer,
  * at nlpgo's address.
  */
 import type { LangevalsChannel } from "./langevals.channel.ts";

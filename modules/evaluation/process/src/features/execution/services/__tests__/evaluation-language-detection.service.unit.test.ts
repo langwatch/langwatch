@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Language detection in nlpgo, and when langevals answers instead (ADR-279).
+ * Language detection in nlpgo, and when langevals answers instead (ADR-281).
  * @see modules/evaluation/specs/language-detection-in-nlpgo.feature
  */
 import {

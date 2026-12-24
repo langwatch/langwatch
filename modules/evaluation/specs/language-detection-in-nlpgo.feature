@@ -4,7 +4,7 @@ Feature: Language detection runs in the NLP service
   I want language detection to keep working the way it does today
   So that my evaluations and guardrails need no change when langevals goes away
 
-  ADR-279. `lingua/language_detection` keeps its type, settings and results. Evaluation posts it to
+  ADR-281. `lingua/language_detection` keeps its type, settings and results. Evaluation posts it to
   nlpgo at `LANGWATCH_NLP_SERVICE`. langevals answers only where nlpgo has no route for it. What the
   check itself answers is in `specs/nlp-go/language-detection.feature`.
 

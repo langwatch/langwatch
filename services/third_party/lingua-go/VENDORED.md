@@ -1,6 +1,6 @@
 # Vendored: github.com/pemistahl/lingua-go
 
-Copied from v1.4.0, Apache License 2.0 (`LICENSE`). `services/go.mod` replaces the module with this directory. nlpgo uses it for the language detection evaluator (`dev/docs/adr/279-language-detection-runs-in-nlpgo.md`).
+Copied from v1.4.0, Apache License 2.0 (`LICENSE`). `services/go.mod` replaces the module with this directory. nlpgo uses it for the language detection evaluator (`dev/docs/adr/281-language-detection-runs-in-nlpgo.md`).
 
 Removed:
 

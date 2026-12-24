@@ -15,7 +15,7 @@ const JUDGE_EVALUATOR_TYPES: ReadonlySet<string> = new Set([
   "langevals/llm_score",
   "langevals/llm_category",
 ]);
-/** Runs in nlpgo under its own type and settings (ADR-279), so there is nothing to move. */
+/** Runs in nlpgo under its own type and settings (ADR-281), so there is nothing to move. */
 const LANGUAGE_DETECTION_TYPE = "lingua/language_detection";
 /** A parser or a string check: a model question in its place would judge differently. */
 const NO_EXACT_ENGINE_TYPES: ReadonlySet<string> = new Set([

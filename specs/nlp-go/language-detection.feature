@@ -1,7 +1,7 @@
 Feature: The NLP engine answers the language detection evaluator
 
   `lingua/language_detection` runs inside nlpgo with a copy of lingua-go that carries the small
-  language models (ADR-279). It answers what langevals answers for the same evaluator: the same
+  language models (ADR-281). It answers what langevals answers for the same evaluator: the same
   settings, results and messages, one result for each entry sent.
 
   Rule: The answer is the one langevals gives

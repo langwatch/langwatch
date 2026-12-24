@@ -32,7 +32,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Given a "lingua/language_detection" evaluator, with any settings
     When the move runs
     Then nothing is written and the report does not list it
-    # It runs in nlpgo under its own type and settings (ADR-279), as native evaluators do.
+    # It runs in nlpgo under its own type and settings (ADR-281), as native evaluators do.
 
   @unit
   Scenario: PII detection stays where the install cannot run the PII model
