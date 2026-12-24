@@ -140,10 +140,12 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
         </HorizontalFormControl>
 
         {cannotGuard && (
-          <Banner status="warning" title="This evaluator cannot be a guardrail">
-            It reads results LangWatch has already stored, so it cannot judge a request while it
-            waits. Choose a code, decision model, LLM judge or guardrail evaluator instead.
-          </Banner>
+          <Box paddingTop={5}>
+            <Banner status="warning" title="This evaluator cannot be a guardrail">
+              It reads results LangWatch has already stored, so it cannot judge a request while it
+              waits. Choose a code, decision model, LLM judge or guardrail evaluator instead.
+            </Banner>
+          </Box>
         )}
 
         {/* Code Integration - only shown when evaluator is selected */}
