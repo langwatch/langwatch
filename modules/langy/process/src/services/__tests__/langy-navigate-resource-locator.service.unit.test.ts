@@ -65,6 +65,8 @@ const everyOwner = locator({
       createApiFixture<NonNullable<Awaited<ReturnType<ExperimentApi["findById"]>>>>({
         id,
         slug: "summer-eval",
+        type: "BATCH_EVALUATION_V2",
+        workbenchState: null,
       }),
   },
   agents: {
@@ -141,6 +143,29 @@ describe("LangyNavigateResourceLocatorService", () => {
   });
 
   describe("when the id names an experiment", () => {
+    /** @scenario A workbench experiment opens on its workbench */
+    it("opens one made in the workbench on its workbench", async () => {
+      const experiments = {
+        findById: async ({ id }: { id: string }) =>
+          createApiFixture<NonNullable<Awaited<ReturnType<ExperimentApi["findById"]>>>>({
+            id,
+            slug: "refund-bot",
+            type: "EVALUATIONS_V3",
+            workbenchState: null,
+          }),
+      };
+
+      expect(
+        await address(
+          await locator({ experiments }).locate({
+            projectId: "project-1",
+            kind: "experiment",
+            resourceId: "experiment_1",
+          }),
+        ),
+      ).toBe("https://app.langwatch.test/acme/experiments/workbench/refund-bot");
+    });
+
     it("answers unknown when the project holds no such experiment", async () => {
       expect(
         await locator({ experiments: { findById: async () => null } }).locate({

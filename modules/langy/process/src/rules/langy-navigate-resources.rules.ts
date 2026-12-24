@@ -59,8 +59,11 @@ export const NAVIGATE_RESOURCE_PATHS = {
   dataset: (id: string) => `/datasets/${encodeURIComponent(id)}`,
   workflow: (id: string) => `/studio/${encodeURIComponent(id)}`,
   experiment: (slugOrId: string) => `/experiments/${encodeURIComponent(slugOrId)}`,
+  workbench: (slugOrId: string) => `/experiments/workbench/${encodeURIComponent(slugOrId)}`,
   monitor: (id: string) =>
     `/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=${encodeURIComponent(id)}`,
   evaluator: (id: string) =>
     `/evaluators?drawer.open=evaluatorEditor&drawer.evaluatorId=${encodeURIComponent(id)}`,
-} as const satisfies Partial<Record<LangyNavigateResourceKind, (id: string) => string>>;
+} as const satisfies Partial<
+  Record<LangyNavigateResourceKind | "workbench", (id: string) => string>
+>;

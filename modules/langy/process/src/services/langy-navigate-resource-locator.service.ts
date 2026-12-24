@@ -164,8 +164,13 @@ export class LangyNavigateResourceLocatorService {
   }: LocateInput): Promise<LangyNavigateResourceLocation> {
     const experiment = await this.#peers.experiments.findById({ projectId, id: resourceId });
     if (!experiment) return UNKNOWN;
-    // The experiment page reads slug or id; the slug is what the app's own links use.
-    return this.#underProject(NAVIGATE_RESOURCE_PATHS.experiment(experiment.slug || experiment.id));
+    // Both pages read slug or id; the slug is what the app's own links use. As in the experiments
+    // list, only an experiment with no workbench, such as an SDK one, opens on its results.
+    const hasWorkbench = experiment.type === "EVALUATIONS_V3" || !!experiment.workbenchState;
+    const page = hasWorkbench
+      ? NAVIGATE_RESOURCE_PATHS.workbench
+      : NAVIGATE_RESOURCE_PATHS.experiment;
+    return this.#underProject(page(experiment.slug || experiment.id));
   }
 
   async #agent({ projectId, resourceId }: LocateInput): Promise<LangyNavigateResourceLocation> {
