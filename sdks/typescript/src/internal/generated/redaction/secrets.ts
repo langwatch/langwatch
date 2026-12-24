@@ -294,6 +294,27 @@ const RECORD_ID_PREFIXES = new Set([
 ]);
 
 /**
+ * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
+ * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
+ * are cut out is short lower case words (a path, `channel_<id>_reply`), so a glued key is redacted.
+ */
+const CHAT_RECORD_ID_PREFIXES = ["agent", "message", "channel", "workspace", "feeditem"];
+const CHAT_RECORD_ID = `(?:${CHAT_RECORD_ID_PREFIXES.join("|")})_000[A-Za-z0-9]{26}`;
+const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
+  `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
+  "g",
+);
+/** Capped so a long lower case run, which could be a lower case key, still goes. */
+const PLAIN_WORD_REGEX = /^[a-z]{1,16}$/;
+
+function isChatRecordIdToken({ token }: { token: string }): boolean {
+  const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
+  if (rest === token) return false;
+  const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
+  return segments.every((segment) => PLAIN_WORD_REGEX.test(segment));
+}
+
+/**
  * Keys published on purpose. PostHog's `phc_` ships in bundles by design, so
  * blanking it protects nothing — the shape rule caught it anyway, the same
  * over-redaction as eating a record id.
@@ -491,14 +512,16 @@ const VALUE_RULES: ValueRule[] = [
     regex: /\b(?:gh[posru]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g,
   },
   {
-    // Provider secret keys share the `sk-` namespace: OpenAI (`sk-proj-...`,
-    // legacy `sk-...`), Anthropic (`sk-ant-...`), LangWatch (`sk-lw-...`), and
-    // others. The body is base64url, so it includes `_` and `-` and has no inner
-    // word boundary; matching the whole token and stopping at the next non-key
-    // char catches modern keys a `[A-Za-z0-9]+\b` rule misses.
+    // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
+    // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
+    // the next non-key char. A key glued to a chat record id by `_` is caught here first, so the id
+    // before it stays readable; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /\bsk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: new RegExp(
+      `(?:\\b|(?<=(?<![A-Za-z0-9])${CHAT_RECORD_ID}_))` + "sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])",
+      "g",
+    ),
   },
   {
     id: "stripe_secret_key",
@@ -597,7 +620,8 @@ const VALUE_RULES: ValueRule[] = [
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
       !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
-      isKeyShapedBody(groups[2] ?? ""),
+      isKeyShapedBody(groups[2] ?? "") &&
+      !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),
   },
   {

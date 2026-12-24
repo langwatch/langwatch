@@ -25,7 +25,11 @@ import {
 } from "@langwatch/enterprise-digest-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
+import type {
+  FeatureFlagApi,
+  FeatureFlagRules,
+  FeatureFlagTarget,
+} from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type LangyApi,
@@ -166,6 +170,14 @@ export function staffAccessWorld({
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
     cloudOps: true,
     flag: true,
+    /** `<flag key>/<project id>` pairs a project-targeted flag read answers off for. */
+    projectFlagsOff: new Set<string>(),
+    /** System-targeted flags that answer other than `flag`, by key. */
+    systemFlags: new Map<string, boolean>(),
+    /** Each project's resolved model default, keyed `<project id>/<feature key>`. */
+    modelDefaults: new Map<string, string>(),
+    /** Every model default read, as `<project id>/<feature key>`. */
+    modelDefaultAsks: [] as string[],
     /** The read ops makes of authz's operator grants; who holds one is authz's own. */
     operatorReads: { unreadable: false, onRead: null } as OperatorGrantReads,
     passkeys: new Set([OLIVIA]),
@@ -211,9 +223,15 @@ export function staffAccessWorld({
     digestTests: [] as (DigestMemberTestsInput & { auditRowsBefore: number })[],
     /** What data privacy was asked about each project's PII model scope. */
     privacy: privacyPeerState(),
+    /** The event log's runs per tenant as ops counts them, and every count and replay asked. */
+    replay: {
+      runsByTenant: new Map<string, number>(),
+      discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
+      starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
+    },
   };
 
-  const billingPeer = leaseBilling({ billing, lease: state.lease });
+  const billingPeer = leaseBilling({ billing, lease: state.lease, platform: state.platform });
 
   const operators = operatorGrants({ holders: [OLIVIA, PEDRO], reads: state.operatorReads });
 
@@ -221,6 +239,22 @@ export function staffAccessWorld({
     offersCloudOps: () => state.cloudOps,
     listPlatformOperators: () => operators.list(),
     ...platformPeers.ops(state.platform),
+    discoverAggregates: async (input) => {
+      state.replay.discoveries.push(input);
+      return {
+        projections: input.projectionNames.map((projectionName) => ({
+          projectionName,
+          aggregateCount: 0,
+          tenantBreakdown: [...state.replay.runsByTenant]
+            .filter(([tenantId]) => input.tenantIds.includes(tenantId))
+            .map(([tenantId, aggregateCount]) => ({ tenantId, aggregateCount })),
+        })),
+      };
+    },
+    startReplay: async (input) => {
+      state.replay.starts.push({ ...input, auditRowsBefore: state.audit.length });
+      return { runId: `replayrun_${state.replay.starts.length}` };
+    },
     countQueueGroupsForTenants: async ({ tenantIds }) => [
       {
         queueName: "events",
@@ -479,7 +513,7 @@ export function staffAccessWorld({
       langy: langyStandIn(state.platform),
       dataRetention: platformPeers.dataRetention(),
       featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async () => state.flag,
+        isEnabled: async (key, target) => flagReadOf({ state, key, target }),
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
         listOperatorCatalogue: async () => ({
           flags: [...state.flagRules].map(([key, rules]) => ({
@@ -522,9 +556,14 @@ export function staffAccessWorld({
         ...providerPeers.gateway(state.providers),
         ...platformPeers.piiLedger(state.platform),
       }),
-      modelProviders: createApiFixture<ModelProviderApi>(
-        providerPeers.modelProviders(state.providers),
-      ),
+      modelProviders: createApiFixture<ModelProviderApi>({
+        ...providerPeers.modelProviders(state.providers),
+        findResolvedDefault: async ({ projectId, featureKey }) => {
+          state.modelDefaultAsks.push(`${projectId}/${featureKey}`);
+          const model = state.modelDefaults.get(`${projectId}/${featureKey}`);
+          return model ? { model, source: "role_default", scope: "project" } : null;
+        },
+      }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
         countIngestionByProject: async ({ projectIds }) => {
@@ -1083,12 +1122,16 @@ function leaseInviteFacts({
 function leaseBilling({
   billing,
   lease,
+  platform,
 }: {
   billing: BillingApi;
   lease: LeasePeerState;
+  platform: PlatformPeerState;
 }): BillingApi {
+  const creditPayers = platformPeers.creditPayers(platform);
   return new Proxy(billing, {
     get: (target, property, receiver) => {
+      if (property === "getCreditPayer") return creditPayers.getCreditPayer;
       if (property !== "getOrganizationBillingFacts")
         return Reflect.get(target, property, receiver);
       return async ({ organizationId }: { organizationId: string }) => {
@@ -1191,6 +1234,25 @@ export async function redeemedSession({
   ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: AGENT_IP });
   const identified = await Promise.resolve(world.app.staffAccessDoor.identify?.({ request }));
   return identified?.session as StaffAccessOpsSession;
+}
+
+/** A flag read: the world's one switch, unless the flag is turned off for the project read. */
+function flagReadOf({
+  state,
+  key,
+  target,
+}: {
+  state: {
+    flag: boolean;
+    projectFlagsOff: ReadonlySet<string>;
+    systemFlags: ReadonlyMap<string, boolean>;
+  };
+  key: string;
+  target: FeatureFlagTarget;
+}): boolean {
+  if (target.kind === "system") return state.systemFlags.get(key) ?? state.flag;
+  if (target.kind !== "project") return state.flag;
+  return state.projectFlagsOff.has(`${key}/${target.projectId}`) ? false : state.flag;
 }
 
 /** The choices the world holds, refused while its user store is down. */

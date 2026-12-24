@@ -3,6 +3,7 @@ import { Database } from "lucide-react";
 import React from "react";
 
 import type { DatasetReference } from "../../../model/experiments-v3/types.ts";
+import { ResultsViewControl } from "../../elements/experiments-v3/results-view-control.tsx";
 import { SuperHeader } from "../../elements/experiments-v3/super-header.tsx";
 import { DatasetTabs } from "./DatasetSection/dataset-tabs.tsx";
 
@@ -74,6 +75,7 @@ export const DatasetSuperHeader = React.memo(function DatasetSuperHeader({
         datasetHandlers={datasetHandlers}
         isLoading={isLoading}
       />
+      {!isLoading && <ResultsViewControl />}
     </SuperHeader>
   );
 });

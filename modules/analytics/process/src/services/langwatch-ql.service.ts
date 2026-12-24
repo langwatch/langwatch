@@ -58,6 +58,7 @@ import {
   type LangWatchQLFlagLookup,
   LangWatchQLReleaseFlagsService,
 } from "./langwatch-ql-release-flags.service.ts";
+import type { LangWatchQLPlacedRun } from "./langwatch-ql-route.service.ts";
 import { LangWatchQLRouteService } from "./langwatch-ql-route.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
@@ -103,7 +104,7 @@ export interface LangWatchQLServiceDependencies {
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
   /**
-   * Per-project release flags (`release_lwql_keyed_floor`, `release_lwql_keyed_floor_more_views`,
+   * Per-project release flags (`release_lwql_keyed_floor_more_views`,
    * `release_lwql_require_time_bound`); absent, every one is off.
    */
   readonly releaseFlags?: LangWatchQLFlagLookup;
@@ -338,6 +339,7 @@ export class LangWatchQLService {
     parameters,
     pass,
     window: requested,
+    timeWindow,
     isInstantEvalsEnabled,
   }: LangWatchQLPassInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     const window = requested && isScopingWindow(requested) ? requested : undefined;
@@ -354,6 +356,7 @@ export class LangWatchQLService {
       sql,
       ...(parameters ? { parameters } : {}),
       lists: { sources: resolveRunSources(undefined), projects: [project.id] },
+      ...(timeWindow ? { timeWindow } : {}),
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
@@ -369,6 +372,7 @@ export class LangWatchQLService {
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
+      ...(timeWindow ? { timeWindow } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
     // An unwindowed pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
@@ -382,13 +386,8 @@ export class LangWatchQLService {
         })
       : sql;
     if (!window) assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
-    const executor = this.route.getExecutor({
-      executor: routed,
-      tenantIds: [project.id],
-      kind: "pass",
-    });
     return lwqlPassRun.runAs({
-      executor,
+      executor: this.route.getExecutor({ executor: routed, tenantIds: [project.id], kind: "pass" }),
       sql: runSql,
       pass: wrapper,
       database,
@@ -418,14 +417,16 @@ export class LangWatchQLService {
     signal,
     telemetry,
     timeBoundExemption,
+    placement,
   }: LangWatchQLProjectSetExecuteInput &
     LangWatchQLEvalGate &
-    LangWatchQLMemberScope): Promise<LangWatchQLQueryResult> {
+    LangWatchQLMemberScope &
+    LangWatchQLPlacedRun): Promise<LangWatchQLQueryResult> {
     const projectIds = projects.map((project) => project.id);
     // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
-    const route = await this.route.admittedRoute({ tenantIds: projectIds });
+    const route = await this.route.admittedRoute({ tenantIds: projectIds, placement });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",

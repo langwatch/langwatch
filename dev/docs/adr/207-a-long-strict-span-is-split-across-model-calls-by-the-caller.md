@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v14: redaction spans take the split slots oldest first, and a span that cannot finish is shed before any call; v13's masking change pending human review)
+**Status:** Accepted (v16: a field rule's values go as one text and are kept per field; the line answers' masking change pending human review)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
@@ -56,6 +56,21 @@ and 12) so a split span stays one priced fact.
    whitespace character. Texts of 4,000 or less are packed whole into calls of at most 4,000
    characters; a text of 4,001 to 8,000 goes whole in a call of its own (v12). A text of only
    whitespace is not sent, as the model would trim it away; the span still bills on it.
+   In a span, a cut inside a run of non-whitespace characters (v15) starts the next piece at the
+   later of the run's start and 500 before the cut, never later than where the 200-character
+   overlap would start. Lengths here are UTF-16 code units, as everywhere in the cut (an emoji
+   counts two). So any whitespace-free value of up to 501 that crosses the cut is whole in one
+   piece. Where the next piece, after a hard cut or a cut at whitespace, would be one the model
+   could reshape (decision 5), it starts at the first of up to 8 units later whose piece is
+   placeable. That repeats 492 to 500 after a hard cut, so a value of up to 501 minus the move is
+   whole; no PII value starts on the JSON quote such a move steps over. Where no start is
+   placeable, it starts where the 200-character overlap would, as before: a defensive guard a
+   hard cut does not reach, since it lies in a run of 1,700 or more non-whitespace units and two
+   starts in a row cannot both slice to JSON with a backslash. The next cut at whitespace is
+   measured from where the 200-character overlap would have started the piece, so the repeat
+   does not make it cut short. An evaluator check keeps 200 everywhere (ADR-213): its caller
+   waits on every extra call. A guardrail check can so miss a whitespace-free value of over 201
+   across a cut and let it through to the provider (Open questions).
 4. **A whole text keeps today's handling.** For a text sent whole in a split call, the model's
    own masked text is used, as in a single call, so JSON texts and spared texts behave as today.
 5. **A piece is placed by offsets only when the model cannot have reshaped it.** The piece has
@@ -292,10 +307,10 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - Billing is unchanged: the span is priced on all its characters, held lines included
       (ADR-201). Usage `characters` counts the characters of text sent, an overlap of cut pieces
       once, and is 0 when nothing is sent; `held` counts texts with nothing sent.
-    - A line answered in two places of one batch keeps every finding of both. A write first reads
-      the answer already kept for the line and keeps its findings too, so a clean answer never
-      replaces a kept name; when that read fails, nothing is written. Two spans writing the same
-      new line at the same moment can still race, and the last write wins.
+    - A line answered in two places of one batch keeps every finding of both. A write unites its
+      findings with the answer already kept for the line in one Redis script per key (v18), so
+      neither a clean answer nor another span writing the same line at the same moment drops a
+      kept name. The stored value keeps its shape, so the previous release reads it.
     - Only an answered span keeps lines; a span that falls back keeps none.
       **Trade-off, needs human review (masking):** a held line was answered with the context of the
       text it first came in. A name the model finds only from context (a first name alone, a
@@ -307,6 +322,45 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       masked, as Presidio would not mask it either.
       Rejected: per-process holding of whole texts (decision 14: misses a prompt at a new offset and
       every other process); per-piece keys for redaction (a piece's cut moves with the text before it).
+17. **A trace's spans share calls (v17).** A coalesced record-span job hands all its spans to
+    redaction at once (`CommandHandler.handleBatch`). Spans at one level are sent in order, a span
+    joining the open call while the call stays within 8,000 characters; a span is never cut across
+    calls and a longer one goes alone, as before. Each span is still priced alone: the call's texts
+    are billed per span under the span's own record key, so its request id, characters and price are
+    those of the span sent by itself, and a retried job that groups spans differently bills nothing
+    twice. Our cost, request fee included, is shared by characters. A span delivered twice in one
+    job is sent in a second round, alone. A shared call that fails retries each span alone on
+    Presidio, so only a span Presidio fails on reaches Google DLP, with that span's texts only: no
+    more text goes to DLP than when spans were sent one by one, and a span Presidio answers keeps
+    its answer. Each span is stored as its call answers and, outside production, every call is
+    tried, so a call that fails marks only its own spans incomplete.
+    Rejected: a wait window joining spans of a trace across jobs (adds latency to every span for
+    the few traces split across jobs).
+18. **A field rule's values go as one text, and are kept per field (v16).** Under a field rule
+    (`pii.fields`) a span sends a few short values, about 74 characters a call in production. The
+    model runs its whole pipeline (two GLiNER label passes and the Tracer) once per text, so cost
+    followed texts, not characters, and no value under 40 characters was ever kept, so every span
+    called the model.
+    - **Packing.** In a single call, every listed field's value is sent as a line `key: value` of
+      one text, first fit up to 4,000 characters; the key gives the model the context a bare value
+      lacks. A value the model would reshape (escaped JSON it unfolds, edge spaces), or a pack that
+      would read as JSON, goes alone as before. The packed answer must rebuild the model's own
+      masked text exactly, or the batch goes to Presidio (`unplaceable`). Each value's findings are
+      the packed findings cut to it: one that runs across two values masks both, a key is never
+      masked. Split calls are not packed.
+    - **Kept per field.** A field value's every line, short ones included, is kept for a day under
+      the scope plus the field's key (`{ field }` added to the HMAC settings). A value is reused only
+      under the same key: "Jordan" answered clean under `country` is sent again under
+      `first_name`. A value nested under a listed key is labelled by the path from that key
+      (`first_name.value`), and an attribute named for a listed field by that field's name.
+      Other texts keep decision 16 unchanged.
+    - Billing is unchanged: the span is priced on its values' characters, never the keys.
+    - Measured with the fake model on 1,000 spans of six listed keys (about 235-character user
+      turns): 1,000 calls and 6,000 model texts before; 1,000 calls and 1,000 texts after; with the
+      same 40 transactions repeating, 40 calls and 40 texts after.
+    - Rejected: joining spans of a trace across jobs (a job redacts its spans one after another, so
+      a wait would only add latency); keeping short values without their field (a bare name or
+      place is too open to context, decision 16).
 
 ## The span deadline
 
@@ -326,8 +380,9 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 - **What waiting spans hold.** The queue lets one project have 50 groups in flight
   (`DEFAULT_TENANT_CAP`), by project and not by organisation, and a worker starts at 100 slots. So
   one project can hold half a worker's slots while its spans wait, and two can hold them all.
-- **Batches of spans.** A job can carry up to 64 spans of one trace and redacts them one after
-  another, storing at the end. Their deadlines add up: the 15 minutes bound a span, not a job.
+- **Batches of spans.** A job can carry up to 64 spans of one trace, storing at the end. Spans
+  under 8,000 characters share calls (decision 17); a longer span is still sent alone, one after
+  another, so their deadlines add up: the 15 minutes bound a span, not a job.
 
 The last three are why the deadline is not hours. A backlog over 15 minutes means the process is
 short of capacity, which a longer wait hides and more slots or pods fix.
@@ -451,7 +506,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | `SINGLE_CALL_RULES`                        | redaction: 1 s throttle wait doubling to 15 s before jitter, 2 minutes in all; evaluation: 250 ms doubling to 4 s before jitter, until the caller's deadline                                                                                                                                                                                                                                             | what differs between the two callers of single calls                          |
 | `PII_REDACTION_MODEL_PIECE_CHARACTERS`     | 4,000                                                                                                                                                                                                                                                                                                                                                                                                    | most in a split call; a whole text gets up to 8,000 (v12)                     |
 | `PII_EVALUATION_PIECE_CHARACTERS`          | 1,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one call of an evaluator check (ADR-213)                   |
-| piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | characters a piece repeats from the previous one                              |
+| piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | after a cut; a span's 500 inside a run (v15)                                  |
 | aborted call slot hold                     | 60,000 ms from start                                                                                                                                                                                                                                                                                                                                                                                     | the model's 55 s deadline + 5 s stop grace                                    |
 | `PII_LINE_ANSWER_MIN_CHARACTERS`           | 40                                                                                                                                                                                                                                                                                                                                                                                                       | shortest trimmed line whose answer is kept (v13)                              |
 | `PII_LINE_ANSWER_TTL_MS`                   | 86,400,000 ms                                                                                                                                                                                                                                                                                                                                                                                            | how long a line's answer is kept in Redis (v13)                               |
@@ -475,6 +530,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 
 | markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
 | a held line is no less masked | a line cleared from its kept answer gets every mask a kept answer for it gave, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
+| a packed value is no less masked | each value of a packed text gets every finding of the packed answer that touches it; an answer that does not rebuild the model's masked text goes to Presidio | decision 18; pack rules and span unit tests |
 
 ## Assumptions
 
@@ -496,6 +552,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | split on for one organisation                | yes                                    | small (one organisation)                | the existing per-organisation flag (`feature-flag.ts:55`, new key `release_pii_redaction_model_split_enabled`, off by default); no env var, column or allowlist                                                                                                                                                                                                                                                                   |
 | held texts (decision 14)                     | yes                                    | large (every Strict org on the model)   | unit tests: size ranges on the whole span before holding (8,001 held with split off goes to Presidio, priced for nobody), every long text of a split span sent whole and held (v12), scope keys, ten minutes and 256 entries; human review of the PR                                                                                                                                                                              |
 | line answers (decision 16)                   | no: a missed mask stores customer text | large (every Strict org on the model)   | human review of the PR; unit tests of layout, plan, markers, skipped tokens, held-line names, Redis down and slow, failed spans; Redis integration test of the day TTL                                                                                                                                                                                                                                                            |
+| field packing and keeping (decision 18)      | no: a missed mask stores customer text | the organisations with a field rule     | human review of the PR; unit tests of packing, cut findings, refused answers, keys per field; Redis integration test across two processes                                                                                                                                                                                                                                                                                         |
 | G1 one channel, no new setting               | yes                                    | small                                   | review: `PII_REDACTION_MODEL_ENDPOINT` is read once; no second channel; split calls use `detect(request, { context })`                                                                                                                                                                                                                                                                                                            |
 | G2 context rules in one table                | yes                                    | small                                   | typecheck: `MODEL_CALL_RULES` is a `Record<ModelCallContext, ModelCallRules>`; grep: no `context === "split"` outside it                                                                                                                                                                                                                                                                                                          |
 | G3 "can split" is the channel's              | yes                                    | small                                   | typecheck: only `SplittingPresidioChannel` (the Lambda channel) accepts `split`; a split call on the HTTP channel fails to compile                                                                                                                                                                                                                                                                                                |
@@ -549,6 +606,11 @@ through the outage and 5 minutes after it, 8 seeds each:
   made-up conversation growing to 200,000 characters, 89% (10,000 a turn) to 97% (1,500 a turn) of
   the characters sent were in pieces already answered. Holding answers by piece would save those
   calls where the turns reach one process within the ten minutes; real traffic is not measured.
+- A guardrail check keeps the 200-character overlap (decision 3, ADR-213), so a whitespace-free
+  value of over 201 units across one of its hard cuts is held whole by no piece, and the request
+  goes through to the provider with it. Repeating 500 there takes 15 pieces instead of 10 at
+  8,000 characters, two waves of 10 calls, against a gateway guardrail's 15 s. Not decided;
+  follow-up.
 
 ## Revisions
 
@@ -646,6 +708,42 @@ through the outage and 5 minutes after it, 8 seeds each:
   `pii-line-answers.reuse.unit.test.ts` (a 150-line prompt, 25,139 characters a span) the second
   span sends 157 characters instead of the whole span. The masking change needs human review.
 
+- v16, 2026-12-15: with a field rule on, the organisation it was made for made 73,000 model calls
+  on 15 Dec of about 74 characters each (3.8 texts a call), at about the compute it cost before
+  the rule, and no span was held since the rule: its values are under 40 characters.
+  Decision 18 packs a span's listed values into one model text and keeps short values per field.
+
+- v15, 2026-12-14: a load test planted a 262-character whitespace-free address (a long token,
+  as in base64 or minified JSON) across a cut. With no whitespace near the cut the cut is hard,
+  the next piece repeated only 200 characters, and no piece held the value whole: the model found
+  it in neither and it was stored unmasked. In a span, a cut inside a run of non-whitespace
+  characters now starts the next piece at the later of the run's start and 500 characters back,
+  never later than before, so no cut repeats less than 200 but where a start moves for
+  placement (decision 3), and any whitespace-free value of up to 501 UTF-16 units across a cut
+  (a long address, a URL) is whole in one piece. Base64, long hex and random tokens are not sent
+  at all since v13.
+  Pieces stay within the cap, each starts and ends later than the one before, so planning ends,
+  and the placement guards and the widest-range merge are unchanged: a wider overlap only
+  repeats findings the merge already joins. A piece from that start can be a whole JSON value
+  the model would unfold, which would send the span to Presidio where the 200-character start
+  did not; such a start moves up to 8 units on (repeating 492 to 500). A cut at whitespace
+  after a moved piece can leave such a piece too, so its start moves the same way. The fallback
+  to the 200-character start after that is a defensive guard that a hard cut does not reach. Cost, at hard
+  cuts only: a piece moves 3,500 instead of 3,800. 1,000,000 characters with no whitespace take
+  286 pieces instead of 264 (+8%); about 200,000 characters of one-line records take 61 instead
+  of 54 for records of 3,800 (+13%), 60 instead of 56 for 3,999, and 57 as before for 5,300; a
+  sweep of record lengths from 2,000 to 20,000 stays within +20%, the most at about 9,300. Per
+  span the step is coarser: at most one extra call per hard cut, so a whitespace-free span of 11,001 to 11,600 characters
+  goes from 3 calls to 4 (+33%), and about 44% of whitespace-free lengths from 8,000 to 40,000
+  take one call more. These counts are for text seen for the first time: once its lines are held
+  (decision 16), only the unanswered runs are sent, and one longer than a piece is cut the same way,
+  repeat included. Rejected on cost: repeating
+  half a piece, or the whole run where it fits a piece (each about twice the calls on such text,
+  so a whitespace-free span that fits in 15 minutes today could miss its deadline and go whole
+  to Presidio, which masks less). Evaluator checks keep the 200-character overlap at every cut:
+  more would take more calls on text with no whitespace, two waves of 10 instead of one at
+  8,000 characters, past a gateway guardrail's 15 s. A guardrail can so miss such a value
+  (Open questions).
 - v14, 2026-12-14: a local load test showed long spans missing their deadline together. Spans of
   the same size took the 8 slots call by call, so in a burst all of them progressed together and
   all reached their 15 minutes unfinished, each falling back whole after every call it had cost:
@@ -698,6 +796,16 @@ through the outage and 5 minutes after it, 8 seeds each:
   before they reached it together at 15 minutes. All of this holds per process: with many pods
   on one model, 30 of 120 long spans in the four-process load test still spent calls and fell
   back (60 before), as other pods' throttles are not in the estimate.
+- v17, 2026-12-20: decision 17. On 15 Dec the organisation with a field rule made 73,000 model
+  calls of about 70 characters, about five per trace, one per span. A coalesced job now sends its
+  short spans together: 1,000 five-span traces made 5,000 calls before and 1,000 after, same
+  characters and texts, same spend facts.
+- v18, 2026-12-20: every kept answer, line or piece, is written by one Redis script that unites
+  the held findings with the new ones. The read before the write left a race: three spans keeping
+  the same line at once, two with different names, kept only the last name written, so the other
+  was reused unmasked. A clean answer over a held one writes nothing, so it never renews it; a
+  held value the reader would refuse counts as none; scores keep their shortest exact form. The
+  value is still `[[entity, start, end, score]]`.
 
 ## References
 

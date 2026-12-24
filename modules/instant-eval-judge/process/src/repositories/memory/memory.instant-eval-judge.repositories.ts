@@ -16,6 +16,7 @@ import {
   InstantEvalJudgeUsageBillingRepository,
 } from "../instant-eval-judge-usage-billing.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../instant-eval-judge.repositories.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "./memory.instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalRateLimitRepository } from "./memory.instant-eval-rate-limit.repository.ts";
 
 type MemoryInstantEvalJudgeProjectRow = { organizationId: string };
@@ -122,6 +123,7 @@ export class MemoryInstantEvalJudgeRepositories {
       usageBilling: MemoryInstantEvalJudgeUsageBillingRepository.create(),
       spend: MemoryInstantEvalJudgeSpendRepository.create(),
       rateLimits: MemoryInstantEvalRateLimitRepository.create(),
+      holds: MemoryInstantEvalJudgeHoldRepository.create(),
     };
   }
 }

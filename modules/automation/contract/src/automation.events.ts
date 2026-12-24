@@ -24,6 +24,10 @@ const triggerMatchRecordedEventDataSchemaDefinition = z.object({
   actionClass: triggerActionClassSchema,
   traceDebounceMs: z.number().int().nonnegative(),
   notificationCadence: z.enum(NOTIFICATION_CADENCES),
+  /** Set when the micro-batch's ClickHouse pass matched the trace: settlement confirms no more. */
+  confirmedBy: z.literal("microbatch").optional(),
+  /** Digest of the trigger query the match was checked against; dispatch rechecks on a change. */
+  checkedQuery: z.string().min(1).optional(),
 });
 export interface TriggerMatchRecordedEventDataSchema extends Named<
   typeof triggerMatchRecordedEventDataSchemaDefinition

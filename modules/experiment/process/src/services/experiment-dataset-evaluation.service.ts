@@ -5,6 +5,9 @@
  */
 import {
   EvaluationRestExperimentNotFoundError,
+  evaluatorErrorTextOf,
+  evaluatorFailureOf,
+  redactSecretFragments,
   getEvaluatorDataForParams,
   getEvaluatorIncludingCustom,
   type EvaluationApi,
@@ -77,7 +80,7 @@ export class ExperimentDatasetEvaluationService {
     try {
       data = getEvaluatorDataForParams(checkType, input.data);
     } catch (error) {
-      logger.error({ error, projectId }, "invalid evaluation data received");
+      logger.warn({ error, projectId }, "invalid evaluation data received");
 
       return { outcome: "invalid_data", sentence: sentenceFor(error) };
     }
@@ -118,6 +121,7 @@ export class ExperimentDatasetEvaluationService {
       });
     }
 
+    const errored = result.status === "error";
     const { score, passed, details, cost, status, label } = result as EvaluationResult;
 
     await evaluations.recordDatasetEvaluationRow({
@@ -126,10 +130,10 @@ export class ExperimentDatasetEvaluationService {
       projectId,
       data: data.data,
       status,
-      score: score ?? 0,
-      passed: passed ?? false,
+      score: score ?? null,
+      passed: passed ?? null,
       label: label ?? null,
-      details: details ?? "",
+      details: errored ? evaluatorErrorTextOf(details) : (details ?? ""),
       cost: cost?.amount ?? 0,
       evaluation,
       datasetSlug,
@@ -165,16 +169,25 @@ export class ExperimentDatasetEvaluationService {
 async function runOrReportInternalError(
   run: () => Promise<SingleEvaluationResult>,
 ): Promise<SingleEvaluationResult> {
+  let result: SingleEvaluationResult;
   try {
-    return await run();
+    result = await run();
   } catch (error) {
-    return {
+    result = {
       status: "error",
       error_type: "INTERNAL_ERROR",
       details: error instanceof Error ? error.message : "Internal error",
       traceback: [],
     };
   }
+  // A provider error can quote the key it refused; the row and the answer keep none of it.
+  if (result.status !== "error") return result;
+
+  return {
+    ...result,
+    details: evaluatorFailureOf(result.details).message,
+    traceback: (result.traceback ?? []).map(redactSecretFragments),
+  };
 }
 
 /** A refusal's sentence, whichever kind of failure produced it. */

@@ -25,6 +25,10 @@ export type PiiEvaluationOnModelInput = Readonly<{
   requestKey?: string | undefined;
   /** The caller's own deadline or cancel: the call stops with it, and the model is not blamed. */
   signal?: AbortSignal | undefined;
+  /** The online evaluation the check is for, whose day its spend row is charged to (ADR-275). */
+  onlineEvaluation?:
+    | Readonly<{ id: string; name: string; backfillId?: string | undefined }>
+    | undefined;
 }>;
 
 /**
@@ -72,5 +76,10 @@ export type PiiEvaluationOnModel =
       findings: readonly PiiModelFinding[];
       /** The text with each finding masked, when the model sent one. */
       anonymized: string | undefined;
+      /**
+       * What the PII model meter billed for this check: 0 on the free list and self-hosted,
+       * absent when its priced fact could not be recorded.
+       */
+      priceUsd?: number | undefined;
     }>
   | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;

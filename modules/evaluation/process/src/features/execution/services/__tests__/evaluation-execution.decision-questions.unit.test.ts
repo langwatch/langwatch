@@ -18,6 +18,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
+import { evaluatorDataOfVariables } from "../../../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
@@ -111,9 +112,13 @@ function buildService({
         throw new Error("no workflow runs here");
       },
     },
-    judges: { judge: judgeSpy },
+    judges: { judge: judgeSpy, routedSearchCall: async () => ({ outcome: "unrouted" }) },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({ results, flags }),
     projects,
     installEnvironment: {},
@@ -320,5 +325,74 @@ describe("Feature: A decision model judge asks several questions in one request"
       expect(questionIdsOf(calls[0])).toEqual(["judge"]);
       expect(result.status).toBe("processed");
     });
+  });
+});
+
+describe("Feature: A conversation-level decision judge reads the transcript", () => {
+  describe("given a statement row holding the conversation as {{conversation}}", () => {
+    /** @scenario "A decision judge reads the conversation its prompt names" */
+    it("judges the transcript instead of skipping with nothing to judge", async () => {
+      const { service, calls } = buildService({
+        judge: answering([{ questionId: "judge", probability: 0.2 }]),
+      });
+      const transcript = "# Conversation `c-1`\n\n## Turn 1\n\n**User:**\n\nWhere is my order?";
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: evaluatorDataOfVariables({
+          evaluatorType: "langevals/llm_boolean",
+          variables: { TraceId: "trace-1", ConversationId: "c-1", conversation: transcript },
+        }),
+        settings: {
+          model: INSTANT_EVAL_JUDGE_MODEL_ID,
+          prompt: "Read {{conversation}}.\nAnswer true if the user got frustrated.",
+        },
+      });
+
+      expect(result.status).toBe("processed");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.text).toContain("Where is my order?");
+    });
+
+    const categories = [
+      { name: "resolved", description: "The agent did what the user came for." },
+      { name: "not_resolved", description: "The user left without what they came for." },
+    ];
+    const judges = [
+      { evaluatorType: "langevals/llm_boolean", settings: {}, answer: { probability: 0.9 } },
+      { evaluatorType: "langevals/llm_score", settings: { min: 1, max: 5 }, answer: { score: 2 } },
+      {
+        evaluatorType: "langevals/llm_category",
+        settings: { categories },
+        answer: { label: "not_resolved", probabilities: { resolved: 0.1, not_resolved: 0.9 } },
+      },
+    ];
+    const prompts = ["Read {{conversation}}.\nSay how it ended.", "Say how it ended."];
+    const cases = judges.flatMap((judge) => prompts.map((prompt) => ({ ...judge, prompt })));
+
+    /** @scenario "A decision judge never skips a conversation that has text" */
+    it.each(cases)(
+      "judges with $evaluatorType and the prompt $prompt",
+      async ({ evaluatorType, settings, answer, prompt }) => {
+        const { service, calls } = buildService({
+          judge: answering([{ questionId: "judge", ...answer }]),
+        });
+        const conversation = "**User:**\n\nMijn bestelling is nog niet binnen.";
+
+        const result = await service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType,
+          data: evaluatorDataOfVariables({
+            evaluatorType,
+            variables: { TraceId: "trace-1", ConversationId: "c-1", conversation },
+          }),
+          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt, ...settings },
+        });
+
+        expect(result.status).toBe("processed");
+        expect(calls[0]?.text).toContain("Mijn bestelling is nog niet binnen.");
+      },
+    );
   });
 });

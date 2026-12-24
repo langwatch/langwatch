@@ -183,7 +183,7 @@ const updateTargetModelPayloadSchemaDefinition = z
       .string()
       .min(1)
       .describe(
-        'The model this column runs, written as provider/model, for example "openai/gpt-5-mini".',
+        'The model this column runs, written as provider/model, for example "openai/gpt-6-luna".',
       ),
   })
   .describe(

@@ -6,7 +6,8 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
 
   Two rules, chosen by whether a judgement carries a cost.
   Unrouted (ADR-174 decision 13, moved here from Instant Evals unchanged): input tokens at the
-  classifier's published rate and markup, under the model langwatch-instant-preview.
+  classifier's published rate and markup, under the model langwatch/instant-preview (its public id;
+  rows written before it carry langwatch-instant-preview, langwatch-evals-preview or jev).
   Routed (ADR-190): the summed cost of every call the route made, input and output tokens at
   deploy-time per-backend prices, at the same markup, under the model langwatch-judge. A judgement
   that carries a cost, including 0, is a routed one, and it names the input tokens that cost covers.
@@ -23,7 +24,7 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
   Scenario: An unrouted spend row names the product, never a backend
     Given an unrouted run's priced spend
     When its spend row is built
-    Then its model is langwatch-instant-preview
+    Then its model is langwatch/instant-preview, the public id the model is listed under
     And it names no route table backend id
 
   @unit
@@ -88,3 +89,10 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
     And an unpriced call adds its input tokens and no cost, and is flagged as unpriced
     And a call that billed no tokens changes nothing, priced or not
     And a call that billed output tokens alone still adds their cost
+
+  @unit
+  Scenario: A call that names its spend model is recorded under it, routed or not
+    Given a judge call that names the spend model langwatch/evals-preview, as a gateway Evals call does
+    When it is priced routed, priced unrouted, or stopped after paying for some legs
+    Then every spend row it writes names langwatch/evals-preview
+    And its price is the one the same call naming no spend model is charged

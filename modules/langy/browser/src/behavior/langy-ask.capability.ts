@@ -26,7 +26,13 @@ function seedDraft({
   if (langy.activeConversationId === null) langy.setDraftVisibility(PAGE_STARTED_VISIBILITY);
   if (!about) return null;
   const contextIds = context.map(({ ref, key }) => key ?? ref);
-  return { text: draft, about, contextIds, shown: isOnScreen({ about, onScreen: screen }) };
+  return {
+    text: draft,
+    about,
+    contextIds,
+    epoch: langy.conversationEpoch,
+    shown: isOnScreen({ about, onScreen: screen }),
+  };
 }
 
 /**
@@ -56,6 +62,11 @@ function attachAskContext(item: NonNullable<LangyAskRequest["context"]>[number])
   return [];
 }
 
+/** The seed while its chat is still the one open; a new chat or scope lets it go untouched. */
+function current(seeded: SeededDraft | null): SeededDraft | null {
+  return seeded?.epoch === useLangyStore.getState().conversationEpoch ? seeded : null;
+}
+
 /** Takes off the chips a dropped seed chose, leaving the rest as the reader set them. */
 function unchooseChips(ids: readonly string[]): void {
   if (ids.length === 0) return;
@@ -79,6 +90,7 @@ export function createLangyAsk(): LangyAsk {
       const langy = useLangyStore.getState();
       const prompt = request.question?.trim() ?? "";
 
+      seeded = current(seeded);
       const before = seeded;
       if (prompt) {
         langy.askLangy(prompt, request.askedFrom);
@@ -103,12 +115,12 @@ export function createLangyAsk(): LangyAsk {
     startChat: (start) => useLangyStore.getState().startChatAbout(start),
     onScreen: (about) => {
       screen = about;
+      const dropped = current(seeded);
       const followed = followScreen({
-        seeded,
+        seeded: dropped,
         composer: useLangyStore.getState().draft,
         onScreen: about,
       });
-      const dropped = seeded;
       seeded = followed.seeded;
       if (!followed.drop || !dropped) return;
       const langy = useLangyStore.getState();

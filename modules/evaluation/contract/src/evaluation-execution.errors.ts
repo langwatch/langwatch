@@ -29,7 +29,7 @@ export class EvaluatorInputTooLargeError extends HandledError {
   constructor(options: HandledErrorOptions = {}) {
     super(
       "evaluator_input_too_large",
-      "Evaluator input is too large — shorten the text sent to this evaluator",
+      "Evaluator input is too large, shorten the text sent to this evaluator",
       {
         httpStatus: 413,
         fault: "customer",
@@ -66,9 +66,17 @@ export class EvaluatorExecutionError extends HandledError {
 export class EvaluatorMissingFieldError extends HandledError {
   declare readonly code: "evaluator_missing_field";
 
-  constructor(field: string, evaluatorName: string, options: { reasons?: readonly Error[] } = {}) {
-    super("evaluator_missing_field", `${field} is required for ${evaluatorName} evaluator`, {
-      meta: { field, evaluatorName },
+  /** `onTrace`: the field is mapped but this trace has no value for it, so the trace is skipped. */
+  constructor(
+    field: string,
+    evaluatorName: string,
+    { onTrace = false, ...options }: { reasons?: readonly Error[]; onTrace?: boolean } = {},
+  ) {
+    const message = onTrace
+      ? `This trace has no ${field.replace(/_/g, " ")}, so the evaluator skipped it`
+      : `${field} is required for ${evaluatorName} evaluator`;
+    super("evaluator_missing_field", message, {
+      meta: { field, evaluatorName, ...(onTrace ? { onTrace } : {}) },
       // Matches the status this replaces (a missing request field is a
       // client Bad Request, not a semantic 422) — existing API consumers
       // of this legacy endpoint keep seeing the same status code.

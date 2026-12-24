@@ -66,8 +66,9 @@ const ENFORCED = "legacy_project_key_scope_enforced";
 
 type Line = { level: "info" | "warn"; fields: Record<string, unknown>; message: string };
 
-/** The real door over fixtures; `enabled` names the flags whose rule lists the project. */
-function world({ enabled }: { enabled: readonly string[] }) {
+/** The real door over fixtures; `enabled` names the flags whose rule lists the project, and
+ *  `closed` says the project is a personal one, closed to all but its owner. */
+function world({ enabled, closed = false }: { enabled: readonly string[]; closed?: boolean }) {
   const lines: Line[] = [];
   const flagReads: FlagRead[] = [];
   const featureFlags = createApiFixture<FeatureFlagApi>({
@@ -101,6 +102,7 @@ function world({ enabled }: { enabled: readonly string[] }) {
       hasProjectPermission: refuseEverything,
       getApiKeyProjectDecision: refuseEverything,
       listApiKeyBindings: refuseEverything,
+      findClosedPersonalProjects: async ({ projectIds }) => new Set(closed ? projectIds : []),
       getDecision: refuseEverything,
       getProjectAnyDecision: refuseEverything,
       checkScopeLineage: async () => ({ kind: "consistent" }),
@@ -303,16 +305,18 @@ const PATHS: Record<string, string> = {
 
 async function call({
   enabled,
+  closed,
   door: which = "project",
   path,
   token = "legacy-key",
 }: {
   enabled: readonly string[];
+  closed?: boolean;
   door?: "project" | "api_key";
   path: string;
   token?: string;
 }) {
-  const { door, flagReads, lines } = world({ enabled });
+  const { door, flagReads, lines } = world({ enabled, closed });
   const ran: string[] = [];
   const app = Object.fromEntries(
     OPERATIONS.map((operation) => [
@@ -659,6 +663,37 @@ describe("other credentials", () => {
 
       expect(response.status).toBe(200);
       expect(flagReads).toEqual([]);
+    });
+  });
+});
+
+describe("the legacy key of a personal project", () => {
+  const EVERY_FLAG = [...LEGACY_PROJECT_KEY_SCOPE_FLAGS, FULL_ACCESS];
+
+  // The key names nobody, so authz closes the project to it with overseer access on or off.
+  describe("when the project is closed to all but its owner", () => {
+    /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    it("still sends a trace", async () => {
+      const { response, ran } = await call({ enabled: [], closed: true, path: "ingest" });
+
+      expect(response.status).toBe(200);
+      expect(ran).toEqual(["ingest"]);
+    });
+
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    it.each([
+      ["project", "traces"],
+      ["project", "agents"],
+      ["project", "identified"],
+      ["api_key", "identified"],
+      ["api_key", "prompts"],
+    ] as const)("refuses the %s door at /%s whatever flags list it", async (door, path) => {
+      const { response, body, ran } = await call({ enabled: EVERY_FLAG, closed: true, door, path });
+
+      expect(response.status).toBe(403);
+      expect(body).toMatchObject({ code: "legacy_project_key_ingestion_only" });
+      expect(ran).toEqual([]);
     });
   });
 });

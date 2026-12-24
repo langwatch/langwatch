@@ -559,6 +559,23 @@ Feature: Team and private Langy conversations
       And what they then send carries nothing from the page
 
     @integration
+    Scenario: A page draft leaves a later new chat as the person started it
+      Given team is on offer in the project
+      And a page wrote a draft into a team member's new chat
+      When they start a private conversation from New chat and write the same words in it
+      And they move to another screen
+      Then their words stay in the composer
+      And the conversation starts private
+
+    @integration
+    Scenario: A new chat a page wrote into starts private, whatever goes first
+      Given team is on offer in the project
+      And a page wrote a draft into a team member's new chat
+      When their first message goes out, as the page's words, their own edit of them or their own question
+      And whether the page's draft and context were kept, cleared or dropped with a screen change
+      Then the conversation starts private
+
+    @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open
       When they send a message in it, or ask a follow-up from the page it started on, before Langy knows whether team is on offer
@@ -649,12 +666,28 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
-    @integration @unimplemented
+    # Each message carries its sender; a private conversation names nobody (langwatch/tasks#1420).
+    @integration
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
+
+    @integration
+    Scenario: A message whose sender has no name or no account
+      Given a team conversation holds a message whose sender no longer has an account
+      When a team member opens the conversation
+      Then the message shows "Unknown author" with a plain placeholder avatar
+      And a message from a former member who still has an account shows their name
+      And a message from a member whose account has no name shows "Team member", as the Team marker does
+
+    # Only a team conversation's starter could post before messages kept their sender (ADR-232 d9).
+    @integration
+    Scenario: An old message without its sender shows the conversation's starter
+      Given a team conversation holds a message stored before messages kept their sender
+      When a team member opens the conversation
+      Then the message shows the member who started the conversation as its author
+      And it shows "Unknown author" when that member's account was deleted
 
     # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
     @integration @unimplemented

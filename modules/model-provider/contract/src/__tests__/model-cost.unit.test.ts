@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { findModelById } from "../catalog/model-catalog.ts";
 import { getStaticModelCostRates, deriveCacheWrite1hRate } from "../catalog/static-model-costs.ts";
 import {
   computeCost as estimateCostUnderOneRate,
@@ -17,6 +18,9 @@ const getStaticModelCosts = getStaticModelCostRates;
 /** The fallback cascade, under the name this suite has always used. */
 const matchModelCostWithFallbacks = (model: string, costs: readonly ModelCostRate[]) =>
   findMatchingModelCost(model, costs)[0];
+
+/** A model's catalogue pricing, read rather than pinned: the weekly sync may change it. */
+const pricingOf = (id: string) => findModelById(id)[0]!.pricing;
 
 /**
  * Prices one invocation, defaulting every quantity the caller did not name.
@@ -587,6 +591,68 @@ describe("matchModelCostWithFallbacks", () => {
     ])("matches the bare %s id to %s", (bare, expected) => {
       expect(matchModelCostWithFallbacks(bare, realCosts)?.model).toBe(expected);
     });
+
+    describe.each(["claude-opus-5-6", "claude-sonnet-5-6"])("when %s is called", (id) => {
+      /** @scenario Every way a Claude 5.6 id is written gets the 5.6 price */
+      it.each([
+        ["bare", id],
+        ["provider-prefixed", `anthropic/${id}`],
+        ["dotted", id.replace("5-6", "5.6")],
+        ["dotted and provider-prefixed", `anthropic/${id.replace("5-6", "5.6")}`],
+        ["dated", `${id}-20261221`],
+        ["1M context", `${id}[1m]`],
+        ["Vertex", `vertex_ai/${id}`],
+        ["Bedrock", `global.anthropic.${id}`],
+        ["Bedrock, provider-prefixed", `bedrock/us.anthropic.${id}`],
+        ["batch", `${id}:batch`],
+        ["batch, provider-prefixed", `anthropic/${id}:batch`],
+      ])("matches the %s id to its own entry", (_form, called) => {
+        expect(matchModelCostWithFallbacks(called, realCosts)?.model).toBe(`anthropic/${id}`);
+      });
+    });
+
+    /** @scenario A Claude 5.6 call with cached tokens is priced at its own catalogue rates */
+    it.each(["claude-opus-5-6", "claude-sonnet-5-6"])(
+      "prices a %s call with cached tokens",
+      (id) => {
+        const cost = estimateCost({
+          llmModelCost: matchModelCostWithFallbacks(id, realCosts)!,
+          inputTokens: 10_000,
+          outputTokens: 2_000,
+          cacheReadTokens: 200_000,
+          cacheCreationTokens: 12_000,
+          cacheCreation1hTokens: 4_000,
+        });
+        const rates = pricingOf(`anthropic/${id}`);
+        const expected =
+          10_000 * rates.inputCostPerToken +
+          2_000 * rates.outputCostPerToken +
+          200_000 * rates.inputCacheReadPerToken! +
+          8_000 * rates.inputCacheWritePerToken! +
+          4_000 * rates.inputCacheWrite1hPerToken!;
+        expect(cost).toBeGreaterThan(0);
+        expect(cost).toBeCloseTo(expected, 9);
+      },
+    );
+
+    /** @scenario The Claude 5.6 batch entries cost less than the standard ones */
+    it.each(["anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-6"])(
+      "lists every token rate of the batch entry of %s below the standard one",
+      (id) => {
+        const standard = pricingOf(id);
+        const batch = pricingOf(`${id}:batch`);
+        for (const field of [
+          "inputCostPerToken",
+          "outputCostPerToken",
+          "inputCacheReadPerToken",
+          "inputCacheWritePerToken",
+          "inputCacheWrite1hPerToken",
+        ] as const) {
+          expect(batch[field], field).toBeGreaterThan(0);
+          expect(batch[field], field).toBeLessThan(standard[field]!);
+        }
+      },
+    );
   });
 
   describe("when model id comes from Bedrock (@regression)", () => {

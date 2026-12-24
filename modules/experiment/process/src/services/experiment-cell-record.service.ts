@@ -9,7 +9,10 @@ import type {
   ExperimentCellRequest,
   ExperimentCellResult,
 } from "../features/run/services/experiment-run-cell.service.ts";
-import { keptAsEvaluatorError } from "../rules/experiment-cell-evaluator-error.rules.ts";
+import {
+  keptAsEvaluatorError,
+  withSafeErrorText,
+} from "../rules/experiment-cell-evaluator-error.rules.ts";
 import type { ExperimentRunCollaborators } from "../rules/experiment-run-input.rules.ts";
 import { planDatasetRows, runCellKey } from "../rules/experiment-run-plan.rules.ts";
 import { ExperimentResultDispatchService } from "./experiment-result-dispatch.service.ts";
@@ -41,7 +44,7 @@ export class ExperimentCellRecordService {
     loadedEvaluators: Map<string, Evaluator>;
   }): Promise<ExperimentCellResult[]> {
     const { request, plan, traceIds } = scope;
-    const event = keptAsEvaluatorError(produced);
+    const event = withSafeErrorText(keptAsEvaluatorError(produced));
     const envelope = {
       tenantId: request.projectId,
       runId: request.runId,

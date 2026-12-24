@@ -134,11 +134,15 @@ export class WorkflowNlpExecutionService {
         event,
         projectId: input.projectId,
         principal: input.principal,
+        ...(input.waitForPendingGrant === undefined
+          ? {}
+          : { waitForPendingGrant: input.waitForPendingGrant }),
       }),
       origin,
       causalityDepth: input.causalityDepth,
       parentTrace: input.parentTrace,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
     });
     if (!response.ok) {
       const failure = await WorkflowNlpExecutionService.engineFailureOf(response);
@@ -158,7 +162,12 @@ export class WorkflowNlpExecutionService {
 
       throw isOversizedAnswer
         ? new WorkflowResultTooLargeError()
-        : new WorkflowExecutionFailedError();
+        : new WorkflowExecutionFailedError({
+            meta: {
+              upstreamStatus: response.status,
+              ...(failure.errorType === undefined ? {} : { errorType: failure.errorType }),
+            },
+          });
     }
 
     return workflowRunAnswerSchema.parse(await response.json());
@@ -169,7 +178,7 @@ export class WorkflowNlpExecutionService {
    * error's type and message, and without them a 502 "Unhandled" says nothing about the cause.
    * Only those two fields are read, capped; the message only for a runtime error type.
    */
-  private static async engineFailureOf(response: {
+  static async engineFailureOf(response: {
     text(): Promise<string>;
   }): Promise<{ errorType?: string; errorMessage?: string }> {
     let parsed: unknown;

@@ -320,6 +320,8 @@ export interface TopicClusteringDispatchDeps {
   metrics: TopicClusteringMetrics;
   maxAttempts?: number;
   clock?: () => number;
+  /** A project whose topics come from its topic evaluation runs no page and records nothing. */
+  readsFromEvaluation?: (input: { projectId: string }) => Promise<boolean>;
 }
 
 /** Everything a page's bookkeeping needs to identify itself in logs/events. */
@@ -477,6 +479,14 @@ export function createTopicClusteringRunHandler(
       page: payload.page,
       attempt: intentContext.attempt,
     };
+
+    if (await deps.readsFromEvaluation?.({ projectId: context.projectId })) {
+      logger.info(
+        context,
+        "Skipped a clustering page: the project's topics come from its evaluation",
+      );
+      return;
+    }
 
     await announceRunStarted({ commands, context, occurredAt: clock() });
 

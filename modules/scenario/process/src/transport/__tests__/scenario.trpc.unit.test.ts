@@ -279,6 +279,30 @@ describe("the scenarios tRPC transport", () => {
     });
   });
 
+  describe("given a run whose body carries a models pick", () => {
+    /** @scenario "A models pick sent over the tRPC wire never reaches the launcher" */
+    it("drops a models pick sent over the wire", async () => {
+      let received: object | undefined;
+      const { caller } = scenarioTrpcCaller({
+        declaration: scenarioTrpcTransport,
+        app: stubScenarioApi({
+          launchRun: async (input) => {
+            received = input;
+            return { scheduled: true } as never;
+          },
+        }),
+      });
+
+      await caller.run({
+        ...runInput,
+        models: { simulatorModel: "openai/gpt-5-nano", judgeModel: "openai/gpt-5-nano" },
+      } as never);
+
+      expect(received).toMatchObject({ projectId: PROJECT_ID, scenarioId: SCENARIO_ID });
+      expect(received).not.toHaveProperty("models");
+    });
+  });
+
   describe("given a run naming a set of its own", () => {
     /** @scenario "A run naming an external set is allowed" */
     it("keeps the set the caller named", async () => {

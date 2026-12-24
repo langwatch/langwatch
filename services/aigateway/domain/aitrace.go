@@ -30,6 +30,7 @@ const (
 	ProviderXAI         = aitrace.ProviderXAI
 	ProviderGroq        = aitrace.ProviderGroq
 	ProviderCerebras    = aitrace.ProviderCerebras
+	ProviderMistral     = aitrace.ProviderMistral
 	ProviderDeepSeek    = aitrace.ProviderDeepSeek
 	ProviderDoubleword  = aitrace.ProviderDoubleword
 	ProviderVoyage      = aitrace.ProviderVoyage

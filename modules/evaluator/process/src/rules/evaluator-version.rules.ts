@@ -1,6 +1,9 @@
 import type { Evaluator } from "@langwatch/evaluator-contract";
 
-type VersionedFields = Pick<Evaluator, "name" | "type" | "config" | "engine" | "workflowId">;
+type VersionedFields = Pick<
+  Evaluator,
+  "name" | "type" | "config" | "engine" | "workflowId" | "workflowVersionId"
+>;
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -14,6 +17,20 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
+/** Whether a row's config or engine moved on from what a caller read: an engine move is stale. */
+export function readDiffers({
+  row,
+  read,
+}: {
+  row: Pick<Evaluator, "config" | "engine">;
+  read: Pick<Evaluator, "config" | "engine">;
+}): boolean {
+  return (
+    JSON.stringify(canonical(row.config)) !== JSON.stringify(canonical(read.config)) ||
+    JSON.stringify(canonical(row.engine ?? null)) !== JSON.stringify(canonical(read.engine ?? null))
+  );
+}
+
 /** Whether a write changed what a version holds; a save that changes nothing writes none. */
 export function evaluatorVersionChanged(input: {
   before: VersionedFields;
@@ -24,6 +41,7 @@ export function evaluatorVersionChanged(input: {
     before.name !== after.name ||
     before.type !== after.type ||
     before.workflowId !== after.workflowId ||
+    (before.workflowVersionId ?? null) !== (after.workflowVersionId ?? null) ||
     JSON.stringify(canonical(before.config)) !== JSON.stringify(canonical(after.config)) ||
     JSON.stringify(canonical(before.engine ?? null)) !==
       JSON.stringify(canonical(after.engine ?? null))

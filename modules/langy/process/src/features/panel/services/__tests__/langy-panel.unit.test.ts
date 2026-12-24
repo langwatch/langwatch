@@ -13,6 +13,7 @@ import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
@@ -61,6 +62,7 @@ function panel(
     rateLimits: { check: async () => ({ allowed: true }) },
     presence: createApiFixture<PresenceApi>(),
     uiActions: LangyUiActionPageService.create({ uiActions: repositories.uiActions }),
+    users: createApiFixture<Pick<UserApi, "getProfiles">>(),
     ...overrides,
   });
 }

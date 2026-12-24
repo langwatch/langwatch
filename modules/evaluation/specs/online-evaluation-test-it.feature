@@ -11,7 +11,10 @@ Feature: Test an unsaved online evaluation on the project's own traces
   written as a Cost row of type EVALUATION_TEST. Nothing is reported, no action fires, and the
   calls never count toward a monitor's daily cap. ADR-244.
 
-  `evaluations.previewOnlineEvaluationTest` takes the query alone and makes the same reads,
+  A conversation-level draft reads its statement over `conversations` the same way: each row is
+  one conversation keyed by its latest trace, so the test judges a few recent conversations.
+
+  `evaluations.previewOnlineEvaluationTest` takes the query and its level and makes the same reads,
   listing the traces a test would run on with their variables before any judge runs. A test may
   then name some of them in `traceIds` to judge only those.
 
@@ -179,9 +182,45 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And no trace is read
 
   @unit
-  Scenario: Only a trace-level draft can be tested
-    When the member tests a conversation or batch level draft
-    Then the test is refused as invalid, naming the level
+  Scenario: A batch-level draft is judged on the latest closed window of its schedule
+    Given a batch level draft that runs every day at 00:00 UTC
+    When the member tests it at 12:00 UTC
+    Then its passes bind the period parameters to the day before, from 00:00 to 00:00
+    And no scoping window cuts the statement's views
+    And the answer names that day as the window it read
+
+  @unit
+  Scenario: A batch-level draft with no schedule reads the latest closed day
+    When the member tests a batch level draft that has no schedule yet
+    Then its passes bind the period parameters to the latest closed UTC day
+
+  @unit
+  Scenario: A conversation-level draft is judged on recent conversations its query matches
+    Given conversations of the last 7 days, two of which the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the query is described at conversation level
+    And each matched conversation is judged once, keyed by its latest trace, with its variables
+
+  @unit
+  Scenario: A conversation-level draft reads its page by the matched conversations
+    Given conversations of the last 7 days the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the keys pass also reads each matched trace's ConversationId
+    And the page pass names those conversations, so it reads below the view's grouping
+    And a listed conversation tested on its own names the conversation the preview listed it with
+    And each judged trace in the answer names its conversation, so the panel never looks it up in a preview
+
+  @unit
+  Scenario: A conversation-level preview lists the matched conversations
+    Given conversations of the last 7 days, one of which the query over conversations matches
+    When the member previews the query at conversation level
+    Then the query is described at conversation level
+    And the conversation is listed by its latest trace with its variables, and nothing is judged
+
+  @unit
+  Scenario: A preview with no level reads at trace level
+    When the member previews a query without naming a level
+    Then the query is described at trace level
 
   @unit
   Scenario: A query that does not select TraceId is refused
@@ -190,8 +229,41 @@ Feature: Test an unsaved online evaluation on the project's own traces
 
   @unit
   Scenario: A query that selects no named variable is refused
-    When the member tests a draft whose query selects TraceId and nothing else
+    When the member tests a draft whose query selects TraceId and nothing else, sent with no mappings
     Then the test is refused as invalid, asking for a variable with a name
+
+  # --- An evaluation the upgrade moved: no variables, its own mappings (ADR-274) ---
+
+  @unit
+  Scenario: A draft without variables is judged on the evaluation's own mappings
+    Given a trace-level and a conversation-level draft whose query selects no variables, sent with the saved mappings
+    When the member tests it
+    Then the query finds the traces, and each is judged on the data an online run builds from those mappings
+    And the trace is read with the member's own permissions, and the answer shows that data
+
+  @unit
+  Scenario: A draft on a trace that lost content at ingestion is judged with what it lost
+    Given a trace whose input was dropped at ingestion, which an online run fails a privacy check on
+    When a draft without variables is tested on it
+    Then the run is told what the trace lost, and the verdict is the online run's
+
+  @unit
+  Scenario: A draft without variables gives the LLM judge the trace's system instructions
+    Given a trace whose agent span carries system instructions
+    When a draft without variables is tested on it with an LLM judge
+    Then the judge is sent the request an online run sends, the instructions as its stable context
+    And they are read with the member's own permissions
+
+  @unit
+  Scenario: A preview without variables lists the data the mappings give
+    When the member previews a query without variables, sent with the saved mappings
+    Then each matched trace is listed with the data an online run would build, and nothing is judged
+    And a trace the mappings give nothing for is still listed
+
+  @unit
+  Scenario: The query's variables win over the mappings sent with them
+    When the member tests a draft that selects variables and sends the saved mappings
+    Then the draft evaluator runs with the query's variables
 
   @unit
   Scenario: The flag off refuses the test

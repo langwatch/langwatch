@@ -116,6 +116,9 @@ export function instantEvalRunInputOf(body: InstantEvalRunInputBody): InstantEva
     ...(body.parameters === undefined ? {} : { parameters: body.parameters }),
     ...(body.name === undefined ? {} : { name: body.name }),
     ...(body.limit === undefined ? {} : { limit: body.limit }),
+    ...(body.confirmedMaxPriceUsd === undefined
+      ? {}
+      : { confirmedMaxPriceUsd: body.confirmedMaxPriceUsd }),
     ...(body.target === undefined
       ? {}
       : {

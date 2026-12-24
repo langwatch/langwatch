@@ -8,6 +8,7 @@ import {
   OnlineEvaluationsEditorNotEnabledError,
   onlineEvaluationResultsInputSchema,
   type EvaluationRunData,
+  type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
@@ -20,7 +21,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi, TraceHeadline, TraceHeadlinesInput } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
@@ -90,17 +91,25 @@ async function serviceOver({
   monitors,
   editorOn = true,
   canSeeCosts = true,
+  countLateTraces = async ({ since }) => since.map(() => 0),
+  canSeeContent = true,
+  headlines = [],
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
+  /** What the trace module answers for the listed traces' names and durations. */
+  headlines?: TraceHeadline[];
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
+  countLateTraces?: TraceApi["countLateTraces"];
+  canSeeContent?: boolean;
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
   const repository: OnlineEvaluationResultsRepository = repositories.onlineResults;
   const findBuckets = vi.spyOn(repository, "findBuckets");
+  const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
     repository,
     monitors: createApiFixture<MonitorApi>({
@@ -111,7 +120,18 @@ async function serviceOver({
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => ({ canSeeCosts }) }),
+    traces: createApiFixture<TraceApi>({
+      resolveViewerProtections: async () => ({
+        canSeeCosts,
+        canSeeCapturedInput: canSeeContent,
+        canSeeCapturedOutput: canSeeContent,
+      }),
+      findTraceHeadlines: async (request) => {
+        headlineRequests.push(request);
+        return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
+      },
+      countLateTraces,
+    }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flagKey) => {
@@ -122,12 +142,15 @@ async function serviceOver({
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     }),
     now: () => NOW,
+    skipReasonsTimeoutMs: 100,
   });
   const reads = {
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
     getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
+    listLatestResults: (input: Omit<OnlineEvaluationLatestResultsInput, "limit">) =>
+      service.listLatestResults({ ...input, limit: 10 }, VIEWER),
   };
-  return { service: reads, findBuckets };
+  return { service: reads, findBuckets, repository, headlineRequests };
 }
 
 describe("OnlineEvaluationResultsService", () => {
@@ -166,6 +189,85 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.totals.costUsd).toBeCloseTo(1);
       expect(summary?.costPerDayUsd).toBeCloseTo(0.5);
       expect(summary?.runsPerDay).toBeCloseTo(1);
+    });
+
+    /** @scenario "The list says when each evaluation last ran" */
+    it("reads the newest run of the week, and none for an evaluation that did not run", async () => {
+      const yesterday = NOW_MS - DAY_MS;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" }), monitor({ id: "idle" })],
+        runs: [
+          run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday - DAY_MS }),
+          run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
+    });
+
+    /** @scenario "The list reads why an evaluation skipped everything only when it judged nothing" */
+    it("carries the most common skip only for an evaluation that judged nothing", async () => {
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "skipping" }), monitor({ id: "judging" })],
+        runs: [
+          run({ evaluatorId: "skipping", status: "skipped", details: nothing }),
+          run({ evaluatorId: "skipping", status: "skipped", details: nothing }),
+          run({ evaluatorId: "skipping", status: "skipped", details: "Too long." }),
+          run({ evaluatorId: "judging", status: "skipped", details: nothing }),
+          run({ evaluatorId: "judging", passed: true }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([nothing, null]);
+    });
+
+    /** @scenario "A caller who may not read captured content reads no skip reason" */
+    it("keeps the skipped count and leaves the reason out for a caller whose content is hidden", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "skipping" })],
+        runs: [run({ evaluatorId: "skipping", status: "skipped", details: "No card in: my text" })],
+        canSeeContent: false,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.topSkipReason).toBeNull();
+      expect(summary?.totals.skipped).toBe(1);
+    });
+
+    /** @scenario "A skip reason that is slow to read never holds back the list" */
+    it("answers with the counts and the reasons already read when one read never ends", async () => {
+      const ids = ["stuck", "b", "c", "d", "e", "f", "g"];
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service, repository } = await serviceOver({
+        monitors: ids.map((id) => monitor({ id })),
+        runs: ids.map((id) => run({ evaluatorId: id, status: "skipped", details: nothing })),
+      });
+      const read = repository.findFailureReasons.bind(repository);
+      let reading = 0;
+      let mostAtOnce = 0;
+      vi.spyOn(repository, "findFailureReasons").mockImplementation(async (query) => {
+        reading += 1;
+        mostAtOnce = Math.max(mostAtOnce, reading);
+        if (query.monitorId === "stuck") await new Promise(() => {});
+        const reasons = await read(query);
+        reading -= 1;
+        return reasons;
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.totals.skipped)).toEqual(ids.map(() => 1));
+      expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([
+        null,
+        ...ids.slice(1).map(() => nothing),
+      ]);
+      expect(mostAtOnce).toBe(4);
     });
 
     /** @scenario "A caller without cost:view reads every cost as null" */
@@ -210,6 +312,33 @@ describe("OnlineEvaluationResultsService", () => {
 
       expect(summary?.totals.costUsd).toBeNull();
       expect(summary?.costPerDayUsd).toBeNull();
+    });
+
+    /** @scenario "The list reports the share of judge input the prompt cache served" */
+    it("reads the cache read tokens over every judge input token of the week", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({ evaluatorId: "judge", judgeInputTokens: 2500, judgeCacheReadTokens: 2000 }),
+          run({ evaluatorId: "judge", judgeInputTokens: 1500, judgeCacheReadTokens: 1000 }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.promptCacheShare).toBeCloseTo(0.75);
+    });
+
+    /** @scenario "An evaluation whose runs recorded no judge tokens has no prompt cache share" */
+    it("leaves the share unknown when no run recorded judge tokens", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" }), monitor({ id: "quiet" })],
+        runs: [run({ evaluatorId: "judge", passed: true, judgeInputTokens: null })],
+      });
+
+      const evaluations = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(evaluations.map((summary) => summary.promptCacheShare)).toEqual([null, null]);
     });
 
     /** @scenario "A capped evaluation shows when it runs again" */
@@ -311,6 +440,76 @@ describe("OnlineEvaluationResultsService", () => {
     });
   });
 
+  describe("when traces arrived too late to be judged", () => {
+    const window = { start: NOW_MS - 10 * DAY_MS, end: NOW_MS };
+    const arriving = (overrides: { id: string } & Record<string, unknown>) =>
+      monitor({ executionMode: "ON_MESSAGE", ...overrides });
+
+    /** @scenario "The Results tab carries how many traces arrived too late since the evaluation was created" */
+    it("counts the window's late traces since the evaluation was created", async () => {
+      const createdAt = NOW_MS - 5 * DAY_MS;
+      const countLateTraces = vi.fn<TraceApi["countLateTraces"]>(async () => [120]);
+      const { service } = await serviceOver({
+        monitors: [arriving({ id: "judge", createdAt: new Date(createdAt) })],
+        runs: [],
+        countLateTraces,
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        ...window,
+      });
+
+      expect(results.lateTraces).toBe(120);
+      expect(countLateTraces).toHaveBeenCalledWith({
+        projectId: PROJECT,
+        since: [createdAt],
+        until: NOW_MS,
+      });
+    });
+
+    /** @scenario "The list carries late traces only for evaluations that judged nothing this week" */
+    it("counts them in the list only for evaluations that judged nothing", async () => {
+      const countLateTraces = vi.fn<TraceApi["countLateTraces"]>(async () => [120]);
+      const judged = arriving({ id: "judged" });
+      const runs = [run({ evaluatorId: "judged", passed: true })];
+      const both = await serviceOver({
+        monitors: [judged, arriving({ id: "waiting" })],
+        runs,
+        countLateTraces,
+      });
+
+      const { evaluations } = await both.service.listSummaries({ projectId: PROJECT });
+      expect(evaluations.map(({ lateTraces }) => lateTraces)).toEqual([undefined, 120]);
+
+      countLateTraces.mockClear();
+      const all = await serviceOver({ monitors: [judged], runs, countLateTraces });
+      await all.service.listSummaries({ projectId: PROJECT });
+      expect(countLateTraces).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Results are still read when the late traces cannot be counted" */
+    it("answers without the count when its read fails", async () => {
+      const { service } = await serviceOver({
+        monitors: [arriving({ id: "judge" })],
+        runs: [],
+        countLateTraces: () => Promise.reject(new Error("ClickHouse is down")),
+      });
+
+      const list = await service.listSummaries({ projectId: PROJECT });
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        ...window,
+      });
+
+      expect(list.evaluations).toHaveLength(1);
+      expect(list.evaluations[0]).not.toHaveProperty("lateTraces");
+      expect(results).not.toHaveProperty("lateTraces");
+    });
+  });
+
   describe("when evaluate calls are filed under an online evaluation's id", () => {
     /** @scenario "An evaluate call's run never counts, whichever evaluation id it is filed under" */
     it("leaves the evaluate runs out of the memory twin, guardrail or not", async () => {
@@ -396,6 +595,99 @@ describe("OnlineEvaluationResultsService", () => {
       expect(findBuckets).not.toHaveBeenCalled();
     });
 
+    /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */
+    it("reads the memory twin's error and skip reasons, most frequent first, cut at 200", async () => {
+      const refused = "The judge model refused the request.";
+      const long = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          ...Array.from({ length: 3 }, () =>
+            run({ evaluatorId: "judge", status: "error", error: refused }),
+          ),
+          run({ evaluatorId: "judge", status: "error", error: ` ${long} ` }),
+          run({ evaluatorId: "judge", status: "skipped", details: "No output to judge." }),
+          run({ evaluatorId: "judge", status: "processed", passed: true, details: "Fine." }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.failureReasons).toEqual([
+        { status: "error", message: refused, count: 3 },
+        { status: "error", message: `${long.slice(0, 200)}…`, count: 1 },
+        { status: "skipped", message: "No output to judge.", count: 1 },
+      ]);
+    });
+
+    /** @scenario "Texts that read the same once cut count as one reason" */
+    it("counts texts that read the same once cut as one reason, and shows no key text", async () => {
+      const shared = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
+      // Built at run time so secret scanners do not read a fixture as a real key.
+      const fakeKey = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+      const leaked = `Error code: 401 - Incorrect API key provided: ${fakeKey}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({ evaluatorId: "judge", status: "error", error: `${shared} first` }),
+          run({ evaluatorId: "judge", status: "error", error: `${shared} second` }),
+          run({ evaluatorId: "judge", status: "error", error: leaked }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.failureReasons?.map((reason) => reason.count)).toEqual([2, 1]);
+      expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
+    });
+
+    /** @scenario "A caller who may not read captured content reads no failure reasons" */
+    it("leaves the reasons out, and keeps the counts, for a caller whose content is hidden", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", status: "error", error: "Could not parse: my card" })],
+        canSeeContent: false,
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results).not.toHaveProperty("failureReasons");
+      expect(results.totals.errors).toBe(1);
+    });
+
+    it("reads the rest of the tab when the failure reasons cannot be read", async () => {
+      const { service, repository } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true })],
+      });
+      vi.spyOn(repository, "findFailureReasons").mockRejectedValue(new Error("query timed out"));
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.totals).toBeDefined();
+      expect(results.failureReasons).toBeUndefined();
+    });
+
     it("charts a week by the day, each version apart and all together", async () => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
@@ -441,6 +733,111 @@ describe("OnlineEvaluationResultsService", () => {
         WEEK_START + DAY_MS,
       ]);
       expect(results.scoreHistogram).toBeNull();
+    });
+  });
+
+  describe("listLatestResults()", () => {
+    /** @scenario "A latest result carries its trace's name and duration" */
+    it("asks trace once for the listed traces and reads each one's name and duration", async () => {
+      const { service, headlineRequests } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: ["trace_named", "trace_nameless", "trace_missing"].map((traceId, index) =>
+          run({ evaluatorId: "judge", traceId, scheduledAt: NOW_MS - (index + 1) * HOUR_MS }),
+        ),
+        headlines: [
+          { traceId: "trace_named", name: "Reschedule", durationMs: 192_000 },
+          { traceId: "trace_nameless", name: null, durationMs: 840 },
+        ],
+      });
+
+      const { results } = await service.listLatestResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(headlineRequests).toEqual([
+        {
+          projectId: PROJECT,
+          traceIds: ["trace_named", "trace_nameless", "trace_missing"],
+        },
+      ]);
+      expect(
+        results.map(({ traceId, traceName, durationMs }) => ({ traceId, traceName, durationMs })),
+      ).toEqual([
+        { traceId: "trace_named", traceName: "Reschedule", durationMs: 192_000 },
+        { traceId: "trace_nameless", traceName: null, durationMs: 840 },
+        { traceId: "trace_missing", traceName: null, durationMs: null },
+      ]);
+    });
+
+    /** @scenario "A latest result's details are redacted and cut at 200 characters" */
+    it("redacts a key in a result's details and cuts them at 200 characters", async () => {
+      // Built at run time so secret scanners do not read a fixture as a real key.
+      const fakeKey = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+      const leaked = `Error code: 401 - Incorrect API key provided: ${fakeKey}`;
+      const long = `The judge explained its verdict at length. ${"y".repeat(250)}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            status: "error",
+            error: leaked,
+            scheduledAt: NOW_MS - 2 * HOUR_MS,
+          }),
+          run({ evaluatorId: "judge", passed: true, details: long, scheduledAt: NOW_MS - HOUR_MS }),
+        ],
+      });
+
+      const { results } = await service.listLatestResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.map((result) => result.status)).toEqual(["processed", "error"]);
+      expect(results[0]?.details).toBe(`${long.slice(0, 200)}…`);
+      expect(results[1]?.details).toContain("Incorrect API key provided");
+      expect(JSON.stringify(results)).not.toContain(fakeKey);
+    });
+
+    /** @scenario "A caller who may not read captured content reads no details" */
+    it("reads verdicts and trace names, but no text, for a caller whose content is hidden", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            traceId: "trace_named",
+            passed: false,
+            details: "The caller said her postcode was 1018 XK.",
+            scheduledAt: NOW_MS - HOUR_MS,
+          }),
+          run({
+            evaluatorId: "judge",
+            status: "error",
+            error: "Could not parse: my card number is on file",
+            scheduledAt: NOW_MS - 2 * HOUR_MS,
+          }),
+        ],
+        headlines: [{ traceId: "trace_named", name: "Reschedule", durationMs: 192_000 }],
+        canSeeContent: false,
+      });
+
+      const { results } = await service.listLatestResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.map((result) => result.details)).toEqual([null, null]);
+      expect(results[0]).toMatchObject({ status: "processed", passed: false });
+      expect(results[0]?.traceName).toBe("Reschedule");
+      expect(results[1]?.status).toBe("error");
     });
   });
 

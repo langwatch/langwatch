@@ -30,7 +30,15 @@ export class ExecuteEvaluationCommand implements CommandHandler<
 
   private constructor(private readonly intent: Pick<EvaluationExecutionIntentService, "execute">) {}
 
+  /**
+   * A thread-level command waiting out its idle window shares one group per thread and evaluator:
+   * the dedup only finds, replaces and pushes back a waiting job in the sender's own group, so the
+   * thread runs once, the idle window after its last trace.
+   */
   static getAggregateId(payload: ExecuteEvaluationCommandData): string {
+    if (waitsOutThreadIdle(payload)) {
+      return `thread:${payload.threadId}:${payload.evaluatorId}`;
+    }
     return payload.evaluationId;
   }
 
@@ -45,8 +53,15 @@ export class ExecuteEvaluationCommand implements CommandHandler<
     };
   }
 
+  /**
+   * A conversation's quiet end waits on each trace of its own: one job per thread would keep the
+   * first trace, since each job sits in its own evaluation's group. ADR-260.
+   */
   static makeJobId(payload: ExecuteEvaluationCommandData): string {
-    if (payload.threadIdleTimeout && payload.threadIdleTimeout > 0 && payload.threadId) {
+    if (payload.conversation?.stage === "ended" && !payload.microbatch) {
+      return `exec:${payload.tenantId}:end:${payload.traceId}:${payload.evaluatorId}`;
+    }
+    if (debouncesByThread(payload)) {
       return `exec:${payload.tenantId}:thread:${payload.threadId}:${payload.evaluatorId}`;
     }
     return `exec:${payload.tenantId}:${payload.traceId}:${payload.evaluatorId}`;
@@ -60,4 +75,19 @@ export class ExecuteEvaluationCommand implements CommandHandler<
   handle(command: Command<ExecuteEvaluationCommandData>): Promise<EvaluationProcessingEvent[]> {
     return this.intent.execute(command.data);
   }
+}
+
+/** A thread-level command with an idle window: one dedup id per thread and evaluator. */
+function debouncesByThread(payload: ExecuteEvaluationCommandData): boolean {
+  return !!payload.threadId && (payload.threadIdleTimeout ?? 0) > 0;
+}
+
+/** The first send of a thread-level command, delayed by its idle window; not a retry or a check. */
+function waitsOutThreadIdle(payload: ExecuteEvaluationCommandData): boolean {
+  return (
+    debouncesByThread(payload) &&
+    !payload.conversation &&
+    !payload.microbatch &&
+    (payload.attempt ?? 1) === 1
+  );
 }

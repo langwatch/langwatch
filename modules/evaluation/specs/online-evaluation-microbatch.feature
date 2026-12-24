@@ -1,5 +1,5 @@
 Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-batch
-  Behind release_online_evaluations_microbatch, a settled trace whose online evaluation has a
+  Behind release_online_evaluations_editor, a settled trace whose online evaluation has a
   micro-batch plan (a custom condition, a text search, a condition on another evaluation, or a
   variable only ClickHouse can fill) is queued per monitor instead of dropped. A global tick every
   60 seconds sends one run per project with queued traces. The run checks up to 1,000 traces per
@@ -9,7 +9,7 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   (dev/docs/adr/246-online-evaluation-microbatch.md).
 
   Background:
-    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given a project with release_online_evaluations_editor on
     And a trace-level online evaluation whose query has a custom condition
 
   @unit
@@ -22,13 +22,6 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   Scenario: The captured input and output are not queued
     When a trace settles with a captured input and output
     Then the queued entry holds neither
-
-  @unit
-  Scenario: Without the micro-batch flag the plan is dropped on arrival as before
-    Given release_online_evaluations_microbatch is off for the project
-    When a trace settles and its evaluation is prepared
-    Then nothing is queued
-    And the run is dropped because the query runs in the micro-batch
 
   @unit
   Scenario: A trace excluded by sampling is not queued
@@ -90,6 +83,16 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then the trace stays queued for the next tick, up to 3 ticks
 
   @integration
+  Scenario: A dependent run waits for the result it follows before its ticks count
+    Given a dependent run queued for a trace whose upstream result is not readable in evaluations yet
+    When the project's micro-batch runs on 5 ticks
+    Then the run stays queued with no tick counted, up to 60 ticks
+    And an older result of the same evaluation on that trace does not end the wait
+    And the run is never judged on another result while the one it follows is unreadable
+    And once the upstream result is readable and the statement matches, the run is judged
+    And a dependent run whose upstream result is readable but does not match leaves after 3 ticks
+
+  @integration
   Scenario: A pass that fails counts a tick against its traces
     Given the page pass fails
     When the project's micro-batch runs
@@ -103,8 +106,8 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then its queue is cleared and nothing is judged
 
   @integration
-  Scenario: Turning the flag off stops the project's micro-batch
-    Given release_online_evaluations_microbatch is turned off for a project with queued traces
+  Scenario: Turning the editor flag off stops the project's micro-batch
+    Given release_online_evaluations_editor is turned off for a project with queued traces
     When the project's micro-batch runs
     Then nothing is judged and the queued traces are kept until the queue expires
     And once they have expired the project leaves the list
@@ -190,6 +193,117 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Given the monitor was saved with a streaming plan after the trace was matched
     When executeEvaluation arrives from the micro-batch
     Then it is dropped without a run
+
+  @integration
+  Scenario: A matched trace carries the evaluator version its monitor ran at the read
+    Given the monitor runs version 1 of its evaluator
+    When the project's micro-batch matches a trace
+    Then the sent command names that evaluator and version 1
+
+  @unit
+  Scenario: A matched run is judged with the evaluator version it was matched at
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the online evaluation was saved as version 2 before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with version 1's configuration
+    And the run records version 1
+
+  @unit
+  Scenario: A matched run whose evaluator version can no longer be read is dropped
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And version 1 can no longer be read
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+    And a retried run ends as skipped, saying the version it matched with is gone
+
+  @unit
+  Scenario: A matched run whose online evaluation now runs another evaluator is dropped
+    Given a trace matched while the monitor ran one evaluator
+    And the online evaluation was saved with another evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A matched run whose online evaluation was turned off is dropped
+    Given a trace matched while the online evaluation was on
+    And it was turned off before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match made with no evaluator is dropped once the online evaluation runs one
+    Given a trace matched while the monitor ran no evaluator
+    And the online evaluation was saved with an evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match naming an evaluator is dropped once the online evaluation runs none
+    Given a trace matched while the monitor ran one evaluator
+    And the online evaluation was saved without an evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match whose evaluator had no version number is judged with the current version
+    Given a trace matched while the monitor's evaluator had no version number
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the monitor's current version
+
+  @unit
+  Scenario: Whether a match still runs on the micro-batch is decided by the online evaluation as saved now
+    Given a trace matched while the monitor ran a deterministic version on a streaming plan
+    And the online evaluation was saved with an LLM judge before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped as no longer running on the micro-batch
+
+  @unit
+  Scenario: A match judged at an older version reads the settings saved with the match
+    Given a trace matched while the monitor ran version 1 with its own settings
+    And the online evaluation was saved as version 2 with other settings before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the settings saved with the match
+
+  @unit
+  Scenario: A run judged at an older version does not count toward the automatic pause
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the online evaluation was saved as version 2 before the run
+    When the run is judged at version 1
+    Then its outcome is not counted toward the online evaluation's error rate
+
+  @unit
+  Scenario: A match made at an LLM version reads the mapped trace data after a deterministic version was saved
+    Given a trace matched while the monitor ran an LLM judge on a plan that selects no variable
+    And the online evaluation was saved with a deterministic version before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the LLM judge reads the trace data through the monitor's mappings
+
+  @unit
+  Scenario: A match judged at its current version reads the settings saved with the match
+    Given a trace matched while the monitor held some settings
+    And only the settings were saved since, with the evaluator version unchanged
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the settings saved with the match
+
+  @unit
+  Scenario: A matched run is not sampled again
+    Given a trace matched while the monitor sampled every trace
+    And the sample was lowered so that the trace is left out before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge still runs
+
+  @unit
+  Scenario: A matched run whose evaluator version cannot be read for now fails instead of being dropped
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the evaluator store cannot be read when the run is prepared
+    When executeEvaluation arrives from the micro-batch
+    Then the run fails so it is retried, and it is not dropped
+
+  @unit
+  Scenario: A match queued before matches named a version is judged with the current version
+    Given a matched command that names no evaluator version
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the monitor's current version
 
   @unit
   Scenario: Variables too large to carry end as a reported skip

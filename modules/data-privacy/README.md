@@ -11,34 +11,35 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:195` (25 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:240` (30 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
 
-| Kind                           | Name                                                                                                                                                                                                                                                           | Declared at                                                                      |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                            | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:15`           |
-| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                   | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
-| Stores required                |                                                                                                                                                                                                                                                                | `process/src/channels/http/http.data-privacy.channels.ts:20`                     |
-| Stores required                | prisma, redis                                                                                                                                                                                                                                                  | `process/src/repositories/live/live.data-privacy.repositories.ts:15`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                    | `process/src/app/data-privacy.app.ts:159`                                        |
-| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS) | `contract/src/data-privacy.config.ts:11`                                         |
+| Kind                           | Name                                                                                                                                                                                                                                                                                                        | Declared at                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:15`           |
+| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
+| Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
+| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:15`             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:171`                                        |
+| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
 
 ## Peers (static dependencies)
 
-| Name            | Token             | Module                                    |
-| --------------- | ----------------- | ----------------------------------------- |
-| `entitlements`  | `EntitlementApi`  | [entitlement](../entitlement/README.md)   |
-| `featureFlags`  | `FeatureFlagApi`  | [feature-flag](../feature-flag/README.md) |
-| `organizations` | `OrganizationApi` | [organization](../organization/README.md) |
-| `permissions`   | `AuthzApi`        | [authz](../authz/README.md)               |
+| Name            | Token             | Module                                                |
+| --------------- | ----------------- | ----------------------------------------------------- |
+| `billing`       | `BillingApi`      | [billing](../../enterprise/modules/billing/README.md) |
+| `entitlements`  | `EntitlementApi`  | [entitlement](../entitlement/README.md)               |
+| `featureFlags`  | `FeatureFlagApi`  | [feature-flag](../feature-flag/README.md)             |
+| `organizations` | `OrganizationApi` | [organization](../organization/README.md)             |
+| `permissions`   | `AuthzApi`        | [authz](../authz/README.md)                           |
 
 ## Who depends on data-privacy
 
-[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
+[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
 
 <!-- readme:generated:end -->
 
@@ -121,32 +122,41 @@ organization.
   and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
   characters is split, whatever its length: a text of 8,000 characters or less goes whole (up to
   4,000 shared with other whole texts, longer in a call of its own), and a longer text is cut into
-  pieces of about 4,000 that overlap by 200, the answers merged by widest range (ADR-207). Split
-  calls go to the same endpoint as single calls, each naming its context; what differs by context
-  sits in one table, `MODEL_CALL_RULES`. A process runs eight split calls at once. Every call waits
-  for a slot of its own, the oldest batch's first whatever its organization, so under more load than
-  the process clears the first batches finish and only the last miss their deadline, and a newer
-  batch never delays an older one (ADR-207 v14). A batch that cannot finish in its 15 minutes behind
-  the batches before it, at 2.5 ms a character on eight slots with 15% to spare, goes to Presidio
-  when it arrives, or at its first turn if the batches before it ran slower than that, as `busy`
-  with the detail `backlog`, before any call is spent on it; a short batch behind a long backlog is
-  shed so too. While other organizations have batches on the slots, a batch is shed the same way
-  when it would not leave each organization holding less than its own would then hold room to catch
-  up with it, by up to 100,000 characters each (as sent, overlaps included). The room kept is at
-  most half of the backlog (85% of what the process clears in 15 minutes) less what larger holders
-  have, and nothing is kept for a larger holder, so the organizations the room is kept for can use
-  it. An organization with no batch on the slots may always admit one that fits the backlog, however
-  long, and an organization alone on the slots is not capped. The estimate is per process: throttles
-  caused by other pods on the same model can still make an admitted batch run out of time.
-  A piece that times out or is refused is sent again by itself, three tries in all; a throttle uses
-  up none of them (below). A batch has 15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its
-  waits and calls. It goes to Presidio whole when a piece uses up its tries, or at the deadline:
-  `throttled` when a piece is still waiting for room, `breaker_open`, `busy` when no slot came free,
-  or `timeout`. A piece that holds a backslash and would read as JSON on its own, a piece with a
-  trimmed edge, or one whose findings do not rebuild the model's own masked text, sends the whole
-  batch to Presidio as `unplaceable`. The batch is billed once on its characters. With a model
-  reached over HTTP, or the flag off, it stays `too_long`; a split flag that cannot be read is
-  `routing_error`.
+  pieces of about 4,000 that overlap by 200, the answers merged by widest range (ADR-207). A cut
+  inside a run with no whitespace (a long token, minified JSON) repeats 500: the next piece starts
+  at the later of the run's start and 500 UTF-16 units back, so any whitespace-free value of up to
+  501 across the cut is seen whole by one piece (ADR-207 v15). Where a next piece, after any cut,
+  would be one the model could reshape, it starts up to 8 units later (after a hard cut, 492 to 500
+  repeated); 200 back, as before, stays only as a defensive guard. A span gains at most one call per
+  hard cut, and one span can gain more than the average: a whitespace-free span of 11,001 to 11,600
+  characters goes from 3 calls to 4 (+33%), and about 44% of whitespace-free lengths from 8,000 to
+  40,000 take one call more. Over long texts that averages about 8% more calls (up to 20% for some
+  record lengths). All of it is for text seen for the first time: once its lines are held (below),
+  only the new ones are sent. Split calls go to the same endpoint as single calls, each naming its
+  context; what differs by context sits in one table, `MODEL_CALL_RULES`. A process runs eight split
+  calls at once. Every call waits for a slot of its own, the oldest batch's first whatever its
+  organization, so under more load than the process clears the first batches finish and only the
+  last miss their deadline, and a newer batch never delays an older one (ADR-207 v14). A batch that
+  cannot finish in its 15 minutes behind the batches before it, at 2.5 ms a character on eight slots
+  with 15% to spare, goes to Presidio when it arrives, or at its first turn if the batches before it
+  ran slower than that, as `busy` with the detail `backlog`, before any call is spent on it; a short
+  batch behind a long backlog is shed so too. While other organizations have batches on the slots, a
+  batch is shed the same way when it would not leave each organization holding less than its own
+  would then hold room to catch up with it, by up to 100,000 characters each (as sent, overlaps
+  included). The room kept is at most half of the backlog (85% of what the process clears in 15
+  minutes) less what larger holders have, and nothing is kept for a larger holder, so the
+  organizations the room is kept for can use it. An organization with no batch on the slots may
+  always admit one that fits the backlog, however long, and an organization alone on the slots is
+  not capped. The estimate is per process: throttles caused by other pods on the same model can
+  still make an admitted batch run out of time. A piece that times out or is refused is sent again
+  by itself, three tries in all; a throttle uses up none of them (below). A batch has 15 minutes
+  (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio whole when a
+  piece uses up its tries, or at the deadline: `throttled` when a piece is still waiting for room,
+  `breaker_open`, `busy` when no slot came free, or `timeout`. A piece that holds a backslash and
+  would read as JSON on its own, a piece with a trimmed edge, or one whose findings do not rebuild
+  the model's own masked text, sends the whole batch to Presidio as `unplaceable`. The batch is
+  billed once on its characters. With a model reached over HTTP, or the flag off, it stays
+  `too_long`; a split flag that cannot be read is `routing_error`.
 - **Evaluator checks.** A PII evaluator or guardrail check is one model call up to 1,000 characters
   (`PII_EVALUATION_PIECE_CHARACTERS`). A longer one is cut into pieces of that size that overlap by
   200 and run at the same time, because a caller waits for it (ADR-213). Its calls are the `check`

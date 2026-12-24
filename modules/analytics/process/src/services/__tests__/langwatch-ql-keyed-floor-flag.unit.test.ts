@@ -1,7 +1,8 @@
 /**
  * @vitest-environment node
- * `release_lwql_keyed_floor` decides, per run, whether a bounded traces read goes to its keyed
- * floored twin: on only when on for every project the run reads; off, or unanswerable, as written.
+ * A bounded traces read always goes to its keyed floored twin. For evaluations,
+ * `release_lwql_keyed_floor_more_views` decides it per run: on only when on for every project
+ * the run reads; off, or unanswerable, as written.
  * @see specs/lwql/dedup-floor.feature
  * @see modules/analytics/adrs/006-stock-widget-views-latest-in-order.md
  */
@@ -43,6 +44,9 @@ vi.mock("@langwatch/observability", async (importActual) => {
 
 const BOUNDED_TRACES_READ =
   "SELECT count() AS n FROM traces WHERE OccurredAt >= subtractDays(now(), 7) LIMIT 1";
+const BOUNDED_EVALUATIONS_READ =
+  "SELECT count() AS n FROM evaluations WHERE ScheduledAt >= subtractDays(now(), 7) LIMIT 1";
+const MORE_VIEWS_FLAG = "release_lwql_keyed_floor_more_views";
 
 /** Answers every statement with one row, keeping each one it was sent. */
 class RecordingExecutor extends LangWatchQLExecutorRepository {
@@ -91,27 +95,70 @@ async function run({
 const flagWarnings = () => warnings.filter((args) => String(args.at(-1)).includes("release flag"));
 
 describe("given a bounded traces read", () => {
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
-  it("is sent as written when no flag lookup is wired, as on origin/main", async () => {
+  /** @scenario "The keyed floor of traces needs no release flag" */
+  it("reads the keyed floored twin when no flag lookup is wired", async () => {
     const { result, sent } = await run({});
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("traces__floor(lwql_floor = ");
+    expect(result.rows).toEqual([{ n: "3" }]);
+  });
+
+  /** @scenario "The keyed floor of traces needs no release flag" */
+  it("reads the keyed twin with every flag off, asking the flag store nothing", async () => {
+    const asked: unknown[] = [];
+    const { sent } = await run({
+      releaseFlags: (input) => {
+        asked.push(input);
+        return Promise.resolve(false);
+      },
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("traces__floor(lwql_floor = ");
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "The keyed floor of traces needs no release flag" */
+  it("reads the keyed floored twin and answers when the flag lookup throws", async () => {
+    warnings.length = 0;
+    const { result, sent } = await run({
+      releaseFlags: () => Promise.reject(new Error("flag store down")),
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("traces__floor(lwql_floor = ");
+    expect(result.rows).toEqual([{ n: "3" }]);
+    expect(flagWarnings()).toEqual([]);
+  });
+});
+
+describe("given a bounded evaluations read", () => {
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
+  it("is sent as written when no flag lookup is wired", async () => {
+    const { result, sent } = await run({ sql: BOUNDED_EVALUATIONS_READ });
 
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toContain("__floor");
     expect(result.rows).toEqual([{ n: "3" }]);
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("is sent as written while the flag is off for the project", async () => {
-    const { sent } = await run({ releaseFlags: () => Promise.resolve(false) });
+    const { sent } = await run({
+      sql: BOUNDED_EVALUATIONS_READ,
+      releaseFlags: () => Promise.resolve(false),
+    });
 
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toContain("__floor");
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("reads the keyed floored twin when the flag is on for the project", async () => {
     const asked: unknown[] = [];
     const { sent } = await run({
+      sql: BOUNDED_EVALUATIONS_READ,
       releaseFlags: (input) => {
         asked.push(input);
         return Promise.resolve(true);
@@ -119,13 +166,14 @@ describe("given a bounded traces read", () => {
     });
 
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain("traces__floor(lwql_floor = ");
-    expect(asked).toContainEqual({ flag: "release_lwql_keyed_floor", projectId: "project-1" });
+    expect(sent[0]).toContain("evaluations__floor(lwql_floor = ");
+    expect(asked).toContainEqual({ flag: MORE_VIEWS_FLAG, projectId: "project-1" });
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("is sent as written when the flag is off for one project of a fan-out", async () => {
     const { sent } = await run({
+      sql: BOUNDED_EVALUATIONS_READ,
       projectIds: ["project-1", "project-2"],
       releaseFlags: ({ projectId }) => Promise.resolve(projectId === "project-1"),
     });
@@ -138,6 +186,7 @@ describe("given a bounded traces read", () => {
   it("is sent as written, answers, and warns once when the flag lookup throws", async () => {
     warnings.length = 0;
     const { result, sent } = await run({
+      sql: BOUNDED_EVALUATIONS_READ,
       releaseFlags: () => Promise.reject(new Error("flag store down")),
     });
 
@@ -147,8 +196,8 @@ describe("given a bounded traces read", () => {
     expect(flagWarnings()).toHaveLength(1);
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
-  it("does not ask the flag store for a run that reads no view with a keyed floor", async () => {
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
+  it("does not ask the flag store for a run that reads no view behind the flag", async () => {
     const asked: unknown[] = [];
     const { sent } = await run({
       sql: "SELECT count() AS n FROM trace_metrics WHERE OccurredAt >= subtractDays(now(), 7) LIMIT 1",
@@ -165,30 +214,36 @@ describe("given a bounded traces read", () => {
 
 describe("given a bounded traces read that follows the board's period", () => {
   /** @scenario "The completeness read follows the run's keyed floor" */
-  it("sends the run and its completeness read to the keyed twin alike while the flag is on", async () => {
-    const executor = new RecordingExecutor();
-    const service = LangWatchQLService.create({
-      runTelemetry: TEST_RUN_TELEMETRY,
-      placement: ADMIT_EVERY_PLACEMENT,
-      executor,
-      database: "analytics",
-      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_keyed_floor"),
-    });
-    await service.executeForProjects({
-      projects: [{ id: "project-1", lwqlKey: "key-project-1" }],
-      protections: {
-        catalogue: EVERY_CATALOGUE_PERMISSION,
-        canSeeCosts: true,
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-      },
-      sql:
-        "SELECT count() AS n FROM traces " +
-        "WHERE OccurredAt >= {dashboard_context_period_start:DateTime} LIMIT 1",
-      timeWindow: { start: "2026-12-01T00:00:00.000Z", end: "2026-12-08T00:00:00.000Z" },
-    });
+  it.each([
+    ["no flag lookup wired", undefined],
+    ["every flag off", () => Promise.resolve(false)],
+  ] as const)(
+    "sends the run and its completeness read to the keyed twin alike with %s",
+    async (_case, releaseFlags) => {
+      const executor = new RecordingExecutor();
+      const service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor,
+        database: "analytics",
+        ...(releaseFlags ? { releaseFlags } : {}),
+      });
+      await service.executeForProjects({
+        projects: [{ id: "project-1", lwqlKey: "key-project-1" }],
+        protections: {
+          catalogue: EVERY_CATALOGUE_PERMISSION,
+          canSeeCosts: true,
+          canSeeCapturedInput: true,
+          canSeeCapturedOutput: true,
+        },
+        sql:
+          "SELECT count() AS n FROM traces " +
+          "WHERE OccurredAt >= {dashboard_context_period_start:DateTime} LIMIT 1",
+        timeWindow: { start: "2026-12-01T00:00:00.000Z", end: "2026-12-08T00:00:00.000Z" },
+      });
 
-    expect(executor.sent).toHaveLength(2);
-    for (const sql of executor.sent) expect(sql).toContain("traces__floor(lwql_floor = ");
-  });
+      expect(executor.sent).toHaveLength(2);
+      for (const sql of executor.sent) expect(sql).toContain("traces__floor(lwql_floor = ");
+    },
+  );
 });

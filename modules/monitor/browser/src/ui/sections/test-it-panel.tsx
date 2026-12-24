@@ -180,6 +180,7 @@ function TraceDetail({
 /** One listed trace: what it was run on, and its verdict once judged. */
 type ListedTrace = Readonly<{
   traceId: string;
+  conversationId?: string;
   variables: Readonly<Record<string, unknown>>;
   judged: OnlineEvaluationTestTrace | undefined;
   row: RowRun | undefined;
@@ -245,7 +246,7 @@ function TraceRows({
   reading: VerdictReading;
   canViewCost: boolean;
   canRun: boolean;
-  onRunOne: (traceId: string) => void;
+  onRunOne: (row: ListedRow) => void;
 }) {
   const [openId, setOpenId] = useState<string | undefined>(undefined);
   return (
@@ -298,7 +299,14 @@ function TraceRows({
                 trace={trace}
                 reading={reading}
                 canRun={canRun}
-                onRun={() => onRunOne(trace.traceId)}
+                onRun={() =>
+                  onRunOne({
+                    traceId: trace.traceId,
+                    ...(trace.conversationId === undefined
+                      ? {}
+                      : { conversationId: trace.conversationId }),
+                  })
+                }
               />
             </HStack>
             {isOpen && trace.judged && (
@@ -357,6 +365,7 @@ function YourTraces({
   onRunOne,
   reading,
   canViewCost,
+  windowLine,
 }: TestItPanelProps) {
   const result = run.status === "done" ? run.result : undefined;
   const summary = result ? summaryOf({ traces: result.traces, reading }) : "";
@@ -369,7 +378,7 @@ function YourTraces({
     <VStack align="stretch" gap={2.5}>
       <HStack justify="space-between" gap={2} minHeight="32px">
         <Text textStyle="xs" color="fg.muted">
-          Last 7 days, matching the filters
+          {windowLine}
         </Text>
         <HStack gap={3}>
           {result && result.traces.length > 0 && (
@@ -432,7 +441,7 @@ function YourTraces({
       )}
       {hasNoMatch && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-empty">
-          No trace of the last 7 days matches the query.
+          No trace in this window matches the query.
         </Text>
       )}
       {!isRunning && traces.length > 0 && (
@@ -458,6 +467,9 @@ function YourTraces({
   );
 }
 
+/** A listed trace run on its own, with the conversation it ends at conversation level. */
+export type ListedRow = Readonly<{ traceId: string; conversationId?: string }>;
+
 /** The query's matches before a run: not asked for yet, being read, or read. */
 export type TestPreview =
   | Readonly<{ status: "idle" }>
@@ -465,10 +477,16 @@ export type TestPreview =
   | Readonly<{ status: "failed"; retry: () => void }>
   | Readonly<{
       status: "ready";
-      traces: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
+      traces: readonly Readonly<{
+        traceId: string;
+        conversationId?: string;
+        variables: Record<string, unknown>;
+      }>[];
     }>;
 
 type TestItPanelProps = Readonly<{
+  /** What the panel reads, such as "Last 7 days, matching the filters". */
+  windowLine: string;
   run: TestRun;
   /** Listed traces run on their own, by trace id. */
   rows: Readonly<Record<string, RowRun>>;
@@ -477,7 +495,7 @@ type TestItPanelProps = Readonly<{
   canViewCost: boolean;
   blockedReason: string | undefined;
   onRun: () => void;
-  onRunOne: (traceId: string) => void;
+  onRunOne: (row: ListedRow) => void;
   reading: VerdictReading;
 }>;
 
@@ -493,7 +511,7 @@ export function TestItPanel(props: TestItPanelProps) {
       <Tabs.Root defaultValue="traces" size="sm" variant="line" colorPalette="orange">
         <Tabs.List>
           <Tabs.Trigger value="traces">Your traces</Tabs.Trigger>
-          <Tabs.Trigger value="backtest" disabled title="Backtest is coming soon">
+          <Tabs.Trigger value="backtest" disabled>
             Backtest
           </Tabs.Trigger>
         </Tabs.List>

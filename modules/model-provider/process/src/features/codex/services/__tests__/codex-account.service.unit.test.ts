@@ -274,14 +274,31 @@ describe("CodexAccountService", () => {
         accountId: "acct-123",
         email: "dev@example.com",
         plan: "pro",
+        emailUnverified: false,
       });
     });
 
-    it("degrades to empty fields on garbage input", () => {
+    it("marks the email unverified when the issuer says so", () => {
+      const token = fakeIdToken({ email: "dev@example.com", email_verified: false });
+
+      expect(CodexAccountService.decodeCodexClaims(token).emailUnverified).toBe(true);
+    });
+
+    it.each([["false"], [0], [null], ["true"]])(
+      "marks the email unverified when the claim is malformed (%j)",
+      (claim) => {
+        const token = fakeIdToken({ email: "dev@example.com", email_verified: claim });
+
+        expect(CodexAccountService.decodeCodexClaims(token).emailUnverified).toBe(true);
+      },
+    );
+
+    it("degrades to empty, unverified fields on garbage input", () => {
       expect(CodexAccountService.decodeCodexClaims("not-a-jwt")).toEqual({
         accountId: "",
         email: "",
         plan: "",
+        emailUnverified: true,
       });
     });
   });

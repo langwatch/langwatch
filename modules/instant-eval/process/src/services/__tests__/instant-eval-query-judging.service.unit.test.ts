@@ -143,9 +143,8 @@ function harness({
   const budget = InstantEvalFreeBudgetService.create({
     peers: {
       findOrganizationId: async () => "org-1",
-      listProjectIds: async () => ["project-1"],
       isFreePlan: async () => true,
-      sumSpendNanoUsdByRequestType: async () => spentNanoUsd,
+      getSpendTotal: async () => ({ spendNanoUsd: spentNanoUsd }),
     },
     reservations,
     isBounded: true,
@@ -163,6 +162,7 @@ function harness({
       },
     },
   });
+  const routingAsked: { projectId: string; questions: readonly unknown[] }[] = [];
   const service = InstantEvalQueryJudgingService.create({
     rows: InstantEvalJudgeRowsService.create({
       judge,
@@ -177,6 +177,10 @@ function harness({
       release: async (input) => {
         events.push(`release after ${priced.length} recorded`);
         await budget.release(input);
+      },
+      forgetSpent: async (input) => {
+        events.push(`forget after ${priced.length} recorded`);
+        await budget.forgetSpent(input);
       },
     },
     gatewayBudget: {
@@ -193,12 +197,17 @@ function harness({
     },
     holdPricing: async () => holdPricing,
     queryTokenBudget,
-    searchRouting: { isRouted: async () => isSearchRouted },
+    searchRouting: {
+      isQueryRouted: async (input) => {
+        routingAsked.push(input);
+        return isSearchRouted;
+      },
+    },
     ownModels: { isOwnDecisionModel: async () => isOwnDecisionModel },
     now: () => AT,
   });
 
-  return { service, judge, events, priced, records, gatewayAsked };
+  return { service, judge, events, priced, records, gatewayAsked, routingAsked };
 }
 
 async function refusalOf(run: () => Promise<unknown>): Promise<Record<string, unknown>> {
@@ -212,6 +221,33 @@ async function refusalOf(run: () => Promise<unknown>): Promise<Record<string, un
 }
 
 describe("InstantEvalQueryJudgingService.judgeQuery", () => {
+  describe("given a query asking one yes or no question", () => {
+    /** @scenario "Either flag routes a judged query; the routed flag alone routes yes or no only" */
+    it("asks the routing read about the questions the query asks", async () => {
+      const judge = new ScriptedJudge(async ({ request }) => ({
+        verdicts: request.questions.map((question) => ({
+          questionId: question.id,
+          probability: 0.9,
+        })),
+        inputTokens: TOKENS_PER_TEXT,
+        isTextTruncated: false,
+      }));
+      const { service, routingAsked } = harness({ judge });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [booleanCall("probability")],
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+      });
+
+      expect(routingAsked).toHaveLength(1);
+      expect(routingAsked[0]).toMatchObject({
+        projectId: "project-1",
+        questions: [{ kind: "boolean" }],
+      });
+    });
+  });
+
   describe("given each eval function over one row", () => {
     /** @scenario "Each eval function reports the answer its kind names" */
     it("fills each column with the part of the verdict its kind names", async () => {
@@ -462,6 +498,34 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       expect(records.map((record) => record.inputTokens)).toEqual([TOKENS_PER_TEXT + 40]);
       expect(records[0]).toMatchObject({ routedInputTokens: 40, costNanoUsd: 0 });
     });
+
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("records the stopped call's paid output tokens beside the answered rows' ones", async () => {
+      const controller = new AbortController();
+      const judge = new ScriptedJudge(async ({ request, index }) => {
+        if (index === 0) {
+          const answered = await answerEvery({ probability: 0.7 })({ request, index });
+          return { ...answered, outputTokens: 3 };
+        }
+        controller.abort();
+        throw new InstantEvalJudgeStoppedError({
+          inputTokens: 40,
+          outputTokens: 9,
+          costNanoUsd: 0,
+          cause: controller.signal.reason,
+        });
+      });
+      const { service, records } = harness({ judge, concurrency: 1 });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [booleanCall("annoyed")],
+        rows: [{ annoyed: "one" }, { annoyed: "two" }],
+        signal: controller.signal,
+      });
+
+      expect(records[0]).toMatchObject({ inputTokens: TOKENS_PER_TEXT + 40, outputTokens: 12 });
+    });
   });
 
   describe("given routed and unrouted judgements in one batch", () => {
@@ -559,6 +623,7 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
           projectId: "project-1",
           inputTokens: 3 * TOKENS_PER_TEXT,
           requests: 3,
+          holdId: expect.stringMatching(/^query:/),
           occurredAt: AT,
         },
       ]);
@@ -621,8 +686,8 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
 
   describe("given a free organization under its budget", () => {
     /** @scenario "A judged query holds its ceiling while it judges" */
-    it("holds the whole query token budget's price first and releases it once recorded", async () => {
-      const { service, events } = harness({ queryTokenBudget: 1_000 });
+    it("holds the whole query token budget's price first and hands it to the spend row", async () => {
+      const { service, events, records } = harness({ queryTokenBudget: 1_000 });
 
       await service.judgeQuery({
         projectId: "project-1",
@@ -631,7 +696,10 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       });
 
       const ceiling = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 1_000 }) });
-      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "release after 1 recorded"]);
+      // The judge's spend row releases the hold the record names, once it counts the spend; the
+      // cached spend is forgotten at once, so the next estimate reads the ledger again.
+      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "forget after 1 recorded"]);
+      expect(records[0]?.holdId).toMatch(/^query:/);
     });
 
     /** @scenario "A judged query is held at the dearest rate a route can reach" */

@@ -5,17 +5,26 @@
  */
 
 import { formatCurrency } from "@langwatch/design-system/format-currency";
-import type {
-  OnlineEvaluationResultTotals,
-  OnlineEvaluationSummaries,
+import {
+  ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS,
+  type OnlineEvaluationResults,
+  type OnlineEvaluationResultTotals,
+  type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
 import {
   engineRunsCode,
+  evaluatorModelsOf,
   readEvaluatorEngine,
+  PII_DETECTION_EVALUATOR,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
+
+import { batchItemOf } from "./online-evaluation-batch.ts";
+import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -25,10 +34,14 @@ export type OnlineEvaluationSummaryRow = {
   name: string;
   checkType: string;
   level: string;
+  /** The stored query, which says what a batch judges; absent when it has none. */
+  query?: string | null | undefined;
   enabled: boolean;
   autoPausedReason: string | null;
   executionMode: string;
   createdByName: string | null;
+  /** Epoch milliseconds; null when the list did not carry it. */
+  createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
 };
@@ -52,7 +65,19 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
   specialised: "yellow",
 };
 
-export type EngineBadge = { name: string; palette: string };
+/** What an engine badge draws: its kind picks the icon, the palette its colour. */
+export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
+export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
+
+/** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
+const TOPIC_CLUSTERING_BADGE: EngineBadge = {
+  kind: "topics",
+  name: "Topic clustering",
+  palette: "cyan",
+};
+
+/** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
+const PII_DETECTION_BADGE: EngineBadge = { kind: "pii", name: "PII detection", palette: "pink" };
 
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
@@ -70,8 +95,22 @@ export function engineBadgeOf({
     isDecisionModel: isDecisionModelId,
   });
   if (read.kind !== "engine") return null;
+  if (
+    read.engine.kind === "specialised" &&
+    read.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  ) {
+    return TOPIC_CLUSTERING_BADGE;
+  }
+  if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
+    return PII_DETECTION_BADGE;
+  }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
+
+/** The models an evaluation's evaluator calls, which its own settings name at run time. */
+export function evaluationModelsOf(evaluator: { type: string; config: unknown } | null): string[] {
+  return evaluator ? evaluatorModelsOf(evaluator) : [];
 }
 
 /** How a deterministic evaluation's verdicts read as matches: a match fails, or a match passes. */
@@ -123,6 +162,90 @@ export function levelNameOf(level: string): string {
   return "Trace";
 }
 
+/** What an evaluation judges, in the plural the list and the Results tab count. */
+export function judgedNounOf(level: string | undefined): { one: string; many: string } {
+  if (level === "thread" || level === "conversation") {
+    return { one: "conversation", many: "conversations" };
+  }
+  return { one: "trace", many: "traces" };
+}
+
+/** The level its results count at: a batch counts the items it judges, never batches. */
+export function resultsLevelOf({
+  level,
+  query,
+}: {
+  level: string | undefined;
+  query: string | null | undefined;
+}): string | undefined {
+  return level === "batch" ? batchItemOf(query ?? undefined) : level;
+}
+
+/** "1 trace", "8 traces": a count with the level's noun. */
+export function judgedCountOf({ value, level }: { value: number; level?: string | undefined }) {
+  const noun = judgedNounOf(level);
+  return `${value.toLocaleString("en-US")} ${value === 1 ? noun.one : noun.many}`;
+}
+
+/** Under the judged count: how many failed with an error or were skipped, when any were. */
+export function notJudgedWordsOf({
+  totals,
+  level,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  level?: string | undefined;
+}): string | undefined {
+  const parts = [
+    ...(totals.errors > 0
+      ? [`${judgedCountOf({ value: totals.errors, level })} failed with an error`]
+      : []),
+    ...(totals.skipped > 0 ? [`${judgedCountOf({ value: totals.skipped, level })} skipped`] : []),
+  ];
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+export type FailureReasonRow = {
+  status: "error" | "skipped";
+  /** The chip: "Error" or "Skipped". */
+  kind: string;
+  message: string;
+  /** "3 traces", in the level's noun. */
+  count: string;
+  /** Its share of every trace in the window, judged or not, 0 to 1. */
+  share: number;
+  /** "21% of the traces in this window". */
+  shareText: string;
+};
+
+const KIND: Record<FailureReasonRow["status"], string> = { error: "Error", skipped: "Skipped" };
+
+/** Why results were not judged, one row per stored text, the most frequent first. */
+export function failureReasonRowsOf({
+  reasons,
+  totals,
+  level,
+}: {
+  reasons: OnlineEvaluationResults["failureReasons"];
+  totals: OnlineEvaluationResultTotals;
+  level?: string | undefined;
+}): FailureReasonRow[] {
+  const all = totals.runs + totals.errors + totals.skipped;
+  return (reasons ?? [])
+    .toSorted((left, right) => right.count - left.count)
+    .map((reason) => {
+      const share = all > 0 ? Math.min(reason.count / all, 1) : 0;
+      return {
+        status: reason.status,
+        kind: KIND[reason.status],
+        message: reasonTextOf(reason.message),
+        count: judgedCountOf({ value: reason.count, level }),
+        share,
+        shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
+      };
+    });
+}
+
+const LATE_TRACE_LIMIT_DAYS = LATE_TRACE_LIMIT_MS / (24 * 60 * 60 * 1000);
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -132,15 +255,114 @@ export type ResultMetric = "pass_rate" | "score" | "label" | null;
 export type ResultBarPart = { ratio: number; color: string };
 
 export type WeekResult = {
+  /** The whole result in one line, as the By version table and hover read it. */
   text: string;
+  /** Its first line in the list; the whole text when it has no detail of its own. */
+  headline: string;
+  /** Its second line in the list; null reads the judged count there. */
+  detail: string | null;
   /** Empty when the result has no bar: nothing judged yet, or a score off a 0 to 1 scale. */
   bar: ResultBarPart[];
   /** True while the evaluation has judged nothing in the window. */
   waiting: boolean;
 };
 
+/** The result in its two lines and in one, so a label with a comma is never cut at it. */
+export function resultWords({
+  headline,
+  detail = null,
+}: {
+  headline: string;
+  detail?: string | null;
+}): Pick<WeekResult, "text" | "headline" | "detail"> {
+  return { text: detail === null ? headline : `${headline}, ${detail}`, headline, detail };
+}
+
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
+
+/**
+ * "All 12 conversations skipped", "1 trace skipped": a window whose every run was skipped, with
+ * why after it when a reason is given and reads: "All 12 conversations skipped: nothing to judge".
+ */
+export function allSkippedWordsOf({
+  skipped,
+  level,
+  skipReason,
+}: {
+  skipped: number;
+  level?: string | undefined;
+  skipReason?: string | null | undefined;
+}): string {
+  const counted = judgedCountOf({ value: skipped, level });
+  const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
+  const words = skipDetailOf(skipReason);
+  return words ? `${head}: ${words}` : head;
+}
+
+/** A score or label window, else what the runs did without a verdict. */
+function scoreOrLabelOf({
+  metric,
+  totals,
+  level,
+  skipReason,
+}: {
+  metric: ResultMetric;
+  totals: OnlineEvaluationResultTotals;
+  level: string | undefined;
+  skipReason: string | null | undefined;
+}): WeekResult {
+  if (metric === "score" && totals.meanScore !== null) {
+    const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
+    return {
+      ...resultWords({ headline: `Mean score ${formatScore(totals.meanScore)}` }),
+      bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
+      waiting: false,
+    };
+  }
+  const leading = totals.labels[0];
+  if (metric === "label" && leading) {
+    return {
+      ...resultWords({
+        headline: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      }),
+      bar: [{ ratio: leading.share, color: NEUTRAL }],
+      waiting: false,
+    };
+  }
+  if (totals.errors > 0) {
+    return {
+      ...resultWords({
+        headline: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
+      }),
+      bar: [],
+      waiting: false,
+    };
+  }
+  if (totals.runs > 0) {
+    // An evaluator that returns only details judged them, without anything to sum up.
+    return { ...resultWords({ headline: "No verdict or score" }), bar: [], waiting: false };
+  }
+  if (totals.skipped > 0) {
+    return {
+      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason }),
+      headline: allSkippedWordsOf({ skipped: totals.skipped, level }),
+      detail: skipDetailOf(skipReason),
+      bar: [],
+      waiting: false,
+    };
+  }
+  return { ...resultWords({ headline: "Waiting for traces" }), bar: [], waiting: true };
+}
+
+/** How many traces arrived too late to be judged; null when none did, or it was not counted. */
+export function lateTracesWordsOf(lateTraces: number | undefined): string | null {
+  if (!lateTraces) return null;
+  const isOne = lateTraces === 1;
+  const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
+  const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
+}
 
 /**
  * The window's result as the list shows it: a pass rate, a mean score or the leading label; a
@@ -150,16 +372,22 @@ export function resultOf({
   metric,
   totals,
   matches,
+  level,
+  skipReason,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
+  /** The evaluation's level, so counts name traces or conversations. */
+  level?: string | undefined;
+  /** The stored text of the most common skip, for a window that skipped everything. */
+  skipReason?: string | null | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
     const matched = totals.matched;
     return {
-      text: `${count(matched)} matched of ${count(totals.passCount)}`,
+      ...resultWords({ headline: `${count(matched)} matched of ${count(totals.passCount)}` }),
       bar: [
         {
           ratio: matched / totals.passCount,
@@ -172,7 +400,10 @@ export function resultOf({
   if (metric === "pass_rate" && totals.passRate !== null && totals.passCount > 0) {
     const failed = totals.passCount - totals.passed;
     return {
-      text: `${percent(totals.passRate)} pass, ${count(failed)} of ${count(totals.passCount)} failed`,
+      ...resultWords({
+        headline: `${percent(totals.passRate)} pass`,
+        detail: `${count(failed)} of ${count(totals.passCount)} failed`,
+      }),
       bar: [
         { ratio: totals.passed / totals.passCount, color: "green.solid" },
         { ratio: failed / totals.passCount, color: "red.solid" },
@@ -180,23 +411,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  if (metric === "score" && totals.meanScore !== null) {
-    const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
-    return {
-      text: `Mean score ${formatScore(totals.meanScore)}`,
-      bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
-      waiting: false,
-    };
-  }
-  const leading = totals.labels[0];
-  if (metric === "label" && leading) {
-    return {
-      text: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
-      bar: [{ ratio: leading.share, color: NEUTRAL }],
-      waiting: false,
-    };
-  }
-  return { text: "Waiting for traces", bar: [], waiting: true };
+  return scoreOrLabelOf({ metric, totals, level, skipReason });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
@@ -204,17 +419,19 @@ export function headlineOf({
   metric,
   totals,
   matches,
+  level,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
+  level?: string | undefined;
 }): { label: string; value: string; hint: string } | null {
   if (metric === "pass_rate" && matchReadingFor({ totals, matches })) {
     const matched = totals.matched;
     return {
       label: "Matched",
       value: count(matched),
-      hint: `of ${count(totals.passCount)} runs, ${percent(matched / totals.passCount)}`,
+      hint: `of ${judgedCountOf({ value: totals.passCount, level })}, ${percent(matched / totals.passCount)}`,
     };
   }
   if (metric === "pass_rate" && totals.passRate !== null) {
@@ -237,7 +454,7 @@ export function headlineOf({
     return {
       label: "Most common label",
       value: leading.grouped ? "Other labels" : leading.label,
-      hint: `${percent(leading.share)} of ${count(totals.runs)} runs`,
+      hint: `${percent(leading.share)} of ${judgedCountOf({ value: totals.runs, level })}`,
     };
   }
   return null;
@@ -277,7 +494,7 @@ export function costWordsOf({
 /** Why a cost reads as it does, for the hover over "Hidden" or "Not recorded". */
 export function costHintOf({ canViewCost }: { canViewCost: boolean }): string {
   return canViewCost
-    ? "These runs recorded no cost."
+    ? "No cost was recorded for these evaluations."
     : "You need permission to view costs to see what this evaluation costs.";
 }
 
@@ -298,9 +515,9 @@ function nextDayKey(key: string): string {
 }
 
 /**
- * When a capped evaluation runs again, in the viewer's zone: "tomorrow" when that is the next
- * calendar day, the time when it is later today, the date when it is further out; null when the
- * cap has passed.
+ * When an evaluation stopped by its daily cap or a budget runs again, in the viewer's zone:
+ * "tomorrow" when that is the next calendar day, the time when it is later today, the date when
+ * it is further out; null when that time has passed.
  */
 export function cappedWordsOf({
   cappedUntil,
@@ -313,7 +530,7 @@ export function cappedWordsOf({
   now: number;
   timeZone: string;
 }): string | null {
-  // A guardrail's runs never count toward the daily cap (ADR-241), so it never reads as capped.
+  // No cap or budget stops a guardrail (ADR-275), so it never reads as stopped.
   if (executionMode === "AS_GUARDRAIL") return null;
   if (cappedUntil === null || cappedUntil <= now) return null;
   const until = dayKey({ at: cappedUntil, timeZone });
@@ -323,16 +540,16 @@ export function cappedWordsOf({
       hour: "2-digit",
       minute: "2-digit",
     }).format(cappedUntil);
-    return `Capped until ${time}`;
+    return `Stopped until ${time}`;
   }
   // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
-  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Capped until tomorrow";
+  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Stopped until tomorrow";
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     day: "numeric",
     month: "short",
   }).format(cappedUntil);
-  return `Capped until ${date}`;
+  return `Stopped until ${date}`;
 }
 
 export const RESULT_WINDOWS = [
@@ -359,6 +576,26 @@ export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now
   const days = RESULT_WINDOWS.find((one) => one.value === window)?.days ?? 7;
   const end = Math.ceil((now + 1) / 60_000) * 60_000;
   return { start: end - days * DAY_MS, end };
+}
+
+/** The window a link names with `startDate` and `endDate`, as an alert's does, when readable. */
+export function linkedWindowOf(
+  query: Readonly<Record<string, string | undefined>>,
+): { start: number; end: number } | undefined {
+  const start = epochMsOf(query.startDate);
+  const end = epochMsOf(query.endDate);
+  if (start === undefined || end === undefined || start < 0 || start >= end) return undefined;
+  if (end - start > ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS * DAY_MS) return undefined;
+  return { start, end };
+}
+
+function epochMsOf(iso: string | undefined): number | undefined {
+  if (!iso) return undefined;
+  try {
+    return Temporal.Instant.from(iso).epochMilliseconds;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -1,5 +1,6 @@
 import {
   createTriggerCommandSchema,
+  OWNER_HOLD_REASON,
   type AutomationApiFireHistoryInput,
   type AutomationApiTriggerScope,
   type NextFiring,
@@ -49,6 +50,8 @@ import type { UnsubscribeTokenVerifier } from "../services/unsubscribe-token.ser
 import { ActiveTriggerCacheService } from "./active-trigger-cache.service.ts";
 import { AutomationEmailSuppressionService } from "./automation-email-suppression.service.ts";
 import { AutomationFireHistoryService } from "./automation-fire-history.service.ts";
+import type { AutomationHolds } from "./automation-owner-hold.service.ts";
+import { AutomationSlackClaimService } from "./automation-slack-claim.service.ts";
 import type {
   AutomationTemplateService,
   TemplatePreviewInput,
@@ -71,6 +74,8 @@ type AutomationServiceDeps = {
   templates: AutomationTemplateService;
   persistCaps: AutomationPersistCapService;
   slackConnections: AutomationSlackConnectionService;
+  /** Whether an automation waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
 };
 
 /**
@@ -92,22 +97,14 @@ export class AutomationService {
   private readonly templates: AutomationTemplateService;
   private readonly persistCaps: AutomationPersistCapService;
   private readonly slackConnections: AutomationSlackConnectionService;
+  private readonly slackClaims: AutomationSlackClaimService;
+  private readonly holds: Pick<AutomationHolds, "isHeld">;
 
-  private constructor({
-    triggers,
-    history,
-    suppressions,
-    names,
-    verifier,
-    reportSchedules,
-    clock,
-    customGraphs,
-    webhookDeliveries,
-    graph,
-    templates,
-    persistCaps,
-    slackConnections,
-  }: AutomationServiceDeps) {
+  private constructor(deps: AutomationServiceDeps) {
+    const { triggers, history, suppressions, names, verifier, reportSchedules, clock } = deps;
+    const { customGraphs, webhookDeliveries, graph, templates, persistCaps } = deps;
+    const { slackConnections, holds } = deps;
+    this.holds = holds;
     this.triggers = triggers;
     this.fires = AutomationFireHistoryService.create({ history, clock });
     this.emailSuppressions = AutomationEmailSuppressionService.create({
@@ -123,6 +120,7 @@ export class AutomationService {
     this.templates = templates;
     this.persistCaps = persistCaps;
     this.slackConnections = slackConnections;
+    this.slackClaims = AutomationSlackClaimService.create({ slackConnections, triggers });
     this.activeCache = ActiveTriggerCacheService.create({ triggers, clock });
   }
 
@@ -213,8 +211,12 @@ export class AutomationService {
             actionParams: command.actionParams,
           })
         : command.actionParams;
-    const trigger = await this.triggers.create({ ...command, actionParams });
-    await this.updateSlackClaim({ before: undefined, after: trigger });
+    const trigger = await this.triggers.create({
+      ...command,
+      actionParams,
+      savedById: actorId ?? null,
+    });
+    await this.slackClaims.move({ before: undefined, after: trigger });
     await this.invalidate(input.projectId);
 
     return trigger;
@@ -226,8 +228,23 @@ export class AutomationService {
       triggerId: command.id,
       projectId: command.projectId,
     });
-    const trigger = await this.triggers.update(command);
-    await this.updateSlackClaim({ before: before ?? undefined, after: trigger });
+    const givesUp = command.active === false || command.deleted === true;
+    const movesClaim = command.action !== undefined || command.actionParams !== undefined;
+    let trigger: Trigger;
+    if (before && givesUp && !movesClaim) {
+      trigger = await this.slackClaims.releasingFirst({
+        before,
+        released: {
+          ...before,
+          active: command.active ?? before.active,
+          deleted: command.deleted ?? before.deleted,
+        },
+        write: () => this.triggers.update(command),
+      });
+    } else {
+      trigger = await this.triggers.update(command);
+      await this.slackClaims.move({ before: before ?? undefined, after: trigger });
+    }
     await this.invalidate(input.projectId);
 
     return trigger;
@@ -235,12 +252,12 @@ export class AutomationService {
 
   async archive(input: { triggerId: string; projectId: string }): Promise<Trigger> {
     const before = await this.getById(input);
-    const trigger = await this.triggers.update({
-      id: input.triggerId,
-      projectId: input.projectId,
-      active: false,
+    const trigger = await this.slackClaims.releasingFirst({
+      before,
+      released: { ...before, active: false },
+      write: () =>
+        this.triggers.update({ id: input.triggerId, projectId: input.projectId, active: false }),
     });
-    await this.updateSlackClaim({ before, after: trigger });
     await this.invalidate(input.projectId);
 
     return trigger;
@@ -248,38 +265,19 @@ export class AutomationService {
 
   async softDeleteById(input: { triggerId: string; projectId: string }): Promise<Trigger> {
     const before = await this.triggers.findById(input);
-    const trigger = await this.triggers.update({
-      id: input.triggerId,
-      projectId: input.projectId,
-      active: false,
-      deleted: true,
-    });
-    await this.updateSlackClaim({ before: before ?? undefined, after: undefined });
+    const write = () =>
+      this.triggers.update({
+        id: input.triggerId,
+        projectId: input.projectId,
+        active: false,
+        deleted: true,
+      });
+    const trigger = before
+      ? await this.slackClaims.releasingFirst({ before, released: undefined, write })
+      : await write();
     await this.invalidate(input.projectId);
 
     return trigger;
-  }
-
-  /** Moves a Slack trigger's connection claim across one write; a failed claim fails the save. */
-  private async updateSlackClaim({
-    before,
-    after,
-  }: {
-    before: Trigger | undefined;
-    after: Trigger | undefined;
-  }): Promise<void> {
-    const trigger = after ?? before;
-    const live = (row: Trigger | undefined) =>
-      row && !row.deleted && row.action === "SEND_SLACK_MESSAGE"
-        ? { actionParams: row.actionParams, active: row.active }
-        : undefined;
-    if (!trigger || (!live(before) && !live(after))) return;
-    await this.slackConnections.updateConnectionClaim({
-      projectId: trigger.projectId,
-      trigger: { id: trigger.id, name: trigger.name },
-      before: live(before),
-      after: live(after),
-    });
   }
 
   findByCustomGraphId(input: {
@@ -342,8 +340,9 @@ export class AutomationService {
       trigger.triggerKind === "REPORT"
         ? await this.getReportSchedules({ projectId: input.projectId })
         : [];
+    const isHeld = trigger.active && (await this.holds.isHeld(trigger));
     return describeNextFiring({
-      trigger,
+      trigger: isHeld ? { ...trigger, active: false, pausedReason: OWNER_HOLD_REASON } : trigger,
       reportSchedule: schedules.find((schedule) => schedule.triggerId === trigger.id) ?? null,
       now: this.clock.now(),
       sweepIntervalMs: GRAPH_ALERT_SWEEP_INTERVAL_MS,

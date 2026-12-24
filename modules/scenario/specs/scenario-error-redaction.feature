@@ -1,0 +1,76 @@
+Feature: Scenario runs keep no key text in their errors
+  A scenario run's own error, its reasoning and its judges' errors can quote the provider's exception, which
+  can include part of an API key. A stored run holds none of the key, and a judge's named
+  failure carries its setup hint.
+
+  @unit
+  Scenario: A scenario run's judge error is stored with its hint and no key text
+    Given a scenario run whose error, reasoning and judge's error quote a provider key
+    When the run's finished or evaluated event is recorded and folded into the stored run
+    Then neither the finished event nor the stored run holds any part of the key
+    And the judge's error starts with the hint pointing at the model provider settings
+    And a passing judge's explanation is stored as it was sent
+
+  @unit
+  Scenario: A key the scenario child prints is logged redacted, even when split across output chunks
+    Given a scenario child whose output quotes a provider key, split across two output chunks
+    When the supervisor logs the child's output by line
+    Then the logged line holds "[redacted]" in place of the key
+    And a line longer than the cap is logged cut before its last word, and the rest of it is dropped
+    And cutting a line at the cap takes time in proportion to its length, so one long unbroken line does not stall the supervisor
+
+  @integration
+  Scenario: Scenario errors stored before the fix are redacted by a background step
+    Given stored scenario runs whose error, reasoning or errored judge details quote a provider key
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then each leaked run gets a newer version with "[redacted]" in place of the key
+    And its retention is copied unchanged, and a passing judge's explanation is left as it is
+    And a dry run writes nothing, and a second run rewrites nothing
+
+  @integration
+  Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
+    Given a leaked scenario run on the shared instance
+    And a leaked scenario run of an organization routed to its own private instance
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then both runs read "[redacted]" in place of the key, each on its own instance
+
+  @integration
+  Scenario: The stored-error cleanup passes a tenant whose project is gone
+    Given a leaked scenario run of a tenant whose project no longer exists, so no ClickHouse route reaches it
+    And a leaked scenario run of a tenant that still exists
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the step finishes, counting and naming the unreachable tenant as skipped
+    And the reachable tenant's run reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked scenario run with every column filled
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
+  Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
+    Given a leaked scenario run whose error text is over a megabyte long
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the run gets a newer version with "[redacted]" in place of the key and the rest of the text unchanged
+
+  @integration
+  Scenario: A run erased while the cleanup rewrites it stays erased
+    Given a leaked scenario run of a trace
+    And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the cleanup finds the trace erased once the page is written, and deletes the run
+    And no row of that run is left
+
+  @unit
+  Scenario: A run folded from a state read before the cleanup stores no key text
+    Given a scenario run state read before the cleanup, whose error quotes a provider key
+    When a later event of the run folds onto that state
+    Then the version it stores holds "[redacted]" in place of the key
+
+  @integration
+  Scenario: A run a newer writer replaced while the cleanup wrote it is read again
+    Given a leaked scenario run
+    And another writer stores a newer version still quoting the key just after the cleanup's copy
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the cleanup reads the run again and redacts that newer version

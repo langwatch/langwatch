@@ -615,6 +615,19 @@ Feature: Redacting personal data out of a span at ingestion
     Then the masked text equals the text with each planted value replaced by its marker, and every other character unchanged
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
 
+  # ADR-207 v15: a cut inside a run with no whitespace repeats 500 characters, so a long token
+  # or minified JSON value across the cut is seen whole.
+
+  @unit
+  Scenario: A whitespace-free value across a hard cut is masked whole
+    Given a split batch with no whitespace near a cut, and a long token or minified JSON value holding an address across it
+    When the model finds the value only in a piece that holds it whole
+    Then one piece holds any such value of up to 501 UTF-16 units
+    And where a next piece, after a hard cut or a cut at whitespace, would be one the model could reshape, it starts up to 8 units later, 200 back staying only as a defensive guard
+    And the value is masked, every piece stays within 4,000 characters, and no cut repeats less than 200 characters unless its start moved for placement
+    And the same holds for a long line with no answer kept, cut on its own beside lines already answered
+    And 1,000,000 characters with no whitespace take 286 pieces where 264 were before, and whitespace-free records of 2,000 to 20,000 take at most 1.2 times the pieces
+
   # ADR-207 decision 7: the model masks a found name everywhere in a text it reads whole; the
   # caller does the same across the pieces of a text it cut.
 
@@ -633,6 +646,22 @@ Feature: Redacting personal data out of a span at ingestion
     And a name written as "Last, First" is one name, unless another finding is on its other half
     And stop words, lower case words, words under three letters and words with digits are never searched
     And hyphens, apostrophes and characters outside the basic plane are read as the model reads them
+
+  @unit
+  Scenario: A surname written first is masked whole after the model's name rule
+    Given the model found the name after "DE LA CRUZ, ", "GARCIA LOPEZ, " or "O'BRIEN, " and joined only the word next to the comma
+    When the text is cleared or evaluated, whole or cut into pieces
+    Then the whole surname and the name after it are masked as one person
+    And a lone word before the comma, as in "the CRM, Maria", is left as the model answered it
+    And "the ERP, then Maria" keeps "ERP"
+    And words before a surname count only before one in capitals, as particles or name-like capital words of four letters or more
+    And "do Friday, Maria", "SAP CRM, Maria", "HR SUPPORT, Maria", "PLEASE NOTE, Maria", "THE END, Maria" and "ACME CORP, Maria" are left as the model answered them
+
+  @unit
+  Scenario: A single evaluated text with a whole surname added gets a masked text that matches its findings
+    Given an uncut evaluator text whose answer joined only "CRUZ, Ana" of "DE LA CRUZ, Ana"
+    When it is evaluated
+    Then the findings hold "DE LA CRUZ, Ana" and the masked text masks it
 
   @unit
   Scenario: Escaped line breaks are read as the model reads them when names are searched
@@ -1014,3 +1043,11 @@ Feature: Redacting personal data out of a span at ingestion
     And a 200 answer that is not JSON is malformed, over HTTP and from the Lambda alike
     And an unplaceable split span is labelled pre_json, pre_space, schema, offsets, rebuild or no_masked, on the counter and its usage line
     And the label never holds an error message or a text
+
+  @unit
+  Scenario: A trace's spans share one PII model call
+    Given an organization routed to the PII redaction model at Strict
+    When a coalesced batch of one trace's spans is redacted
+    Then the spans go to the model in as few calls as fit 8,000 characters each, in order
+    And a span is never cut across two calls, and a span over 8,000 characters goes alone as before
+    And each span is priced alone, with the same request id and characters as when it was sent by itself

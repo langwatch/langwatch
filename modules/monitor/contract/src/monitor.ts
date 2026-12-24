@@ -1,3 +1,4 @@
+import { findPreconditionProblems } from "@langwatch/analytics-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
@@ -63,6 +64,25 @@ export interface StructuredMonitorPreconditionsSchema extends Named<
 export const structuredMonitorPreconditionsSchema: StructuredMonitorPreconditionsSchema =
   structuredMonitorPreconditionsSchemaDefinition;
 
+/** Refuses, by element, a precondition no run can apply, so it never silently judges nothing. */
+export function refusePreconditionsNoRunCanApply(
+  preconditions: unknown,
+  ctx: z.RefinementCtx,
+): void {
+  for (const problem of findPreconditionProblems(preconditions)) {
+    ctx.addIssue({ code: "custom", path: [...problem.path], message: problem.message });
+  }
+}
+
+/** The preconditions a monitor editor writes, each element one a run can apply. */
+const writtenMonitorPreconditionsSchemaDefinition =
+  structuredMonitorPreconditionsSchemaDefinition.superRefine(refusePreconditionsNoRunCanApply);
+export interface WrittenMonitorPreconditionsSchema extends Named<
+  typeof writtenMonitorPreconditionsSchemaDefinition
+> {}
+export const writtenMonitorPreconditionsSchema: WrittenMonitorPreconditionsSchema =
+  writtenMonitorPreconditionsSchemaDefinition;
+
 /**
  * What a monitor stores: any JSON list, as main's `/api/monitors` accepted, or
  * the legacy `{}`. The evaluation reads the rule objects it understands.
@@ -126,10 +146,19 @@ const monitorSchemaDefinition = z
     endRule: monitorEndRuleSchema.nullish(),
     schedule: monitorScheduleSchema.nullish(),
     dailyCapUsd: monitorDailyCapUsdSchema.nullish(),
-    /** When it runs again after reaching its daily cap (ADR-241); capped while in the future. */
+    /** When it runs again after a cap or budget stop (ADR-275); stopped while in the future. */
     cappedUntil: z.date().nullish(),
     /** Derived from the query on every write; never written by a caller. */
     matchPlan: monitorMatchPlanSchema.nullish(),
+    /** Made by the system, not a member; its results are not billed (ADR-266). */
+    systemCreated: z.boolean().optional(),
+    /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
+    batchStartsAt: z.date().nullish(),
+    /**
+     * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
+     * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
+     */
+    preconditionsAfterQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -153,6 +182,10 @@ const monitorSummarySchemaDefinition = z
     name: z.string().min(1),
     threadIdleTimeout: z.number().int().positive().nullable(),
     evaluator: z.object({ name: z.string() }).nullable(),
+    /** A conversation-level query whose end rule is checked on each arriving trace (ADR-260). */
+    endsOnArrival: z.boolean().optional(),
+    /** A conversation-level query, whose quiet end waits on each trace of its own (ADR-260). */
+    runsConversationQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSummarySchema extends Named<typeof monitorSummarySchemaDefinition> {}
@@ -203,6 +236,8 @@ export const monitorSettingsSchema: MonitorSettingsSchema = monitorSettingsSchem
 
 const monitorCreateInputSchemaDefinition = z
   .object({
+    /** The id to create under, for a module caller that derives it; minted when left out. */
+    id: z.string().min(1).optional(),
     projectId: z.string().min(1),
     name: z.string().min(1),
     checkType: z.string().min(1),
@@ -220,6 +255,10 @@ const monitorCreateInputSchemaDefinition = z
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    /** Set only by a module caller creating it for the system; no route takes it (ADR-266). */
+    systemCreated: z.boolean().optional(),
+    /** Where its first batch window starts; set only by a module caller (ADR-266). */
+    batchStartsAt: z.date().optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();

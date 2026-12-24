@@ -22,6 +22,7 @@ let resolvedBoards: Record<
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     featureFlag: {
       isEnabledForEachOrganization: {
         useQuery: (input: FlagQueryInput) =>
@@ -50,6 +51,13 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
       recordWorkspaceView: { useMutation: () => ({ mutate: vi.fn() }) },
     },
     user: { getSsoStatus: { useQuery: () => ({}) } },
+    project: {
+      personalPrivacy: {
+        useQuery: () => ({
+          data: { areAdminsClosedOut: true, isClosed: true },
+        }),
+      },
+    },
   },
 }));
 
@@ -276,6 +284,23 @@ describe("an address naming a project the reader does not have", () => {
     renderShell({ readings: { projectParam: "demo", pathname: "/demo/traces" } });
 
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The shell refuses a project the reader cannot open" */
+  it("refuses a project the reader cannot open instead of swapping it for theirs", () => {
+    renderShell({
+      readings: {
+        projectParam: "billing-bot",
+        pathname: "/billing-bot/traces",
+        teamAccessWaiting: ({ organizationName, projectSlug }) => (
+          <div data-testid="refusal">{`${organizationName}:${projectSlug}`}</div>
+        ),
+      },
+    });
+
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("refusal")).toHaveTextContent("ACME:billing-bot");
+    expect(screen.queryByTestId("page-body")).toBeNull();
   });
 });
 
@@ -1007,7 +1032,7 @@ describe("the product-switcher top bar", () => {
       const user = await openProductSwitcher();
 
       expect(screen.getByText("Your saved dashboards, in one place")).toBeInTheDocument();
-      await user.click(screen.getByText("Dashboards"));
+      await user.click(screen.getByRole("menuitem", { name: /Dashboards/ }));
 
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith("/demo/dashboards");
@@ -1174,7 +1199,7 @@ describe("the product-switcher top bar", () => {
     it("keeps the sidebar expanded", () => {
       // The legacy chrome's per-page `compactMenu` flag did not travel:
       // `NavigationShellProps` carries no such prop, and `isCompactSidebar`
-      // is derived from the viewport alone (`use-navigation-shell-state`).
+      // reads the viewport and the reader's own choice (`use-navigation-shell-state`).
       // A page has no way left to ask for a collapsed sidebar at all, which
       // is the strongest form of "the new modes ignore that request".
       renderShell();
@@ -1471,7 +1496,7 @@ describe("the organization's Dashboards library at /dashboards", () => {
       renderShell({ readings: { ...libraryReadings, pathname: "/demo" } });
       const user = await openProductSwitcher();
 
-      await user.click(screen.getByText("Dashboards"));
+      await user.click(screen.getByRole("menuitem", { name: /Dashboards/ }));
 
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith("/dashboards");
@@ -2096,5 +2121,38 @@ describe("a board's chrome is in its address (dashboards v4, item 5)", () => {
       expect(screen.getByTestId("page-body")).toBeInTheDocument();
       expect(replaceMock).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("given a full-screen tool of somebody else's closed personal project", () => {
+  /** @scenario "A full-screen tool of a closed project says that it is private" */
+  it("says that the project is private in place of the tool", () => {
+    const olives = {
+      ...personalTeam,
+      id: "team_olive",
+      name: "Olive",
+      ownerUserId: "olive",
+      members: [{ userId: "olive" }],
+      projects: [{ id: "project_olive", slug: "personal-olive", name: "Personal Workspace" }],
+    };
+    renderWithDesignSystem(
+      <WithStubNavigationHost
+        readings={{
+          ...BASE_READINGS,
+          organizationRole: "ADMIN",
+          pathname: "/personal-olive/studio/workflow_1",
+          projectParam: "personal-olive",
+          project: olives.projects[0],
+          team: olives,
+        }}
+      >
+        <NavigationShell fullScreen>
+          <div data-testid="page-body" />
+        </NavigationShell>
+      </WithStubNavigationHost>,
+    );
+
+    expect(screen.getByRole("heading", { name: "This project is private" })).toBeInTheDocument();
+    expect(screen.queryByTestId("page-body")).toBeNull();
   });
 });

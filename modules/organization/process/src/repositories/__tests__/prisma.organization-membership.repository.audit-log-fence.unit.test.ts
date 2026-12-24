@@ -95,7 +95,8 @@ describe("given an organization's audit trail", () => {
 
   describe("when the filter names one of its own projects", () => {
     /** @scenario "A project-filtered read holds only that project's events" */
-    it("matches that project's rows only, never a row without a project", async () => {
+    /** @scenario PP30d Filtering the audit log by a project finds every look that covered it */
+    it("matches that project's rows and the looks that covered it, never an organization-wide row", async () => {
       await repository.getAuditLogs({
         organizationId: "org_acme",
         projectId: "project_acme",
@@ -104,11 +105,74 @@ describe("given an organization's audit trail", () => {
       });
 
       const predicates = predicatesOf(auditLogFindMany.mock.calls[0]![0].where);
-      expect(predicates).toContainEqual({ projectId: "project_acme" });
+      expect(predicates).toContainEqual({
+        OR: [
+          { projectId: "project_acme" },
+          {
+            organizationId: "org_acme",
+            action: "personal_project.view",
+            metadata: { path: ["projectIds"], array_contains: ["project_acme"] },
+          },
+        ],
+      });
       expect(predicates).not.toContainEqual(expect.objectContaining({ projectId: null }));
       expect(auditLogCount.mock.calls[0]![0].where).toEqual(
         auditLogFindMany.mock.calls[0]![0].where,
       );
+    });
+  });
+});
+
+describe("given the audit rows of personal projects", () => {
+  const stored = {
+    createdAt: new Date("2026-12-23T09:00:00.000Z"),
+    userId: "user_ada",
+    projectId: null,
+    organizationId: "org_acme",
+    targetId: null,
+    metadata: null,
+  };
+
+  /** @scenario PP30c The audit log names whose right it was, and every project of a look */
+  it("asks for the receiver's and the projects' names, and answers them", async () => {
+    userFindMany.mockResolvedValue([{ id: "user_vera", name: "Vera", email: "vera@acme.test" }]);
+    projectFindMany.mockResolvedValue([{ id: "project_olive", name: "Olive" }]);
+    auditLogFindMany.mockResolvedValue([
+      { ...stored, id: "a1", action: "personal_project.right_given", targetId: "user_vera" },
+      {
+        ...stored,
+        id: "a2",
+        action: "personal_project.view",
+        metadata: { projectIds: ["project_gone", "project_olive"] },
+      },
+    ]);
+    auditLogCount.mockResolvedValue(2);
+
+    const { auditLogs } = await repository.getAuditLogs({
+      organizationId: "org_acme",
+      pageOffset: 0,
+      pageSize: 25,
+    });
+
+    expect(userFindMany.mock.calls[0]![0].where).toEqual({
+      id: { in: ["user_ada", "user_vera"] },
+    });
+    expect(projectFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          id: { in: ["project_gone", "project_olive"] },
+          team: { organizationId: "org_acme" },
+        },
+      }),
+    );
+    expect(auditLogs[0]).toMatchObject({ targetName: "Vera" });
+    expect(auditLogs[0]).not.toHaveProperty("projects");
+    expect(auditLogs[1]).toMatchObject({
+      targetName: null,
+      projects: [
+        { id: "project_gone", name: null },
+        { id: "project_olive", name: "Olive" },
+      ],
     });
   });
 });

@@ -1,0 +1,68 @@
+import "@testing-library/jest-dom/vitest";
+/**
+ * The metrics strip above a single run's table: evaluators side by side, then cost and latency.
+ *
+ * @vitest-environment jsdom
+ */
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { singleRunMetricsOf } from "../../../../model/batch-evaluation-results.single-run-metrics.ts";
+import { SingleRunMetricsStrip } from "../single-run-metrics.tsx";
+
+const result = (evaluatorId: string, evaluatorName: string, score: number) => ({
+  evaluatorId,
+  evaluatorName,
+  status: "processed",
+  score,
+  cost: null,
+});
+
+const rows = [0.2, 0.6, 1].map((score, index) => ({
+  index,
+  targets: {
+    t1: {
+      cost: 0.01 * (index + 1),
+      duration: 100 * (index + 1),
+      evaluatorResults: [result("judge", "Judge", score), result("length", "Length", score * 10)],
+    },
+  },
+}));
+
+describe("SingleRunMetricsStrip", () => {
+  afterEach(cleanup);
+
+  /** @scenario "A single run with one target shows every evaluator, cost and latency above the table" */
+  it("shows each evaluator side by side, then cost and latency, each with a dot per row", () => {
+    const metrics = singleRunMetricsOf({ rows, targetId: "t1" });
+    const { rerender } = renderWithDesignSystem(
+      <SingleRunMetricsStrip metrics={metrics} visible />,
+    );
+
+    const evaluators = screen.getByTestId("single-run-metrics-evaluators");
+    for (const [id, average] of [
+      ["judge", "0.6"],
+      ["length", "6"],
+    ] as const) {
+      const column = within(evaluators).getByTestId(`single-run-metric-${id}`);
+      expect(within(column).getAllByTestId("metric-dot")).toHaveLength(3);
+      expect(within(column).getByTestId("metric-average")).toHaveTextContent(average);
+      const strip = column.querySelector("svg");
+      expect(strip?.querySelectorAll("line")).toHaveLength(1);
+      expect(strip?.compareDocumentPosition(within(column).getByTestId("metric-average"))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }
+
+    const cost = screen.getByTestId("single-run-metrics-cost");
+    expect(within(cost).getAllByTestId("metric-dot")).toHaveLength(3);
+    expect(within(cost).getByTestId("metric-average")).toHaveTextContent("$0.02");
+    const latency = screen.getByTestId("single-run-metrics-latency");
+    expect(within(latency).getAllByTestId("metric-dot")).toHaveLength(3);
+    expect(within(latency).getByTestId("metric-average")).toHaveTextContent("200ms");
+
+    rerender(<SingleRunMetricsStrip metrics={metrics} visible={false} />);
+    expect(screen.queryByTestId("single-run-metrics")).not.toBeInTheDocument();
+  });
+});

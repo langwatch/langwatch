@@ -56,6 +56,7 @@ function harness(
     getEvaluationsMultiple,
   };
   const summary: TraceSummaryReader = { getByTraceId: async () => ({}) as never };
+  const findTraceHeadlines = vi.fn(async () => []);
 
   const app = TraceModule.fromDependencies({
     ...braidTwins(),
@@ -64,15 +65,20 @@ function harness(
     spanCostSuggestions: createApiFixture<TraceSpanCostSuggestion>(),
     traces: {
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
-      erasedIngest: { erasedTraceIds: async () => new Set() },
+      erasedIngest: {
+        erasedTraceIds: async () => new Set(),
+        confirmedErasedTraceIds: async () => new Set(),
+      },
       existence: {
         findProjectsHoldingTrace: async () => [],
         findProjectsHoldingRemovedTraces: async () => [],
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],
+        findTraceHeadlines,
         findTraceStartTimes: async () => [],
         countTracesByProject: async () => [],
+        countLateTraces: async ({ since }) => since.map(() => 0),
         findTracePresence: async () => [],
       },
       read: read as TraceLegacyRead,
@@ -107,6 +113,7 @@ function harness(
     getTracesWithSpans,
     getTracesWithSpansByThreadIds,
     getEvaluationsMultiple,
+    findTraceHeadlines,
   };
 }
 
@@ -369,6 +376,21 @@ describe("trace read bounds", () => {
         }),
       ).rejects.toMatchObject({ name: "TraceIdsTooManyError", meta: { maxIds: 4000 } });
       expect(getEvaluationsMultiple).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a module asks for trace headlines", () => {
+    /** @scenario "A headline lookup naming more than 50 traces is refused" */
+    it("refuses 51 ids before any read and reads 50", async () => {
+      const { app, findTraceHeadlines } = harness("enterprise");
+
+      await expect(
+        app.findTraceHeadlines({ projectId: "project-1", traceIds: ids(51) }),
+      ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: "too_big" })] });
+      expect(findTraceHeadlines).not.toHaveBeenCalled();
+
+      await app.findTraceHeadlines({ projectId: "project-1", traceIds: ids(50) });
+      expect(findTraceHeadlines).toHaveBeenCalledTimes(1);
     });
   });
 });

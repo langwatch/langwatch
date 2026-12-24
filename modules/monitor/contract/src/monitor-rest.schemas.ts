@@ -22,6 +22,7 @@ import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorMappingStateSchema,
+  refusePreconditionsNoRunCanApply,
 } from "./monitor.ts";
 
 /** The query fields on a write: each left out keeps what the monitor has (ADR-235). */
@@ -31,7 +32,7 @@ const monitorRestQueryWriteFields = {
     .optional()
     .describe(
       "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. " +
-        "Needs release_online_evaluations_foundations on the project.",
+        "Needs release_online_evaluations_editor on the project.",
     ),
   endRule: monitorEndRuleSchema
     .nullable()
@@ -112,8 +113,10 @@ export interface MonitorRestMappingsSchema extends Named<
 export const monitorRestMappingsSchema: MonitorRestMappingsSchema =
   monitorRestMappingsSchemaDefinition;
 
-/** Any JSON list, as main accepted and stored. */
-const monitorRestPreconditionsSchemaDefinition = z.array(z.unknown());
+/** A list of conditions a run can apply, refused by element otherwise. */
+const monitorRestPreconditionsSchemaDefinition = z
+  .array(z.unknown())
+  .superRefine(refusePreconditionsNoRunCanApply);
 export interface MonitorRestPreconditionsSchema extends Named<
   typeof monitorRestPreconditionsSchemaDefinition
 > {}
@@ -160,7 +163,7 @@ const monitorRestResponseSchemaDefinition = z.object({
     .nullable()
     .optional()
     .describe(
-      "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+      "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
     ),
   matchPlan: monitorMatchPlanSchema
     .nullable()

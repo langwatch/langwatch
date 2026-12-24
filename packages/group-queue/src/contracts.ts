@@ -43,6 +43,8 @@ export interface DeduplicationConfig<Payload> {
 export interface QueueSendOptions<Payload> {
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;
+  /** Owed work for data already held, such as an erasure refold: the backlog bound skips it. */
+  exemptFromBacklogBound?: boolean;
 }
 
 /**
@@ -100,6 +102,11 @@ export interface GroupQueuePolicy {
   drainTimeoutMs?: number;
   tenantConcurrencyCap?: number;
   globalConcurrencyBudget?: number;
+  /**
+   * Parked groups one tenant may hold before a fresh send opening a new group is refused
+   * (default 20000); 0 is off.
+   */
+  tenantBacklogBound?: number;
   confirmedDeathThreshold?: number;
   quarantineFailureThreshold?: number;
   bisectionSplitBudget?: number;
@@ -143,6 +150,8 @@ export interface GroupQueueFailureDecision {
    * the job may use the longer overload attempt budget before its group blocks.
    */
   retryAfterMs?: number;
+  /** A planned wait, not a failure: re-staged after `retryAfterMs` on the same attempt. */
+  waiting?: boolean;
 }
 
 export interface GroupQueueFailureClassifier {

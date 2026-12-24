@@ -149,15 +149,31 @@ describe("given gateway's PII redaction spend pipeline beside data-privacy's pri
         organizationId: ORGANIZATION_ID,
         teamId: TEAM_ID,
         requestType: PII_REDACTION_REQUEST_TYPE,
-        model: PII_REDACTION_SPEND_MODEL,
+        model: "langwatch/pii-redaction-1",
         rateVersion: "pii_redaction@500nano_per_char",
         inputTokens: 0,
+        inputChars: 1_000,
         costNanoUsd: 500_000,
         metadata: JSON.stringify({
           pii_redaction: { cost_usd: 0.000093534, characters: 1_000, texts: 2 },
         }),
         occurredAt: OCCURRED_AT,
       });
+      const usage = pricedSpendCommandData(recorded[0]!).usage as { input_chars: number };
+      expect(usage.input_chars).toBe(1_000);
+      await eventing.close();
+    });
+  });
+
+  describe("when a fact stored before the public id is handled again", () => {
+    /** @scenario "A fact priced before the public id keeps the model name it was priced under" */
+    it("writes the model name the fact was priced under, renaming no earlier row", async () => {
+      const { eventing, append, recorded } = harness();
+
+      await append({ ...pricedFact(), model: "pii-redaction-model" }, "evt-before-public-id");
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+      expect(recorded[0]).toMatchObject({ model: "pii-redaction-model", inputChars: 1_000 });
       await eventing.close();
     });
   });

@@ -108,4 +108,49 @@ describe("getSignInProviderMounts", () => {
       expect(mountedIds(mounts)).toEqual([]);
     });
   });
+
+  describe("given Claude's registration beside the named provider", () => {
+    /** @scenario "Claude mounts through genericOAuth when its id and secret are both set" */
+    it("mounts Claude as a genericOAuth provider on its own callback, verified and PKCE", async () => {
+      const mounts = await mountsFor(
+        { authProvider: "google", googleClientId: "google-id", claudeClientId: "claude-id" },
+        { googleClientSecret: "s", claudeClientSecret: "claude-secret" },
+      );
+
+      expect(Object.keys(mounts.socialProviders)).toEqual(["google"]);
+      expect(mounts.genericOAuthConfigs).toEqual([
+        expect.objectContaining({
+          providerId: "claude",
+          clientId: "claude-id",
+          clientSecret: "claude-secret",
+          discoveryUrl: "https://identity.anthropic.com/users/.well-known/openid-configuration",
+          scopes: ["openid", "email", "profile"],
+          pkce: true,
+          requireIdTokenVerification: true,
+          tokenEndpointAuth: { method: "client_secret_post" },
+          redirectURI: `${BETTER_AUTH_URL}/api/auth/callback/claude`,
+        }),
+      ]);
+    });
+
+    /** @scenario "Claude mounts through genericOAuth when its id and secret are both set" */
+    it("mounts nothing for Claude without its secret", async () => {
+      const mounts = await mountsFor(
+        { authProvider: "google", googleClientId: "google-id", claudeClientId: "claude-id" },
+        { googleClientSecret: "s" },
+      );
+
+      expect(mountedIds(mounts)).toEqual(["google"]);
+    });
+
+    /** @scenario "Email mode mounts Claude no more than any other social provider" */
+    it("mounts nothing in email mode, whatever Claude's credentials", async () => {
+      const mounts = await mountsFor(
+        { authProvider: "email", claudeClientId: "claude-id" },
+        { claudeClientSecret: "claude-secret" },
+      );
+
+      expect(mountedIds(mounts)).toEqual([]);
+    });
+  });
 });

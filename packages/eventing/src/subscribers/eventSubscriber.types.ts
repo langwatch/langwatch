@@ -1,3 +1,4 @@
+import type { ExhaustedOutcome } from "@langwatch/group-queue";
 import type { z } from "zod";
 
 import type { AggregateType } from "../domain/aggregateType.ts";
@@ -68,6 +69,8 @@ export interface EventSubscriberOptions<E extends Event = Event> {
    * Defaults to 1, no coalescing; above 1 the definition must declare `handleBatch`.
    */
   coalesceMaxBatch?: number;
+  /** A spent job blocks its group (the default) or is dead-lettered; order-tolerant lanes only. */
+  onExhausted?: ExhaustedOutcome;
 }
 
 /**
@@ -125,12 +128,12 @@ interface PeerSubscriberDeclaration<Data extends ParsingSchema> {
   eventType: string;
   data: Data;
   /**
-   * Enqueue shaping as an event subscriber declares it: delay, dedup, group lane and filter.
-   * `coalesceMaxBatch` above 1 needs `handleBatch`.
+   * Enqueue shaping as an event subscriber declares it: delay, dedup, group lane, filter and the
+   * outcome of a spent job. `coalesceMaxBatch` above 1 needs `handleBatch`.
    */
   options?: Pick<
     EventSubscriberOptions,
-    "delay" | "deduplication" | "groupKeyFn" | "coalesceMaxBatch"
+    "delay" | "deduplication" | "groupKeyFn" | "coalesceMaxBatch" | "onExhausted"
   > & {
     enqueue?: PeerSubscriberEnqueueOptions<Data>;
   };

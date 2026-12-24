@@ -232,9 +232,9 @@ FROM (${firstRowOfEachTrace({
 GROUP BY after`;
 
 /**
- * Checks passed on the traces before and after the newest change, the after side reweighted to
- * the before side's topic mix, so a shift in what users ask does not read as a regression. A
- * check counts on its trace's time. The traces' constant bound follows from the windows (ADR-010).
+ * Checks passed before and after the newest change, the after side reweighted to the before
+ * side's topic mix so a shift in what users ask is no regression. A check counts on its trace's
+ * time; the constant bounds follow from the windows, so each scan can use one (ADR-010).
  */
 export const ROLLOUT_CHECKS_SQL = `WITH ${AROUND_CHANGE}
 SELECT sum(before_passed) / nullIf(sum(before_judged), 0) AS before_rate,
@@ -259,5 +259,6 @@ FROM (
   WHERE changed_at > toDateTime(0)
     AND e.Passed IS NOT NULL
     AND e.OccurredAt >= before_start
+    AND e.OccurredAt >= subtractDays(${START}, 7)
   GROUP BY topic
 )`;

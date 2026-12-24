@@ -23,6 +23,7 @@ import { MemoryGatewayConnectUpstreamRepository } from "./memory.gateway-connect
 import { MemoryGatewayGuardrailRepository } from "./memory.gateway-guardrail.repository.ts";
 import { MemoryGatewayInternalStoreRepository } from "./memory.gateway-internal-store.repository.ts";
 import { MemoryGatewayKeyBudgetRepository } from "./memory.gateway-key-budget.repository.ts";
+import { MemoryGatewayLangWatchModelsSpendRepository } from "./memory.gateway-langwatch-models-spend.repository.ts";
 import { MemoryGatewayOpenAdmissionsRepository } from "./memory.gateway-open-admissions.repository.ts";
 import { MemoryGatewayOrganizationDirectoryRepository } from "./memory.gateway-organization-directory.repository.ts";
 import { MemoryGatewayPiiRedactionLedgerRepository } from "./memory.gateway-pii-redaction-ledger.repository.ts";
@@ -91,6 +92,7 @@ export class MemoryGatewayRepositories {
       spendEvents,
       openAdmissions: MemoryGatewayOpenAdmissionsRepository.create(spendEvents),
       piiRedactionLedger: MemoryGatewayPiiRedactionLedgerRepository.create(spendEvents),
+      langwatchModelsSpend: MemoryGatewayLangWatchModelsSpendRepository.create(spendEvents),
       agentCache: MemoryGatewayAgentCacheEntryRepository.create(),
       spendFoldCache: MemoryGatewaySpendFoldCacheRepository.create(),
       budgetChangeDedupe: MemoryGatewayBudgetChangeDedupeRepository.create(),

@@ -21,6 +21,7 @@ import type {
 } from "./evaluation-rest.schemas.ts";
 import type {
   CustomEvaluator,
+  EvaluationInputs,
   EvaluationProjectScope,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
@@ -49,9 +50,15 @@ import type {
   MonitorPerformanceQuery,
   OnlineEvaluationPerformance,
   OnlineEvaluationResults,
+  OnlineEvaluationBatches,
+  OnlineEvaluationBatchesInput,
+  OnlineEvaluationLatestResults,
+  OnlineEvaluationLatestResultsInput,
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummaries,
   OnlineEvaluationSummariesInput,
+  OnlineEvaluationTopics,
+  OnlineEvaluationTopicsInput,
 } from "./evaluation.performance.ts";
 import type {
   EvaluationInputsQuery,
@@ -101,12 +108,20 @@ export interface EvaluationApi {
   getRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData>;
   findRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData | null>;
   findRunsByTraceId(input: EvaluationRunsByTraceQuery): Promise<EvaluationRunData[]>;
+  /**
+   * One run's inputs, offloaded ones read back, for a job acting as the project (an automation
+   * writing a dataset row); empty when the run or its inputs are gone. Members read `findInputs`.
+   */
+  resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>>;
   /** A page of one project's finished evaluations on a trace, oldest first; for backfills. */
   listEvaluationOutcomes(input: EvaluationOutcomesQuery): Promise<EvaluationOutcomePage>;
-  /** Read through the proof; null when none are stored or the viewer may not read content. */
+  /**
+   * Read through the proof; the preview when only the preview was kept; null when none are stored
+   * or the viewer may not read content.
+   */
   findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null>;
+  ): Promise<EvaluationInputs>;
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]>;
   /** The seven-day trend of every monitor the project has; none when it has no monitors. */
   findMonitorPerformance(
@@ -127,6 +142,17 @@ export interface EvaluationApi {
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults>;
+  /** One online evaluation's newest results in a window, newest first (ADR-245). */
+  listOnlineEvaluationLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationLatestResults>;
+  /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
+  listOnlineEvaluationBatches(
+    input: OnlineEvaluationBatchesInput,
+  ): Promise<OnlineEvaluationBatches>;
+  /** A topic clustering evaluation's topics over a window, with the share resolved (ADR-262). */
+  listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */
