@@ -228,6 +228,32 @@ describe("given one trace is re-evaluated", () => {
       });
     });
 
+    /** @scenario "A trace re-evaluated on demand stores its failure's cause" */
+    it.each([
+      [
+        {
+          status: "error" as const,
+          error_type: "CODE_EVALUATOR_ERROR",
+          details: "order 401 has no items",
+          traceback: [],
+        },
+        "evaluator_error",
+      ],
+      [
+        { status: "skipped" as const, details: "No contexts", reason: "evaluator_missing_field" },
+        "evaluator_missing_field",
+      ],
+    ])("reports the cause of %o", async (outcome, reason) => {
+      const report = new TestEvaluationReport();
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(outcome), report },
+      });
+
+      await app.runTraceEvaluation(runInput, { id: USER_ID });
+
+      expect(report.reported).toEqual([expect.objectContaining({ reason })]);
+    });
+
     it("attributes the run to the caller", async () => {
       const analytics = new TestEvaluationRunAnalytics();
       const app = createEvaluationTestApp({

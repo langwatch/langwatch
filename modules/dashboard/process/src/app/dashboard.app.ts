@@ -272,7 +272,7 @@ export class DashboardModule implements DashboardApi {
           policy: SavedWorkbenchChartPolicyService.create({ analytics }),
           analytics,
         }),
-        savedViews: SavedViewService.create({ repository: setup.repositories.savedViews }),
+        savedViews: SavedViewService.create({ repository: setup.repositories.savedViews, authz }),
         widgets: DashboardWidgetService.create({
           repository: setup.repositories.dashboardWidgets,
           analytics,
@@ -1132,6 +1132,7 @@ export class DashboardModule implements DashboardApi {
 
     return this.#savedViews.createView({
       projectId: input.projectId,
+      actorId: input.actorId,
       input: {
         ...(input.id === undefined ? {} : { id: input.id }),
         name: input.name,

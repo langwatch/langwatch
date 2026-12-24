@@ -188,7 +188,7 @@ export const CodeTextarea = React.forwardRef<HTMLTextAreaElement, CodeTextareaPr
           cursor="inherit"
           {...TEXT}
           _placeholder={{ color: "fg.subtle" }}
-          _selection={{ background: "blue.subtle", color: "transparent" }}
+          _selection={{ background: "blue.solid/25", color: "transparent" }}
         />
       </Box>
     );

@@ -65,4 +65,5 @@ export const TIME_PARTITIONED_TABLES = {
   // partition, so every read ranges on `CreatedAt` too.
   instant_eval_judgments: ["CreatedAt"],
   eval_results: ["OccurredAt"],
+  eval_results_by_question: ["OccurredAt"],
 } as const satisfies Record<string, readonly string[]>;

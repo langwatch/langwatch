@@ -20,6 +20,7 @@ export {
   type ScriptedStatements,
 } from "./idIndexedClientDouble.ts";
 export { type VendorStatements, vendorQueryClient } from "./vendorQueryClient.ts";
+export { filledTestRow } from "./filledTestRow.ts";
 export { routedTestQueryClient } from "./routedTestQueryClient.ts";
 export {
   cloneClickHouseDatabase,

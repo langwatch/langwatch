@@ -56,8 +56,12 @@ export function instantEvalJudgeCallCostOf({
   return { outcome: "priced", costNanoUsd: Math.round(nano) };
 }
 
-/** What a judgement's calls have spent so far: the input tokens and their cost. */
-export type InstantEvalJudgeSpend = Readonly<{ inputTokens: number; costNanoUsd: number }>;
+/** What a judgement's calls have spent so far: the tokens they reported and their cost. */
+export type InstantEvalJudgeSpend = Readonly<{
+  inputTokens: number;
+  outputTokens: number;
+  costNanoUsd: number;
+}>;
 
 /**
  * The spend after one more call, and whether that call had no price. A call that billed no
@@ -82,6 +86,7 @@ export function instantEvalJudgeSpendAfterCall({
   return {
     spend: {
       inputTokens: spend.inputTokens + inputTokens,
+      outputTokens: spend.outputTokens + outputTokens,
       costNanoUsd: spend.costNanoUsd + costNanoUsd,
     },
     isUnpriced: cost.outcome === "unpriced",

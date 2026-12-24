@@ -7,6 +7,10 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type {
+  EvaluatorEngineMoveInput,
+  EvaluatorEngineMoveReport,
+} from "./evaluator-engine-move.ts";
 import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
@@ -89,6 +93,13 @@ export type EvaluatorResultAugmentationInput = {
   result: SingleEvaluationResult;
 };
 
+/** How many evaluators of one project are saved on one model. */
+export type EvaluatorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  evaluators: number;
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -99,6 +110,10 @@ export interface EvaluatorApi {
   /** Resolves an evaluator by id or slug into what running it needs. */
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution>;
 
+  /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */
@@ -156,6 +171,8 @@ export interface EvaluatorApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
   /** Creates an evaluator against models already resolved by the caller. */
@@ -163,12 +180,16 @@ export interface EvaluatorApi {
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
   /**
-   * Moves a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
-   * names it), as a new evaluator version; a publish alone never moves it. Refused when the
-   * workflow publishes none, or another version than the one named. Unchanged when it runs it.
+   * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
+   * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused
+   * when the workflow publishes none, or another version than the one named.
    */
   useWorkflowVersion(
     input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller },
+  ): Promise<Evaluator>;
+  /** Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-269). */
+  followLatestWorkflowVersion(
+    input: EvaluatorScope & { caller?: EvaluatorCaller },
   ): Promise<Evaluator>;
   /**
    * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
@@ -235,6 +256,12 @@ export interface EvaluatorApi {
     preconditions: unknown;
     traces: readonly Trace[];
   }): Promise<string[]>;
+  /**
+   * Moves the project's langevals-run evaluators onto LangWatch engines, one system version
+   * each, the latest version's labels following it; level-triggered, so a re-run moves nothing.
+   * System-only: no route exposes it. Dry run writes nothing.
+   */
+  moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport>;
 }
 
 export const EvaluatorApi = moduleApi<EvaluatorApi>()("evaluator");

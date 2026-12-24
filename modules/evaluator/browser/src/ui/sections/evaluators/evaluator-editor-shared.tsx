@@ -27,6 +27,7 @@ import {
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
+  savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
   ComparisonEvaluatorConfig,
@@ -34,7 +35,6 @@ import type {
   TargetConfig,
 } from "@langwatch/experiment-contract";
 import { isComparisonEvaluatorType } from "@langwatch/experiment-contract";
-import { DEFAULT_MODEL } from "@langwatch/model-provider-contract";
 import { toEpochMs } from "@langwatch/time";
 import type { AvailableSource, FieldMapping as UIFieldMapping } from "@langwatch/workflow-contract";
 import debounce from "lodash-es/debounce";
@@ -45,6 +45,7 @@ import { z } from "zod";
 
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
+import { useNewJudgeFallbackModel } from "../../../behavior/use-new-judge-fallback-model.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
 import {
   type WorkflowVersionNotice as WorkflowVersionNoticeModel,
@@ -330,6 +331,7 @@ export function useEvaluatorEditorController(
 
   const { defaultSettings, isLoading: resolvedDefaultsLoading } = useResolvedDefaultSettings({
     evaluatorDef,
+    evaluatorType,
     project,
     isOpen,
   });
@@ -368,7 +370,8 @@ export function useEvaluatorEditorController(
     // Only reset form on first data load for this evaluator, not on refetches
     if (initializedForEvaluatorRef.current === evaluator.id) return;
     initializedForEvaluatorRef.current = evaluator.id;
-    form.reset(openingValues(savedValues, initialLocalConfig));
+    const savedType = (evaluator.config as { evaluatorType?: string } | null)?.evaluatorType;
+    form.reset(openingValues({ savedValues, initialLocalConfig, evaluatorType: savedType }));
     setHasUnsavedChanges(!!initialLocalConfig);
   }, [evaluatorQuery.data, form, initialLocalConfig]);
 
@@ -1041,10 +1044,12 @@ function useRequiredToggle({
 /** The evaluator's defaults, preferring the models this project actually has configured. */
 function useResolvedDefaultSettings({
   evaluatorDef,
+  evaluatorType,
   project,
   isOpen,
 }: {
   evaluatorDef: Parameters<typeof getEvaluatorDefaultSettings>[0];
+  evaluatorType: string | undefined;
   project: { id: string } | undefined;
   isOpen: boolean;
 }) {
@@ -1056,6 +1061,7 @@ function useResolvedDefaultSettings({
     projectId: project?.id,
     enabled: isOpen,
   });
+  const fallback = useNewJudgeFallbackModel({ evaluatorType, enabled: isOpen });
 
   const defaultSettings = useMemo(() => {
     if (!evaluatorDef || !project) return {};
@@ -1067,7 +1073,7 @@ function useResolvedDefaultSettings({
           embeddingsModel: resolvedDefaultEmbeddings.data?.model ?? null,
         },
         {
-          defaultModel: DEFAULT_MODEL,
+          defaultModel: fallback.fallbackModel,
           embeddingsModel: DEFAULT_EMBEDDINGS_MODEL,
         },
       ) ?? {}
@@ -1077,10 +1083,12 @@ function useResolvedDefaultSettings({
     project,
     resolvedDefaultModel.data?.model,
     resolvedDefaultEmbeddings.data?.model,
+    fallback.fallbackModel,
   ]);
   return {
     defaultSettings,
-    isLoading: resolvedDefaultModel.isLoading || resolvedDefaultEmbeddings.isLoading,
+    isLoading:
+      resolvedDefaultModel.isLoading || resolvedDefaultEmbeddings.isLoading || fallback.isLoading,
   };
 }
 
@@ -1257,19 +1265,35 @@ function effectiveFieldsOf(
 }
 
 function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorFormValues {
-  const config = evaluator.config as { settings?: Record<string, unknown> } | null;
-  return { name: evaluator.name, settings: config?.settings ?? {} };
+  const config = evaluator.config as {
+    evaluatorType?: string;
+    settings?: Record<string, unknown>;
+  } | null;
+  return {
+    name: evaluator.name,
+    settings: savedSettingsForEditing({
+      evaluatorType: config?.evaluatorType,
+      settings: config?.settings,
+    }),
+  };
 }
 
 /** A local draft the caller kept wins over the saved evaluator. */
-function openingValues(
-  savedValues: EvaluatorFormValues,
-  initialLocalConfig: LocalEvaluatorConfig | undefined,
-): EvaluatorFormValues {
+function openingValues({
+  savedValues,
+  initialLocalConfig,
+  evaluatorType,
+}: {
+  savedValues: EvaluatorFormValues;
+  initialLocalConfig: LocalEvaluatorConfig | undefined;
+  evaluatorType: string | undefined;
+}): EvaluatorFormValues {
   if (!initialLocalConfig) return savedValues;
   return {
     name: initialLocalConfig.name,
-    settings: initialLocalConfig.settings ?? savedValues.settings,
+    settings: initialLocalConfig.settings
+      ? savedSettingsForEditing({ evaluatorType, settings: initialLocalConfig.settings })
+      : savedValues.settings,
   };
 }
 

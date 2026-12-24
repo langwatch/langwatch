@@ -6,6 +6,7 @@
  */
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
   instantEvalOwnDecisionModelOf,
@@ -25,6 +26,7 @@ import {
   decisionExtraQuestionsOf,
   withDecisionAnswers,
 } from "../../../rules/evaluation-decision-questions.rules.ts";
+import { decisionJudgeResultOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrail-skip.rules.ts";
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
@@ -119,6 +121,8 @@ export class EvaluationJudgingService {
     /** Only a queued monitor's run carries one; with a trace, its verdict is kept (ADR-189). */
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
+    /** The online evaluation the call's spend row names (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     // One lookup per call, made only when a flag read needs it, never cached across calls.
     let organization: Promise<string | undefined> | undefined;
@@ -185,6 +189,7 @@ export class EvaluationJudgingService {
     isRoutable = false,
     monitor,
     trace,
+    onlineEvaluation,
   }: {
     projectId: string;
     judge: InstantEvalJudge;
@@ -199,11 +204,12 @@ export class EvaluationJudgingService {
     isRoutable?: boolean | undefined;
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<JudgedAnswer> {
     const guardrailSkip = instantEvalGuardrailSkipOf({ direction: guardrailDirection });
     if (guardrailSkip.kind === "skipped") return { result: guardrailSkip.result };
 
-    const inputs = instantEvalJudgeInputsOf(mappedData);
+    const inputs = instantEvalJudgeInputsOf({ data: mappedData, prompt: judge.settings.prompt });
     const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions });
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
@@ -218,9 +224,8 @@ export class EvaluationJudgingService {
     });
     // A broken own key never falls back to LangWatch's classifier (ADR-182 decision 9).
     if (resolved.kind === "own_unavailable") {
-      return {
-        result: instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved)),
-      };
+      const result = instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved));
+      return { result: decisionJudgeResultOf({ resolved, result }) };
     }
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     if (
@@ -255,6 +260,7 @@ export class EvaluationJudgingService {
       text: request.text,
       questions: request.questions,
       ...(idempotencyKey === undefined ? {} : { requestKey: idempotencyKey }),
+      onlineEvaluation,
       ...(signal === undefined ? {} : { signal }),
       ...(resolved.kind === "own"
         ? { decisionModel: instantEvalOwnDecisionModelOf(resolved) }
@@ -266,7 +272,8 @@ export class EvaluationJudgingService {
     }
     await this.keepMissed({ recall, answer });
     const { judgement, priceUsd } = answer;
-    return { result: instantEvalJudgeResult({ judge, judgement, priceUsd }), judgement };
+    const result = instantEvalJudgeResult({ judge, judgement, priceUsd });
+    return { result: decisionJudgeResultOf({ resolved, result }), judgement };
   }
 
   /** A call answered unrouted is never kept under the routed key (ADR-189). */

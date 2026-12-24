@@ -131,7 +131,36 @@ function getNamedModel(providers: Record<string, ModelProviderExecution>) {
   });
 }
 
+/** Which provider row the call's spend is charged to, against one openai row. */
+async function chargedRow(models: string[] | null): Promise<string | undefined> {
+  const charged: string[] = [];
+  const openai = { ...codexProvider, id: "provider-openai", provider: "openai", models };
+  await ModelProviderExecutionHandleService.getVercelAIModel({
+    projectId: project.id,
+    model: "openai/gpt-5-mini",
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: "openai/gpt-5-mini" }),
+    }),
+    projects: createApiFixture<ProjectApi>({ findWithTeam: async () => project }),
+    executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+    metering: {
+      metered: (handle, call) => {
+        charged.push(call.modelProviderId);
+        return handle;
+      },
+    },
+  });
+  return charged[0];
+}
+
 describe("ModelProviderExecutionHandleService", () => {
+  /** @scenario A judge call is charged to the provider row it runs on */
+  it("names the project's row when it lists the model, else leaves the ledger to find the row", async () => {
+    expect(await chargedRow(["gpt-5-mini"])).toBe("provider-openai");
+    expect(await chargedRow(["gpt-5"])).toBe("");
+  });
+
   describe("given a model named outright", () => {
     describe("when the project has no row for its provider", () => {
       /** @scenario "A named model whose provider is not set up is refused with a typed code" */

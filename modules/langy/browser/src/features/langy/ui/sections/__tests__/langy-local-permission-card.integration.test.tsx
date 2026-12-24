@@ -117,6 +117,7 @@ const PENDING: LangyPermissionCardData = {
   skipOffered: true,
   workspaceName: "acme-app",
   hostname: "rogerio-mbp",
+  toolCallId: null,
 };
 
 function renderCard(over: Partial<Parameters<typeof LangyLocalPermissionCard>[0]> = {}) {
@@ -354,6 +355,22 @@ describe("given a card that already settled", () => {
     });
 
     expect(screen.getByText('You allowed "pnpm *" for the session')).toBeDefined();
+  });
+});
+
+describe("given a machine name longer than the card is wide", () => {
+  const HOST = "build-runner-eu-west-1a-0042.internal.example.com";
+
+  /** @scenario "A long machine name in the permission card wraps inside the card" */
+  it("wraps the heading instead of cutting it off", () => {
+    renderCard({ card: { ...PENDING, hostname: HOST, workspaceName: "support-agent" } });
+
+    const heading = screen.getByText(/Langy wants to run on/);
+    expect(heading.textContent).toBe(`Langy wants to run on ${HOST} in support-agent`);
+    const style = getComputedStyle(heading);
+    expect(style.whiteSpace).toBe("normal");
+    expect(style.minWidth).toBe("0px");
+    expect(style.overflow).not.toBe("hidden");
   });
 });
 

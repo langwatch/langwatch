@@ -120,8 +120,13 @@ function service() {
           keys: { signUps: "not_set", companies: "not_set" },
         }),
       }),
+      instantEvals: {
+        ...world.peers().instantEvals,
+        getSelfHostedJudgeAccess: async () => "available",
+      },
       licensing: createApiFixture<LicensingApi>({
         findInstanceIdentity: async () => [],
+        getConnectServiceAccess: async () => "available",
         getConnectDeployment: async () => ({
           permitted: true,
           connected: false,

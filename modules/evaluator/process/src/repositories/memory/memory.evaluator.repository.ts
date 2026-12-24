@@ -3,18 +3,24 @@ import {
   EvaluatorIdTakenError,
   evaluatorSchema,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowChangedError,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { fromDate, nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
-import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
+import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
+  AppendEngineMoveInput,
+  EngineMoveWrite,
   EvaluatorIdsInput,
   EvaluatorLabelRecord,
   EvaluatorRepository,
@@ -22,6 +28,7 @@ import type {
   EvaluatorVersionRecord,
   PersistEvaluatorInput,
   UpdatePersistedEvaluatorInput,
+  WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /**
@@ -99,8 +106,29 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   async findAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#live()
       .filter((row) => row.projectId === input.projectId)
-      .toSorted((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
+      .toSorted(compareEvaluatorsForList)
       .map((row) => this.#withCopyCount(row));
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    const rows = this.#live().flatMap((row) => [
+      row,
+      ...this.#labelledVersionsOf(row.id).map(({ type, config }) => ({ ...row, type, config })),
+    ]);
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const pins = this.#live()
+      .flatMap((row) => [row, ...this.#labelledVersionsOf(row.id)])
+      .flatMap(({ workflowVersionId }) => workflowVersionId ?? []);
+    return [...new Set(pins)];
+  }
+
+  #labelledVersionsOf(evaluatorId: string) {
+    return this.#labels
+      .filter((label) => label.evaluatorId === evaluatorId)
+      .flatMap(({ versionId }) => this.#versions.filter((version) => version.id === versionId));
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
@@ -145,6 +173,15 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
 
   async update(input: UpdatePersistedEvaluatorInput): Promise<Evaluator> {
     const existing = this.#require(input);
+    if (
+      input.onWorkflowId !== void 0 &&
+      (existing.type !== "workflow" || existing.workflowId !== input.onWorkflowId)
+    ) {
+      throw new EvaluatorWorkflowChangedError({
+        evaluatorId: existing.id,
+        workflowId: input.onWorkflowId,
+      });
+    }
     const updated = evaluatorSchema.parse({
       ...existing,
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
@@ -305,6 +342,56 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return this.#labels.length < before;
   }
 
+  async appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite> {
+    const existing = this.#rows.get(input.id);
+    if (
+      !existing ||
+      existing.projectId !== input.projectId ||
+      existing.archivedAt !== null ||
+      existing.updatedAt.getTime() !== input.readUpdatedAt.epochMilliseconds
+    ) {
+      return { kind: "stale" };
+    }
+    const latest = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
+    if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
+    if (readDiffers({ row: existing, read: input.read })) return { kind: "stale" };
+    await this.backfillFirstVersion({
+      evaluator: existing,
+      createdById: existing.createdById ?? null,
+    });
+    const from = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    // A write that landed while this one awaited replaced the row: the read is stale.
+    if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
+    const updated = evaluatorSchema.parse({
+      ...existing,
+      config: evaluatorConfigSchema.parse(input.config),
+      engine: input.engine,
+    });
+    this.#rows.set(updated.id, updated);
+    const version = this.#appendVersion({
+      evaluator: updated,
+      author: { authorId: null, authorKind: "system" },
+      commitMessage: input.commitMessage,
+    });
+    const to = this.#versions.find(
+      (row) => row.evaluatorId === input.id && row.version === version,
+    );
+    if (!from || !to) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
+    const labelsMoved: string[] = [];
+    this.#labels = this.#labels.map((label) => {
+      if (label.evaluatorId !== input.id || label.versionId !== from.id) return label;
+      labelsMoved.push(label.label);
+      return { ...label, versionId: to.id, updatedAt: nowInstant(), updatedById: null };
+    });
+    const labels = await this.findLabels({ projectId: input.projectId, ids: [input.id] });
+    const labelsLeft = labels
+      .filter((label) => label.versionId !== to.id)
+      .map(({ label, version: number }) => ({ label, version: number }));
+    return { kind: "written", version, labelsMoved, labelsLeft };
+  }
+
   async findUnversioned(input: { afterId: string | null; limit: number }): Promise<Evaluator[]> {
     return this.#live()
       .filter((row) => input.afterId === null || row.id > input.afterId)
@@ -357,44 +444,70 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       .map((row) => structuredClone(row));
   }
 
-  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
-    const workflowIds = this.#versions.flatMap((version) =>
-      version.evaluatorId === input.id &&
-      version.projectId === input.projectId &&
-      version.workflowVersionId === null &&
-      version.workflowId
-        ? [version.workflowId]
-        : [],
+  async findWithWorkflowPins(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<WorkflowPinPage> {
+    const pinnedByVersion = new Set(
+      this.#versions.flatMap((version) => (version.workflowVersionId ? [version.evaluatorId] : [])),
     );
-    return [...new Set(workflowIds)];
+    const scanned = [...this.#rows.values()]
+      .filter((row) => input.afterId === null || row.id > input.afterId)
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit);
+    return {
+      evaluators: scanned
+        .filter((row) => !!row.workflowVersionId || pinnedByVersion.has(row.id))
+        .map((row) => structuredClone(row)),
+      lastId: scanned.at(-1)?.id ?? null,
+    };
   }
 
-  async pinWorkflowVersion(input: {
+  async clearWorkflowPins(input: {
     id: string;
     projectId: string;
-    workflowId: string;
-    workflowVersionId: string;
-  }): Promise<number> {
-    let written = 0;
-    const row = this.#rows.get(input.id);
+    row: { workflowVersionId: string; updatedAt: Instant } | null;
+    versions: { id: string; workflowVersionId: string }[];
+  }): Promise<{ row: boolean; versions: number }> {
+    let rowCleared = false;
+    const stored = this.#rows.get(input.id);
     if (
-      row?.projectId === input.projectId &&
-      row.workflowId === input.workflowId &&
-      (row.workflowVersionId ?? null) === null
+      input.row &&
+      stored?.projectId === input.projectId &&
+      stored.workflowVersionId === input.row.workflowVersionId &&
+      stored.updatedAt.getTime() === input.row.updatedAt.epochMilliseconds
     ) {
-      this.#rows.set(row.id, { ...row, workflowVersionId: input.workflowVersionId });
-      written += 1;
+      this.#rows.set(stored.id, { ...stored, workflowVersionId: null });
+      rowCleared = true;
     }
+    let versions = 0;
     this.#versions = this.#versions.map((version) => {
-      const pins =
-        version.evaluatorId === input.id &&
-        version.projectId === input.projectId &&
-        version.workflowId === input.workflowId &&
-        version.workflowVersionId === null;
-      if (pins) written += 1;
-      return pins ? { ...version, workflowVersionId: input.workflowVersionId } : version;
+      const clears = input.versions.some(
+        (one) =>
+          one.id === version.id &&
+          version.projectId === input.projectId &&
+          version.workflowVersionId === one.workflowVersionId,
+      );
+      if (clears) versions += 1;
+      return clears ? { ...version, workflowVersionId: null } : version;
     });
-    return written;
+    return { row: rowCleared, versions };
+  }
+
+  /** Pins the row and its unpinned versions in place, as the retired #10755 upgrade step did. */
+  seedUpgradePin(input: { id: string; workflowVersionId: string }): void {
+    const row = this.#rows.get(input.id);
+    if (!row) return;
+    if (!row.workflowVersionId) {
+      this.#rows.set(row.id, { ...row, workflowVersionId: input.workflowVersionId });
+    }
+    this.#versions = this.#versions.map((version) =>
+      version.evaluatorId === input.id &&
+      version.workflowId === row.workflowId &&
+      version.workflowVersionId === null
+        ? { ...version, workflowVersionId: input.workflowVersionId }
+        : version,
+    );
   }
 
   /** Adds a row as an older release wrote it, with no versions and no creator. */

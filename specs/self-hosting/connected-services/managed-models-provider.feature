@@ -123,3 +123,135 @@ Feature: LangWatch as an upstream provider for a self-hosted gateway
     When the managed key's configuration is materialised
     Then it carries the platform's shared providers
     And the configuration of a key whose license lacks the entitlement carries none
+
+  # ============================================================================
+  # LangWatch's own models through the licence (ADR-271)
+  # ============================================================================
+
+  @unit
+  Scenario: An entitled licence key serves Instant, Evals and Judge
+    When the managed key's configuration is materialised
+    Then it lists Instant, Evals and Judge as the LangWatch models it serves
+    And it lists no PII Redaction model
+    And the configuration of a key whose licence lacks the entitlement lists no LangWatch model
+
+  @unit
+  Scenario: A licence key's System One call reaches the models door
+    When a System One call for "langwatch/instant-preview" arrives with the license token
+    Then it is answered by LangWatch's hosted models, not by a provider
+
+  @unit
+  Scenario: A licence key's chat call for a LangWatch model reaches the models door
+    When a chat completion for "langwatch/judge-preview" arrives with the license token
+    Then it is answered by LangWatch's hosted models, not by a provider
+    But a chat completion for "langwatch/gpt-5-mini" is dispatched to the platform's shared providers as before
+
+  @unit
+  Scenario: A licence key never calls PII Redaction through the licence
+    When a PII call arrives with the license token
+    Then it is refused with code "model_not_allowed"
+
+  @unit
+  Scenario: A licence call is paid by the contract, never by credits or the free allowance
+    Given credits are released for the customer organization
+    When a licence key's System One call reaches the models door
+    Then billing is not asked who pays
+    And the judge bills the call as a LangWatch models call, never from the free allowance
+
+  @unit
+  Scenario: A licence call does not wait for the LangWatch models API release
+    Given the LangWatch models API is not released for the customer organization
+    When a licence key's System One call reaches the models door
+    Then the call is judged
+
+  @unit
+  Scenario: A licence call is recorded as hosted Instant Evals spend on the contract
+    When the judge's spend for a licence key's call is written to the ledger
+    Then the row's request type is "instant_eval", as a hosted Instant Evals call's is
+    And it names the managed key, so the contract budget is charged
+    But a call from an ordinary key paid as a model call is recorded as "langwatch_models"
+
+  # ============================================================================
+  # LangWatch's own models from the install (ADR-271 decision 7)
+  # ============================================================================
+
+  @unit
+  Scenario: The install forwards LangWatch's own models by their full name
+    When a chat completion for model "langwatch/judge-preview" is routed to the langwatch provider
+    Then it is forwarded to the LangWatch gateway as model "langwatch/judge-preview"
+    But a chat completion for model "langwatch/gpt-5-mini" is still forwarded as model "gpt-5-mini"
+
+  @unit
+  Scenario: The install knows LangWatch's own models by the catalogue's names
+    Then the gateway's list of LangWatch's own models is the catalogue's Instant, Evals and Judge models and their aliases
+    And PII Redaction is not on it
+
+  @unit
+  Scenario: The install's System One call for a LangWatch model is forwarded to LangWatch
+    Given the virtual key holds the "langwatch" provider
+    When a System One call for model "langwatch/instant-preview" arrives at the self-hosted gateway
+    Then it is forwarded to the LangWatch gateway's System One route as model "langwatch/instant-preview"
+    And the install's own models door is not asked
+
+  @unit
+  Scenario: The install's Decisions call for a LangWatch model is forwarded to LangWatch
+    Given the virtual key holds the "langwatch" provider
+    When a Decisions call for model "langwatch/evals-preview" arrives at the self-hosted gateway
+    Then it is forwarded to the LangWatch gateway's Decisions route as model "langwatch/evals-preview"
+
+  @unit
+  Scenario Outline: The install refuses a retry key on a LangWatch model call it would forward
+    Given the virtual key holds the "langwatch" provider
+    When a <route> call for model "langwatch/evals-preview" arrives with an Idempotency-Key
+    Then the install refuses it with "operation_unsupported"
+    And nothing is sent to LangWatch, so a retry is never charged twice
+
+    Examples:
+      | route            |
+      | System One       |
+      | Decisions        |
+      | chat completions |
+      | Responses        |
+
+  @unit
+  Scenario Outline: The install refuses a retry key on an alias for a LangWatch model
+    Given the virtual key holds the "langwatch" provider
+    And its alias "my-judge" names "langwatch/evals-preview"
+    When a <route> call for model "my-judge" arrives with an Idempotency-Key
+    Then the install refuses it with the same 400 "operation_unsupported" as the full name
+    And nothing is sent to LangWatch, so a retry is never charged twice
+    But a call naming an alias for a provider's model with an Idempotency-Key is still accepted and forwarded
+
+    Examples:
+      | route                     |
+      | chat completions          |
+      | chat completions streamed |
+      | Responses                 |
+      | Responses streamed        |
+      | Messages                  |
+      | System One                |
+      | Decisions                 |
+
+  @unit
+  Scenario Outline: The install forwards a call named by an alias of a LangWatch model
+    Given the virtual key holds the "langwatch" provider
+    And its alias "my-judge" names "langwatch/evals-preview"
+    When a <route> call for model "my-judge" arrives
+    Then it is forwarded to LangWatch, as the full name is
+    And the install's own models door is not asked
+
+    Examples:
+      | route      |
+      | System One |
+      | Decisions  |
+
+  @unit
+  Scenario: Without the langwatch provider a System One call stays on the install
+    Given the virtual key holds no "langwatch" provider
+    When a System One call for model "langwatch/instant-preview" arrives at the self-hosted gateway
+    Then the install's own models door answers it, as before
+
+  @unit
+  Scenario: Managed models names LangWatch's own models in Settings, Connect
+    When an admin opens Settings, Connect
+    Then the "Managed models" entry says it also reaches LangWatch Instant, Evals and Judge, paid by the license's contract

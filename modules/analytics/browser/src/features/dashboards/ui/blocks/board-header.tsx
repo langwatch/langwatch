@@ -8,11 +8,14 @@ import { type BoardHeaderActionProps, BoardHeaderActionToken } from "@langwatch/
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { IsolatedErrorBoundary } from "@langwatch/browser-host/isolated-error-boundary";
 import { useLentAll } from "@langwatch/browser-host/lent";
-import { Button, Heading, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Sparkles } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 
 import { InlineTextField } from "../elements/inline-text-field.tsx";
+
+/** The width the title and an editable description ask for before controls may share their line. */
+const TEXT_MIN_WIDTH = "200px";
 
 export function BoardHeader({
   name,
@@ -46,22 +49,35 @@ export function BoardHeader({
 }) {
   return (
     <VStack align="stretch" gap={2} marginBottom={5}>
-      <HStack gap={3}>
-        <HStack columnGap={2.5} rowGap={1} flex={1} minWidth={0} flexWrap="wrap">
+      {/* Beside less than the title's minimum, the actions drop to a line of their own.
+          Wrapping follows the board's width, which a docked Langy panel narrows. */}
+      <HStack columnGap={3} rowGap={2} flexWrap="wrap">
+        <HStack
+          columnGap={2.5}
+          rowGap={1}
+          flex={`1 1 ${TEXT_MIN_WIDTH}`}
+          minWidth={0}
+          flexWrap="wrap"
+        >
           <BoardTitle name={name} onRename={onRename} />
           {isFromLangWatch && <FromLangWatchBadge />}
           {scope}
         </HStack>
-        <HStack flexShrink={0} gap={2}>
+        <HStack flexShrink={0} gap={2} maxWidth="full" flexWrap="wrap">
           {pointer && <LentBoardActions boardName={name} {...pointer} />}
           {action}
         </HStack>
       </HStack>
       <HStack columnGap={4} rowGap={2} flexWrap="wrap">
-        <BoardDescription description={description} onDescribe={onDescribe} />
-        <Spacer />
-        {project}
-        {periodControl}
+        {/* This box grows, so controls beside it sit right and controls that wrap start left.
+            An editable description keeps room to type in, before and while it is edited. */}
+        <HStack flex="1 1 auto" minWidth={onDescribe ? `min(${TEXT_MIN_WIDTH}, 100%)` : 0}>
+          <BoardDescription description={description} onDescribe={onDescribe} />
+        </HStack>
+        <HStack columnGap={4} rowGap={2} minWidth={0} flexWrap="wrap">
+          {project}
+          {periodControl}
+        </HStack>
       </HStack>
     </VStack>
   );
@@ -138,17 +154,18 @@ function BoardTitle({ name, onRename }: { name: string; onRename?: (name: string
 
   if (!onRename) {
     return (
-      <Heading as="h1" lineClamp={2} textStyle="pageTitleCompact">
+      <Heading as="h1" lineClamp={2} textStyle="pageTitleCompact" title={name}>
         {name}
       </Heading>
     );
   }
 
   return (
-    <Heading as="h1" textStyle="pageTitleCompact">
+    <Heading as="h1" textStyle="pageTitleCompact" minWidth={0}>
       <Button
         variant="plain"
         height="auto"
+        maxWidth="full"
         paddingX={0}
         fontSize="inherit"
         fontWeight="inherit"
@@ -177,21 +194,38 @@ function BoardDescription({
   onDescribe?: (description: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const text = description || "Add a description";
 
   if (onDescribe && editing) {
     return (
-      <InlineTextField
-        value={description}
-        label="Dashboard description"
-        placeholder="Describe this dashboard"
-        size="xs"
-        maxWidth="lg"
-        onCancel={() => setEditing(false)}
-        onCommit={(draft) => {
-          setEditing(false);
-          onDescribe(draft);
-        }}
-      />
+      <VStack align="stretch" gap={0} flexGrow={1} minWidth={0}>
+        {/* The hidden text, padded by the button's border, asks for the width it had and the field
+            for none, so opening the field never moves the controls to another line. */}
+        <Text
+          aria-hidden
+          textStyle="bodySm"
+          height={0}
+          paddingX="1px"
+          overflow="hidden"
+          visibility="hidden"
+        >
+          {text}
+        </Text>
+        <Box contain="inline-size">
+          <InlineTextField
+            value={description}
+            label="Dashboard description"
+            placeholder="Describe this dashboard"
+            size="xs"
+            maxWidth="lg"
+            onCancel={() => setEditing(false)}
+            onCommit={(draft) => {
+              setEditing(false);
+              onDescribe(draft);
+            }}
+          />
+        </Box>
+      </VStack>
     );
   }
 
@@ -225,7 +259,7 @@ function BoardDescription({
       title="Edit description"
       onClick={() => setEditing(true)}
     >
-      {description || "Add a description"}
+      {text}
     </Button>
   );
 }

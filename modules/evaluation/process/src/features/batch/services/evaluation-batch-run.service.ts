@@ -7,6 +7,7 @@ import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contrac
 import { generate } from "@langwatch/ksuid";
 import {
   monitorScheduleSchema,
+  readsConversationsView,
   type MonitorApi,
   type MonitorMatchPlan,
   type MonitorSchedule,
@@ -27,7 +28,7 @@ import {
   batchFailureReasonOf,
   batchFirstWindowOf,
   batchItemIsSystemCreated,
-  batchRunsQueryEngine,
+  batchCallsAModel,
   batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
@@ -39,7 +40,6 @@ import {
   topicTextOf,
   type BatchWindow,
 } from "../../../rules/evaluation-batch.rules.ts";
-import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DRAFT_CONVERSATION_KEY,
   draftTraceIdsOf,
@@ -48,8 +48,8 @@ import {
 import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
-import type { EvaluationDailyCapService } from "../../execution/services/evaluation-daily-cap.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
 import { EvaluationBatchPageService, type PassCaller } from "./evaluation-batch-page.service.ts";
 import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
 
@@ -88,7 +88,8 @@ type EvaluationBatchRunDeps = Readonly<{
     | "hydrateLangWatchQLTextPage"
     | "executeLangWatchQL"
   >;
-  dailyCap: Pick<EvaluationDailyCapService, "isSpent" | "hold" | "settle" | "release">;
+  /** Asked before each page, so a window stops before it sends what a spent limit would skip. */
+  budgets: Pick<OnlineEvaluationBudgetService, "check">;
   /** The window's cost row and the unconfirmed-organization check (ADR-262). */
   costs: Pick<EvaluationCostService, "recordCost">;
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
@@ -108,8 +109,8 @@ type WindowProgress = { matched: number; sent: number; read: boolean; waitedMs: 
 
 /**
  * One batch-level evaluation's due windows, oldest first: a count pass, then keys passes bound to
- * the window, each followed by a page pass, every row sent to the judge; the daily cap stops the
- * paging. ADR-261. @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ * the window, each followed by a page pass, every row sent to the judge; a spent cap or budget
+ * stops the paging. ADR-261. @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 export class EvaluationBatchRunService {
   static create(deps: EvaluationBatchRunDeps): EvaluationBatchRunService {
@@ -188,7 +189,7 @@ export class EvaluationBatchRunService {
     }
   }
 
-  /** Claims the window; owed time a crash left failed is claimed again, so it is read once. */
+  /** Claims the window; owed time a crash left unread is claimed again, so it is read once. */
   private async claimWindow({
     key,
     window,
@@ -199,7 +200,7 @@ export class EvaluationBatchRunService {
     const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now() };
     if (await this.deps.windows.claim(claim)) return true;
     if (window.owed !== true) return false;
-    return this.deps.windows.reclaimCrashed({ ...claim, error: BATCH_STALE_REASON });
+    return this.deps.windows.reclaimCrashed({ ...claim, crashError: BATCH_STALE_REASON });
   }
 
   /** The monitor, when it still runs at batch level with a query and a readable schedule. */
@@ -293,9 +294,6 @@ export class EvaluationBatchRunService {
     const matched = Number(counted.rows[0]?.total ?? 0);
     progress.matched = matched;
     const groupsTopics = batchRunsTopicClustering(monitor);
-    if (groupsTopics && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
-      return { matched, sent: 0, capped: true };
-    }
     const maxItems = groupsTopics ? TOPIC_WINDOW_MAX_ITEMS : BATCH_MAX_ITEMS;
     const grouped: TopicItem[] = [];
     let sent = 0;
@@ -311,7 +309,7 @@ export class EvaluationBatchRunService {
         isInstantEvalsEnabled: false,
       }).appFunctions,
       maxItems,
-      holdsCap: !groupsTopics && !batchRunsQueryEngine(monitor),
+      spends: batchCallsAModel(monitor),
       onRow: async ({ row, conversations }) => {
         const item = this.itemOf({ batch, window, row, conversations });
         if (groupsTopics) {
@@ -345,7 +343,7 @@ export class EvaluationBatchRunService {
     passCaller,
     calls,
     maxItems,
-    holdsCap,
+    spends,
     onRow,
   }: {
     batch: BatchMonitor;
@@ -354,7 +352,8 @@ export class EvaluationBatchRunService {
     passCaller: PassCaller;
     calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
     maxItems: number;
-    holdsCap: boolean;
+    /** False for an evaluator that calls no model, which no budget stops. */
+    spends: boolean;
     onRow: (input: {
       row: Readonly<Record<string, unknown>>;
       conversations: ReadonlyMap<string, string>;
@@ -367,12 +366,7 @@ export class EvaluationBatchRunService {
     let taken = 0;
     let after: string | undefined;
     while (taken < maxItems) {
-      if (
-        holdsCap &&
-        (await this.deps.dailyCap.isSpent({ projectId: monitor.projectId, monitor }))
-      ) {
-        return { capped: true };
-      }
+      if (spends && (await this.isStopped(monitor))) return { capped: true };
       await admit();
       const limit = Math.min(size, maxItems - taken);
       const keys = await this.deps.analytics.executeLangWatchQLPass({
@@ -404,6 +398,12 @@ export class EvaluationBatchRunService {
       after = traceIds.at(-1);
     }
     return { capped: false };
+  }
+
+  private async isStopped(monitor: MonitorWithEvaluator): Promise<boolean> {
+    const data = { tenantId: monitor.projectId, isGuardrail: false };
+    const answer = await this.deps.budgets.check({ data, monitor, asksEveryBudget: false });
+    return answer.kind === "stopped";
   }
 
   private itemOf({

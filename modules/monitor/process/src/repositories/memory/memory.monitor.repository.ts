@@ -21,22 +21,30 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -44,6 +52,14 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
+
+/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
+function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
+  return {
+    ...(input.systemCreated === false ? { systemCreated: false } : {}),
+    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
+  };
+}
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
@@ -80,10 +96,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
     };
   }
 
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return countMonitorsByOwnModel({ rows: this.#rows, models });
+  }
+
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId)
-      .toSorted((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
+      .toSorted(compareMonitorsForList)
       .map((row) => this.#withEvaluator(row));
   }
 
@@ -181,6 +201,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return row ? this.#withEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    return this.#rows
+      .filter((row) => row.projectId === input.projectId && row.experimentId === input.experimentId)
+      .map((row) => this.#asMonitor(row));
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)
@@ -222,6 +248,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (!row?.enabled || row.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -229,6 +256,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: false,
       autoPausedAt: toDate(input.pausedAt),
       autoPausedReason: input.reason,
+      autoPausedCause: input.cause,
       updatedAt: toDate(nowInstant()),
     });
     return true;
@@ -240,6 +268,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -270,6 +299,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan: input.matchPlan ?? null,
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
+      preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
       createdAt: now,
       updatedAt: now,
     });
@@ -303,26 +333,84 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.cappedUntil?.getTime() !== input.until.epochMilliseconds) return false;
+    row.cappedUntil = null;
+    return true;
+  }
+
+  async recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.checkType !== input.readCheckType) return false;
+    if (input.query && row.query != null) return false;
+    if (input.queryOnlyPreconditions && row.query == null) return false;
+    row.checkType = input.checkType;
+    if (input.queryOnlyPreconditions) {
+      row.preconditions = structuredClone(input.queryOnlyPreconditions);
+    }
+    if (input.query) {
+      row.query = input.query.statement;
+      row.matchPlan = structuredClone(input.query.matchPlan);
+      row.endRule = structuredClone(input.query.endRule);
+      row.preconditionsAfterQuery = true;
+    }
+    return true;
+  }
+
+  /** The row, refused like a missing one when a write changed it since the caller read it. */
+  #requireAsRead(input: { id: string; projectId: string; read?: MonitorRead }) {
+    const row = this.#require(input);
+    const { read } = input;
+    if (!read) return row;
+    const isAsRead =
+      (row.query ?? null) === read.query &&
+      row.updatedAt.getTime() === read.revision.epochMilliseconds;
+    if (!isAsRead) throw new MonitorNotFoundError(input.id);
+    return row;
+  }
+
   async update(
     input: MonitorUpdateInput & {
-      slug: string;
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      preconditionsAfterQuery?: true;
+      keepsCheckType?: true;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
-    const row = this.#require(input);
+    const row = this.#requireAsRead(input);
 
     Object.assign(row, {
       name: input.name,
-      checkType: input.checkType,
+      ...(input.keepsCheckType ? {} : { checkType: input.checkType }),
       preconditions: input.preconditions,
       parameters: input.parameters,
       mappings: input.mappings,
       sample: input.sample,
       executionMode: input.executionMode,
-      slug: input.slug,
       updatedAt: toDate(nowInstant()),
       ...(input.enabled === undefined
         ? {}
@@ -341,7 +429,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...(input.systemCreated === false ? { systemCreated: false } : {}),
+      ...writtenMarks(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
@@ -378,12 +466,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     const configuration = {
       name: input.name,
       checkType: input.checkType,
-      slug: input.slug,
       preconditions: input.preconditions,
       parameters: input.parameters,
       mappings: input.mappings,
@@ -397,6 +485,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
       (row) => row.projectId === input.projectId && row.experimentId === input.experimentId,
     );
 
+    if (input.read) {
+      this.#requireAsRead({
+        id: existing?.id ?? input.experimentId,
+        projectId: input.projectId,
+        read: input.read,
+      });
+    }
+
     if (existing) {
       Object.assign(existing, configuration, { updatedAt: toDate(nowInstant()) });
 
@@ -407,6 +503,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
     return this.#insert({
       ...configuration,
+      slug: input.slug,
       id: input.id,
       projectId: input.projectId,
       experimentId: input.experimentId,
@@ -430,9 +527,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings:
         columns.mappings === null ? null : monitorMappingsInputSchema.parse(columns.mappings),
     });
-    // Postgres refuses a second row with the same primary key; so does the twin.
+    // Postgres refuses a second row with the same id, or the same slug in one project.
     if (this.#rows.some((row) => row.id === monitor.id)) {
       throw new Error(`Monitor ${monitor.id} already exists`);
+    }
+    if (
+      this.#rows.some((row) => row.projectId === monitor.projectId && row.slug === monitor.slug)
+    ) {
+      throw new Error(`Monitor slug ${monitor.slug} already exists`);
     }
 
     this.#rows.push({ ...monitor, evaluator: this.#evaluatorFor(monitor.evaluatorId) });

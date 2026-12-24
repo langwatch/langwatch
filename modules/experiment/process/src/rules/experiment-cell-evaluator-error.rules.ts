@@ -1,5 +1,5 @@
 import {
-  evaluatorErrorTextOf,
+  evaluatorResultErrorTextOf,
   redactedErrorOf,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
@@ -32,7 +32,7 @@ export function withSafeErrorText(event: EvaluationV3Event): EvaluationV3Event {
 
   return {
     ...event,
-    result: { ...event.result, details: evaluatorErrorTextOf(event.result.details) },
+    result: { ...event.result, details: evaluatorResultErrorTextOf(event.result) },
   };
 }
 

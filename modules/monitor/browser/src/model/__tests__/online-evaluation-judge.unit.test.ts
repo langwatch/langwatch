@@ -3,21 +3,25 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
 import {
   DEFAULT_JUDGE,
+  estimateEngineOf,
   isSameJudge,
   judgeIssuesOf,
   judgeOfEvaluator,
   judgeWriteOf,
-  promptVariablesOf,
   withCategories,
   withCodeInputs,
   withFailOnToggled,
+  withPromptOverLevel,
   withResultType,
   type JudgeDraft,
+  CONVERSATION_DEFAULT_PROMPTS,
+  DEFAULT_PROMPTS,
 } from "../online-evaluation-judge.ts";
 
 const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
@@ -87,6 +91,29 @@ describe("given a draft judge", () => {
     expect(scored.prompt).toContain("Score from 1 to 5");
     const custom = withResultType({ ...LLM, prompt: "My own words" }, "category");
     expect(custom.prompt).toBe("My own words");
+  });
+
+  /** @scenario "Changing the result type and back keeps the marks and the reasons" */
+  it("gives back the marks and reasons of a result type picked again", () => {
+    const category = {
+      ...withCategories(withResultType(LLM, "category"), ["resolved", "escalated"]),
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    };
+    const scored = withResultType(category, "score");
+    expect(scored).toMatchObject({ failOn: [], reasons: [] });
+    expect(withResultType(scored, "category")).toMatchObject({
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    });
+    expect(withResultType(scored, "pass_fail")).toMatchObject({
+      failOn: ["false"],
+      reasons: ["wrong_order_status"],
+    });
+
+    const cleared = { ...withResultType(scored, "pass_fail"), failOn: ["true"], reasons: [] };
+    const back = withResultType(withResultType(cleared, "score"), "pass_fail");
+    expect(back).toMatchObject({ failOn: ["true"], reasons: [] });
   });
 
   it("reads each prompt variable once, in order", () => {
@@ -320,9 +347,91 @@ describe("given a draft to save", () => {
     expect(write.settings.model).toBe("langwatch/instant-evals");
   });
 
+  it("prices the verdict, four extra questions and the reasons as six", () => {
+    const questions = [1, 2, 3, 4].map((index) => ({
+      id: `question_${index}`,
+      kind: "boolean" as const,
+      instructions: "Did it ask for the order?",
+    }));
+    const engine = estimateEngineOf({
+      ...DEFAULT_JUDGE,
+      engine: "decision",
+      questions,
+      reasons: ["wrong_order_status"],
+    });
+    expect(engine?.questions).toBe(6);
+  });
+
   it("writes no failing answers for a score judge", () => {
     const write = judgeWriteOf({ judge: withResultType(LLM, "score"), variables: VARIABLES });
     expect(write.failOn).toBeNull();
     expect(write.settings).toMatchObject({ min: 1, max: 5 });
+  });
+});
+
+describe("given the level changes under a judge question", () => {
+  const asked = (prompt: string): JudgeDraft => ({ ...LLM, prompt });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("reads the new level's variables and keeps the rest of the question", () => {
+    const toTrace = withPromptOverLevel({
+      judge: asked("Read {{conversation}}.\nSay how it ended."),
+      from: "conversation",
+      to: "trace",
+    });
+    expect(toTrace.prompt).toBe("Read {{input}} and {{output}}.\nSay how it ended.");
+
+    const back = withPromptOverLevel({ judge: toTrace, from: "trace", to: "conversation" });
+    expect(back.prompt).toBe("Read {{conversation}}.\nSay how it ended.");
+
+    const apart = withPromptOverLevel({
+      judge: asked("Did {{ output }} answer {{input}}?"),
+      from: "trace",
+      to: "conversation",
+    });
+    expect(apart.prompt).toBe("Did {{conversation}} answer {{conversation}}?");
+
+    const same = asked("Was {{conversation}} resolved?");
+    expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
+      same,
+    );
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it.each([
+    "Question: {{input}} / Answer: {{output}}",
+    "Read {{ input }} and {{ output }}.",
+    "Was {{conversation}} kind?",
+    "Rate the tone.",
+    DEFAULT_PROMPTS.score,
+  ])("gives back %j after a visit to the other level", (prompt) => {
+    const there = withPromptOverLevel({ judge: asked(prompt), from: "trace", to: "conversation" });
+    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe(prompt);
+    const again = withPromptOverLevel({ judge: back, from: "trace", to: "conversation" });
+    expect(again.prompt).toBe(there.prompt);
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("keeps what was edited at the other level, over the words the level had", () => {
+    const there = withPromptOverLevel({
+      judge: asked("Question: {{input}} / Answer: {{output}}"),
+      from: "trace",
+      to: "conversation",
+    });
+    const edited = { ...there, prompt: "Was {{conversation}} polite?" };
+    const back = withPromptOverLevel({ judge: edited, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe("Was {{input}} and {{output}} polite?");
+    expect(withPromptOverLevel({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
+      "Was {{conversation}} polite?",
+    );
+  });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("turns a default question into the new level's default", () => {
+    const judge = asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
+    expect(withPromptOverLevel({ judge, from: "conversation", to: "trace" }).prompt).toBe(
+      DEFAULT_PROMPTS.pass_fail,
+    );
   });
 });

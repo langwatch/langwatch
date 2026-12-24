@@ -21,6 +21,7 @@ const SETUP_ERROR_CAUSES: ReadonlySet<EvaluatorFailureCause> = new Set([
   "evaluator_model_disabled",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
+  "evaluator_free_evals_used_up",
 ]);
 /** The share of settled runs that must be errors. */
 const MONITOR_ERROR_RATE_THRESHOLD = 0.9;
@@ -36,9 +37,15 @@ export type MonitorErrorRateCounts = Readonly<{
   setupErrors?: number;
 }>;
 
-/** Whether an error message names a cause the project must fix before any run can pass. */
-export function isMonitorSetupError(error: string | null | undefined): boolean {
-  return !!error && SETUP_ERROR_CAUSES.has(evaluatorFailureOf(error).cause);
+/** Whether an error's cause, or its text without one, is the project's to fix before any pass. */
+export function isMonitorSetupError({
+  error,
+  cause,
+}: {
+  error?: string | null | undefined;
+  cause?: EvaluatorFailureCause | undefined;
+}): boolean {
+  return !!error && SETUP_ERROR_CAUSES.has(cause ?? evaluatorFailureOf(error).cause);
 }
 
 /** Only runs LangWatch executes for an on-message monitor count; guardrails never pause. */

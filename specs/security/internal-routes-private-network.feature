@@ -103,6 +103,13 @@ Feature: Internal routes answer only callers inside the deployment's network
       And a peer outside every range is still refused with reason internal_route_public_peer
 
     @unit
+    Scenario: INTERNAL_ROUTES_NETWORKS limits internal routes to the operator's own ranges
+      Given INTERNAL_ROUTES_NETWORKS lists 10.20.0.0/16
+      When a request to /api/internal/gateway/config/vk1 arrives from 10.30.5.9 with no proxy headers
+      Then it is answered 403 with reason internal_route_public_peer
+      And a request from 10.20.7.17 or from loopback reaches the route's own secret check
+
+    @unit
     Scenario: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY=false admits proxied and public callers
       Given INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY is false
       When a request to /api/internal/gateway/changes arrives from a public peer through a proxy

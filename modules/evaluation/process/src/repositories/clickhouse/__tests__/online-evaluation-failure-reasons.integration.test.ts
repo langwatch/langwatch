@@ -37,10 +37,12 @@ const MIXED = `mixed-${suffix}`;
 const MANY = `many-${suffix}`;
 const CONVERSED = `conversed-${suffix}`;
 const REFERENCED = `referenced-${suffix}`;
+const CODED = `coded-${suffix}`;
 const nowMs = Date.now();
 
 const REFUSED = "The judge model refused the request.";
 const TIMED_OUT = "The judge model did not answer within 60 seconds.";
+const NOTHING_TO_JUDGE = "Instant Evals skipped this evaluation: nothing_to_judge";
 const NO_OUTPUT = "The trace had no output to judge.";
 const CALL_FAILED = "The judge model call failed.";
 const LONG_ERROR = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
@@ -51,6 +53,7 @@ type Seed = {
   status: "processed" | "error" | "skipped";
   error?: string | null;
   details?: string | null;
+  reason?: string;
   passed?: number | null;
   evaluationId?: string;
   updatedLaterMs?: number;
@@ -71,6 +74,7 @@ function row(seed: Seed) {
     Passed: seed.passed ?? null,
     Error: seed.error ?? null,
     Details: seed.details ?? null,
+    Reason: seed.reason ?? null,
     IsGuardrail: 0,
     ScheduledAt: scheduledAt,
     UpdatedAt: new Date(scheduledAt.getTime() + (seed.updatedLaterMs ?? 0)),
@@ -86,6 +90,22 @@ const times = ({ count, seed }: { count: number; seed: Seed }): Seed[] =>
 const JUDGED_AFTER_ERROR = `judged-after-error-${suffix}`;
 
 const SEEDS: Seed[] = [
+  { evaluatorId: CODED, hoursAgo: 3, status: "skipped", details: NOTHING_TO_JUDGE },
+  {
+    evaluatorId: CODED,
+    hoursAgo: 2,
+    status: "skipped",
+    details: NOTHING_TO_JUDGE,
+    reason: "nothing_to_judge",
+  },
+  // An error keeps its cause in the same column, which is no skip code.
+  {
+    evaluatorId: CODED,
+    hoursAgo: 1,
+    status: "error",
+    error: REFUSED,
+    reason: "evaluator_rate_limited",
+  },
   ...times({
     count: 3,
     seed: { evaluatorId: MIXED, hoursAgo: 2, status: "error", error: REFUSED },
@@ -163,7 +183,7 @@ function queryClient(): ClickHouseQueryClient {
 function getResults(monitorId: string) {
   const client = queryClient();
   const monitors = [
-    ...[MIXED, MANY, REFERENCED].map((id) =>
+    ...[MIXED, MANY, REFERENCED, CODED].map((id) =>
       buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
     ),
     buildMonitor({
@@ -188,7 +208,11 @@ function getResults(monitorId: string) {
       },
     }),
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
+      resolveViewerProtections: async () => ({
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      }),
     }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
@@ -255,6 +279,30 @@ describe.skipIf(!clickHouseUrl)("online evaluation failure reasons on ClickHouse
     });
     const long = all.find((reason) => reason.message.startsWith("The judge answered"));
     expect(long?.message).toBe(`${LONG_ERROR.slice(0, 200)}…`);
+  });
+
+  /** @scenario "A skip reads the code it was stored with, and an older run's skip reads without one" */
+  it("reads a skip's stored code, and none for an error or an older run", async () => {
+    const results = await getResults(CODED);
+    const latest = await ClickHouseOnlineEvaluationResultsRepository.create({
+      resolveClient: async (tenant) => new ClickHouseEvaluationSession(queryClient(), tenant),
+    }).findLatestResults({
+      tenantId,
+      monitorId: CODED,
+      startMs: nowMs - 2 * DAY_MS,
+      endMs: nowMs + 60_000,
+      limit: 10,
+    });
+
+    expect(results.failureReasons).toEqual([
+      { status: "error", message: REFUSED, count: 1 },
+      { status: "skipped", message: NOTHING_TO_JUDGE, count: 2, skipCode: "nothing_to_judge" },
+    ]);
+    expect(latest.map(({ status, skipCode }) => [status, skipCode])).toEqual([
+      ["error", undefined],
+      ["skipped", "nothing_to_judge"],
+      ["skipped", undefined],
+    ]);
   });
 
   /** @scenario "Errors that differ only by their log reference count as one reason" */

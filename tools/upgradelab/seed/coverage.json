@@ -42,10 +42,25 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
     },
+    "analytics:reprovision-lwql-conversations-origin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the view and its floored twin."
+    },
+    "analytics:reprovision-lwql-session-events-unjoined-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the coding_session_events__unjoined twin."
+    },
     "analytics:reprovision-lwql-batch-evaluation-nullable-results": {
       "status": "pending",
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
+    },
+    "analytics:reprovision-lwql-traces-window-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
     },
     "annotation:record-trace-annotations": {
       "status": "pending",
@@ -153,10 +168,20 @@
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
     },
+    "evaluator:move-to-engines": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs langevals evaluators of every type with no stored engine, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
+    },
     "evaluator:pin-workflow-versions": {
       "status": "pending",
       "seed": "unplanned",
       "note": "needs workflow evaluators without a workflowVersionId on a published workflow, as the previous release wrote them"
+    },
+    "evaluator:unpin-automatic-workflow-versions": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs workflow evaluators the previous release pinned at create or at upgrade, next to ones pinned through Use version"
     },
     "identity:clear-stored-oauth-tokens": {
       "status": "pending",
@@ -184,6 +209,11 @@
       "seed": "tenancy-sql:sso",
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
+    },
+    "monitor:move-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs online evaluations with empty, non-empty and conversation-level preconditions and no query, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
     },
     "ops:copy-identity-authz-migration-state": {
       "status": "pending",
@@ -268,6 +298,11 @@
       "seed": "tenancy-sql:unconfirmed-users",
       "cells": ["C1", "C2"],
       "note": "finalized and rolled-back identifier-backfill rows on the old image; judge each user's sign-in path is unchanged after the carry-over"
+    },
+    "instant-eval:fill-eval-results-by-question": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "copies eval_results rows written before 00148 into eval_results_by_question; needs Instant Evals results kept by the old release; no seed door written yet"
     },
     "instant-eval:copy-judge-spend": {
       "status": "seeded",

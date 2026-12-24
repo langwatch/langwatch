@@ -62,14 +62,18 @@ revokeAllTraceShares(projectId: string): Promise<void>;
 
 #### `pinTrace`
 
+In a closed personal project `by` must be able to see inside (ADR-272).
+
 ```typescript
-pinTrace(input: PinTraceInput): Promise<PinnedTrace>;
+pinTrace(input: PinTraceInput, by: { id: string }): Promise<PinnedTrace>;
 ```
 
 #### `unpinTrace`
 
+Held to the same as pinning.
+
 ```typescript
-unpinTrace(input: TracePinInput): Promise<void>;
+unpinTrace(input: TracePinInput, by: { id: string }): Promise<void>;
 ```
 
 #### `findTracePin`

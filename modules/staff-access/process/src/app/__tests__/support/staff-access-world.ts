@@ -25,7 +25,11 @@ import {
 } from "@langwatch/enterprise-digest-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
+import type {
+  FeatureFlagApi,
+  FeatureFlagRules,
+  FeatureFlagTarget,
+} from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type LangyApi,
@@ -57,6 +61,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
 import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
@@ -67,6 +72,7 @@ import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
+import { modelPeers } from "./staff-access-model-peers.ts";
 import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
@@ -166,6 +172,14 @@ export function staffAccessWorld({
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
     cloudOps: true,
     flag: true,
+    /** `<flag key>/<project id>` pairs a project-targeted flag read answers off for. */
+    projectFlagsOff: new Set<string>(),
+    /** System-targeted flags that answer other than `flag`, by key. */
+    systemFlags: new Map<string, boolean>(),
+    /** Each project's resolved model default, keyed `<project id>/<feature key>`. */
+    modelDefaults: new Map<string, string>(),
+    /** Every model default read, as `<project id>/<feature key>`. */
+    modelDefaultAsks: [] as string[],
     /** The read ops makes of authz's operator grants; who holds one is authz's own. */
     operatorReads: { unreadable: false, onRead: null } as OperatorGrantReads,
     passkeys: new Set([OLIVIA]),
@@ -501,7 +515,7 @@ export function staffAccessWorld({
       langy: langyStandIn(state.platform),
       dataRetention: platformPeers.dataRetention(),
       featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async () => state.flag,
+        isEnabled: async (key, target) => flagReadOf({ state, key, target }),
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
         listOperatorCatalogue: async () => ({
           flags: [...state.flagRules].map(([key, rules]) => ({
@@ -544,9 +558,15 @@ export function staffAccessWorld({
         ...providerPeers.gateway(state.providers),
         ...platformPeers.piiLedger(state.platform),
       }),
-      modelProviders: createApiFixture<ModelProviderApi>(
-        providerPeers.modelProviders(state.providers),
-      ),
+      modelProviders: createApiFixture<ModelProviderApi>({
+        ...providerPeers.modelProviders(state.providers),
+        countDefaultsByModel: modelPeers.defaults,
+        findResolvedDefault: async ({ projectId, featureKey }) => {
+          state.modelDefaultAsks.push(`${projectId}/${featureKey}`);
+          const model = state.modelDefaults.get(`${projectId}/${featureKey}`);
+          return model ? { model, source: "role_default", scope: "project" } : null;
+        },
+      }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
         countIngestionByProject: async ({ projectIds }) => {
@@ -615,12 +635,14 @@ export function staffAccessWorld({
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
+        countByOwnModel: modelPeers.monitors,
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
         findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
+      workflows: createApiFixture<WorkflowApi>({ countByModel: modelPeers.workflows }),
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
         previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),
@@ -1217,6 +1239,25 @@ export async function redeemedSession({
   ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: AGENT_IP });
   const identified = await Promise.resolve(world.app.staffAccessDoor.identify?.({ request }));
   return identified?.session as StaffAccessOpsSession;
+}
+
+/** A flag read: the world's one switch, unless the flag is turned off for the project read. */
+function flagReadOf({
+  state,
+  key,
+  target,
+}: {
+  state: {
+    flag: boolean;
+    projectFlagsOff: ReadonlySet<string>;
+    systemFlags: ReadonlyMap<string, boolean>;
+  };
+  key: string;
+  target: FeatureFlagTarget;
+}): boolean {
+  if (target.kind === "system") return state.systemFlags.get(key) ?? state.flag;
+  if (target.kind !== "project") return state.flag;
+  return state.projectFlagsOff.has(`${key}/${target.projectId}`) ? false : state.flag;
 }
 
 /** The choices the world holds, refused while its user store is down. */
