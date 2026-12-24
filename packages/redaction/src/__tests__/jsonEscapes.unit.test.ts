@@ -184,7 +184,15 @@ function timesSlower({
 const KEY = `${"xWeQJKUFkrW5"}JNVZmDG6`;
 
 /** The built-in passes over JSON text, with one custom secret pattern. */
-const redactSecretsAndPii = ({ content, pattern }: { content: string; pattern: RegExp }) =>
+const redactSecretsAndPii = ({
+  content,
+  pattern,
+  compiledPiiExceptions,
+}: {
+  content: string;
+  pattern: RegExp;
+  compiledPiiExceptions?: RegExp[];
+}) =>
   redactStringNative({
     text: JSON.stringify({ content }),
     policy: {
@@ -192,6 +200,7 @@ const redactSecretsAndPii = ({ content, pattern }: { content: string; pattern: R
       secrets: { enabled: true, customPatterns: [] },
     },
     compiledSecretPatterns: [pattern],
+    compiledPiiExceptions,
   });
 
 /** Whether a marker stands in place of the value, or of part of it. */
@@ -820,6 +829,11 @@ describe("redaction of JSON text", () => {
       ["x\n020 388 5932KEYab ok", /\d{4}KEY\w+/g, "x\n[PHONE_NUMBER] ok"],
       ["x\nKEYab+7 912 345 67 89 ok", /KEY\w+\+\d/g, "x\n[SECRET] ok"],
       ["x\nKEYab9 4197.00.407 ok", /KEY\w+/g, "x\n[SECRET] [NL_BSN] ok"],
+      ["x\n415 555 8414, 6 ok", /\b\d{3}\b/g, "x\n[PHONE_NUMBER], 6 ok"],
+      ["x\n4815\t4523\t6096\t9943 ok", /t9943/g, "x\n[CREDIT_CARD] ok"],
+      ["x\n+44 20 7946 0641)020 388 5061 ok", /\bid\b/g, "x\n+44 20 7946 [PHONE_NUMBER] ok"],
+      ["x\n536-22-1234 ok", /\b\d{3}-/g, "x\n[US_SSN] ok"],
+      ["x\nKEYab9q2001:db8:0:0:0:8a2e:370:2431 ok", /KEY\w+/g, "x\n[SECRET][IP_ADDRESS] ok"],
       ["x\nKEYab 0417 1643 00api ok", /KEY\w+/g, "x\n[SECRET] 0417 1643 00api ok"],
       ["x\nKEY-ssn 558221987 ok", /KEY-\w+/g, "x\n[SECRET] [US_SSN] ok"],
       ["x\nNL91\r\nABNA\r\n0417\r\n1643\r\n00 ok", /\bNL91\b/g, "x\n[IBAN_CODE] ok"],
@@ -856,6 +870,10 @@ describe("redaction of JSON text", () => {
       ["NL91\nABNA\n0417\n1643\n00", "NL91.*"],
       ["4111 1111 1111 1111", "4111.*"],
       ["+31 6 12345678", String.raw`\+31.*`],
+      ["415 555 0143", "415.*"],
+      ["IBAN DE85 3231 0303 4606 5776 71 ok", "DE.*"],
+      ["ada\t4111-1111-1111-1111\t12", "4111-.*"],
+      ["ada\t+1 415 555 0143\t12", String.raw`\+1 415.*`],
     ])("keeps %j when an exception names it", (value, pattern) => {
       const text = JSON.stringify({ content: `x\n${value}\nend` });
       const exceptPatterns = compilePiiExceptPatterns([pattern]);
@@ -894,8 +912,37 @@ describe("redaction of JSON text", () => {
       );
     });
 
+    /** @scenario "Exceptions and the choice of data types hold in JSON text" */
+    it("leaves an IBAN whose groups pass the card check when only cards are chosen", () => {
+      const text = JSON.stringify({ content: "x\nIBAN DE85 3231 0303 4606 5776 71 ok" });
+
+      expect(redactEssentialPiiInText({ text, entities: ["CREDIT_CARD"] }).text).toBe(text);
+      expect(redactEssentialPiiInText({ text }).text).toBe(
+        JSON.stringify({ content: "x\nIBAN [IBAN_CODE] ok" }),
+      );
+    });
+
+    /** @scenario "Exceptions and the choice of data types hold in JSON text" */
+    it.each([
+      ["x\nNL91\tABNA\t0417\t1643\t00", "NL91 .*", "x\nNL91\tABNA\t[SECRET]\t[SECRET]\t00"],
+      [
+        "card 5555\t5555\t5555\t4444",
+        "5555\t5555.*",
+        "card [SECRET]\t[SECRET]\t[SECRET]\t[SECRET]",
+      ],
+    ])("keeps what a custom pattern leaves of an excepted value: %j", (content, except, masked) => {
+      const compiledPiiExceptions = compilePiiExceptPatterns([except]);
+      const { text } = redactSecretsAndPii({
+        content,
+        pattern: /\b\d{4}\b/g,
+        compiledPiiExceptions,
+      });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
     /** @scenario "A value that decoding would hide is still redacted" */
-    it("masks no part of a number when what is before it ends the match early", () => {
+    it("masks the whole number when what is before it ends the match early", () => {
       const sent = String.raw`{"c":"x\n2) 529.982.247-25/020 388 5932\n7 +31 6 3422019`;
 
       expect(pii(sent)).toContain("]/[PHONE_NUMBER]");

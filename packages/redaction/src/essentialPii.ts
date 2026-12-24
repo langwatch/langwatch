@@ -1026,13 +1026,26 @@ const IBAN_IN_GROUPS =
   /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s-])?[A-Z0-9]{4}){2,7}(?:(?:\r\n|[\s-])?[A-Z0-9]{1,3})?(?![A-Z0-9])/g;
 const LAST_GROUP = /[\s-]+[A-Z0-9]*$/;
 
-/** The cards and IBANs written in groups, which their check digits prove. */
+/**
+ * The cards and IBANs written in groups, which their check digits prove. Four groups inside an
+ * IBAN that pass the card check are no card.
+ */
 function valuesInGroups(view: string): Span[] {
-  const spans: Span[] = [];
+  const ibans = ibansInGroups(view);
+  const cards: Span[] = [];
+  let next = 0;
   for (const { 1: raw, index: start } of view.matchAll(CARD_IN_GROUPS)) {
     if (raw === undefined || !creditCardValid(raw)) continue;
-    spans.push({ start, end: start + raw.length, entity: "CREDIT_CARD" });
+    const end = start + raw.length;
+    while (next < ibans.length && ibans[next]!.end < end) next++;
+    if (next < ibans.length && ibans[next]!.start <= start) continue;
+    cards.push({ start, end, entity: "CREDIT_CARD" });
   }
+  return [...cards, ...ibans];
+}
+
+function ibansInGroups(view: string): Span[] {
+  const spans: Span[] = [];
   for (const { 0: match, index: start } of view.matchAll(IBAN_IN_GROUPS)) {
     let raw = match;
     while (raw.length > 0 && !ibanValid(raw.replaceAll("-", ""))) {
@@ -1122,7 +1135,8 @@ function valuesBeforeMasks({
     const grouped = valuesInGroups(view).filter((span) => {
       const raw = view.slice(span.start, span.end);
       if (allowed && !allowed.has(span.entity)) return false;
-      if (matchesPiiException(raw.replaceAll(/\s+/g, " "), exceptPatterns)) return false;
+      const spellings = [raw, raw.replaceAll(/\s+/g, " ")];
+      if (spellings.some((value) => matchesPiiException(value, exceptPatterns))) return false;
       return !COLUMNS.test(raw) || isCut(span);
     });
     const text = cuts.length === 0 ? "" : viewAroundCuts(view, cutsInView);
