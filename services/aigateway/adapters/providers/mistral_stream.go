@@ -25,7 +25,7 @@ import (
 )
 
 // Mistral's reasoning models stream delta.content as a list of thinking and
-// text parts before it turns to plain strings. Bifrost v1.5.17 types that
+// text parts before it turns to plain strings. Bifrost types that
 // field as a string and drops every such chunk, the first words of the reply
 // with it (#10880). This lane reads Mistral's stream itself, folds the lists
 // into content and reasoning, and hands Bifrost-shaped chunks to the iterator.
@@ -255,13 +255,12 @@ type mistralPump struct {
 func (p *mistralPump) emit(chunk *bfschemas.BifrostStreamChunk) bool {
 	if resp := chunk.BifrostChatResponse; resp != nil {
 		resp.ExtraFields = bfschemas.BifrostResponseExtraFields{
-			RequestType:            bfschemas.ChatCompletionStreamRequest,
-			Provider:               bfschemas.Mistral,
-			OriginalModelRequested: p.model,
-			ResolvedModelUsed:      p.model,
-			ChunkIndex:             p.index,
-			Latency:                time.Since(p.started).Milliseconds(),
+			RequestType: bfschemas.ChatCompletionStreamRequest,
+			ChunkIndex:  p.index,
+			Latency:     time.Since(p.started).Milliseconds(),
 		}
+		stamped := bfschemas.BifrostResponse{ChatResponse: resp}
+		stamped.PopulateRoutingInfo(bfschemas.RoutingInfo{Provider: bfschemas.Mistral, Model: p.model})
 		p.index++
 	}
 	select {
@@ -313,7 +312,7 @@ func mistralInBandError(errField gjson.Result) *bfschemas.BifrostStreamChunk {
 func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 	return &bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{
 		Error:       &bfschemas.ErrorField{Message: message},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Mistral},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Mistral}},
 	}}
 }
 
