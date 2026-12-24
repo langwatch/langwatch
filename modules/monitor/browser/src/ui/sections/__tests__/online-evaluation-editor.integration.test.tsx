@@ -1330,17 +1330,21 @@ describe("given an LLM judge whose model has no price (10986)", () => {
   });
 
   /** @scenario "The daily cap says it cannot count a judge model with no price" */
-  it("says under a typed cap that the cap cannot count the model", async () => {
+  it("says under a set cap that the cap cannot count the model", async () => {
     store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: 900 });
     renderNew();
     await pickEngine("llm_judge");
     await waitFor(() =>
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
     );
+    const cap = screen.getByTestId("daily-cap");
+    expect(cap).toHaveValue("1");
+    expect(screen.getByTestId("daily-cap-unpriced")).toBeVisible();
+
+    await user().clear(cap);
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
 
-    await user().type(screen.getByTestId("daily-cap"), "1");
-
+    await user().type(cap, "2");
     expect(await screen.findByTestId("daily-cap-unpriced")).toHaveTextContent(
       "This model has no price, so the cap can't count it",
     );
@@ -1351,7 +1355,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     store.estimate = estimateOf({ basis: "model_rate", tokensPerCall: 900 });
     const priced = renderNew();
     await pickEngine("llm_judge");
-    await user().type(screen.getByTestId("daily-cap"), "1");
+    expect(screen.getByTestId("daily-cap")).toHaveValue("1");
     await waitFor(() =>
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
     );
@@ -1361,7 +1365,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: null });
     renderNew();
     await pickEngine("llm_judge");
-    await user().type(screen.getByTestId("daily-cap"), "1");
+    expect(screen.getByTestId("daily-cap")).toHaveValue("1");
     await waitFor(() =>
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
     );
@@ -1637,6 +1641,9 @@ describe("given Test it", () => {
       calls: { perDay: 180, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.07,
+      pricing: { basis: "model_rate", tokensPerCall: 900, sizedFrom: "sample" },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
     };
     renderNew();
     await pickEngine("llm_judge");

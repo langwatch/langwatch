@@ -844,9 +844,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration @regression
   Scenario: The daily cap says it cannot count a judge model with no price
     Given an LLM judge whose model has no price, from a cost rule or the catalogue
-    When the member types a daily cap
+    When a daily cap is set, the 1 USD a new evaluation starts with or one the member types
     Then the cost strip says under the cap that the cap cannot count this model
-    And it says nothing for a priced model or before a cap is typed
+    And it says nothing for a priced model or when the cap is empty
 
   @integration
   Scenario: The daily cap says what it counts when the evaluator is a workflow
