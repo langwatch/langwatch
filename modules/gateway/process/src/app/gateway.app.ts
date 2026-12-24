@@ -298,6 +298,7 @@ import type { GatewaySpendScopeRepository } from "../repositories/gateway-spend-
 import type { GatewayLicensedKey } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayRepositories } from "../repositories/gateway.repositories.ts";
 import { a2aTargetToDto } from "../rules/gateway-a2a-target.rules.ts";
+import { spendAttributionOf } from "../rules/gateway-spend-attribution.rules.ts";
 import type { VirtualKeyDestinationChanges } from "../rules/virtual-key-redirect.rules.ts";
 import {
   ConnectManagedKeyService,
@@ -1507,8 +1508,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       managedKeys: {
         ensureForProjectInternal: (input) => virtualKeys.ensureLangwatchModelsKeyInternal(input),
       },
-      projects: setup.dependencies.projects,
+      projects: {
+        findSpendAttribution: async ({ projectId }) => {
+          const project = await setup.dependencies.projects.findWithTeam(projectId);
+          return project ? spendAttributionOf(project) : undefined;
+        },
+      },
       featureFlags: setup.dependencies.featureFlags,
+      budgets: controlPlane.budgetDecisions,
+      modelsOrgLimit: {
+        requestsPerMinute: setup.config?.modelsOrgRpm ?? 0,
+        counter: repositories.modelsOrgLimit,
+      },
       isSaas: setup.config?.isSaas ?? false,
     });
 
