@@ -230,7 +230,14 @@ describe("given Langy's turn settled with no finding", () => {
   /** @scenario "A run whose every query failed is recorded as failed, not as nothing" */
   it.each([
     ["ended in an error", { state: "output-error", errorText: "Command exited with code 1" }],
-    ["printed an error document", { state: "output-available", output: QUERY_ERROR }],
+    [
+      "printed an error document behind || true",
+      {
+        input: { command: 'langwatch query "SELECT 1" --format json || true' },
+        state: "output-available",
+        output: QUERY_ERROR,
+      },
+    ],
     [
       "failed in a chain of two",
       {
@@ -247,7 +254,7 @@ describe("given Langy's turn settled with no finding", () => {
       {
         input: {
           command:
-            'for day in 1 2; do\nlangwatch query "SELECT 1" --format json --param day=$day | head -c 4000\ndone',
+            'for day in 1 2; do\nlangwatch query "SELECT 1" --format json --param day=$day\ndone',
         },
         state: "output-available",
         output: `${QUERY_ERROR}\n${QUERY_ERROR}`,

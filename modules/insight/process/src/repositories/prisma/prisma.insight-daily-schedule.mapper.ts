@@ -2,7 +2,6 @@ import {
   insightRunBoardSchema,
   insightRunMaxInsightsSchema,
   insightRunOutcomeSchema,
-  insightRunQueryCountsSchema,
   insightRunReasonSchema,
   insightScheduleOffReasonSchema,
   insightScheduleStateSchema,
@@ -10,6 +9,7 @@ import {
 import type { Prisma } from "@langwatch/prisma-client/generated";
 
 import type { InsightDailyScheduleState } from "../../eventing/insight-daily-schedule.projection.ts";
+import { lastRunQueriesFromColumn } from "./prisma.insight-run-queries.mapper.ts";
 
 export type InsightDailyScheduleRow = Prisma.InsightDailyScheduleProjectionGetPayload<object>;
 
@@ -43,8 +43,7 @@ export function dailyScheduleStateFromRow(row: InsightDailyScheduleRow): Insight
       row.lastRunReason === null ? null : insightRunReasonSchema.parse(row.lastRunReason),
     lastRunFiled: row.lastRunFiled,
     lastRunRenewed: row.lastRunRenewed,
-    lastRunQueries:
-      row.lastRunQueries === null ? null : insightRunQueryCountsSchema.parse(row.lastRunQueries),
+    ...lastRunQueriesFromColumn({ stored: row.lastRunQueries, runId: row.lastRunId }),
     lastRunConversationId: row.lastRunConversationId,
     conversationId: row.conversationId,
     consecutiveSkips: row.consecutiveSkips,

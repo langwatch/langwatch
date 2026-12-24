@@ -20,8 +20,8 @@ const FAILURE = JSON.stringify({
 });
 const HEADLINE = "Failed to run statement: The statement could not be parsed";
 const ANALYTICS = "langwatch analytics query --metric total-cost --format json";
-const CHAIN = `${QUERY} | head -c 4000; ${QUERY} | head -c 4000`;
-const LOOP = `for day in 1 2; do\n${QUERY} --param day=$day | head -c 4000\ndone`;
+const CHAIN = `${QUERY}; ${QUERY}`;
+const LOOP = `for day in 1 2; do\n${QUERY} --param day=$day\ndone`;
 const ROWS = JSON.stringify({ rows: [{ n: 41 }], diagnostics: [] }, null, 2);
 
 const call = ({ command, ...rest }: { command: string } & Record<string, unknown>) => ({
@@ -78,7 +78,8 @@ const countsOf = (calls: readonly unknown[]) => {
   });
   return answer.ok ? answer.queries : answer;
 };
-const CSV_QUERY = 'langwatch query "SELECT message FROM traces" --projects p1 --format csv';
+const CSV_QUERY =
+  'langwatch query "SELECT message FROM traces WHERE length(message) > 0" --projects p1 --format csv';
 
 const REFUSED = { ok: false, reason: "bad_output" };
 const QUIET = { ok: true, findings: [] };
@@ -98,7 +99,7 @@ describe("given an answer with no findings", () => {
       ["an indented error document", JSON.stringify(JSON.parse(FAILURE), null, 2)],
       ["a failure kept as text", JSON.stringify({ kind: "text", text: `${BANNER}\n${FAILURE}` })],
     ])("refuses the answer when an ordinary result holds %s", (_what, output) => {
-      expect(check({ calls: [printed(output, `${QUERY} | head -c 4000`)] })).toEqual(REFUSED);
+      expect(check({ calls: [printed(output, `${QUERY} || true`)] })).toEqual(REFUSED);
     });
   });
 
@@ -258,11 +259,13 @@ describe("given an answer with no findings, from a run whose every query failed"
     ).toEqual(REFUSED);
   });
 
-  /** @scenario "A query in a loop, behind timeout or inside an if counts as a query" */
-  it("refuses the answer when every query of a one-line loop failed", () => {
+  /** @scenario "A loop's queries are counted without guessing how many ran" */
+  it("takes the answer when a filter stood between the loop's queries and the output", () => {
     const command = `for day in 1 2; do ${QUERY} --param day=$day | head -c 4000; done`;
+    const calls = [printed(`${FAILURE}\n${FAILURE}`, command)];
 
-    expect(check({ calls: [printed(`${FAILURE}\n${FAILURE}`, command)] })).toEqual(REFUSED);
+    expect(check({ calls })).toEqual(QUIET);
+    expect(countsOf(calls)).toEqual({ tried: 1, failed: 0, unconfirmed: 1, isTriedUnknown: true });
   });
 
   /** @scenario "A query in a loop, behind timeout or inside an if counts as a query" */
@@ -339,13 +342,13 @@ describe("given a loop where one query failed and the next ran", () => {
       "langwatch query, CSV",
       CSV_QUERY,
       `${FAILURE}\nmessage\nfine`,
-      { tried: 2, failed: 1, unconfirmed: 1 },
+      { tried: 2, failed: 1, unconfirmed: 1, isTriedUnknown: true },
     ],
     [
       "analytics query, a table",
       "langwatch analytics query --metric total-cost",
       `${FAILURE}\nCurrent Period:\n  cost: 41`,
-      { tried: 2, failed: 1, unconfirmed: 1 },
+      { tried: 2, failed: 1, unconfirmed: 1, isTriedUnknown: true },
     ],
   ])("takes the answer and counts the failure for %s", (_what, query, output, counts) => {
     expect(check({ calls: [printed(output, loop(query))] })).toEqual(QUIET);
@@ -380,6 +383,173 @@ describe("given a run's queries", () => {
     const calls = [errored(), printed(ROWS), printed("41", `${QUERY} | jq .rows[0].n`)];
 
     expect(countsOf(calls)).toEqual({ tried: 3, failed: 1, unconfirmed: 1 });
+  });
+});
+
+describe("given a query whose statement holds shell characters inside its quotes", () => {
+  const S = 'langwatch query "SELECT count() FROM traces WHERE cost > 0\n  AND n < 9"';
+
+  /** @scenario "A query that ran alone ends by its call's exit, whatever its statement holds" */
+  it("counts it as worked when it ended well", () => {
+    expect(countsOf([printed("n\n41", `${S} --format csv`)])).toEqual({
+      tried: 1,
+      failed: 0,
+      unconfirmed: 0,
+    });
+  });
+
+  /** @scenario "A query that ran alone ends by its call's exit, whatever its statement holds" */
+  it.each([
+    ["CSV", `${S} --format csv`],
+    ["JSON", `${S} --format json`],
+  ])("refuses the answer when it ended in an error, as %s", (_what, command) => {
+    const timedOut = call({ command, state: "output-error", errorText: "Request timed out" });
+
+    expect(check({ calls: [timedOut] })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A query that ran alone ends by its call's exit, whatever its statement holds" */
+  it("counts a capture inside double quotes as no plain query", () => {
+    const command = `langwatch query "SELECT $(cat /tmp/day.sql)" --format csv`;
+
+    expect(countsOf([printed("n\n41", command)])).toEqual({ tried: 1, failed: 0, unconfirmed: 1 });
+  });
+});
+
+describe("given a query after silent setup", () => {
+  const S = 'langwatch query "SELECT count() FROM traces"';
+  const FAILED_503 = "Error: Failed to run statement: 503 Service Unavailable";
+  const ended = (command: string, errorText: string) =>
+    call({ command, state: "output-error", errorText });
+
+  /** @scenario "A query after silent setup ends by its call's exit" */
+  it.each([
+    ["cd then ;", `cd /work; ${S}`],
+    ["cd then &&", `cd /work && ${S}`],
+    ["export then ;", `export LANGWATCH_PROJECT=p1; ${S}`],
+    ["an assignment and set on their own lines", `set -e\nDAY=1\n${S}`],
+  ])("refuses the answer when the query failed, after %s", (_what, command) => {
+    expect(check({ calls: [ended(command, FAILED_503)] })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A query after silent setup ends by its call's exit" */
+  it("counts it as worked when the call ended well", () => {
+    expect(countsOf([printed("n\n41", `cd /work; ${S}`)])).toEqual({
+      tried: 1,
+      failed: 0,
+      unconfirmed: 0,
+    });
+  });
+
+  /** @scenario "A query after silent setup ends by its call's exit" */
+  it("counts the query as unconfirmed when only the setup before && printed a failure", () => {
+    const calls = [ended(`cd /missing && ${S}`, "cd: /missing: No such file or directory")];
+
+    expect(countsOf(calls)).toEqual({ tried: 1, failed: 0, unconfirmed: 1 });
+  });
+
+  /** @scenario "A query after silent setup ends by its call's exit" */
+  it.each([
+    ["setup joined by ||", `cd /work || exit 1; ${S}`],
+    ["a command after the query", `cd /work; ${S}; echo done`],
+  ])("leaves the query unconfirmed for %s", (_what, command) => {
+    expect(countsOf([ended(command, FAILED_503)])).toEqual({ tried: 1, failed: 0, unconfirmed: 1 });
+  });
+});
+
+describe("given another command beside the query", () => {
+  /** @scenario "Another command's failure is not charged to a query" */
+  it("takes the answer when a langwatch command before the query failed", () => {
+    const command = `langwatch trace get t1; ${CSV_QUERY}`;
+
+    expect(check({ calls: [printed(`${FAILURE}\nmessage\nfine`, command)] })).toEqual(QUIET);
+  });
+
+  /** @scenario "Another command's failure is not charged to a query" */
+  it("refuses the answer when the document after the reference's is the query's failure", () => {
+    const command = `langwatch query schema --format json; ${QUERY} || true`;
+    const schema = JSON.stringify({ tables: [{ name: "traces" }] });
+
+    expect(check({ calls: [printed(`${schema}\n${FAILURE}`, command)] })).toEqual(REFUSED);
+  });
+});
+
+describe("given results that read as a failure", () => {
+  /** @scenario "Results that read as a failure are no failed query" */
+  it.each([
+    ["a filter's output", `${QUERY} | jq -r '.rows[].output'`, FAILURE],
+    ["a file another command printed", `cat eval.json; ${CSV_QUERY}`, `${FAILURE}\nmessage`],
+  ])("counts the query behind %s as unconfirmed", (_what, command, output) => {
+    expect(check({ calls: [printed(output, command)] })).toEqual(QUIET);
+    expect(countsOf([printed(output, command)])).toEqual({ tried: 1, failed: 0, unconfirmed: 1 });
+  });
+
+  /** @scenario "Results that read as a failure are no failed query" */
+  it("counts a plain query that ended well as worked, though a row reads as a failure", () => {
+    const command = 'langwatch query "SELECT output FROM traces" --format jsonl';
+
+    expect(countsOf([printed(`${FAILURE}\n{"output":"fine"}`, command)])).toEqual({
+      tried: 1,
+      failed: 0,
+      unconfirmed: 0,
+    });
+  });
+});
+
+describe("given a query whose output was sent elsewhere", () => {
+  /** @scenario "A query whose output went elsewhere couldn't be confirmed" */
+  it("counts the one written to a file as unconfirmed", () => {
+    const command = `${QUERY}; ${QUERY} --out /tmp/day.json`;
+
+    expect(countsOf([printed(FAILURE, command)])).toEqual({ tried: 2, failed: 1, unconfirmed: 1 });
+  });
+
+  /** @scenario "A query whose output went elsewhere couldn't be confirmed" */
+  it("counts a redirected one as unconfirmed", () => {
+    expect(countsOf([errored(`${QUERY} > /tmp/day.json`)])).toEqual({
+      tried: 1,
+      failed: 0,
+      unconfirmed: 1,
+    });
+  });
+});
+
+describe("given a query the reader cannot place", () => {
+  /** @scenario "A query the reader cannot place couldn't be confirmed" */
+  it.each([
+    ["a quoted capture", `R="$(${QUERY})"; echo "$R"`],
+    ["a script handed to bash -c", `bash -c '${QUERY}'`],
+  ])("counts %s as one unconfirmed query", (_what, command) => {
+    expect(countsOf([errored(command)])).toEqual({ tried: 1, failed: 0, unconfirmed: 1 });
+  });
+
+  /** @scenario "A query the reader cannot place couldn't be confirmed" */
+  it.each([
+    ["an echo", 'echo "langwatch query"'],
+    ["a grep pattern", "grep -c 'langwatch query' notes.md"],
+    ["a comment", `# R="$(${QUERY})"\nls`],
+    ["help", 'R="$(langwatch query --help)"'],
+  ])("counts no query for %s", (_what, command) => {
+    expect(countsOf([printed("", command)])).toEqual({ tried: 0, failed: 0, unconfirmed: 0 });
+  });
+});
+
+describe("given a loop whose number of queries is not known", () => {
+  /** @scenario "A loop's queries are counted without guessing how many ran" */
+  it("counts the failures it printed and says the total is not known", () => {
+    const command = `for day in 1 2 3; do ${CSV_QUERY} --param day=$day; done`;
+    const calls = [printed(`${FAILURE}\n${FAILURE}\nmessage\nfine`, command)];
+
+    expect(check({ calls })).toEqual(QUIET);
+    expect(countsOf(calls)).toEqual({ tried: 3, failed: 2, unconfirmed: 1, isTriedUnknown: true });
+  });
+
+  /** @scenario "A loop's queries are counted without guessing how many ran" */
+  it("counts a JSON loop of queries by its documents", () => {
+    const command = `for day in 1 2 3; do ${QUERY} --param day=$day; done`;
+    const calls = [printed(`${FAILURE}\n${ROWS}\n${ROWS}`, command)];
+
+    expect(countsOf(calls)).toEqual({ tried: 3, failed: 1, unconfirmed: 0 });
   });
 });
 

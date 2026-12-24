@@ -604,7 +604,8 @@ contract; insight knows nothing of ops.
 - `lastRunQueries` (migrations `20261224180001` and `20261224180002`) is nullable JSONB on both
   rows: how a run's queries ended, as tried, failed and unconfirmed. An outcome stored before it
   folds to null and its line reads as before, so neither projection's version changed: no stored
-  event carries counts for a rebuild to fill.
+  event carries counts for a rebuild to fill. The JSON holds the id of the run it counts, and a
+  row whose last run is another reads no counts: an older worker leaves the column as it was.
 - `isFiledCountUnknown` needed no migration: `lastRunFiled` was nullable, and an outcome with a
   known count, or stored before the field, has always written one. A worker of an older release
   drops the field and stores 0 for a run it folds while a deploy rolls out. The board can then say

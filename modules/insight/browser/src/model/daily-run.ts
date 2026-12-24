@@ -183,13 +183,18 @@ function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string 
 
 /**
  * "1 of 3 queries failed, 1 couldn't be confirmed": the counts kept apart, so a quiet line never
- * reads as fully checked. Null when every query worked, or the run did not count them.
+ * reads as fully checked. With no known total: "2 queries failed, others couldn't be confirmed".
+ * Null when every query worked, or the run did not count them.
  */
 function queryWords({ queries }: Pick<InsightLastRun, "queries">): string | null {
   if (!queries || (queries.failed === 0 && queries.unconfirmed === 0)) return null;
-  const { tried, failed, unconfirmed } = queries;
-  const of = `of ${tried} ${tried === 1 ? "query" : "queries"}`;
+  const { tried, failed, unconfirmed, isTriedUnknown } = queries;
   const unsure = "couldn't be confirmed";
+  if (isTriedUnknown) {
+    if (failed === 0) return `some queries ${unsure}`;
+    return `${failed} ${failed === 1 ? "query" : "queries"} failed, others ${unsure}`;
+  }
+  const of = `of ${tried} ${tried === 1 ? "query" : "queries"}`;
   if (failed === 0) return `${unconfirmed} ${of} ${unsure}`;
   return joined(
     [`${failed} ${of} failed`, unconfirmed > 0 ? `${unconfirmed} ${unsure}` : null],

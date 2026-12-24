@@ -1,11 +1,8 @@
-import {
-  insightRunOutcomeSchema,
-  insightRunQueryCountsSchema,
-  insightRunReasonSchema,
-} from "@langwatch/insight-contract";
+import { insightRunOutcomeSchema, insightRunReasonSchema } from "@langwatch/insight-contract";
 import type { Prisma } from "@langwatch/prisma-client/generated";
 
 import type { InsightRunInFlightState } from "../../rules/insight-run-in-flight.rules.ts";
+import { lastRunQueriesFromColumn } from "./prisma.insight-run-queries.mapper.ts";
 
 export type InsightRunInFlightRow = Prisma.InsightRunInFlightProjectionGetPayload<object>;
 
@@ -23,8 +20,7 @@ export function runInFlightStateFromRow(row: InsightRunInFlightRow): InsightRunI
       row.lastRunReason === null ? null : insightRunReasonSchema.parse(row.lastRunReason),
     lastRunFiled: row.lastRunFiled,
     lastRunRenewed: row.lastRunRenewed,
-    lastRunQueries:
-      row.lastRunQueries === null ? null : insightRunQueryCountsSchema.parse(row.lastRunQueries),
+    ...lastRunQueriesFromColumn({ stored: row.lastRunQueries, runId: row.lastSettledRunId }),
     lastRunConversationId: row.lastRunConversationId,
     newestRunId: row.newestRunId,
     newestRunSlot: row.newestRunSlot,

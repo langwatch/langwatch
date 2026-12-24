@@ -112,12 +112,14 @@ export type InsightRunReason = z.infer<typeof insightRunReasonSchema>;
 
 /**
  * The queries a run tried, by how each ended: `failed` and `unconfirmed` are kept apart, and
- * neither is counted in the other. The rest of `tried` are known to have worked.
+ * neither is counted in the other. The rest of `tried` are known to have worked. When a loop ran
+ * its queries an unknown number of times, `isTriedUnknown` is true and `tried` is a lower bound.
  */
 const insightRunQueryCountsSchemaDefinition = z.object({
   tried: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   unconfirmed: z.number().int().nonnegative(),
+  isTriedUnknown: z.boolean().optional(),
 });
 export interface InsightRunQueryCountsSchema extends Named<
   typeof insightRunQueryCountsSchemaDefinition
