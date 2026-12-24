@@ -946,3 +946,18 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a model call in the prompt studio
     Then its messages, system prompt, prompt variables and error text are withheld
     And its model and settings are still shown
+
+  @integration
+  Scenario: The drawer marks dropped tool calls as hidden, not as never stored
+    Given a privacy rule drops tool calls
+    When a member opens a step in the trace drawer
+    Then the marker reads "Tool calls hidden"
+    And its tooltip reads "A privacy rule drops tool calls, so they are not shown here."
+    And nothing says the tool calls were not stored
+
+  @integration
+  Scenario: The trace summary notice never says dropped tool calls were removed before storage
+    Given a privacy rule drops tool calls, alone or with other content
+    When a member opens the trace summary
+    Then the notice says a privacy rule drops them, so they are not shown here
+    And it does not say they were dropped before they were stored
