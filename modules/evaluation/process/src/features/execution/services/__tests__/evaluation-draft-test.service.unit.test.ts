@@ -27,7 +27,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
@@ -487,19 +487,25 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         ["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => [id, { input: id }]),
       );
       const aborted: string[] = [];
+      // The time runs out as the fifth call starts, not on a clock a busy machine can outrun.
+      const deadline = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      onTestFinished(() => timeout.mockRestore());
       const { service, runs } = harness({
         traces,
-        deadlineMs: 20,
+        deadlineMs: 500,
         run: (input) =>
           new Promise(() => {
             input.signal?.addEventListener("abort", () =>
               aborted.push(String(input.data.data.input)),
             );
+            if (runs.length === 5) deadline.abort();
           }),
       });
 
       const result = await service.test({ input: inputOf({}, 6), by: USER });
 
+      expect(timeout.mock.calls).toEqual([[500]]);
       expect(runs).toHaveLength(5);
       expect(aborted).toEqual(["t1", "t2", "t3", "t4", "t5"]);
       expect(result.traces.slice(0, 5).map((trace) => trace.details)).toEqual(
@@ -541,7 +547,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   describe("given a call that answers just before the deadline, its cost row still writing", () => {
     /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
     it("keeps the verdict and its cost in the answer, the row written behind it", async () => {
-      const { service, costs } = harness({ deadlineMs: 50, costWriteMs: 2_000 });
+      const { service, costs } = harness({ deadlineMs: 1_000, costWriteMs: 2_000 });
 
       const result = await service.test({ input: inputOf(), by: USER });
 

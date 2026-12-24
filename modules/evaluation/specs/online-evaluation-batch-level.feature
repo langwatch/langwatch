@@ -64,6 +64,20 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the clock ticks or a run for it arrives
     Then no run is sent, no window is read and nothing is recorded
 
+  @unit
+  Scenario: A suspended organization's batch evaluations judge no window
+    Given nobody in the project's organization stands, since its only member is suspended
+    When a run for its batch evaluation arrives
+    Then no window is read, nothing is judged and nothing is recorded
+    When the suspension is lifted and a run arrives
+    Then the windows due by then are judged, as windows the clock missed are
+
+  @unit
+  Scenario: A batch evaluation judges no window when the organization's standing cannot be read
+    Given the standing of the project's organization cannot be read
+    When a run for its batch evaluation arrives
+    Then the run fails so its queue retries it, and no window is claimed or judged
+
   # --- One window ---
 
   @integration
@@ -200,13 +214,14 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   Scenario: A window still running after an hour is recorded as taking longer than an hour
     Given a window of the evaluation was claimed over an hour ago and never finished
     When the evaluation's next run starts
-    Then that window is recorded as failed with "Took longer than an hour"
+    Then that window is recorded as crashed, apart from a window that failed
+    And a member reads it as failed with "Took longer than an hour"
 
   @unit
   Scenario: The clock records a window stuck for over an hour even when no new window is due
     Given a daily evaluation's latest window was claimed over an hour ago and never finished
     When the clock ticks before the evaluation's next slot
-    Then that window is recorded as failed with "Took longer than an hour"
+    Then that window is recorded as crashed with "Took longer than an hour"
     And it is not run again
 
   @unit
@@ -302,12 +317,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the window is released and its item is sent again under a new evaluation id and judged
     Then the window counts that trace once, as judged
 
-  @unit
-  Scenario: A lost tally write does not change a window's counts
-    Given every tally write of a window's items was refused
-    When a member reads the evaluation's batches
-    Then the window's counts are read from its runs and are right
-
   @integration
   Scenario: A window's counts are read from evaluation_runs in one statement
     Given runs of two windows of the evaluation, one replayed and one capped, and a run of another evaluation
@@ -315,19 +324,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then each window counts each trace once, as its latest run, and a cap skip as capped
     And a window with no runs reads no counts
     And another evaluation's or another project's runs are never counted
-
-  @unit
-  Scenario: A batch item counted again counts once, as its latest outcome
-    Given a batch item was counted as failed
-    When the same item is counted again as judged, after its run was replayed
-    Then the window's tally counts it once, as judged
-
-  @unit
-  Scenario: A tally write that fails is tried again without judging the item again
-    Given the tally store refuses the first write of a judged item
-    When the item's outcome is counted
-    Then the write is tried again and the item counts once
-    And the judge is not called again
 
   # --- The settled fact (ADR-263) ---
 
@@ -390,13 +386,17 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the capped one says 120 judged of 312 matched
 
   @unit
-  Scenario: A window whose runs carry no window reads its tally, then its sent items
-    Given a window none of whose runs carries the window, such as runs written before the column
+  Scenario: A window none of whose runs carries it reads no judged items
+    Given a window with no run that carries it, such as one whose results have not landed yet
     When a member reads the evaluation's batches
-    Then that window reads the tally its items kept
-    And once that tally expired, 90 days after the window started, it reads its sent items as judged
-    And the 90 days count from the start, since every tally write comes after it
-    And a window that finished recently with no settled item yet still reads 0 judged
+    Then that window keeps what it matched and sent, and reads 0 judged, capped, skipped and failed
+
+  @unit
+  Scenario: A window whose runs passed their retention says its results are gone
+    Given a window that sent items, finished 7 or more days ago and has no run left that carries it
+    When a member reads the evaluation's batches
+    Then the window is marked as one whose results are no longer kept
+    And a window that finished later, sent nothing or still has a run is not marked
 
   @unit
   Scenario: Reading the batches needs the editor flag and evaluations:view

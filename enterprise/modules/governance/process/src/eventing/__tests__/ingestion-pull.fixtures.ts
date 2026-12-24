@@ -3,6 +3,8 @@ import {
   buildProcessManager,
   type ProcessEventEnvelope,
 } from "@langwatch/eventing";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import {
   type IngestionPullListingOutcomeChannel,
@@ -42,6 +44,9 @@ class UncalledOutcome implements IngestionPullOutcomeChannel {
   failed(): Promise<void> {
     return Promise.reject(new Error("uncalled"));
   }
+  skipped(): Promise<void> {
+    return Promise.reject(new Error("uncalled"));
+  }
 }
 
 class UncalledListingOutcome implements IngestionPullListingOutcomeChannel {
@@ -59,22 +64,26 @@ class UncalledListingOutcome implements IngestionPullListingOutcomeChannel {
   }
 }
 
-class NoMetrics implements IngestionPullMetricsSink {
+export class NoMetrics implements IngestionPullMetricsSink {
   count(): void {}
   observeDuration(): void {}
 }
 
 const uncalled = () => Promise.reject(new Error("uncalled"));
 
-/** The process manager exactly as the pipeline mounts it, with every effect uncalled. */
-export function ingestionPullDefinition() {
+const uncalledExecution = () =>
+  IngestionPullService.create({
+    projects: createApiFixture<ProjectApi>({ mayRunScheduledWork: async () => true }),
+    runPort: new UncalledRunner(),
+    outcomePort: new UncalledOutcome(),
+    metrics: new NoMetrics(),
+  });
+
+/** The process manager exactly as the pipeline mounts it, over the given pull execution. */
+export function ingestionPullManager({ execution }: { execution: IngestionPullService }) {
   const process = IngestionPullProcess.create({
     schedule: new FixedSchedule(),
-    execution: IngestionPullService.create({
-      runPort: new UncalledRunner(),
-      outcomePort: new UncalledOutcome(),
-      metrics: new NoMetrics(),
-    }),
+    execution,
     listing: IngestionPullListingService.create({
       sources: { findById: uncalled },
       agents: { syncFromSource: uncalled },
@@ -82,12 +91,15 @@ export function ingestionPullDefinition() {
       outcomes: new UncalledListingOutcome(),
     }),
   });
-  return buildProcessDefinition(
-    buildProcessManager({
-      name: INGESTION_PULL_PROCESS_NAME,
-      applier: process.processManager(),
-    }).config,
-  );
+  return buildProcessManager({
+    name: INGESTION_PULL_PROCESS_NAME,
+    applier: process.processManager(),
+  });
+}
+
+/** The mounted process manager's definition, with every effect uncalled. */
+export function ingestionPullDefinition() {
+  return buildProcessDefinition(ingestionPullManager({ execution: uncalledExecution() }).config);
 }
 
 const ref = {

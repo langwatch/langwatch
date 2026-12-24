@@ -944,6 +944,7 @@ describe("given an estimate before an engine is picked", () => {
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
       traces: { perDay: 100, isAtLeast: false },
       matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
       calls: { perDay: 100, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.04,
@@ -976,6 +977,7 @@ describe("given a priced model", () => {
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
       traces: { perDay: 100, isAtLeast: false },
       matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
       calls: { perDay: 100, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.04,
@@ -998,6 +1000,60 @@ describe("given a priced model", () => {
     expect(screen.getByTestId("answer-skip")).toHaveTextContent("Skip");
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("given an LLM judge whose model has no price (10986)", () => {
+  const estimateOf = (pricing: { basis: string; tokensPerCall: number | null }) => ({
+    valid: true,
+    window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+    traces: { perDay: 100, isAtLeast: false },
+    matched: { perDay: 100, isAtLeast: false },
+    calls: { perDay: 100, isAtLeast: false },
+    costPerCallUsd: pricing.basis === "unpriced" ? null : 0.0004,
+    costPerDayUsd: pricing.basis === "unpriced" ? null : 0.04,
+    pricing: { ...pricing, sizedFrom: "sample" },
+    countedAt: "2026-12-08T00:00:00Z",
+    isCached: false,
+  });
+
+  /** @scenario "The daily cap says it cannot count a judge model with no price" */
+  it("says under a typed cap that the cap cannot count the model", async () => {
+    store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: 900 });
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+    );
+    expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
+
+    await user().type(screen.getByTestId("daily-cap"), "1");
+
+    expect(await screen.findByTestId("daily-cap-unpriced")).toHaveTextContent(
+      "This model has no price, so the cap can't count it",
+    );
+  });
+
+  /** @scenario "The daily cap says it cannot count a judge model with no price" */
+  it("says nothing under the cap for a priced model or an unsized call", async () => {
+    store.estimate = estimateOf({ basis: "model_rate", tokensPerCall: 900 });
+    const priced = renderNew();
+    await pickEngine("llm_judge");
+    await user().type(screen.getByTestId("daily-cap"), "1");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+    );
+    expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
+    priced.unmount();
+
+    store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: null });
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().type(screen.getByTestId("daily-cap"), "1");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+    );
+    expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
   });
 });
 
@@ -3012,6 +3068,10 @@ function renderWithLentQueryEditor() {
 
 const openQueryTab = () => user().click(screen.getByText("Query", { selector: "span" }));
 
+/** A pick lands before the next click, however slow the machine is. */
+const isPicked = (name: string) =>
+  waitFor(() => expect(screen.getByRole("radio", { name })).toBeChecked(), { timeout: 5000 });
+
 describe("given analytics lends its LangWatchQL editor", () => {
   /** @scenario "The Query editor completes from the project schema" */
   it("edits the statement in the lent editor for this project", async () => {
@@ -3034,9 +3094,12 @@ describe("given analytics lends its LangWatchQL editor", () => {
     expect(drawn.props?.parameters).toEqual([]);
 
     await user().click(screen.getByText("Variables", { selector: "span" }));
+    await isPicked("Variables");
     await user().click(within(screen.getByTestId("level-picker")).getByText("Batch"));
+    await isPicked("Batch");
     await openQueryTab();
-    await screen.findByTestId("lent-query-editor");
+    await isPicked("Query");
+    await screen.findByTestId("lent-query-editor", undefined, { timeout: 5000 });
 
     expect(drawn.props?.parameters?.map((parameter) => parameter.name)).toEqual([
       "dashboard_context_period_start",

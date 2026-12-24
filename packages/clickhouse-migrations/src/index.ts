@@ -22,6 +22,7 @@ export {
   dimensionCompatSettingFor,
   getMigrateStatus,
   getMigrateVersion,
+  isServerBusyError,
   migrateDown,
   migrateReset,
   migrateUp,

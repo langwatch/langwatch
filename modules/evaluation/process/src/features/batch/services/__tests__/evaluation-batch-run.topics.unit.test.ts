@@ -1,5 +1,6 @@
-/** @see modules/evaluation/specs/online-evaluation-topic-clustering.feature */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+/** @see modules/evaluation/specs/online-evaluation-topic-clustering.feature */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import {
@@ -8,6 +9,7 @@ import {
   ModelNotConfiguredError,
 } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -101,6 +103,10 @@ describe("a topic clustering window", () => {
       windows,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       analytics,
       budgets: {
         check: async () => {
