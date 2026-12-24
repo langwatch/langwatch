@@ -13,8 +13,10 @@ import { isoOfMs } from "../../../rules/staff-access-function.rules.ts";
 type LogAnswer = StaffAccessFunctionOutput<keyof typeof STAFF_ACCESS_LOG_FUNCTIONS>;
 export type LogGroupRow = LogAnswer["groups"]["items"][number];
 
-/** An id, a name from our own code or a code; a sentence or an address is none of them. */
-const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
+/** An id, a name from our own code or a code; a sentence, a URL or an email is none of them. */
+const IDENTIFIER = /^(?!.*:\/\/)[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
+/** A queue logs its name in the braces Redis reads as a hash tag. */
+const HASH_TAG = /^\{(.*)\}$/;
 /** The fields whose every value is known. */
 const CLOSED_VALUES: Partial<Record<StaffAccessLogField, readonly string[]>> = {
   service: STAFF_ACCESS_LOG_SERVICES,
@@ -102,6 +104,7 @@ function plainValueOf({
 }): string {
   if (value === undefined || value === STAFF_ACCESS_LOG_UNSET) return STAFF_ACCESS_LOG_UNSET;
   const closed = CLOSED_VALUES[field];
-  const isPlain = closed ? closed.includes(value) : IDENTIFIER.test(value);
-  return isPlain ? value : OTHER;
+  if (closed) return closed.includes(value) ? value : OTHER;
+  const name = field === "queue" ? value.replace(HASH_TAG, "$1") : value;
+  return IDENTIFIER.test(name) ? name : OTHER;
 }

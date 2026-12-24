@@ -429,6 +429,9 @@ text and the log store stays closed to the application.
   address or customer content is ever in an answer.
 - **`org.logs` sends the approved organization's id and project ids** and leaves out any group of
   another project from the answer. It takes only messages whose records name a project.
+- **An answer has no next page.** Counts can grow between two reads, and a page would then skip a
+  group. It says `truncated`, and the caller asks again with a higher limit, up to the 500 groups
+  the reader answers.
 - **A range is at most 7 days of the last 90**, in buckets of 5 minutes, an hour or a day. A
   session has one log read at a time and a process two. The approval, the lease, the trail row and
   the refusals are those of the trace functions.
@@ -442,7 +445,7 @@ the application every line. Counters alone name no project and hold no past.
 ### Consequences
 
 - A new message is an entry here and one in the log reader, reviewed in both.
-- Records written before this change lack the project on some messages (hand-offs refused by a full
-  queue, hand-off lanes, dead-lettered jobs and blocked groups), so they count under `unset` in
-  `platform.logs` and are missing from `org.logs`.
+- Records written before this change lack the project on some messages (hand-offs that failed to
+  reach a queue, hand-off lanes, dead-lettered jobs and blocked groups), so they count under `unset`
+  in `platform.logs` and are missing from `org.logs`.
 - A deployment without a log reader, such as a self-hosted one, loses nothing else.

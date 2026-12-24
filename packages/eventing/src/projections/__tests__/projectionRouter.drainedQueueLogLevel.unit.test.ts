@@ -12,6 +12,8 @@ import type { EventSourcedQueueProcessor } from "../../queues/queue.types.ts";
 import {
   createTestAggregateType,
   createTestEvent,
+  createMockFoldProjectionDefinition,
+  createMockMapProjectionDefinition,
   createTestEventStoreReadContext,
   createMockQueueManager,
   createTestTenantId,
@@ -41,18 +43,68 @@ const tenantId = createTestTenantId();
 const readContext = createTestEventStoreReadContext(tenantId);
 const DISPATCH_FAILED = "Event subscriber dispatch failed";
 
-/** Only the subscriber lane is queued, and its queue refuses with `refusal`. */
-function routerWhoseQueueRefuses(refusal: Error): ProjectionRouter<Event> {
-  const queue: EventSourcedQueueProcessor<Event> = {
-    send: () => Promise.reject(refusal),
-    sendBatch: () => Promise.reject(refusal),
+const refusal = new QueueStagingClosedError({
+  queueName: "{event-sourcing/jobs}",
+  operation: "send",
+});
+function refusingQueue<Payload extends Record<string, unknown>>(
+  error: Error = refusal,
+): EventSourcedQueueProcessor<Payload> {
+  return {
+    send: () => Promise.reject(error),
+    sendBatch: () => Promise.reject(error),
     close: async () => {},
     waitUntilReady: async () => {},
   };
+}
+
+/** One lane is registered and queued, and its queue refuses. */
+function routerRefusingLane(lane: "fold" | "state" | "map" | "foldSubscriber") {
+  const queueManager = createMockQueueManager({
+    hasProjectionSubscriberQueues: true,
+    getProjectionSubscriberQueue: () => refusingQueue(),
+  });
+  const router = new ProjectionRouter<Event>({
+    aggregateType,
+    pipelineName: TEST_CONSTANTS.PIPELINE_NAME,
+    queueManager,
+  });
+  if (lane === "fold" || lane === "foldSubscriber") {
+    router.registerFoldProjection(createMockFoldProjectionDefinition("traceSummary"));
+  }
+  if (lane === "fold") {
+    vi.spyOn(queueManager, "hasProjectionQueues").mockReturnValue(true);
+    vi.spyOn(queueManager, "getProjectionQueue").mockReturnValue(refusingQueue());
+  }
+  if (lane === "foldSubscriber") {
+    router.registerSubscriber("traceSummary", { name: "alerts", handle: vi.fn() });
+  }
+  if (lane === "map") {
+    router.registerMapProjection(createMockMapProjectionDefinition("spans"));
+    vi.spyOn(queueManager, "hasHandlerQueues").mockReturnValue(true);
+    vi.spyOn(queueManager, "getHandlerQueue").mockReturnValue(refusingQueue());
+  }
+  if (lane === "state") {
+    router.registerStateProjection({
+      name: "counterRow",
+      version: "2026-09-29",
+      eventTypes: [],
+      init: () => ({ count: 0 }),
+      apply: (state) => state,
+      store: { get: async () => ({ kind: "empty" }), store: async () => undefined },
+    });
+    vi.spyOn(queueManager, "hasStateProjectionQueues").mockReturnValue(true);
+    vi.spyOn(queueManager, "getStateProjectionQueue").mockReturnValue(refusingQueue());
+  }
+  return router;
+}
+
+/** Only the subscriber lane is queued, and its queue refuses with `refusal`. */
+function routerWhoseQueueRefuses(refusal: Error): ProjectionRouter<Event> {
   // Every other lane answers "not queued", so only the subscriber's send is exercised.
   const queueManager = createMockQueueManager({
     hasSubscriberQueues: true,
-    getSubscriberQueue: () => queue,
+    getSubscriberQueue: () => refusingQueue(refusal),
   });
   const router = new ProjectionRouter<Event>({
     aggregateType,
@@ -106,6 +158,22 @@ describe("ProjectionRouter dispatch failure log level", () => {
           ],
         ]);
       });
+    });
+  });
+
+  describe("given a queue of any other lane whose drain has finished", () => {
+    it.each([
+      ["fold", "Failed to dispatch batch of events to fold projection queue"],
+      ["state", "State projection dispatch failed"],
+      ["map", "Failed to dispatch batch of events to map projection queue"],
+      ["foldSubscriber", "Failed to dispatch event to subscriber queue"],
+    ] as const)("names the project and the reason of a refused %s", async (lane, message) => {
+      await dispatchOne(routerRefusingLane(lane));
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId, reason: expect.stringContaining("drain") }),
+        message,
+      );
     });
   });
 

@@ -131,13 +131,10 @@ export class StaffAccessLogFunctionReadsService {
       until: isoOfMs(window.endSeconds * 1000),
       stepSeconds: window.stepSeconds,
       records: rows.reduce((sum, row) => sum + row.records, 0),
-      groups: pageOf({
-        rows,
-        keyOf: logRowKeyOf,
-        name,
-        limit: input.limit ?? LIMITS.defaultPageSize,
-        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-      }),
+      groups: {
+        ...pageOf({ rows, keyOf: logRowKeyOf, name, limit: input.limit ?? LIMITS.defaultGroups }),
+        nextCursor: null,
+      },
     };
   }
 

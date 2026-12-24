@@ -8,7 +8,6 @@ import { z } from "zod";
 import {
   entry,
   isoTime,
-  pageInput,
   rangeInput,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
@@ -29,8 +28,9 @@ export const STAFF_ACCESS_LOG_LIMITS = {
   defaultStepSeconds: 3_600,
   maxBuckets: 1_000,
   maxGroupBy: 3,
-  maxPageSize: 50,
-  defaultPageSize: 20,
+  /** The most groups the log reader answers. */
+  maxGroups: 500,
+  defaultGroups: 20,
   /** The projects one org.logs read covers. */
   maxProjects: 100,
   maxReadsPerSession: 1,
@@ -76,8 +76,11 @@ const logInput = {
   stepSeconds: z.literal(limits.steps).optional(),
   /** Fields of the message, or tenant, service and level; tenant when left out. */
   groupBy: z.array(logField).min(1).max(limits.maxGroupBy).optional(),
-  ...pageInput,
-  limit: z.number().int().min(1).max(limits.maxPageSize).optional(),
+  /**
+   * The most groups to answer, 20 when left out. There is no next page, as counts can grow
+   * between two reads: a truncated answer is asked again with a higher limit.
+   */
+  limit: z.number().int().min(1).max(limits.maxGroups).optional(),
 };
 
 type LogChoice = Readonly<{
@@ -106,9 +109,9 @@ const logOutput = z
     from: isoTime,
     until: isoTime,
     stepSeconds: z.number().int(),
-    /** Records counted in every group, not this page alone. */
+    /** Records counted in every group, also those past the limit. */
     records: z.number().int(),
-    /** Most records first. */
+    /** Most records first; nextCursor is always null. */
     groups: staffAccessPageSchema(
       z
         .object({
@@ -138,7 +141,8 @@ export const STAFF_ACCESS_LOG_FUNCTIONS = {
     scope: "platform",
     answers:
       "When a message was logged, how often and for which project, over at most 7 days of the " +
-      "last 90. Counts and ids only; no line, error text or customer content. Messages: " +
+      "last 90. Counts and ids only; no line, error text or customer content. When truncated, " +
+      "ask again with a higher limit, up to 500. Messages: " +
       `${listOf(messageIds)}.`,
     input: z
       .object({ log: z.enum(messageIds), ...logInput })

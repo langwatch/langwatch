@@ -37,7 +37,9 @@ describe("logRowsOf", () => {
   it.each([
     ["a sentence", "Olivia of ACME", "other"],
     ["an address", "olivia@acme.test", "other"],
-    ["a slashed name", "event-sourcing/jobs", "event-sourcing/jobs"],
+    ["a URL", "https://files.acme.test/a", "other"],
+    ["a queue's logged name", "{event-sourcing/jobs}", "event-sourcing/jobs"],
+    ["a name without braces", "event-sourcing/jobs", "event-sourcing/jobs"],
   ])("reads %s as %s", (_name, value, expected) => {
     const [row] = logRowsOf({
       fields: ["queue"],

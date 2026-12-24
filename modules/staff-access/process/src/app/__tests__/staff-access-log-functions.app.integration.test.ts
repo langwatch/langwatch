@@ -196,7 +196,7 @@ describe("platform.logs", () => {
   });
 
   /** @scenario "A project the platform does not hold is not named" */
-  it("adds up unknown projects before it ranks and pages the groups", async () => {
+  it("adds up unknown projects before it ranks and limits the groups", async () => {
     reader.answerWith(
       counted(
         { by: { tenant: "project_a" }, points: [[hour(8), 10]] },
@@ -209,7 +209,12 @@ describe("platform.logs", () => {
 
     expect(answered.output).toMatchObject({
       records: 22,
-      groups: { items: [{ by: { tenant: "unknown" }, records: 12, counts: [6, 6] }], total: 2 },
+      groups: {
+        items: [{ by: { tenant: "unknown" }, records: 12, counts: [6, 6] }],
+        total: 2,
+        truncated: true,
+        nextCursor: null,
+      },
     });
   });
 
@@ -225,7 +230,8 @@ describe("platform.logs", () => {
     { level: "verbose" },
     { stepSeconds: 60 },
     { query: '{service_name="app"}' },
-    { limit: 51 },
+    { limit: 501 },
+    { cursor: "eyJ9" },
     { since: undefined },
     { since: "2026-10-20T00:00:00Z" },
   ])("refuses %j", async (change) => {

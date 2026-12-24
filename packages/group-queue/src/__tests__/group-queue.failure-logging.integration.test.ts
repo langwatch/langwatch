@@ -56,11 +56,14 @@ describe("GroupQueueProcessor - failure logging", () => {
     await redis.quit();
   });
 
-  function createQueue(processFn: (payload: TestPayload) => Promise<void>): {
+  function createQueue(
+    processFn: (payload: TestPayload) => Promise<void>,
+    overrides: Partial<GroupQueueRuntimeDefinition<TestPayload>> = {},
+  ): {
     queue: GroupQueueProcessor<TestPayload>;
     lines: TestLogLines;
   } {
-    const definition = createQueueDefinition({ process: processFn });
+    const definition = createQueueDefinition({ ...overrides, process: processFn });
     const { logger, lines } = createTestLogger();
     const queue = new GroupQueueProcessor<TestPayload>(definition, redis, {
       logger: logger.child({}, { serializers: { error: serializeCause } }),
@@ -111,6 +114,31 @@ describe("GroupQueueProcessor - failure logging", () => {
           lines.findLine("error", "Group blocked after exhausted retries, job re-staged"),
         ).toBeUndefined();
       });
+    });
+  });
+
+  describe("given a queue whose jobs dead-letter when spent", () => {
+    it("names the project of the dead-lettered job", async () => {
+      const { queue, lines } = createQueue(
+        async () => {
+          throw new NonRetryableGroupQueueError("bad payload");
+        },
+        { onExhausted: () => "dead-letter" },
+      );
+      await queue.waitUntilReady();
+
+      await queue.send({ id: "job-1", groupId: "project_a/g1" });
+
+      await vi.waitFor(
+        () =>
+          expect(
+            lines.findLine(
+              "error",
+              "Job dead-lettered after exhausted retries; its group drains on",
+            ),
+          ).toMatchObject({ projectId: "project_a" }),
+        { timeout: 5000, interval: 50 },
+      );
     });
   });
 

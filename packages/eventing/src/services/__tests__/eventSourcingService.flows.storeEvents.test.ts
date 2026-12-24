@@ -5,6 +5,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Event } from "../../domain/types.ts";
+import { InMemoryProcessStore } from "../../process-manager/stores/inMemoryProcessStore.ts";
 import { sealFoldProjection, sealMapProjection } from "../../projections/sealedProjection.ts";
 import { EventSourcingService } from "../eventSourcingService.ts";
 import {
@@ -90,7 +91,21 @@ describe("EventSourcingService - Store Events Flow", () => {
       expect(eventStore.storeEvents).toHaveBeenCalledTimes(1);
     });
 
-    it("logs a lane it could not stage or record, and does not fail storage", async () => {
+    it.each([
+      {
+        outcome: "recorded for re-drive",
+        handoffStore: InMemoryProcessStore.createForTesting(),
+        level: "warn" as const,
+        message: "Lanes failed to stage; recorded in the hand-off outbox for re-drive",
+      },
+      {
+        outcome: "could not stage or record",
+        handoffStore: undefined,
+        level: "error" as const,
+        message:
+          "Lanes failed to stage and the hand-off outbox could not record them; these reactions are lost",
+      },
+    ])("logs a lane it $outcome, and does not fail storage", async (lost) => {
       const eventStore = createMockEventStore<Event>();
       const logger = {
         debug: vi.fn(),
@@ -118,6 +133,7 @@ describe("EventSourcingService - Store Events Flow", () => {
         eventStore,
         mapProjections: [sealMapProjection(failingMapDef)],
         logger: logger as any,
+        ...(lost.handoffStore ? { handoffStore: lost.handoffStore } : {}),
       });
 
       const events = [
@@ -127,13 +143,13 @@ describe("EventSourcingService - Store Events Flow", () => {
       await expect(service.storeEvents(events, context)).resolves.not.toThrow();
 
       expect(eventStore.storeEvents).toHaveBeenCalledTimes(1);
-      expect(logger.error).toHaveBeenCalledWith(
+      expect(logger[lost.level]).toHaveBeenCalledWith(
         expect.objectContaining({
           pipelineName: TEST_CONSTANTS.PIPELINE_NAME,
           tenantId,
           lanes: [expect.objectContaining({ kind: "map", lane: "failing-handler" })],
         }),
-        "Lanes failed to stage and the hand-off outbox could not record them; these reactions are lost",
+        lost.message,
       );
     });
   });
