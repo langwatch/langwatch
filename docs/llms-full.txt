@@ -74200,7 +74200,7 @@ The command bar is available on every page after you sign in. It does not open o
 | A project, team or organization name, or `switch project` | The projects you can switch to. Your own project is excluded |
 | `New` | Create an agent, an evaluation, a prompt, a dataset, an automation or a scenario, or invite a teammate |
 | `Light`, `Dark`, `System` | Switch the theme |
-| An empty bar | Your last 5 opened traces, workflows, datasets, prompts, agents, evaluators and dashboards from the last 30 days, grouped by day, and the **Ask Langy** entry. The recent items show only while the bar is empty |
+| An empty bar | The last 5 items you opened in the last 30 days, grouped by day, and the **Ask Langy** entry. Items are traces, workflows, datasets, prompts, agents and evaluators, plus dashboards you opened from the command bar. The recent items show only while the bar is empty |
 
 Support entries (Documentation, Discord, Report a Bug, Feature Request, Status Page) are also there.
 

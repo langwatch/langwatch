@@ -20,6 +20,7 @@ const server = vi.hoisted(() => {
     asked: [] as unknown[],
     /** The organization's Dashboards flags, which open the library at `/dashboards`. */
     hasLibrary: false,
+    isLibraryPending: false,
     privacy: { data: undefined, isError: false } as { data: unknown; isError: boolean },
   };
   return { state, unanswered: { useQuery: () => emptyQuery } };
@@ -31,10 +32,13 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
     personalWorkspaceFeatures: { get: server.unanswered },
     featureFlag: {
       isEnabledForEachOrganization: {
-        useQuery: () => ({
-          data: { enabledByOrganizationId: { org_1: server.state.hasLibrary } },
-          isLoading: false,
-        }),
+        useQuery: () =>
+          server.state.isLibraryPending
+            ? { data: undefined, isLoading: true }
+            : {
+                data: { enabledByOrganizationId: { org_1: server.state.hasLibrary } },
+                isLoading: false,
+              },
       },
     },
     agents: { getAll: server.unanswered },
@@ -130,6 +134,7 @@ beforeEach(() => {
   server.state.prompts = undefined;
   server.state.asked = [];
   server.state.hasLibrary = false;
+  server.state.isLibraryPending = false;
   server.state.privacy = { data: undefined, isError: false };
 });
 afterEach(cleanup);
@@ -166,6 +171,25 @@ describe("dashboards in Quick Search", () => {
 
       await userEvent.click(screen.getByText("Where the money goes"));
 
+      expect(navigate).toHaveBeenCalledWith("/dashboards/board_1");
+    });
+
+    /** @scenario "Quick Search lists a dashboard only once it knows where it opens" */
+    it("waits for the library's flags, beside the other results, then opens it there", async () => {
+      server.state.isLibraryPending = true;
+      server.state.evaluators = [{ id: "evaluator_1", name: "Money checker" }];
+      const { navigate, type } = renderPalette({ query: "money" });
+
+      expect(screen.queryByText("Where the money goes")).not.toBeInTheDocument();
+      expect(screen.getByText("Money checker")).toBeInTheDocument();
+      expect(screen.getByText("Searching...")).toBeInTheDocument();
+
+      server.state.isLibraryPending = false;
+      server.state.hasLibrary = true;
+      type("money");
+
+      expect(screen.queryByText("Searching...")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByText("Where the money goes"));
       expect(navigate).toHaveBeenCalledWith("/dashboards/board_1");
     });
 
@@ -334,6 +358,21 @@ describe("dashboards in Quick Search", () => {
       };
 
       expectNoneOffered({ team });
+    });
+
+    /** @scenario "Quick Search offers no dashboard I cannot reach" */
+    it("offers and asks for none beside an aggregate project", () => {
+      expectNoneOffered({ project: { ...DEMO, kind: "aggregate" } });
+    });
+
+    /** @scenario "Quick Search waits to know my access before it reads dashboards" */
+    it("offers and asks for none while the organization and project are being read", () => {
+      expectNoneOffered({ isLoading: true });
+    });
+
+    /** @scenario "Quick Search waits to know my access before it reads dashboards" */
+    it("offers and asks for none while the release flag is being read", () => {
+      expectNoneOffered({ flags: { release_dashboards: { enabled: false, isLoading: true } } });
     });
   });
 

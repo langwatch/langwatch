@@ -2,15 +2,15 @@ import { useMemo } from "react";
 
 import { navigationApi } from "../../../behavior/navigation-api.ts";
 import { useAnalyticsEntry } from "../../../behavior/use-analytics-entry.ts";
-import { useHasOrganizationLibrary } from "../../../behavior/use-product-home.ts";
+import { useOrganizationLibrary } from "../../../behavior/use-product-home.ts";
 import { useNavigationHost } from "../../../model/navigation-host.ts";
 import type { SearchResult } from "../model/command-bar-types.ts";
 import { dashboardSearchResults } from "../model/command-dashboards.ts";
 
 /**
  * The dashboards whose name matches, offered where the bar offers the Dashboards entry: the
- * release flag on, `analytics:view` held and no aggregate project in view. The organization's
- * list is read once and filtered here, so typing asks the server nothing.
+ * release flag on, `analytics:view` held and no aggregate project in view, all of it settled.
+ * The organization's list is read once and filtered here, so typing asks the server nothing.
  */
 export function useDashboardSearch({
   query,
@@ -22,23 +22,25 @@ export function useDashboardSearch({
 }): { results: SearchResult[]; isLoading: boolean } {
   const host = useNavigationHost();
   const organizationId = host.organization()?.id ?? "";
-  const hasOrganizationLibrary = useHasOrganizationLibrary();
-  const { leadsToDashboards } = useAnalyticsEntry();
-  const isOffered = canFetch && leadsToDashboards;
+  const hasOrganizationLibrary = useOrganizationLibrary();
+  const { leadsToDashboards, isSettled } = useAnalyticsEntry();
+  const isOffered = canFetch && isSettled && leadsToDashboards && organizationId !== "";
 
   const { data: boards, isLoading } = navigationApi.boards.listInOrganization.useQuery(
     { organizationId },
-    { enabled: isOffered && organizationId !== "" },
+    { enabled: isOffered },
   );
 
-  // A list still cached from before the flag or the grant went must not be offered either.
+  // A list still cached from before the flag or the grant went must not be offered either, nor
+  // one whose addresses are unknown while the library's flags load.
   const results = useMemo(
     () =>
-      isOffered && query !== ""
+      isOffered && hasOrganizationLibrary !== undefined && query !== ""
         ? dashboardSearchResults({ query, boards: boards ?? [], hasOrganizationLibrary })
         : [],
     [isOffered, query, boards, hasOrganizationLibrary],
   );
 
-  return { results, isLoading };
+  const isAddressPending = isOffered && hasOrganizationLibrary === undefined;
+  return { results, isLoading: isLoading || isAddressPending };
 }

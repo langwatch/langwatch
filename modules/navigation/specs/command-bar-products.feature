@@ -108,6 +108,14 @@ Feature: Quick Search reaches every product
     Then it opens at "/dashboards/<id>", as the library opens it
 
   @integration
+  Scenario: Quick Search lists a dashboard only once it knows where it opens
+    Given Dashboards is reachable for me
+    And whether the organization's Dashboards library is on is still being read
+    When I type "money" in Quick Search
+    Then no dashboard is listed, the other results are, and it says it is searching
+    And once the library is known to be on, the dashboard is listed and opens at "/dashboards/<id>"
+
+  @integration
   Scenario: Quick Search tells two dashboards of one name apart
     Given I can open several dashboards named "Where the money goes"
     When I type "money" in Quick Search
@@ -124,6 +132,13 @@ Feature: Quick Search reaches every product
   @integration
   Scenario: Quick Search offers no dashboard I cannot reach
     Given "release_dashboards" is off for me, or I lack "analytics:view", or the project in view is closed to me or an aggregate
+    When I type a dashboard's name in Quick Search
+    Then no dashboard is listed
+    And the server is not asked for any
+
+  @integration
+  Scenario: Quick Search waits to know my access before it reads dashboards
+    Given my organization, project or release flags are still being read
     When I type a dashboard's name in Quick Search
     Then no dashboard is listed
     And the server is not asked for any
