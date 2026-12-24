@@ -37,7 +37,7 @@ interface DrainOutcome {
   report: DispatchReport | undefined;
   /** What it was allowed to lease: a drain that leased it all drains again at once. */
   leaseLimit: number;
-  /** The gate had no room, for the drain or for a message in it: poll on without backing off. */
+  /** The gate had no room, for the drain or for a message in it; a lease-budget release is null. */
   held: "drain" | "message" | null;
 }
 
@@ -308,7 +308,7 @@ export class ProcessOutboxWorker {
     }
     this.inFlight = null;
     if (this.started) this.settleBackoff(outcome);
-    // A message handed back waits for the next poll: draining at once would lease it again.
+    // A message the gate refused waits for the next poll: draining at once would lease it again.
     if (outcome.held === "message") this.drainRequested = false;
     else if (leasedFullBatch(outcome.report, outcome.leaseLimit)) this.drainRequested = true;
     if (this.drainRequested) {
@@ -339,6 +339,6 @@ export class ProcessOutboxWorker {
     if (!this.started) return { report: undefined, leaseLimit: granted, held: null };
     if (granted <= 0) return { report: undefined, leaseLimit: granted, held: "drain" };
     const report = await this.dispatcher.runOnce({ now: this.now(), limit: granted });
-    return { report, leaseLimit: granted, held: report.released.length > 0 ? "message" : null };
+    return { report, leaseLimit: granted, held: report.refused.length > 0 ? "message" : null };
   }
 }

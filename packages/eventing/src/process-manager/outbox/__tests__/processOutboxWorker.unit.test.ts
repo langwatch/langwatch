@@ -13,7 +13,12 @@ function atLevel(lines: TestLogLine[], level: number): TestLogLine[] {
 }
 
 function report() {
-  return { dispatched: [], retried: [], dead: [], released: [], fenced: [] };
+  return { dispatched: [], retried: [], dead: [], released: [], refused: [], fenced: [] };
+}
+
+/** A drain the gate refused one message of: it went back un-attempted. */
+function refusedReport(messageKey: string) {
+  return { ...report(), released: [messageKey], refused: [messageKey] };
 }
 
 /** A drain that leased and dispatched one message: never idle. */
@@ -81,7 +86,7 @@ describe("ProcessOutboxWorker", () => {
       vi.useFakeTimers();
       const runOnce = vi
         .fn()
-        .mockResolvedValue({ ...report(), dispatched: ["message-1"], released: ["message-2"] });
+        .mockResolvedValue({ ...refusedReport("message-2"), dispatched: ["message-1"] });
       const worker = new ProcessOutboxWorker({
         dispatcher: { runOnce },
         logger: makeLogger(),
@@ -119,7 +124,7 @@ describe("ProcessOutboxWorker", () => {
       worker.start();
       await vi.advanceTimersByTimeAsync(10);
       worker.notify();
-      settle({ ...report(), released: ["message-1"] });
+      settle(refusedReport("message-1"));
       await vi.advanceTimersByTimeAsync(50);
       expect(runOnce).toHaveBeenCalledTimes(1);
 
@@ -150,7 +155,7 @@ describe("ProcessOutboxWorker", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(runOnce).toHaveBeenCalledTimes(2);
 
-      settles[0]?.({ ...report(), released: ["message-1"] });
+      settles[0]?.(refusedReport("message-1"));
       await vi.advanceTimersByTimeAsync(0);
       settles[1]?.({ ...report(), dispatched: ["message-2", "message-3"] });
       await vi.advanceTimersByTimeAsync(0);

@@ -93,6 +93,8 @@ export class DatabasePressureGate {
   /** The first probe pays for opening its connection, so it is not a reading. */
   private warmed = false;
   private lastProbeAt = Number.NEGATIVE_INFINITY;
+  /** The probe not yet settled: it may outlive its deadline, and no other starts beside it. */
+  private pendingProbe: Promise<void> | null = null;
 
   constructor(options: DatabasePressureGateOptions) {
     this.probe = options.probe;
@@ -230,12 +232,17 @@ export class DatabasePressureGate {
   }
 
   private async probeWithinDeadline(): Promise<void> {
+    // Rejects, which reads as busy: a second statement would only take another pool slot.
+    if (this.pendingProbe !== null) throw new Error("the last probe is still unanswered");
+    this.pendingProbe = this.probe().finally(() => {
+      this.pendingProbe = null;
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error("probe deadline")), PROBE_DEADLINE_MS);
     });
     try {
-      await Promise.race([this.probe(), deadline]);
+      await Promise.race([this.pendingProbe, deadline]);
     } finally {
       clearTimeout(timer);
     }

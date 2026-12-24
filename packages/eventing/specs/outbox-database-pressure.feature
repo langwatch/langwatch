@@ -68,7 +68,14 @@ Feature: Background outbox work gives way when the database is busy
     Given a probe query that never answers
     When its deadline passes
     Then the reading counts as busy
-    And the gate takes its next reading as usual
+    And the gate's next reading does not wait for that probe
+
+  @unit
+  Scenario: No second probe starts while one is unanswered
+    Given a probe query still running on the store's shared pool after its deadline
+    When the gate takes more readings
+    Then each reads as busy and starts no other probe
+    And the first reading after that query answers or fails probes again
 
   @unit
   Scenario: An overload longer than a few minutes still reads as busy
@@ -274,9 +281,15 @@ Feature: Background outbox work gives way when the database is busy
     And it asks again at its base interval
 
   @unit
+  Scenario: Observe mode leaves a lease-budget release to drain on at once
+    Given observe mode and a drain that hands a message back because its lease budget ran out
+    When a producer asks for another drain while that one is running
+    Then the outbox drains again at once, as it does with no gate
+
+  @unit
   Scenario: A drain asked for while a message goes back waits for the next poll
     Given a drain still running when a producer asks for another
-    When the drain settles with a message handed back
+    When the drain settles with a message the gate refused
     Then the outbox does not lease again at once
     And the next poll answers the request
 

@@ -208,7 +208,7 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 
 Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
 
-Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms. When there is no room for more work, one more piece still starts every 30 seconds. Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms. When there is no room for more work and nothing has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it. Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
 
 Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
 

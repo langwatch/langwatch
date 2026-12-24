@@ -277,39 +277,72 @@ describe("DatabasePressureGate", () => {
     });
   });
 
-  describe("given a probe that never answers", () => {
-    /** @scenario "A probe that never answers reads as busy" */
-    it("reads as busy at its deadline, and the next reading still happens", async () => {
+  describe("given a probe that has not answered by its deadline", () => {
+    let gate: DatabasePressureGate;
+    let clock: number;
+    let probes: number;
+    let atDeadline: number;
+    let settle: { answer: () => void; fail: (error: Error) => void };
+
+    beforeEach(async () => {
       vi.useFakeTimers();
-      const { logger } = createTestLogger();
-      let clock = 0;
-      let probes = 0;
+      clock = 0;
+      probes = 0;
       let hung = false;
-      const gate = new DatabasePressureGate({
+      gate = new DatabasePressureGate({
         probe: () => {
           probes += 1;
-          return hung ? new Promise<void>(() => {}) : Promise.resolve();
+          if (!hung) return Promise.resolve();
+          hung = false;
+          return new Promise<void>((answer, fail) => (settle = { answer, fail }));
         },
         mode: "enforce",
-        logger,
+        logger: createTestLogger().logger,
         now: () => clock,
         random: () => 0.5,
       });
-      for (let reading = 0; reading < 2; reading += 1) {
-        await gate.leaseBudget({ batchSize: BATCH });
-        clock += 1_000;
-      }
-      expect(gate.snapshot().limit).toBe(2);
+      for (let reading = 0; reading < 4; reading += 1) await nextBudget();
       hung = true;
 
-      const held = gate.leaseBudget({ batchSize: BATCH });
+      const held = nextBudget();
       await vi.advanceTimersByTimeAsync(2_000);
+      atDeadline = await held;
+    });
 
-      expect(await held).toBe(1);
+    /** A second of clock, then a reading; no timer runs, so it cannot wait out a deadline. */
+    function nextBudget(): Promise<number> {
       clock += 1_000;
-      hung = false;
-      expect(await gate.leaseBudget({ batchSize: BATCH })).toBe(2);
-      expect(probes).toBe(4);
+      return gate.leaseBudget({ batchSize: BATCH });
+    }
+
+    /** @scenario "A probe that never answers reads as busy" */
+    it("reads as busy at its deadline, and the next reading does not wait for it", async () => {
+      expect(atDeadline).toBe(2);
+      expect(await nextBudget()).toBe(1);
+    });
+
+    /** @scenario "No second probe starts while one is unanswered" */
+    it("starts no other probe until it answers", async () => {
+      const started = probes;
+
+      expect([await nextBudget(), await nextBudget()]).toEqual([1, 0]);
+      expect(probes).toBe(started);
+
+      settle.answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await nextBudget()).toBe(1);
+      expect(probes).toBe(started + 1);
+    });
+
+    /** @scenario "No second probe starts while one is unanswered" */
+    it("probes again after it fails late", async () => {
+      const started = probes;
+
+      settle.fail(new Error("pool timeout"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await nextBudget()).toBe(3);
+      expect(probes).toBe(started + 1);
     });
   });
 

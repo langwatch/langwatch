@@ -108,8 +108,10 @@ export interface DispatchReport {
   dispatched: string[];
   retried: string[];
   dead: string[];
-  /** Returned to the pool un-attempted: the batch ran out of lease budget. */
+  /** Returned to the pool un-attempted: out of lease budget, or refused by the gate. */
   released: string[];
+  /** Those of `released` the database pressure gate refused. */
+  refused: string[];
   /** Acknowledgements that matched no row — the lease lapsed mid-delivery. */
   fenced: string[];
 }
@@ -279,6 +281,7 @@ export class OutboxDispatcherService {
       retried: [],
       dead: [],
       released: [],
+      refused: [],
       fenced: [],
     };
     if (this.concurrency <= 1) {
@@ -464,6 +467,7 @@ export class OutboxDispatcherService {
       return;
     }
     report.released.push(message.messageKey);
+    if (params.why === "database pressure") report.refused.push(message.messageKey);
     incrementEsProcessOutboxTotal({
       processName: message.processName,
       intentType: message.intentType,

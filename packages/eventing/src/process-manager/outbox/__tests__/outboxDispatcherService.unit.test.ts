@@ -171,6 +171,7 @@ describe("OutboxDispatcherService", () => {
         const report = await dispatcher.runOnce({ now: T0 + 1 });
 
         expect(report.released).toEqual(["dispatch:turn_1:1"]);
+        expect(report.refused).toEqual(["dispatch:turn_1:1"]);
         expect(handler).not.toHaveBeenCalled();
         expect(release).not.toHaveBeenCalled();
         const [message] = await store.findMessagesByRef({ ref: pilotRef });
