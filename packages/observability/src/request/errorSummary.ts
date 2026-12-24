@@ -1,7 +1,8 @@
 import pino from "pino";
 
+import { aiSdkErrorsIn } from "../ai-sdk-error.ts";
 import { ERROR_SUMMARY } from "../constants.ts";
-import { redactCommandCredentials } from "../logger.ts";
+import { NODE_LOG_SERIALIZERS, redactCommandCredentials } from "../logger.ts";
 
 /**
  * A failure cut to type, message, code and stack, so a wide error stays under Loki's 128
@@ -42,7 +43,10 @@ function summarizeUnsafe(error: unknown): ErrorSummary {
     return isErrorLike(error) ? summarizeErrorLike(error) : describeOpaqueValue(error);
   }
 
-  const serialized = redactCommandCredentials(pino.stdSerializers.err(error));
+  const serialized =
+    aiSdkErrorsIn(error).length > 0
+      ? (NODE_LOG_SERIALIZERS.error(error) as pino.SerializedError)
+      : redactCommandCredentials(pino.stdSerializers.err(error));
   const { message, stack } = serialized;
   // A subclass that only sets `name` would otherwise group as "Error".
   const type =

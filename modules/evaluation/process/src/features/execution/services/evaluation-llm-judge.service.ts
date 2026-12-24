@@ -124,10 +124,10 @@ function judgeCallFailure({
   // An empty account answers 429 too, but no retry refills it.
   const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";
   if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure, provider });
-  // A provider's text can echo a key: it stays in the log, the run keeps its cause.
+  // A provider's text can echo a key or the judged content: neither the run nor the log keeps it.
   const reference = generate("evaluation").toString();
   logger.warn(
-    { projectId, reference, cause: failure.cause, providerMessage: error.originalErrorMessage },
+    { projectId, reference, cause: failure.cause, model: error.model ?? model },
     "The LLM judge's model call failed",
   );
   const text = failure.cause === "evaluator_error" ? UNNAMED_FAILURE : failure.hint;

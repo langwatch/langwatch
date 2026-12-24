@@ -528,8 +528,14 @@ func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundPr
 		// Stream errored mid-flight — emit a final event the playground
 		// parser will surface as a banner. We don't set an HTTP status
 		// because headers are already on the wire.
-		clog.Get(ctx).Warn("playground_stream_failed",
-			zap.String("fault", "provider"), zap.String("message", err.Error()))
+		// The provider's text can quote the prompt, so the log keeps the status only.
+		fields := []zap.Field{zap.String("fault", "provider")}
+		var upstream *domain.UpstreamError
+		if errors.As(err, &upstream) {
+			fields = append(fields,
+				zap.Int("status", upstream.StatusCode), zap.String("provider", upstream.Provider))
+		}
+		clog.Get(ctx).Warn("playground_stream_failed", fields...)
 		errFrame := fmt.Sprintf("event: error\ndata: %s\n\n", jsonEscape(err.Error()))
 		_, _ = w.Write([]byte(errFrame))
 		if flusher != nil {

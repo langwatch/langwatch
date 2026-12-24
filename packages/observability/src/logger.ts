@@ -6,6 +6,13 @@ import pino, {
   type SerializedError,
 } from "pino";
 
+import {
+  aiSdkErrorsIn,
+  isAiSdkError,
+  stackFramesOf,
+  summarizeAiSdkError,
+  withholderFor,
+} from "./ai-sdk-error.ts";
 import { DEFAULT_SERVICE_NAME, ERROR_SUMMARY, REQUEST_CAUSE_FIELD } from "./constants.ts";
 import {
   resolveLoggerConfiguration,
@@ -54,16 +61,60 @@ function presentLogContext(): Record<string, string> {
  * `JSON.stringify` throws on) and a nested `Error` (whose message/stack are
  * non-enumerable, so it would otherwise serialise to `{}`).
  */
-function jsonSafe(value: unknown, seen: WeakSet<object>): unknown {
+function jsonSafe(
+  value: unknown,
+  seen: WeakSet<object>,
+  keepText: (text: string) => string = (text) => text,
+): unknown {
+  if (typeof value === "string") return keepText(value);
   if (typeof value === "bigint") return value.toString();
-  if (value instanceof Error) return pino.stdSerializers.err(value);
+  if (value instanceof Error) return serializeNestedError(value, seen);
   if (value === null || typeof value !== "object") return value;
   if (seen.has(value)) return "[Circular]";
   seen.add(value);
-  if (Array.isArray(value)) return value.map((entry) => jsonSafe(entry, seen));
+  if (Array.isArray(value)) return value.map((entry) => jsonSafe(entry, seen, keepText));
   const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) out[key] = jsonSafe(entry, seen);
+  for (const [key, entry] of Object.entries(value)) out[key] = jsonSafe(entry, seen, keepText);
   return out;
+}
+
+function serializeNestedError(error: Error, seen: WeakSet<object>): object | string {
+  if (seen.has(error)) return "[Circular]";
+  seen.add(error);
+  if (isAiSdkError(error)) return summarizeAiSdkError(error);
+  const wrapped = aiSdkErrorsIn(error);
+  return wrapped.length === 0
+    ? pino.stdSerializers.err(error)
+    : serializeAiSdkWrapper({ error, wrapped, seen });
+}
+
+/**
+ * An error that wraps an AI SDK error. pino would join the messages and stacks of the whole
+ * chain, so each link is written on its own and the wrapper's text is checked for quotes.
+ */
+function serializeAiSdkWrapper({
+  error,
+  wrapped,
+  seen,
+}: {
+  error: Error;
+  wrapped: ReturnType<typeof aiSdkErrorsIn>;
+  seen: WeakSet<object>;
+}): object {
+  const keepText = withholderFor(wrapped);
+  const errors = "errors" in error ? { errors: error.errors } : {};
+  const { cause, ...own }: Record<string, unknown> = {
+    cause: error.cause,
+    ...errors,
+    ...Object.fromEntries(Object.entries(error)),
+  };
+  return {
+    type: error.constructor.name,
+    message: keepText(error.message),
+    stack: stackFramesOf(error),
+    ...(jsonSafe(own, seen, keepText) as object),
+    ...(cause === undefined ? {} : { cause: jsonSafe(cause, seen, keepText) }),
+  };
 }
 
 /** A request-log cause already cut to its bounded summary (`ERROR_SUMMARY`). */
@@ -81,6 +132,9 @@ const errorSerializer = (error: unknown): SerializedError | object => {
   if (!(error instanceof Error)) {
     if (isErrorSummary(error)) return error;
     return pino.stdSerializers.err(error as Error);
+  }
+  if (aiSdkErrorsIn(error).length > 0) {
+    return serializeNestedError(error, new WeakSet()) as object;
   }
 
   const base = pino.stdSerializers.err(error);
@@ -149,12 +203,24 @@ export function redactCommandCredentials<T extends object>(serialized: T): T {
   };
 }
 
+/** Serialises an error logged under a key with no serializer of its own. */
+export function serializeUnregisteredErrors(record: Record<string, unknown>) {
+  let safe = record;
+  for (const [key, value] of Object.entries(record)) {
+    if (!(value instanceof Error) || key in NODE_LOG_SERIALIZERS) continue;
+    if (safe === record) safe = { ...record };
+    safe[key] = errorSerializer(value);
+  }
+  return safe;
+}
+
 /**
  * Every key a cause may be logged under (`reason` for unhandled rejections):
  * pino matches serializers by exact property name, and an unregistered key
- * serialises an `Error` to `{}` (no message, no stack).
+ * writes an `Error` as its own fields only. `err` replaces pino's default.
  */
 export const NODE_LOG_SERIALIZERS = {
+  err: errorSerializer,
   error: errorSerializer,
   [REQUEST_CAUSE_FIELD]: errorSerializer,
   reason: errorSerializer,
@@ -258,10 +324,7 @@ function createBrowserLogger(name: string, level: string): PinoLogger {
     // name, so a cause moved to REQUEST_CAUSE_FIELD and not registered here is
     // emitted as a bare Error - which serialises to `{}`, losing the message
     // and stack that are the whole reason it was logged.
-    serializers: {
-      error: pino.stdSerializers.err,
-      [REQUEST_CAUSE_FIELD]: pino.stdSerializers.err,
-    },
+    serializers: NODE_LOG_SERIALIZERS,
     formatters: {
       bindings: (bindings) => bindings,
       level: (label) => ({ level: label }),
@@ -310,6 +373,7 @@ function createNodeLogger({
       // (dev/docs/best_practices/dev-log-format.md). This is the wire value:
       // a LogQL filter written against the old `WARN`/`ERROR` needs widening.
       level: (label) => ({ level: label }),
+      log: serializeUnregisteredErrors,
     },
     mixin: options?.disableContext ? undefined : () => presentLogContext(),
   };
