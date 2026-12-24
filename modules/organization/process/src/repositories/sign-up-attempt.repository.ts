@@ -51,7 +51,8 @@ export abstract class SignUpAttemptRepository {
   }): Promise<SignUpAttemptRow | null>;
   /**
    * For these addresses, never a company's: the attempts at or after `since`, and at any age an
-   * unsure or refused one no account was linked to and staff have not settled.
+   * allowed one, or an unsure or refused one no account was linked to and staff have not settled.
+   * An allowed one at any age lets a newer allow outrank an older unlinked one. One query.
    */
   abstract findAwaitingCandidates(input: {
     emails: readonly string[];

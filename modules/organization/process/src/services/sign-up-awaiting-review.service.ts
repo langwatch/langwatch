@@ -1,10 +1,6 @@
 import type { Instant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
-/**
- * Whether an account with no linked review yet will be held, from the verdict already written for
- * its address (ADR-223). Reads only. Spec: specs/auth/sign-up-screening.feature
- */
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
 import { addressOf } from "../rules/sign-up-attempt.rules.ts";
 import { SIGN_UP_SCREENING_REUSE_MS } from "./sign-up-screening.service.ts";
@@ -15,6 +11,10 @@ type SignUpAwaitingReviewDependencies = Readonly<{
   now: () => Instant;
 }>;
 
+/**
+ * Whether an account with no linked review yet will be held, from the verdict already written for
+ * its address (ADR-223). Reads only. Spec: specs/auth/sign-up-screening.feature
+ */
 export class SignUpAwaitingReviewService {
   static create(dependencies: SignUpAwaitingReviewDependencies): SignUpAwaitingReviewService {
     return new SignUpAwaitingReviewService(dependencies);
@@ -24,7 +24,8 @@ export class SignUpAwaitingReviewService {
 
   /**
    * Which of these accounts will be held, in two reads whatever their number. The newest attempt
-   * for the address decides; past the reuse window only one the door never linked still counts.
+   * for the address decides; past the reuse window only an allowed one or one the door never
+   * linked still counts, so a newer allow settles an older unlinked attempt.
    */
   async awaitingAmong({ userIds }: { userIds: readonly string[] }): Promise<Set<string>> {
     if (userIds.length === 0) return new Set();

@@ -345,6 +345,13 @@ Feature: Nurturing sends the signals its owners record
     Then the person is identified to Customer.io
 
   @unit
+  Scenario: A failed hold read sends nothing and the delivery is retried
+    Given whether a person is held cannot be read
+    When their sign-up, a join or a claimed gateway, governance or variant fact is delivered
+    Then nothing is sent or marked for that person, and the delivery fails so its job retries
+    And once the read works, a person who is not held is sent the fact exactly once
+
+  @unit
   Scenario: An accepted held sign-up is identified with how long it waited
     Given a held sign-up
     When staff accept it, clearing two screenings
@@ -424,6 +431,40 @@ Feature: Nurturing sends the signals its owners record
     Given a held sign-up whose organization used the product or subscribed while waiting
     When staff accept it
     Then the person's product and subscription flags are told as they stand, after the sign-up
+
+  @unit
+  Scenario: An Accept tells a coding agent used while the person waited
+    Given a held sign-up whose organization had its first coding-agent session while waiting
+    When staff accept it
+    Then uses_coding_agent, the first session time and the agent types are told after the sign-up
+
+  @unit
+  Scenario: An Accept tells the one-off facts held back while the person waited
+    Given a key's first request or a governance source's first data while the person was held
+    When staff accept it
+    Then has_app_request on the person, or has_governance_data on the organization, is told true
+    And a held-back gateway or governance event is not sent on Accept: only its flag was kept
+    And so virtual_key_created, key_budget_threshold and gateway_spend_without_budget stay unsent
+    And governance_source_connected and governance_source_live stay unsent
+
+  @unit
+  Scenario: An Accept tells the organization its onboarding variant
+    Given a held sign-up whose organization was given an onboarding variant
+    When staff accept it
+    Then the organization's group call carries the variant as it reads now
+
+  @unit
+  Scenario: A sign-up marked held back is greeted on Accept even if the person mark failed
+    Given the person mark could not be written while the sign-up was held
+    And the sign-up itself was marked held back
+    When staff accept it
+    Then the sign-up and signup_accepted are sent
+
+  @unit
+  Scenario: A staged send Customer.io refuses fails the Accept
+    Given an Accept's identify or group call is held until its reads are done
+    When Customer.io refuses it
+    Then the Accept fails and is retried
 
   @unit
   Scenario: A sign-up that was not held is told nothing extra

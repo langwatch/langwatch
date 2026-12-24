@@ -265,7 +265,7 @@ export class NurturingDeliveryService {
       userIds: [...members].filter((userId) => userId !== signal.userId),
       traits: firstSessionMemberTraits(signal),
     });
-    // A held member's claim is left for a later session.
+    // A held member is skipped: the Accept reads uses_coding_agent from the coding milestones.
     const open = await this.deps.customerIo.openUserIds({ userIds: [...members] });
     for (const userId of open) {
       const claimKey = `nurturing:uses_coding_agent:${userId}`;
@@ -453,7 +453,7 @@ export class NurturingDeliveryService {
   private async sendSignupUnlessHeld(signal: NurturingSignalOf<"signed_up">): Promise<void> {
     const customerIo = this.deps.customerIo;
     if (!customerIo) return;
-    if (await customerIo.isHeld(signal)) {
+    if (await customerIo.isHeldOrThrow(signal)) {
       return NurturingHeldBackService.create(this.deps.claims).mark({ ...signal });
     }
     // The email has one home: read fresh from the user module at send time, never stored.

@@ -25,7 +25,10 @@ import type { NurturingService } from "./nurturing.service.ts";
 export type SignupReplayDependencies = Readonly<{
   organizations: Pick<OrganizationApi, "findSignUpMemberships">;
   organizationsCreated: Pick<NurturingOrganizationCreatedRepository, "findOrganizationCreatedAt">;
-  currentTraits: Pick<NurturingSignupCurrentTraitsService, "send" | "sendFlags" | "readTraces">;
+  currentTraits: Pick<
+    NurturingSignupCurrentTraitsService,
+    "send" | "sendFlags" | "readTraces" | "readVariant"
+  >;
 }>;
 
 type Accepted = Readonly<{
@@ -63,7 +66,7 @@ export class NurturingSignupReplayService {
     for (const membership of memberships) {
       await this.replayOrganization({ accepted, membership });
     }
-    await this.dependencies.currentTraits.sendFlags({ userId, memberships, customerIo });
+    await this.dependencies.currentTraits.sendFlags({ userId, memberships, customerIo, claims });
   }
 
   private async replayOrganization({
@@ -144,7 +147,7 @@ export class NurturingSignupReplayService {
     });
   }
 
-  /** Nurturing's own copy of the creation time goes on the organization, as at creation. */
+  /** Nurturing's copy of the creation time and the onboarding variant, as at creation. */
   private async withCreatedAt({
     calls,
     organizationId,
@@ -154,7 +157,11 @@ export class NurturingSignupReplayService {
       read: () =>
         this.dependencies.organizationsCreated.findOrganizationCreatedAt({ organizationId }),
     });
-    const created = companyTraits({ projectCount: null, organizationCreatedAt });
+    const variant = await this.dependencies.currentTraits.readVariant({ organizationId });
+    const created = {
+      ...companyTraits({ projectCount: null, organizationCreatedAt }),
+      ...(variant ? { onboarding_variant: variant } : {}),
+    };
     return calls.map((call) =>
       call.type === "group" ? { ...call, traits: { ...call.traits, ...created } } : call,
     );

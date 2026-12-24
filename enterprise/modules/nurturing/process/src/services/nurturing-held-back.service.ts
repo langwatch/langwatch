@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
+
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 
 /** A wait for review has no set end, so the mark outlives any realistic one. */
@@ -9,6 +11,18 @@ export type HeldBack = Readonly<{
   kind: "signed_up" | "invite_accepted" | "sso_auto_added";
   userId: string;
   organizationId: string;
+}>;
+
+/** Person traits only ever sent true by a one-off fact, which no current read rebuilds. */
+export const HELD_PERSON_FLAGS = ["has_app_request", "has_virtual_key"] as const;
+/** Organization traits only ever sent true by a one-off fact, which no current read rebuilds. */
+export const HELD_ORGANIZATION_FLAGS = ["has_governance_source", "has_governance_data"] as const;
+
+/** A true flag not sent to a held person: on their profile, or on one organization of theirs. */
+export type HeldFlag = Readonly<{
+  trait: (typeof HELD_PERSON_FLAGS)[number] | (typeof HELD_ORGANIZATION_FLAGS)[number];
+  userId: string;
+  organizationId?: string;
 }>;
 
 /**
@@ -22,8 +36,26 @@ export class NurturingHeldBackService {
 
   private constructor(private readonly claims: NurturingClaimRepository) {}
 
+  /** Marks the person as well: a failed person mark earlier must not leave the Accept no one. */
   async mark(send: HeldBack): Promise<void> {
     await this.claims.claim(keyOf(send), HELD_BACK_WINDOW_SECONDS);
+    await this.markPerson(send);
+  }
+
+  /** The true flags of a call not made for a held person, so the Accept sends them. */
+  async markCall(call: CioBatchCall): Promise<void> {
+    const flags = heldFlagsOf(call);
+    for (const flag of flags) await this.claims.claim(flagKeyOf(flag), HELD_BACK_WINDOW_SECONDS);
+    if (flags.length > 0) await this.markPerson(call);
+  }
+
+  isFlagMarked(flag: HeldFlag): Promise<boolean> {
+    return this.claims.exists(flagKeyOf(flag));
+  }
+
+  /** Called once the flag was taken. */
+  async clearFlag(flag: HeldFlag): Promise<void> {
+    await this.claims.release(flagKeyOf(flag));
   }
 
   isMarked(send: HeldBack): Promise<boolean> {
@@ -55,4 +87,29 @@ function keyOf({ kind, userId, organizationId }: HeldBack): string {
 
 function personKeyOf(userId: string): string {
   return `nurturing:held_back:person:${userId}`;
+}
+
+function heldFlagsOf(call: CioBatchCall): HeldFlag[] {
+  const { userId } = call;
+  if (call.type === "identify") {
+    const traits: Record<string, unknown> = call.traits;
+    return HELD_PERSON_FLAGS.filter((trait) => traits[trait] === true).map((trait) => ({
+      trait,
+      userId,
+    }));
+  }
+  if (call.type === "group") {
+    const traits: Record<string, unknown> = call.traits ?? {};
+    return HELD_ORGANIZATION_FLAGS.filter((trait) => traits[trait] === true).map((trait) => ({
+      trait,
+      userId,
+      organizationId: call.groupId,
+    }));
+  }
+  return [];
+}
+
+function flagKeyOf({ trait, userId, organizationId }: HeldFlag): string {
+  const subject = organizationId ? `${userId}:${organizationId}` : userId;
+  return `nurturing:held_back:flag:${trait}:${subject}`;
 }

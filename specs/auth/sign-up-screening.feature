@@ -1158,13 +1158,26 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING "enforce"
     When the accounts waiting on review are read, one of them not yet linked to its screening
     Then the accounts enforce holds are named, and nobody is screened
-    And nobody is named in watch, with screening off, with no verdict or when the read fails
+    And nobody is named in watch, with screening off or with no verdict
+
+  @unit
+  Scenario: A failed read of who waits on review fails for its caller to retry
+    Given SIGN_UP_SCREENING "enforce"
+    When the accounts waiting on review cannot be read
+    Then the read fails rather than naming nobody, and the failure is reported once
 
   @unit
   Scenario: An unlinked screening holds its account past the reuse window
     Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
     When the accounts waiting on review are read after the reuse window
     Then the account is still named
+
+  @unit
+  Scenario: An allowed attempt settles an older unlinked one for the address
+    Given SIGN_UP_SCREENING "enforce", an older unsure attempt never linked to its account
+    And a newer allowed attempt for the same address that could not be linked either
+    When the accounts waiting on review are read after the reuse window
+    Then the account is not named
 
   @unit
   Scenario: The card says Refused in enforce and Would be refused in watch

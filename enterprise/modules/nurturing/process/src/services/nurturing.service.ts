@@ -4,6 +4,7 @@ import type {
   CioOrgTraits,
   CioPersonTraits,
 } from "@langwatch/enterprise-nurturing-contract";
+import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
@@ -13,6 +14,7 @@ import { NurturingFailureReportService } from "./nurturing-failure-report.servic
 import type { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
+const logger = createLogger("langwatch:nurturing:hold");
 
 type TrackInput = Readonly<{
   userId: string;
@@ -83,6 +85,22 @@ export class NurturingService {
   /** Asked before a one-off send takes its claim, so a held one is not recorded as sent. */
   async isHeld({ userId }: { userId: string }): Promise<boolean> {
     return (await this.openUserIds({ userIds: [userId] })).length === 0;
+  }
+
+  /**
+   * As isHeld, but a failed hold read rejects and marks nothing, so the delivery retries. Only for
+   * a job that gives its claim back on a throw: signed_up, joins and claimed calls.
+   */
+  async isHeldOrThrow({ userId }: { userId: string }): Promise<boolean> {
+    try {
+      return (await this.heldAmong([userId])).has(userId);
+    } catch (error) {
+      logger.error(
+        { error },
+        "the sign-up hold could not be read: nothing is sent for this person and the delivery is retried",
+      );
+      throw error;
+    }
   }
 
   /** Which of these people are not held. */
@@ -199,14 +217,20 @@ export class NurturingService {
   ): Promise<Call[]> {
     if (!this.holds || calls.length === 0) return [...calls];
     try {
-      const userIds = [...new Set(calls.map((call) => call.userId))];
-      const held = new Set(await this.holds.findHeldSignUps({ userIds }));
-      await this.markHeld([...held]);
+      const held = await this.heldAmong([...new Set(calls.map((call) => call.userId))]);
       return calls.filter((call) => !held.has(call.userId));
     } catch (error) {
       reportFailure(error);
       return [...calls];
     }
+  }
+
+  /** Rejects when the hold cannot be read; the held are marked for the Accept. */
+  private async heldAmong(userIds: readonly string[]): Promise<Set<string>> {
+    if (!this.holds) return new Set();
+    const held = new Set(await this.holds.findHeldSignUps({ userIds: [...userIds] }));
+    await this.markHeld([...held]);
+    return held;
   }
 
   /** A mark that fails is reported: the hold still stands. */

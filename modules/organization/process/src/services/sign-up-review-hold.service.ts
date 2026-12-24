@@ -76,7 +76,7 @@ export class SignUpReviewHoldService {
 
   /**
    * The accounts among these that enforce holds now. Unlike `isUnderReview` it screens nobody;
-   * a failed read is reported and names nobody.
+   * a failed read is reported and rejects, so a caller retries rather than reading "nobody".
    */
   async findHeld({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
     if (this.dependencies.mode !== "enforce" || userIds.length === 0) return [];
@@ -97,7 +97,7 @@ export class SignUpReviewHoldService {
       return held.flat();
     } catch (failure) {
       this.#report(failure);
-      return [];
+      throw failure;
     }
   }
 

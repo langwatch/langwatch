@@ -167,6 +167,7 @@ export class PrismaSignUpAttemptRepository
         OR: [
           { createdAt: { gte: toDate(since) } },
           { userId: null, review: null, decision: { not: "allow" } },
+          { decision: "allow" },
         ],
       },
     });

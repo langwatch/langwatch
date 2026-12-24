@@ -39,9 +39,11 @@ type Repositories = ReturnType<typeof MemoryNurturingRepositories.create>;
 async function world({
   memberships = [],
   organizationIdsForMember = async () => [],
+  paths = ["llmops"],
 }: {
   memberships?: SignUpMembership[];
   organizationIdsForMember?: OrganizationApi["organizationIdsForMember"];
+  paths?: Awaited<ReturnType<OrganizationApi["readGuidedOnboardingState"]>>["state"]["paths"];
 } = {}) {
   const hold = { active: true };
   const fetchFn = vi.fn(
@@ -70,7 +72,7 @@ async function world({
     getAllMembers: async () => [],
     readGuidedOnboardingState: async () => ({
       variant: "guided",
-      state: { paths: ["llmops"], donePaths: [] },
+      state: { paths, donePaths: [] },
     }),
   });
   const repositories = MemoryNurturingRepositories.create();
@@ -147,7 +149,7 @@ async function world({
         primaryIntent: "LLM_OPS",
       },
     });
-  return { accept, deliver, fetchFn, hold, onboard, organizations, repositories, sent };
+  return { accept, deliver, fetchFn, hold, module, onboard, organizations, repositories, sent };
 }
 
 /**
@@ -496,5 +498,160 @@ describe("given a sign-up that was never held and already made a prompt", () => 
 
     const told = sent().filter((call) => call.traits && "has_prompts" in call.traits);
     expect(told.map((call) => call.traits.has_prompts)).toEqual([false]);
+  });
+});
+
+describe("given the person mark could not be written while the sign-up was held", () => {
+  /** @scenario A sign-up marked held back is greeted on Accept even if the person mark failed */
+  it("still sends signed_up and signup_accepted on Accept", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    const claim = repositories.claims.claim.bind(repositories.claims);
+    let signUpMarked = false;
+    const broken = vi.spyOn(repositories.claims, "claim").mockImplementation(async (key, ttl) => {
+      if (key.startsWith("nurturing:held_back:signed_up:")) signUpMarked = true;
+      if (key === "nurturing:held_back:person:user-1" && !signUpMarked) {
+        throw new Error("unavailable");
+      }
+      return claim(key, ttl);
+    });
+    await onboard();
+    broken.mockRestore();
+
+    await accept();
+
+    expect(names(sent())).toContain("signed_up");
+    expect(names(sent()).at(-1)).toBe("signup_accepted");
+  });
+});
+
+describe("given a held sign-up whose organization started using a coding agent", () => {
+  /** @scenario An Accept tells a coding agent used while the person waited */
+  it("tells uses_coding_agent and the first session after signed_up", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.milestones.recordOrganization({
+      organizationId: "org-1",
+      adminUserId: "user-1",
+      seeded: false,
+    });
+    await repositories.milestones.recordCodingFirstSession({
+      organizationId: "org-1",
+      occurredAt: 7_000,
+    });
+    await repositories.milestones.addCodingAgentType({
+      organizationId: "org-1",
+      agentType: "claude_code",
+    });
+    await onboard();
+
+    await accept();
+
+    const calls = sent();
+    const signedUp = calls.findIndex((call) => call.event === "signed_up");
+    const told = lastTold(calls, "uses_coding_agent");
+    expect(told.value).toBe(true);
+    expect(told.index).toBeGreaterThan(signedUp);
+    expect(calls[told.index]?.traits).toMatchObject({
+      coding_first_session_at: 7,
+      coding_agent_types: ["claude_code"],
+    });
+  });
+});
+
+describe("given a one-off gateway or governance fact for a held person", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const base = { tenantId: "org-1", occurredAt: 2_000, userId: "user-1", organizationId: "org-1" };
+
+  /** @scenario An Accept tells the one-off facts held back while the person waited */
+  it.each([
+    {
+      trait: "has_app_request",
+      on: "identify",
+      tell: (w: World) =>
+        w.module.deliverPlan({
+          key: "kfr-1",
+          signal: {
+            ...base,
+            kind: "key_first_request",
+            sourceEventId: "vk-1:first_request",
+            virtualKeyId: "vk-1",
+          },
+        }),
+    },
+    {
+      trait: "has_governance_data",
+      on: "group",
+      tell: (w: World) =>
+        w.module.deliverPlan({
+          key: "gsl-1",
+          signal: {
+            ...base,
+            kind: "governance_source_live",
+            sourceEventId: "src-1:live",
+            sourceId: "src-1",
+            sourceType: "otel",
+          },
+        }),
+    },
+  ])("sends nothing while held, then $trait on Accept after signed_up", async (fact) => {
+    const w = await world({ memberships: [membership] });
+    await w.onboard();
+    await fact.tell(w);
+    expect(w.sent()).toEqual([]);
+
+    await w.accept();
+
+    const calls = w.sent();
+    const signedUp = calls.findIndex((call) => call.event === "signed_up");
+    const told = lastTold(calls, fact.trait);
+    expect(told.value).toBe(true);
+    expect(calls[told.index]?.type).toBe(fact.on);
+    expect(told.index).toBeGreaterThan(signedUp);
+  });
+});
+
+describe("given a held sign-up whose organization was given an onboarding variant", () => {
+  /** @scenario An Accept tells the organization its onboarding variant */
+  it("puts the variant on the organization's group call", async () => {
+    const { accept, onboard, sent } = await world({ memberships: [membership], paths: [] });
+    await onboard();
+
+    await accept();
+
+    const group = sent().find((call) => call.type === "group" && call.groupId === "org-1");
+    expect(group?.traits).toMatchObject({ onboarding_variant: "guided" });
+  });
+});
+
+describe("given the hold cannot be read", () => {
+  /** @scenario A failed hold read sends nothing and the delivery is retried */
+  it("sends and marks nothing for a held person", async () => {
+    const { onboard, organizations, repositories, sent } = await world({
+      memberships: [membership],
+    });
+    vi.spyOn(organizations, "findHeldSignUps").mockRejectedValue(new Error("unavailable"));
+
+    await expect(onboard()).rejects.toThrow("unavailable");
+
+    expect(sent()).toEqual([]);
+    await expect(
+      repositories.claims.exists("nurturing:held_back:signed_up:user-1:org-1"),
+    ).resolves.toBe(false);
+    await expect(repositories.claims.exists("nurturing:held_back:person:user-1")).resolves.toBe(
+      false,
+    );
+  });
+
+  /** @scenario A failed hold read sends nothing and the delivery is retried */
+  it("sends a person who is not held exactly once after a failed read and a good one", async () => {
+    const { hold, onboard, organizations, sent } = await world({ memberships: [membership] });
+    hold.active = false;
+    vi.spyOn(organizations, "findHeldSignUps").mockRejectedValueOnce(new Error("unavailable"));
+
+    await expect(onboard()).rejects.toThrow("unavailable");
+    expect(names(sent())).not.toContain("signed_up");
+    await onboard();
+    await onboard();
+
+    expect(names(sent()).filter((name) => name === "signed_up")).toHaveLength(1);
   });
 });

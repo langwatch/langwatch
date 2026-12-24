@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type { CioPersonTraits } from "@langwatch/enterprise-nurturing-contract";
+import type { CioBatchCall, CioPersonTraits } from "@langwatch/enterprise-nurturing-contract";
 import { createTenantId } from "@langwatch/eventing";
 import {
   nurturingSignUpDataSchema,
@@ -8,16 +8,30 @@ import {
 } from "@langwatch/organization-contract";
 
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
-import type { NurturingMilestonesRepository } from "../repositories/nurturing-milestones.repository.ts";
+import type {
+  NurturingMilestonesRepository,
+  NurturingOrganizationRow,
+} from "../repositories/nurturing-milestones.repository.ts";
 import type { NurturingOrganizationPlanReadRepository } from "../repositories/nurturing-organization-plan.repository.ts";
 import type { NurturingProjectPlacementRepository } from "../repositories/nurturing-project-placement.repository.ts";
 import type { NurturingProjectUsageReadRepository } from "../repositories/nurturing-project-usage.repository.ts";
 import { readFor } from "../rules/nurturing-accept-read.rules.ts";
+import { unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import { fireGuidedOnboardingBackfill } from "../rules/nurturing-guided-onboarding-service.rules.ts";
 import { type KnownTraces, knownTraceTraits } from "../rules/nurturing-member-facts.rules.ts";
 import { customerIoPlanOf } from "../rules/nurturing-subscription-sync-service.rules.ts";
+import {
+  HELD_ORGANIZATION_FLAGS,
+  HELD_PERSON_FLAGS,
+  type HeldFlag,
+  NurturingHeldBackService,
+} from "./nurturing-held-back.service.ts";
 import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
+
+type OnboardingVariant = Awaited<
+  ReturnType<OrganizationApi["readGuidedOnboardingState"]>
+>["variant"];
 
 export type SignupCurrentTraitsDependencies = Readonly<{
   memberFacts: Pick<NurturingMemberFactsService, "tracesOfPerson">;
@@ -75,20 +89,23 @@ export class NurturingSignupCurrentTraitsService {
 
   /**
    * The flags sign-up and joins send as false, as they read now: their facts were dropped while
-   * the person waited. Sent after those, and a flag with nothing to read is left out.
+   * the person waited. Then a coding agent the organization uses, and the one-off flags marked
+   * held back. Sent after those; a flag with nothing to read is left out.
    */
   async sendFlags({
     userId,
     memberships,
     customerIo,
+    claims,
   }: Readonly<{
     userId: string;
     memberships: readonly SignUpMembership[];
     customerIo: NurturingService;
+    claims: NurturingClaimRepository;
   }>): Promise<void> {
     const organizationIds = memberships.map(({ organizationId }) => organizationId);
     if (organizationIds.length === 0) return;
-    const [prompts, subscription, runs] = await Promise.all([
+    const [prompts, subscription, rows, held] = await Promise.all([
       readFor({
         step: "has_prompts",
         read: () => this.hasPrompts(organizationIds),
@@ -98,17 +115,43 @@ export class NurturingSignupCurrentTraitsService {
         read: () => this.hasSubscription(organizationIds),
       }),
       readFor({
-        step: "has_evaluations and has_simulations",
-        read: () => this.runFlags(organizationIds),
+        step: "has_evaluations, has_simulations and uses_coding_agent",
+        read: () => this.organizationRows(organizationIds),
+      }),
+      readFor({
+        step: "held-back flags",
+        read: () => this.heldFlags({ userId, organizationIds, claims }),
       }),
     ]);
     const traits: Partial<CioPersonTraits> = {
       has_prompts: prompts,
       ...(subscription === undefined ? {} : { has_subscription: subscription }),
-      ...runs,
+      ...runFlagsOf(rows),
+      ...codingTraitsOf(rows),
+      ...Object.fromEntries(
+        held.filter((flag) => !flag.organizationId).map(({ trait }) => [trait, true]),
+      ),
     };
-    if (Object.keys(traits).length === 0) return;
-    await customerIo.batchOrThrow([{ type: "identify", userId, traits }]);
+    const groups: CioBatchCall[] = held.flatMap(({ trait, organizationId }) =>
+      organizationId
+        ? [{ type: "group", userId, groupId: organizationId, traits: { [trait]: true } }]
+        : [],
+    );
+    await customerIo.batchOrThrow([{ type: "identify", userId, traits }, ...groups]);
+    const heldBack = NurturingHeldBackService.create(claims);
+    for (const flag of held) await heldBack.clearFlag(flag);
+  }
+
+  /** The organization's onboarding variant; null when it was given none. */
+  readVariant({
+    organizationId,
+  }: Readonly<{ organizationId: string }>): Promise<OnboardingVariant> {
+    return readFor({
+      step: "onboarding variant",
+      read: async () =>
+        (await this.dependencies.organizations.readGuidedOnboardingState({ organizationId }))
+          .variant,
+    });
   }
 
   readTraces(input: Readonly<{ userId: string; organizationId: string }>): Promise<KnownTraces> {
@@ -148,18 +191,35 @@ export class NurturingSignupCurrentTraitsService {
     return plans.length === 0 ? undefined : plans.some((plan) => plan !== "free");
   }
 
-  private async runFlags(organizationIds: readonly string[]): Promise<Partial<CioPersonTraits>> {
+  private async organizationRows(
+    organizationIds: readonly string[],
+  ): Promise<NurturingOrganizationRow[]> {
     const rows = await Promise.all(
       organizationIds.map((organizationId) =>
         this.dependencies.milestones.findOrganization({ organizationId }),
       ),
     );
-    const counted = rows.flat();
-    if (counted.length === 0) return {};
-    return {
-      has_evaluations: counted.some(({ evaluationCount }) => evaluationCount > 0),
-      has_simulations: counted.some(({ simulationRunCount }) => simulationRunCount > 0),
-    };
+    return rows.flat();
+  }
+
+  private async heldFlags({
+    userId,
+    organizationIds,
+    claims,
+  }: Readonly<{
+    userId: string;
+    organizationIds: readonly string[];
+    claims: NurturingClaimRepository;
+  }>): Promise<HeldFlag[]> {
+    const heldBack = NurturingHeldBackService.create(claims);
+    const candidates: HeldFlag[] = [
+      ...HELD_PERSON_FLAGS.map((trait) => ({ trait, userId })),
+      ...organizationIds.flatMap((organizationId) =>
+        HELD_ORGANIZATION_FLAGS.map((trait) => ({ trait, userId, organizationId })),
+      ),
+    ];
+    const marked = await Promise.all(candidates.map((flag) => heldBack.isFlagMarked(flag)));
+    return candidates.filter((_, index) => marked[index]);
   }
 
   private async personTraits({
@@ -198,4 +258,26 @@ export class NurturingSignupCurrentTraitsService {
     const identify = calls.find((call) => call.type === "identify");
     return identify?.type === "identify" ? identify.traits : {};
   }
+}
+
+function runFlagsOf(rows: readonly NurturingOrganizationRow[]): Partial<CioPersonTraits> {
+  if (rows.length === 0) return {};
+  return {
+    has_evaluations: rows.some(({ evaluationCount }) => evaluationCount > 0),
+    has_simulations: rows.some(({ simulationRunCount }) => simulationRunCount > 0),
+  };
+}
+
+/** As a coding agent's first session tells its organization's members, from the earliest one. */
+function codingTraitsOf(rows: readonly NurturingOrganizationRow[]): Partial<CioPersonTraits> {
+  const sessions = rows.filter((row) => row.codingFirstSessionAt !== null);
+  const [first] = sessions.toSorted(
+    (a, b) => (a.codingFirstSessionAt ?? 0) - (b.codingFirstSessionAt ?? 0),
+  );
+  if (!first || first.codingFirstSessionAt === null) return {};
+  return {
+    uses_coding_agent: true,
+    coding_first_session_at: unixSecondsOf(first.codingFirstSessionAt),
+    coding_agent_types: first.codingAgentTypes,
+  };
 }

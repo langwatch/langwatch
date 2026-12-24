@@ -102,7 +102,8 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
         wanted.has(row.email) &&
         row.door !== "company" &&
         (row.createdAt.epochMilliseconds >= since.epochMilliseconds ||
-          (row.userId === null && row.decision !== "allow" && !this.reviews.has(row.screeningId))),
+          row.decision === "allow" ||
+          (row.userId === null && !this.reviews.has(row.screeningId))),
     );
   }
 

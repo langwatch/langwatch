@@ -6,12 +6,13 @@ import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import { type ClaimedSignal, fireClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
+import { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
 type ClaimedCallsDeliveryDependencies = Readonly<{
   claims: NurturingClaimRepository;
   /** Rejects when Customer.io did not take the call, so the delivery fails and is retried. */
-  customerIo: Pick<NurturingService, "batchOrThrow" | "isHeld">;
+  customerIo: Pick<NurturingService, "batchOrThrow" | "isHeldOrThrow">;
   /** How long a sent call is remembered, the signal's own delivered window. */
   windowSeconds: number;
 }>;
@@ -53,8 +54,12 @@ export class NurturingClaimedCallsDeliveryService {
     const callClaim = `${deliveredClaim}:${call.type}:${recipientDigestOf(call.userId)}`;
     let claimed = false;
     try {
-      // Asked before the claim, so a held person's call is not recorded as sent.
-      if (await customerIo.isHeld(call)) return;
+      // Asked before the claim, so a held person's call is not recorded as sent; its flags are
+      // marked for the Accept, and its event is not kept (nurturing.feature says which).
+      if (await customerIo.isHeldOrThrow(call)) {
+        await NurturingHeldBackService.create(claims).markCall(call);
+        return;
+      }
       claimed = await claims.claim(callClaim, windowSeconds);
       if (!claimed) return;
       await customerIo.batchOrThrow([call]);

@@ -30,7 +30,7 @@ class StagedCustomerIoChannel extends CustomerIoChannel {
   }
 
   async identifyUser(input: Parameters<CustomerIoChannel["identifyUser"]>[0]): Promise<void> {
-    this.#sends.push(() => this.target.identifyUser(input));
+    this.#sends.push(() => this.target.batchOrThrow([{ type: "identify", ...input }]));
   }
 
   async trackEvent(input: Parameters<CustomerIoChannel["trackEvent"]>[0]): Promise<void> {
@@ -38,7 +38,7 @@ class StagedCustomerIoChannel extends CustomerIoChannel {
   }
 
   async groupUser(input: Parameters<CustomerIoChannel["groupUser"]>[0]): Promise<void> {
-    this.#sends.push(() => this.target.groupUser(input));
+    this.#sends.push(() => this.target.batchOrThrow([{ type: "group", ...input }]));
   }
 
   async updatePersonOrThrow(

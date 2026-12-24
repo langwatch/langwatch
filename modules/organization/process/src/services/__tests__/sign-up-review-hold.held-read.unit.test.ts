@@ -45,11 +45,11 @@ describe("SignUpReviewHoldService.findHeld()", () => {
       expect(w.screened).toEqual([]);
     });
 
-    /** @scenario "The accounts waiting on review can be read without screening anyone" */
-    it("names nobody when the read fails", async () => {
+    /** @scenario "A failed read of who waits on review fails for its caller to retry" */
+    it("fails, reported once, when the read fails", async () => {
       const hold = w.hold({ store: w.failingReviews() });
 
-      await expect(hold.findHeld({ userIds: ["user_held"] })).resolves.toEqual([]);
+      await expect(hold.findHeld({ userIds: ["user_held"] })).rejects.toThrow("unreachable");
       expect(w.reported).toHaveLength(1);
     });
   });
@@ -105,6 +105,32 @@ describe("SignUpReviewHoldService.findHeld()", () => {
       w.clock = w.clock.add({ hours: 24 });
 
       await expect(w.hold().findHeld({ userIds: ["user_new"] })).resolves.toEqual(["user_new"]);
+    });
+  });
+
+  describe("given a newer allowed attempt the door could not link", () => {
+    /** @scenario "An allowed attempt settles an older unlinked one for the address" */
+    it("does not name the account past the reuse window", async () => {
+      await w.screening().screen({ email: HELD, door: "email" });
+      w.clock = w.clock.add({ minutes: 1 });
+      await w.attempts.create({
+        row: {
+          screeningId: "scr_allowed",
+          email: HELD,
+          name: null,
+          door: "email",
+          decision: "allow",
+          decidedBy: "let_in",
+          signalIds: [],
+          underReview: false,
+          userId: null,
+          createdAt: w.clock,
+        },
+      });
+      w.accounts.set("user_new", { id: "user_new", email: HELD, name: null });
+      w.clock = w.clock.add({ hours: 24 });
+
+      await expect(w.hold().findHeld({ userIds: ["user_new"] })).resolves.toEqual([]);
     });
   });
 });
