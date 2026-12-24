@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { MailSender } from "../email-sender.ts";
 import { sendToEach } from "../send-to-each.ts";
-import { ActionRow, EmailLayout, FinePrint, Paragraph } from "./email-layout.tsx";
+import { ActionRow, EmailLayout, Paragraph } from "./email-layout.tsx";
 import { defineTemplate, renderMailTemplate } from "./registry.ts";
 
 export const automationQueryRefusedEmailProps = z.object({
@@ -41,7 +41,6 @@ export const AutomationQueryRefusedEmail = ({
       rule alone does not switch it back on.
     </Paragraph>
     <ActionRow primary={{ href: actionUrl, label: "Open the automation" }} />
-    <FinePrint>One email per pause.</FinePrint>
   </EmailLayout>
 );
 
