@@ -80,8 +80,30 @@ describe("AuditLogService.record", () => {
     it("keeps both arguments whose names read the same once replaced", async () => {
       await expect(storedArgs({ "key\0": "first", "key\uFFFD": "second" })).resolves.toEqual({
         "key\uFFFD": "first",
-        "key\uFFFD\uFFFD": "second",
+        "key\uFFFD2": "second",
       });
+      await expect(
+        storedArgs({ "key\uFFFD2": "first", "key\0": "second", "key\uFFFD": "third" }),
+      ).resolves.toEqual({
+        "key\uFFFD2": "first",
+        "key\uFFFD": "second",
+        "key\uFFFD3": "third",
+      });
+    });
+
+    it("keeps thousands of names that read the same without holding the process", async () => {
+      const half = (offset: number) => String.fromCharCode(0xd800 + offset);
+      const args = Object.fromEntries(
+        Array.from({ length: 4000 }, (_, at) => [
+          half(at % 1024) + half(Math.floor(at / 1024)),
+          at,
+        ]),
+      );
+      const startedAt = performance.now();
+      const stored = await storedArgs(args, 1_000_000);
+
+      expect(performance.now() - startedAt).toBeLessThan(5000);
+      expect(Object.values(stored as object)).toEqual(Object.values(args));
     });
 
     it("leaves no half of a surrogate pair where a long text is cut", async () => {

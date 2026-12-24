@@ -65,11 +65,19 @@ function storable<T>(value: T): T {
   if (Array.isArray(value)) return value.map(storable) as T;
   if (value === null || typeof value !== "object") return value;
 
-  // A key that reads as one already taken is lengthened, so no argument replaces another.
+  // A key that reads as one already taken is numbered, so no argument replaces another. The last
+  // number is kept per key: a caller can send thousands that read the same.
   const stored = new Map<string, unknown>();
+  const lastNumbers = new Map<string, number>();
   for (const [key, item] of Object.entries(value)) {
-    let storedKey = storableText(key);
-    while (stored.has(storedKey)) storedKey += "\uFFFD";
+    const text = storableText(key);
+    let storedKey = text;
+    let number = lastNumbers.get(text) ?? 1;
+    while (stored.has(storedKey)) {
+      number += 1;
+      storedKey = `${text}${number}`;
+    }
+    lastNumbers.set(text, number);
     stored.set(storedKey, storable(item));
   }
 
