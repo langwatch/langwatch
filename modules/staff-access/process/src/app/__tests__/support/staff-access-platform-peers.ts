@@ -43,6 +43,8 @@ import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { ARCHIVED_PROJECT } from "./staff-access-model-peers.ts";
+
 /** The upgrade reader's refusal of an unknown step, as ops passes it on. */
 class StepNotFoundError extends HandledError {}
 
@@ -658,9 +660,11 @@ export const platformPeers = {
     },
   }),
   projectNames: (state: PlatformPeerState): Pick<ProjectApi, "listNamesByIds"> => ({
-    listNamesByIds: async ({ projectIds }) => {
+    listNamesByIds: async ({ projectIds, liveOnly }) => {
       state.projectNameAsks.push([...projectIds]);
-      return projectIds.flatMap((projectId) => projectIdentity(projectId) ?? []);
+      return projectIds
+        .filter((projectId) => !liveOnly || projectId !== ARCHIVED_PROJECT)
+        .flatMap((projectId) => projectIdentity(projectId) ?? []);
     },
   }),
   piiOutcomes: (

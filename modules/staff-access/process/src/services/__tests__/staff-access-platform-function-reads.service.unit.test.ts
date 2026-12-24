@@ -61,6 +61,7 @@ function readsOver({
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    modelShutdowns: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
 }
@@ -113,6 +114,7 @@ function retentionStore({ count }: { count: number }) {
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    modelShutdowns: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return {
@@ -235,6 +237,7 @@ function typeStore({
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    modelShutdowns: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return { reads, read };
