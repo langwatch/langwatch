@@ -307,6 +307,10 @@ import { TraceCanonicalisationService as TraceCanonicalisation } from "../featur
 import { TraceEventDerivationService } from "../features/derivation/services/trace-event-derivation.service.ts";
 import { TraceIOExtractionService } from "../features/derivation/services/trace-io-extraction.service.ts";
 import { TraceModelCostService } from "../features/derivation/services/trace-model-cost.service.ts";
+import {
+  holdsPlaceholder,
+  withPlaceholdersResolved,
+} from "../features/edit-overlay/rules/trace-edit-overlay-placeholder.rules.ts";
 import { redactPatchForViewer } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import { restoreWithheldEdits } from "../features/edit-overlay/rules/trace-edit-overlay-restore.rules.ts";
 import type { TraceEditRemoval } from "../features/edit-overlay/services/trace-edit-overlay.service.ts";
@@ -2681,7 +2685,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }
 
-  /** The first correction has nothing to carry over or redact: the answer is the caller's patch. */
+  /** A first correction without placeholders has nothing to put back: the answer is the patch. */
   async saveTraceEditOverlayAsViewer(input: {
     projectId: string;
     traceId: string;
@@ -2690,7 +2694,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }): Promise<TraceEditOverlayDto> {
     const target = { projectId: input.projectId, traceId: input.traceId };
     const stored = await this.findTraceEditOverlay(target);
-    if (!stored) {
+    if (!stored && !holdsPlaceholder(input.patch)) {
       return this.saveTraceEditOverlay(
         { ...target, patch: input.patch },
         { id: input.viewerUserId },
@@ -2703,10 +2707,24 @@ export class TraceModule implements TraceApi, CollectorApp {
       route: "traceEditOverlay.upsert",
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
+    const patch = restoreWithheldEdits({ incoming: input.patch, stored: stored?.patch, ...view });
+    // Read with nothing hidden only to put placeholders back.
+    // A value from it is stored only where hidden from the saver, and never answered.
+    const original = holdsPlaceholder(patch)
+      ? await this.findTrace({
+          ...target,
+          protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
+        })
+      : null;
     const saved = await this.saveTraceEditOverlay(
       {
         ...target,
-        patch: restoreWithheldEdits({ incoming: input.patch, stored: stored.patch, ...view }),
+        patch: withPlaceholdersResolved({
+          patch,
+          stored: stored?.patch,
+          original,
+          hiddenAttributes: view.protections.hiddenAttributes,
+        }),
       },
       { id: input.viewerUserId },
     );

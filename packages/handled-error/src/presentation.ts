@@ -550,6 +550,11 @@ const presentations = {
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
   },
+  trace_edit_hidden_value_unclear: {
+    title: "Some values are hidden",
+    describe: () =>
+      "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change.",
+  },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",
     describe: () => "The run produced several traces. Pick one of the listed trace ids to open it.",

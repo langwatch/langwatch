@@ -1,0 +1,672 @@
+/**
+ * @vitest-environment node
+ * Saving a trace correction can't overwrite a value with the placeholder a reader was shown for it.
+ */
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type {
+  Protections,
+  Trace,
+  TraceEditOverlayPatch,
+  TraceEditSpanPatch,
+} from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import { TraceCanonicalisationService as TraceCanonicalisation } from "#features/derivation/services/trace-canonicalisation.service";
+
+import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import {
+  createTestSpan,
+  createInitState,
+} from "../../eventing/__tests__/trace-summary-test.fixtures.ts";
+import { TraceEditOverlayService } from "../../features/edit-overlay/services/trace-edit-overlay.service.ts";
+import type { TraceLegacyReadRepository } from "../../features/legacy/repositories/trace-legacy-read.repository.ts";
+import { LegacyTraceMappingService } from "../../features/legacy/services/legacy-trace-mapping.service.ts";
+import { TraceLegacyReadService } from "../../features/legacy/services/trace-legacy-read.service.ts";
+import { MemoryTraceEditOverlayRepository } from "../../repositories/memory/memory.trace-edit-overlay.repository.ts";
+import { MemoryTraceEvaluationRunsRepository } from "../../repositories/memory/memory.trace-evaluation-runs.repository.ts";
+import type { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
+import type { TraceLegacyRead } from "../../services/trace-viewer.service.ts";
+import type { TraceModule } from "../trace.app.ts";
+import { createTraceAppHarness } from "./support/trace-app.harness.ts";
+import { createTraceTestRequestBounds } from "./trace-bounds.fixture.ts";
+
+const TARGET = { projectId: "project-1", traceId: "trace-1" };
+const SPAN_ID = "span-1";
+const REAL_TIER = "gold";
+const SHOWN = "[REDACTED] (visible to admins)";
+const UNCLEAR = "trace_edit_hidden_value_unclear";
+
+const ADMIN: Protections = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
+const MEMBER: Protections = {
+  ...ADMIN,
+  hiddenAttributes: [{ pattern: "app.tier", visibleTo: "admins" }],
+};
+const PROTECTIONS: Record<string, Protections> = {
+  admin: ADMIN,
+  member: MEMBER,
+  inputBarred: { ...ADMIN, canSeeCapturedInput: false },
+  outputBarred: { ...ADMIN, canSeeCapturedOutput: false },
+  metadataHidden: {
+    ...ADMIN,
+    hiddenAttributes: [{ pattern: "metadata.customer_tier", visibleTo: "admins" }],
+  },
+};
+type Viewer = keyof typeof PROTECTIONS;
+const QUESTION = "secret question";
+const ANSWER = "secret answer";
+const CONTENT = {
+  "langwatch.input": QUESTION,
+  "langwatch.output": ANSWER,
+  "app.echo_in": QUESTION,
+  "app.echo_out": ANSWER,
+};
+
+function appWithSpan(
+  extra: Record<string, unknown> = {},
+  traceAttributes: Record<string, string> = {},
+) {
+  const capturedAttributes = {
+    "langwatch.span.type": "llm",
+    "app.tier": REAL_TIER,
+    "app.items": ["one", "two"],
+    "gen_ai.request.temperature": 0.2,
+    "gen_ai.usage.cost": 0.5,
+    ...extra,
+  };
+  const spans = [createTestSpan({ spanId: SPAN_ID, spanAttributes: { ...capturedAttributes } })];
+  const summary = {
+    ...createInitState(),
+    traceId: TARGET.traceId,
+    occurredAt: 1_000,
+    attributes: traceAttributes,
+  };
+  const traceCanonicalisation = TraceCanonicalisation.create();
+  const repository = createApiFixture<TraceLegacyReadRepository>(
+    { findTracesWithSpans: async () => [{ summary, spans }] },
+    "trace read store",
+  );
+  const editOverlay = TraceEditOverlayService.create(MemoryTraceEditOverlayRepository.create());
+  const legacy = TraceLegacyReadService.create({
+    traceCanonicalisation,
+    traceRead: repository,
+    mapping: LegacyTraceMappingService.create({ repository, traceCanonicalisation }),
+    editOverlay,
+    evaluationRuns: MemoryTraceEvaluationRunsRepository.create(),
+  });
+  const read: Partial<TraceLegacyRead> = {
+    findById: (input) =>
+      legacy.findById({ ...input, protections: input.protections as Protections }),
+  };
+  const app = createTraceAppHarness({
+    authorizeRead: async ({ projectId }) => ownProof({ projectId }),
+    requestBounds: createTraceTestRequestBounds(),
+    evaluationRuns: MemoryTraceEvaluationRunsRepository.create(),
+    projects: createApiFixture<ProjectApi>({
+      getOrganizationId: async (projectId: string) => `organization-of-${projectId}`,
+    }),
+    protections: createApiFixture<TraceViewerProtectionService>(
+      { resolve: async ({ userId }) => PROTECTIONS[userId ?? "member"] ?? MEMBER },
+      "viewer protections",
+    ),
+    traces: { read: read as TraceLegacyRead, editOverlay },
+  });
+  return { app, editOverlay };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function deleteAtPath({ target, path }: { target: Record<string, unknown>; path: string[] }) {
+  const [head, ...rest] = path;
+  if (head === undefined) return;
+  const child = target[head];
+  if (rest.length === 0) {
+    delete target[head];
+    return;
+  }
+  if (!isPlainObject(child)) return;
+  deleteAtPath({ target: child, path: rest });
+  if (Object.keys(child).length === 0) delete target[head];
+}
+
+/** The drawer's merge: a dotted key is written at its nested path, null removes it. */
+function mergedParams({
+  baseline,
+  edits,
+}: {
+  baseline: Record<string, unknown>;
+  edits: Record<string, unknown>;
+}): Record<string, unknown> {
+  const merged = structuredClone(baseline);
+  for (const [key, value] of Object.entries(edits)) {
+    const path = key.split(".");
+    if (value === null) {
+      deleteAtPath({ target: merged, path });
+      continue;
+    }
+    let cursor = merged;
+    for (const segment of path.slice(0, -1)) {
+      if (!isPlainObject(cursor[segment])) cursor[segment] = {};
+      cursor = cursor[segment] as Record<string, unknown>;
+    }
+    cursor[path[path.length - 1]!] = value;
+  }
+  return merged;
+}
+
+/** What the drawer sends: the stored correction as the viewer read it, their edits on top. */
+async function saveAs({
+  app,
+  viewer = "member",
+  params,
+}: {
+  app: TraceModule;
+  viewer?: Viewer;
+  params: Record<string, unknown>;
+}) {
+  const { overlay } = await app.readTraceEditOverlayForViewer({
+    ...TARGET,
+    viewerUserId: viewer,
+    authorization: ownProof({ projectId: TARGET.projectId }),
+  });
+  const shownTrace = await app.getTraceForViewer({ ...TARGET, viewerUserId: viewer });
+  const shownParams = (shownTrace.spans.find((span) => span.span_id === SPAN_ID)?.params ??
+    {}) as Record<string, unknown>;
+  const base = overlay?.patch.spans.find((spanPatch) => spanPatch.spanId === SPAN_ID);
+  const spanPatch: TraceEditSpanPatch = {
+    ...base,
+    spanId: SPAN_ID,
+    params: mergedParams({ baseline: base?.params ?? shownParams, edits: params }),
+  };
+  const patch: TraceEditOverlayPatch = {
+    version: 1,
+    ...(overlay?.patch.trace ? { trace: overlay.patch.trace } : {}),
+    spans: [spanPatch],
+    deletedSpanIds: overlay?.patch.deletedSpanIds ?? [],
+  };
+  return app.saveTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: viewer, patch });
+}
+
+function refusalOf(save: Promise<unknown>): Promise<unknown> {
+  return save.then(
+    () => null,
+    (error: unknown) => error,
+  );
+}
+
+async function storedParams(app: TraceModule) {
+  const { overlay } = await app.readTraceEditOverlayForViewer({
+    ...TARGET,
+    viewerUserId: "admin",
+    authorization: ownProof({ projectId: TARGET.projectId }),
+  });
+  return overlay?.patch.spans.find((spanPatch) => spanPatch.spanId === SPAN_ID)?.params;
+}
+
+async function seedCorrection({
+  editOverlay,
+  params,
+}: {
+  editOverlay: TraceEditOverlayService;
+  params: Record<string, unknown>;
+}) {
+  await editOverlay.upsert({
+    ...TARGET,
+    userId: "admin",
+    patch: { version: 1, spans: [{ spanId: SPAN_ID, params }], deletedSpanIds: [] },
+  });
+}
+
+describe("given a member is shown a placeholder for app.tier", () => {
+  describe("when the member saves a first correction to another attribute", () => {
+    /** @scenario "A save keeps a value shown as a placeholder" */
+    it("stores the real value beside the typed one", async () => {
+      const { app } = appWithSpan();
+
+      await saveAs({ app, params: { "gen_ai.request.temperature": 0.7 } });
+
+      const params = await storedParams(app);
+      expect(params).toMatchObject({
+        app: { tier: REAL_TIER },
+        gen_ai: { request: { temperature: 0.7 } },
+      });
+      expect(JSON.stringify(params)).not.toContain("[REDACTED]");
+    });
+  });
+
+  describe("when the member saves a second correction", () => {
+    /** @scenario "A save keeps a value shown as a placeholder" */
+    it("stores the real value and both typed values", async () => {
+      const { app } = appWithSpan();
+      await saveAs({ app, params: { "gen_ai.request.temperature": 0.7 } });
+
+      await saveAs({ app, params: { "gen_ai.request.top_p": 0.9 } });
+
+      const params = await storedParams(app);
+      expect(params).toMatchObject({
+        app: { tier: REAL_TIER },
+        gen_ai: { request: { temperature: 0.7, top_p: 0.9 } },
+      });
+      expect(JSON.stringify(params)).not.toContain("[REDACTED]");
+    });
+  });
+
+  describe("when an admin corrected app.tier before the member saves", () => {
+    /** @scenario "A save keeps the latest corrected value behind a placeholder" */
+    it("keeps the admin's value and the member's new edit", async () => {
+      const { app } = appWithSpan();
+      await saveAs({ app, viewer: "admin", params: { "app.tier": "platinum" } });
+
+      await saveAs({ app, params: { "gen_ai.request.temperature": 0.7 } });
+
+      expect(await storedParams(app)).toMatchObject({
+        app: { tier: "platinum" },
+        gen_ai: { request: { temperature: 0.7 } },
+      });
+    });
+
+    /** @scenario "A save keeps the latest corrected value behind a placeholder" */
+    it("leaves an attribute the admin removed removed", async () => {
+      const { app } = appWithSpan();
+      await saveAs({ app, viewer: "admin", params: { "app.tier": null } });
+
+      await saveAs({ app, params: { "gen_ai.request.temperature": 0.7 } });
+
+      const params = await storedParams(app);
+      expect(params).toMatchObject({ gen_ai: { request: { temperature: 0.7 } } });
+      expect(JSON.stringify(params)).not.toContain(REAL_TIER);
+      expect(JSON.stringify(params)).not.toContain("[REDACTED]");
+    });
+  });
+
+  describe("when the stored correction already holds the placeholder at app.tier", () => {
+    /** @scenario "A save keeps the latest corrected value behind a placeholder" */
+    it("stores the captured value there", async () => {
+      const { app, editOverlay } = appWithSpan();
+      await seedCorrection({ editOverlay, params: { app: { tier: SHOWN } } });
+
+      await saveAs({ app, params: { "gen_ai.request.top_p": 0.9 } });
+
+      const params = await storedParams(app);
+      expect(params).toMatchObject({
+        app: { tier: REAL_TIER },
+        gen_ai: { request: { top_p: 0.9 } },
+      });
+      expect(JSON.stringify(params)).not.toContain("[REDACTED]");
+    });
+  });
+
+  describe.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ["types over the placeholder", { "app.tier": "silver" }, { app: { tier: "silver" } }],
+    [
+      "writes it inside a longer text",
+      { "app.tier": `${SHOWN} plus` },
+      { app: { tier: `${SHOWN} plus` } },
+    ],
+  ])("when the member %s", (_name, params, expected) => {
+    /** @scenario "A placeholder anywhere else is kept as typed" */
+    it("stores what was typed", async () => {
+      const { app } = appWithSpan();
+
+      await saveAs({ app, params });
+
+      expect(await storedParams(app)).toMatchObject(expected);
+    });
+  });
+
+  describe("when the member removes the entry", () => {
+    /** @scenario "A placeholder anywhere else is kept as typed" */
+    it("stores the span without it", async () => {
+      const { app } = appWithSpan();
+
+      await saveAs({ app, params: { "app.tier": null } });
+
+      const params = await storedParams(app);
+      expect(JSON.stringify(params)).not.toContain(REAL_TIER);
+      expect(JSON.stringify(params)).not.toContain("[REDACTED]");
+    });
+  });
+
+  describe("when the member moves the placeholder to another key", () => {
+    /** @scenario "A placeholder with no value to put back refuses the save" */
+    it("refuses the save and stores nothing", async () => {
+      const { app } = appWithSpan();
+
+      const refusal = await refusalOf(
+        saveAs({ app, params: { "app.tier": null, "app.level": SHOWN } }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422 });
+      expect(await storedParams(app)).toBeUndefined();
+    });
+  });
+
+  describe("when the member saves the placeholder where an admin removed the value", () => {
+    /** @scenario "A placeholder with no value to put back refuses the save" */
+    it("refuses with neutral wording, names no value and leaves the correction", async () => {
+      const { app } = appWithSpan();
+      await saveAs({ app, viewer: "admin", params: { "app.tier": null } });
+      const before = await storedParams(app);
+
+      const refusal = await refusalOf(saveAs({ app, params: { "app.tier": SHOWN } }));
+
+      expect(refusal).toMatchObject({
+        code: UNCLEAR,
+        message:
+          "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change.",
+      });
+      expect(JSON.stringify({ refusal, message: (refusal as Error).message })).not.toContain(
+        REAL_TIER,
+      );
+      expect(await storedParams(app)).toEqual(before);
+    });
+  });
+
+  describe("when the member reads back what they saved", () => {
+    /** @scenario "The saver reads only the placeholder of a value they saved over" */
+    it("reads only the placeholder in the answer and the next read", async () => {
+      const { app } = appWithSpan();
+
+      const answer = await saveAs({ app, params: { "gen_ai.request.temperature": 0.7 } });
+
+      expect(JSON.stringify(answer)).not.toContain(REAL_TIER);
+      expect(answer.patch.spans[0]?.params).toMatchObject({ app: { tier: SHOWN } });
+      const { overlay } = await app.readTraceEditOverlayForViewer({
+        ...TARGET,
+        viewerUserId: "member",
+        authorization: ownProof({ projectId: TARGET.projectId }),
+      });
+      const corrected: Trace = await app.getTraceForViewer({
+        ...TARGET,
+        viewerUserId: "member",
+        withEditOverlay: true,
+      });
+      expect(JSON.stringify({ overlay, corrected })).not.toContain(REAL_TIER);
+    });
+  });
+});
+
+describe("given a span with a captured cost", () => {
+  describe("when a save holds [REDACTED] as the whole value of a cost param", () => {
+    /** @scenario "A save holding a placeholder for a cost keeps the cost" */
+    it("stores the captured cost", async () => {
+      const { app } = appWithSpan();
+
+      await saveAs({ app, viewer: "admin", params: { "gen_ai.usage.cost": "[REDACTED]" } });
+
+      expect(await storedParams(app)).toMatchObject({ gen_ai: { usage: { cost: 0.5 } } });
+    });
+
+    /** @scenario "A save holding a placeholder for a cost keeps the cost" */
+    it("stores the corrected cost a stored correction holds", async () => {
+      const { app, editOverlay } = appWithSpan();
+      await seedCorrection({ editOverlay, params: { gen_ai: { usage: { cost: 0.9 } } } });
+
+      await saveAs({ app, viewer: "admin", params: { "gen_ai.usage.cost": "[REDACTED]" } });
+
+      expect(await storedParams(app)).toMatchObject({ gen_ai: { usage: { cost: 0.9 } } });
+    });
+
+    /** @scenario "A save holding a placeholder for a cost keeps the cost" */
+    it("stores the captured cost where the stored correction holds the placeholder", async () => {
+      const { app, editOverlay } = appWithSpan();
+      await seedCorrection({ editOverlay, params: { gen_ai: { usage: { cost: "[REDACTED]" } } } });
+
+      await saveAs({ app, viewer: "admin", params: { "gen_ai.request.top_p": 0.9 } });
+
+      expect(await storedParams(app)).toMatchObject({ gen_ai: { usage: { cost: 0.5 } } });
+    });
+  });
+});
+
+describe("given a captured value that is the placeholder text itself", () => {
+  /** @scenario "A value that is the placeholder text itself is kept" */
+  it("stores it as it is", async () => {
+    const { app } = appWithSpan({ "app.note": "[REDACTED]" });
+
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.top_p": 0.9 } });
+
+    expect(await storedParams(app)).toMatchObject({ app: { note: "[REDACTED]" } });
+  });
+});
+
+describe("given a list attribute", () => {
+  /** @scenario "A placeholder with no value to put back refuses the save" */
+  it("refuses a placeholder typed over a list value the saver can see", async () => {
+    const { app } = appWithSpan();
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "admin", params: { "app.items": ["[REDACTED]", "two"] } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+    expect(await storedParams(app)).toBeUndefined();
+  });
+
+  /** @scenario "A placeholder with no value to put back refuses the save" */
+  it("refuses a placeholder in a list whose length changed", async () => {
+    const { app } = appWithSpan();
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "admin", params: { "app.items": ["[REDACTED]", "two", "three"] } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+    expect(await storedParams(app)).toBeUndefined();
+  });
+});
+
+describe("given a reader who may read everything", () => {
+  /** @scenario "A save without placeholders is stored as sent" */
+  it("stores the correction they sent", async () => {
+    const { app } = appWithSpan();
+
+    const answer = await saveAs({ app, viewer: "admin", params: { "app.tier": "silver" } });
+
+    expect(answer.patch.spans[0]?.params).toEqual(await storedParams(app));
+    expect(await storedParams(app)).toMatchObject({
+      app: { tier: "silver", items: ["one", "two"] },
+      gen_ai: { usage: { cost: 0.5 } },
+    });
+  });
+});
+
+describe.each<[Viewer]>([["inputBarred"], ["outputBarred"]])(
+  "given a %s reader shown placeholders for content",
+  (viewer) => {
+    /** @scenario "A placeholder with no value to put back refuses the save" */
+    it("refuses a save holding them and stores nothing", async () => {
+      const { app } = appWithSpan(CONTENT);
+
+      const refusal = await refusalOf(
+        saveAs({ app, viewer, params: { "gen_ai.request.temperature": 0.7 } }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422 });
+      expect(JSON.stringify(refusal)).not.toMatch(/secret|gold/);
+      expect(await storedParams(app)).toBeUndefined();
+    });
+
+    /** @scenario "A save without placeholders is stored as sent" */
+    it("accepts a save without placeholders on the same span", async () => {
+      const { app } = appWithSpan(CONTENT);
+
+      await app.saveTraceEditOverlayAsViewer({
+        ...TARGET,
+        viewerUserId: viewer,
+        patch: { version: 1, spans: [{ spanId: SPAN_ID, name: "renamed" }], deletedSpanIds: [] },
+      });
+
+      const { overlay } = await app.readTraceEditOverlayForViewer({
+        ...TARGET,
+        viewerUserId: "admin",
+        authorization: ownProof({ projectId: TARGET.projectId }),
+      });
+      expect(overlay?.patch.spans[0]).toEqual({ spanId: SPAN_ID, name: "renamed" });
+    });
+  },
+);
+
+describe("given a stored correction holding a content placeholder", () => {
+  /** @scenario "A save without placeholders is stored as sent" */
+  it("accepts an input-barred reader's save that sent none", async () => {
+    const { app, editOverlay } = appWithSpan(CONTENT);
+    await seedCorrection({ editOverlay, params: { app: { echo_in: "[REDACTED]" } } });
+
+    await saveAs({ app, viewer: "inputBarred", params: { "gen_ai.request.top_p": 0.9 } });
+
+    expect(await storedParams(app)).toEqual({ app: { echo_in: "[REDACTED]" } });
+  });
+});
+
+describe("given a member shown a placeholder for a hidden attribute beside content", () => {
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("puts the value back and it reaches none of their reads", async () => {
+    const { app } = appWithSpan(CONTENT);
+
+    const answer = await saveAs({ app, params: { "gen_ai.request.temperature": 0.7 } });
+
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: "member",
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    const corrected = await app.getTraceForViewer({
+      ...TARGET,
+      viewerUserId: "member",
+      withEditOverlay: true,
+    });
+    expect(JSON.stringify({ answer, overlay, corrected })).not.toContain(REAL_TIER);
+    expect(await storedParams(app)).toMatchObject({ app: { tier: REAL_TIER } });
+  });
+});
+
+describe.each<[Viewer, string]>([
+  ["inputBarred", "drops"],
+  ["outputBarred", "keeps"],
+])("given a %s reader's second edit on a corrected span", (viewer, outcome) => {
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it(`${outcome} the edit as before`, async () => {
+    const { app } = appWithSpan(CONTENT);
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.temperature": 0.7 } });
+
+    await saveAs({ app, viewer, params: { "gen_ai.request.top_p": 0.9 } });
+
+    const topP = (await storedParams(app))?.gen_ai as { request?: { top_p?: number } };
+    expect(topP?.request?.top_p).toBe(outcome === "keeps" ? 0.9 : undefined);
+  });
+});
+
+describe("given trace metadata hidden from the reader", () => {
+  /** @scenario "A save keeps a value shown as a placeholder" */
+  it("stores the real metadata value", async () => {
+    const { app } = appWithSpan({}, { "metadata.customer_tier": "vip" });
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "metadataHidden",
+      patch: {
+        version: 1,
+        trace: { metadata: { customer_tier: SHOWN, plan: "pro" } },
+        spans: [],
+        deletedSpanIds: [],
+      },
+    });
+
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: "admin",
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    expect(overlay?.patch.trace?.metadata).toMatchObject({ customer_tier: "vip", plan: "pro" });
+  });
+});
+
+describe("given a list of objects", () => {
+  /** @scenario "A value that is the placeholder text itself is kept" */
+  it("keeps a captured [REDACTED] as it is", async () => {
+    const { app } = appWithSpan({ "app.rows": [{ a: "x" }, { a: "[REDACTED]" }] });
+
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.top_p": 0.9 } });
+
+    expect(await storedParams(app)).toMatchObject({
+      app: { rows: [{ a: "x" }, { a: "[REDACTED]" }] },
+    });
+  });
+});
+
+describe("given a saver who can see the value", () => {
+  /** @scenario "A placeholder with no value to put back refuses the save" */
+  it("refuses the placeholder typed over it and stores nothing", async () => {
+    const { app } = appWithSpan();
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "admin", params: { "app.tier": "[REDACTED]" } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+    expect(await storedParams(app)).toBeUndefined();
+  });
+});
+
+describe.each<[string, unknown, unknown]>([
+  ["zero", 0, 0],
+  ["an empty text", "", ""],
+  ["a removal", null, undefined],
+])("given a cost saved as %s", (_name, typed, expected) => {
+  /** @scenario "A save holding a placeholder for a cost keeps the cost" */
+  it("keeps what was typed", async () => {
+    const { app } = appWithSpan();
+
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.usage.cost": typed } });
+
+    const usage = (await storedParams(app))?.gen_ai as { usage?: { cost?: unknown } };
+    expect(usage?.usage?.cost).toBe(expected);
+  });
+});
+
+describe("given a cost saved as the longer placeholder", () => {
+  /** @scenario "A placeholder with no value to put back refuses the save" */
+  it("refuses the save", async () => {
+    const { app } = appWithSpan();
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "admin", params: { "gen_ai.usage.cost": SHOWN } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+  });
+});
+
+describe("given a stored null cost", () => {
+  /** @scenario "A save holding a placeholder for a cost keeps the cost" */
+  it("keeps the null", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: { gen_ai: { usage: { cost: null } } } });
+
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.top_p": 0.9 } });
+
+    expect(await storedParams(app)).toMatchObject({ gen_ai: { usage: { cost: null } } });
+  });
+});
+
+describe("given a save that puts a value back", () => {
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("answers with the correction exactly as the saver's next read shows it", async () => {
+    const { app } = appWithSpan();
+
+    const answer = await saveAs({ app, params: { "gen_ai.usage.cost": "[REDACTED]" } });
+
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: "member",
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    expect(answer.patch).toEqual(overlay?.patch);
+  });
+});

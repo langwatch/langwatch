@@ -323,6 +323,20 @@ export class TraceAttributeValuesWithheldError extends HandledError {
   }
 }
 
+/** A saved placeholder with no value known at its place to put back; the refusal names none. */
+export class TraceEditHiddenValueUnclearError extends HandledError {
+  declare readonly code: "trace_edit_hidden_value_unclear";
+
+  constructor() {
+    super(
+      "trace_edit_hidden_value_unclear",
+      "This change would replace a hidden value with its placeholder. Leave hidden values as they are, or ask someone who can see them to make the change.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "TraceEditHiddenValueUnclearError";
+  }
+}
+
 /** The AI search operations on a process composed without a model seam. */
 export class TraceAiQueryUnavailableError extends HandledError {
   constructor() {

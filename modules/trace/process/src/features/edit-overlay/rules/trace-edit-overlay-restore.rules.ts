@@ -243,10 +243,18 @@ export function restoreWithheldEdits({
     return incoming;
   }
 
+  // A placeholder in params is put back value by value after, so it withholds no params whole.
+  const paramsReadable = protections.hiddenAttributes?.length
+    ? redactPatchForViewer({
+        patch: stored,
+        protections: { ...protections, hiddenAttributes: [] },
+        isWindowRedacted,
+      })
+    : readable;
   const spans = spansWithWithheldEdits({
     incoming: incoming.spans,
     stored: stored.spans,
-    readable: readable.spans,
+    readable: paramsReadable.spans,
   });
   const traceEdits = traceEditsWithWithheld({
     incoming: incoming.trace,

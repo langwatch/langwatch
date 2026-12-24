@@ -2,12 +2,13 @@ import type { Protections, Span, Trace, TraceEditOverlayPatch } from "@langwatch
 import { applyOverlayToTrace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { redactPatchForViewer } from "../trace-edit-overlay-redaction.rules.ts";
 /**
  * @vitest-environment node
  * Redacts corrections by viewer permissions: hides on read, restores on save.
  * Guards viewer access to corrected content.
  */
+import { withPlaceholdersResolved } from "../trace-edit-overlay-placeholder.rules.ts";
+import { redactPatchForViewer } from "../trace-edit-overlay-redaction.rules.ts";
 import { restoreWithheldEdits } from "../trace-edit-overlay-restore.rules.ts";
 
 const openProtections: Protections = {
@@ -429,10 +430,16 @@ describe("saving over a correction that was read redacted", () => {
         spans: [{ ...readable.spans[0]!, name: "renamed by me" }],
       });
 
-      const merged = restoreWithheldEdits({
-        incoming,
+      // As the save does: withheld edits carried over, then placeholders put back.
+      const merged = withPlaceholdersResolved({
+        patch: restoreWithheldEdits({
+          incoming,
+          stored: storedPatch,
+          protections: restrictedProtections,
+        }),
         stored: storedPatch,
-        protections: restrictedProtections,
+        original: null,
+        hiddenAttributes: restrictedProtections.hiddenAttributes,
       });
 
       expect(merged.spans[0]).toEqual({
