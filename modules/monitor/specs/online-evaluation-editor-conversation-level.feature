@@ -17,20 +17,22 @@ Feature: Conversation level in the online evaluation editor
 
   @unit
   Scenario: Conditions on a conversation print back into words
-    When a condition on the traces in it, its user, its customer, a label or an error is printed
+    When a condition on the traces in it, its user, its customer, a label, an error or its metadata is printed
     Then it reads back into the same words
+    And a metadata condition reads the metadata of the conversation's last trace
 
   @unit
   Scenario: Each level offers only the conditions its view can answer
     When the condition form lists its fields at trace level, at conversation level and for an end condition
     Then trace level offers no conversation field
-    And conversation level offers no field on the trace's metadata, input, output or spans
+    And conversation level offers metadata, and no field on the trace's input, output or spans
     And an end condition offers neither the conversation ended attribute nor another evaluation
 
   @unit
   Scenario: Changing the level keeps what the new level can read
     When a statement written in words changes level
     Then the conditions and variables the new level offers stay
+    And a metadata condition is rewritten for the level it moves to
     And a statement left with no variable reads the new level's default
 
   @unit
