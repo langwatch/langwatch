@@ -850,6 +850,7 @@ export class AutomationModule implements AutomationApi {
         triggers: repositories.triggers,
         monitorGate,
         analytics: dependencies.analytics,
+        traces: dependencies.traces,
         latestEvaluations,
         clock: infrastructure.clock,
       }),

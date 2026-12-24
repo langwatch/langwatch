@@ -27,10 +27,14 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  OnlineEvaluationBacktestInput,
+  OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
   OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
+  OnlineEvaluationTraceBacktestInput,
+  OnlineEvaluationTraceBacktestResult,
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
@@ -104,6 +108,19 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult>;
+  /** Runs an unsaved online evaluation on a dataset's first rows as the member; reports nothing. */
+  backtestOnlineEvaluation(options: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult>;
+  /**
+   * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
+   * each verdict set beside the saved evaluation's stored one; reports nothing.
+   */
+  backtestOnlineEvaluationOnTraces(options: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;

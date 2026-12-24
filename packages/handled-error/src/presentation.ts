@@ -3604,6 +3604,20 @@ const presentations = {
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
   },
+  online_evaluation_backtest_column_missing: {
+    title: "A column is missing",
+    describe: () =>
+      "The dataset has no column with that name. Pick the columns again and run the backtest.",
+  },
+  online_evaluation_backtest_dataset_not_found: {
+    title: "Dataset not found",
+    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
+  },
+  online_evaluation_backtest_topics_unsupported: {
+    title: "Topics cannot be backtested on past traces",
+    describe: () =>
+      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
+  },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
     describe: () =>

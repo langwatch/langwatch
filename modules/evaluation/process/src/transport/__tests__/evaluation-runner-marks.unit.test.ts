@@ -44,6 +44,8 @@ describe("evaluation runner marks", () => {
   /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
   it("marks the evaluation run, the draft test, the warmup and every legacy evaluate runsCode", () => {
     expect(runsCode((capture, refuse) => evaluationTrpcTransport.router(capture, refuse))).toEqual([
+      "backtestOnlineEvaluation",
+      "backtestOnlineEvaluationOnTraces",
       "runEvaluation",
       "testOnlineEvaluation",
       "warmupLambda",

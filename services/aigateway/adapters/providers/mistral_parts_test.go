@@ -133,6 +133,10 @@ func TestMistral_PartsAreSentInItsOwnShape(t *testing.T) {
 		{"Anthropic's document part", `{"type":"document","title":"document.pdf","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0xLjQK"}}`, mistralPDF},
 		{"Anthropic's document part by URL", `{"type":"document","source":{"type":"url","url":"https://x.test/a.pdf"}}`, `{"type":"document_url","document_url":"https://x.test/a.pdf"}`},
 		{"Anthropic's document part with text", `{"type":"document","title":"a.txt","source":{"type":"text","media_type":"text/plain","data":"abcd"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,YWJjZA==","document_name":"a.txt"}`},
+		{"Anthropic's document part with short base64", `{"type":"document","title":"a.txt","source":{"type":"base64","media_type":"text/plain","data":"5L2g"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,5L2g","document_name":"a.txt"}`},
+		{"Anthropic's document part with base64 of a short number", `{"type":"document","title":"a.txt","source":{"type":"base64","media_type":"text/plain","data":"1547"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,1547","document_name":"a.txt"}`},
+		{"Anthropic's document part with a text that is base64 by chance", `{"type":"document","title":"a.txt","source":{"type":"text","media_type":"text/plain","data":"1547"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,MTU0Nw==","document_name":"a.txt"}`},
+		{"Anthropic's document part with unpadded base64", `{"type":"document","source":{"type":"base64","media_type":"text/plain","data":"aGVsbG8"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,aGVsbG8="}`},
 		{"cache marker", `{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}`, `{"type":"text","text":"hi"}`},
 	}
 	for _, c := range cases {

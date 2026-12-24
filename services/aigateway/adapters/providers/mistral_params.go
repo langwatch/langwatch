@@ -3,6 +3,8 @@ package providers
 import (
 	"bytes"
 	"context"
+	"net/url"
+	"strings"
 
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -38,10 +40,34 @@ func (c mistralChat) withOwnParams(ctx context.Context, wire []byte) (body []byt
 		return nil, false, classifyRequestBuildError(ctx, refusedStrictMode(dropped[0], "mistral", "its API has no such parameter"))
 	}
 	recordParamsDropped(ctx, dropped)
-	if body, err = mistralParams(wire); err != nil {
+	if body, err = mistralParams(wire); err == nil && namesMistralAPI(credBaseURL(c.cred)) {
+		body, err = withMistralLimit(body)
+	}
+	if err != nil {
 		return nil, false, mistralBadRequest(ctx, err.Error())
 	}
 	return body, !bytes.Equal(body, wire), nil
+}
+
+// namesMistralAPI is true for a base URL on one of Mistral's own hosts, such as
+// api.mistral.ai. Any other server gets the caller's output limit as sent.
+func namesMistralAPI(baseURL string) bool {
+	parsed, err := url.Parse(baseURL)
+	return err == nil && strings.HasSuffix("."+strings.ToLower(parsed.Hostname()), ".mistral.ai")
+}
+
+// withMistralLimit sends OpenAI's output limit under the only name Mistral
+// knows. It wins over a max_tokens in the same body, as it does without a base
+// URL.
+func withMistralLimit(wire []byte) (body []byte, err error) {
+	limit := gjson.GetBytes(wire, "max_completion_tokens")
+	if !limit.Exists() {
+		return wire, nil
+	}
+	if body, err = sjson.DeleteBytes(wire, "max_completion_tokens"); err != nil || limit.Type == gjson.Null {
+		return body, err
+	}
+	return sjson.SetRawBytes(body, "max_tokens", []byte(limit.Raw))
 }
 
 // mistralParams gives the seed Mistral's name for it and takes out what Mistral

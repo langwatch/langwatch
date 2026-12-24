@@ -79,10 +79,14 @@ func TestScriptsForDiscoversABrowserOnlyPackage(t *testing.T) {
 }
 
 func TestParseRegister(t *testing.T) {
-	entries, errs := ParseRegister("# header\n\n@fix/a  # own workflow\n@fix/b\n", "reg")
-	assert.Equal(t, []RegisterEntry{{Name: "@fix/a", Reason: "own workflow"}}, entries)
-	assert.Equal(t, []string{"::error file=reg,line=4::'@fix/b' is not '<package>  # why it is here'."}, errs)
-	assert.Equal(t, []string{"@fix/gone"}, StaleEntries([]RegisterEntry{{Name: "@fix/a"}, {Name: "@fix/gone"}}, []string{"@fix/a"}))
+	entries, errs := ParseRegister("# header\n\n@fix/a  test test:integration  # own workflow\n@fix/b  test\n@fix/c  # no script\n", "reg")
+	assert.Equal(t, []RegisterEntry{{Name: "@fix/a", Scripts: []string{"test", "test:integration"}, Reason: "own workflow"}}, entries)
+	assert.Equal(t, []string{
+		"::error file=reg,line=4::'@fix/b  test' is not '<package>  <script> [<script>]  # which job runs it'.",
+		"::error file=reg,line=5::'@fix/c  # no script' is not '<package>  <script> [<script>]  # which job runs it'.",
+	}, errs)
+	stale := StaleEntries([]RegisterEntry{{Name: "@fix/a", Scripts: []string{"test", "test:browser"}}, {Name: "@fix/gone", Scripts: []string{"test"}}}, []Package{*pkg("@fix/a", "test")})
+	assert.Equal(t, []string{"@fix/a test:browser", "@fix/gone"}, stale)
 }
 
 func TestDiscoverSkipsTheRootAndProjectsWithoutAManifest(t *testing.T) {
