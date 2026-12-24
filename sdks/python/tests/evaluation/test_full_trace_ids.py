@@ -6,8 +6,14 @@ from unittest.mock import patch
 import httpx
 import pytest
 from opentelemetry import trace
-from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    SpanContext,
+    TraceFlags,
+    format_span_id,
+)
 
+import langwatch.evaluation
 from langwatch.evaluation import _prepare_data, async_evaluate, evaluate
 
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -39,6 +45,17 @@ def _recording_transport(sent: list) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
+def _recording_span_ids(seen: list):
+    """Note the span the request is built in: the evaluation's own span."""
+    real = langwatch.evaluation._prepare_data
+
+    def spy(*args, **kwargs):
+        seen.append(format_span_id(trace.get_current_span().get_span_context().span_id))
+        return real(*args, **kwargs)
+
+    return patch("langwatch.evaluation._prepare_data", side_effect=spy)
+
+
 class TestFullTraceIds:
     # @scenario "The evaluate request carries the 32-character trace id and the 16-character span id"
     def test_request_carries_zero_led_ids_in_full(self):
@@ -56,8 +73,10 @@ class TestFullTraceIds:
     @pytest.mark.parametrize("as_guardrail", [False, True])
     def test_evaluate_sends_full_trace_id(self, as_guardrail):
         sent: list = []
+        span_ids: list = []
         transport = _recording_transport(sent)
         with (
+            _recording_span_ids(span_ids),
             patch(
                 "langwatch.evaluation.create_client",
                 side_effect=lambda **kwargs: httpx.Client(transport=transport),
@@ -67,15 +86,17 @@ class TestFullTraceIds:
             evaluate("langevals/exact_match", data=DATA, as_guardrail=as_guardrail)
 
         assert [body["trace_id"] for body in sent] == [TRACE_ID]
-        assert len(sent[0]["span_id"]) == 16
+        assert [body["span_id"] for body in sent] == span_ids
 
     # @scenario "evaluate and async_evaluate send the full trace id, guardrails included"
     @pytest.mark.parametrize("as_guardrail", [False, True])
     @pytest.mark.asyncio
     async def test_async_evaluate_sends_full_trace_id(self, as_guardrail):
         sent: list = []
+        span_ids: list = []
         transport = _recording_transport(sent)
         with (
+            _recording_span_ids(span_ids),
             patch(
                 "langwatch.evaluation.create_async_client",
                 side_effect=lambda **kwargs: httpx.AsyncClient(transport=transport),
@@ -87,4 +108,4 @@ class TestFullTraceIds:
             )
 
         assert [body["trace_id"] for body in sent] == [TRACE_ID]
-        assert len(sent[0]["span_id"]) == 16
+        assert [body["span_id"] for body in sent] == span_ids

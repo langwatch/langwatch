@@ -18,7 +18,7 @@ Feature: Evaluation results carry the full trace and span ids
   Scenario Outline: evaluate and async_evaluate send the full trace id, guardrails included
     When I call <call> inside that span with as_guardrail <guardrail>
     Then the request's trace_id is "0af7651916cd43dd8448eb211c80319c"
-    And the request's span_id has 16 characters
+    And the request's span_id is the full 16-character id of the evaluation's own span
 
     Examples:
       | call           | guardrail |
