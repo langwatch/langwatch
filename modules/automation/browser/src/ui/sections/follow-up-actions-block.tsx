@@ -25,6 +25,7 @@ import {
   releaseFollowUpDraft,
   useFollowUpActions,
   useFollowUpDestinations,
+  useFollowUpParticipants,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
 import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
@@ -48,6 +49,7 @@ import {
   parseFollowUpBlock,
   tickedAlertDelivery,
   withLiveFollowUps,
+  withoutScoreLine,
   withStartingScoreLine,
   type FollowUpBlockState,
   type FollowUpIssues,
@@ -387,10 +389,10 @@ function FollowUpChips({
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
       ))}
-      {canEdit && state.failLine && hasActionOnFail(state) && (
+      {state.failLine && hasActionOnFail(state) && (
         <FailLineField
           line={state.failLine.line}
-          onChange={(line) => setState({ ...state, failLine: { line } })}
+          onChange={canEdit ? (line) => setState({ ...state, failLine: { line } }) : undefined}
         />
       )}
       {isBatch && KINDS.some(isOffAtBatch) && (
@@ -589,6 +591,17 @@ export function FollowUpActionsBlock({
   if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
+  const participants = useFollowUpParticipants();
+  const [openedAnswers] = useState(answers);
+  const [readAnswers, setReadAnswers] = useState(answers);
+  if (answers !== readAnswers) {
+    setReadAnswers(answers);
+    if (answers === undefined && stateAsSet) {
+      const saved = openedAnswers === undefined ? stored.data : undefined;
+      const before = saved && parseFollowUpBlock({ triggers: saved, monitorId, email: undefined });
+      setState(withoutScoreLine({ state: stateAsSet, stored: before }));
+    }
+  }
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   // Without edit rights the row shows what is stored, never a level-fitted replacement.
@@ -613,6 +626,7 @@ export function FollowUpActionsBlock({
           canEmail,
           allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
           datasets: datasetsLoaded ? datasets : undefined,
+          participants,
         })
       : {};
   const isBlocked = hasFollowUpIssues(issues);

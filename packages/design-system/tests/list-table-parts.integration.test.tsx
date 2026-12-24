@@ -134,9 +134,10 @@ describe("ListTable row activation", () => {
   it("lets the cell draw the ellipsis over a link, and draws its own on a button", () => {
     const { unmount } = renderWithDesignSystem(<Rows onRow={vi.fn()} onNavigate={vi.fn()} />);
     // An inline-flex box is clipped whole: only an inline link leaves the ellipsis to the cell.
-    expect(getComputedStyle(screen.getByRole("link", { name: "Weather agent" })).display).toBe(
-      "inline",
-    );
+    const link = screen.getByRole("link", { name: "Weather agent" });
+    expect(getComputedStyle(link).display).toBe("inline");
+    expect(getComputedStyle(link).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(link).overflow).toBe("hidden");
     unmount();
     renderWithDesignSystem(<Rows onRow={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Weather agent" });

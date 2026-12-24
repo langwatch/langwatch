@@ -1166,6 +1166,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member clicks around without changing it, or changes a name and puts it back
     Then a link to another page opens at once
     And so does the list after a save
+    And a default model that arrives after a click is no change of theirs
+
+  @integration
+  Scenario: A save that stopped half way counts from what it stored
+    Given an evaluation whose new name was stored and whose new judge was not
+    When the member puts the old judge back
+    Then nothing counts as unsaved
+    But putting the old name back does
 
   @integration
   Scenario: A ticked follow-up action that is not saved counts as an unsaved change
@@ -1179,3 +1187,4 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks a judge that reads a prompt
     Then Test it says the judge reads text only
     But it says nothing when no listed trace holds an image
+    And the line goes once the member switches to a judge that reads no prompt

@@ -33,6 +33,7 @@ import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-eval
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
+import { useWeekSummary } from "../../behavior/use-week-summary.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
@@ -432,18 +433,24 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
-/** Since when an evaluation that is on judged nothing, by the last run of any version. */
+/**
+ * Since when an evaluation that is on judged nothing, by the last run of this week or of the
+ * window shown, so a shorter window says the same.
+ */
 function quietWordsOf({
   monitor,
   results,
+  weekLastRunAt,
   timeZone,
 }: {
   monitor: Readonly<{ enabled: boolean; level: string }> | undefined;
   results: OnlineEvaluationResults;
+  weekLastRunAt: number | null | undefined;
   timeZone: string;
 }): string | null {
   if (!monitor) return null;
-  const lastRunAt = Math.max(0, ...results.versions.map((version) => version.lastRunAt));
+  const shown = results.versions.map((version) => version.lastRunAt);
+  const lastRunAt = Math.max(weekLastRunAt ?? 0, ...shown);
   return quietSinceWordsOf({ ...monitor, lastRunAt, now: results.window.end, timeZone });
 }
 
@@ -463,6 +470,8 @@ export default function OnlineEvaluationDetailsScreen() {
     enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
   });
+
+  const week = useWeekSummary({ projectId, monitorId, enabled: editor === true });
 
   const toggle = useToggleMonitor({
     projectId,
@@ -616,7 +625,14 @@ export default function OnlineEvaluationDetailsScreen() {
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
               quiet={
-                window ? quietWordsOf({ monitor: data, results: results.data, timeZone }) : null
+                window
+                  ? quietWordsOf({
+                      monitor: data,
+                      results: results.data,
+                      weekLastRunAt: week?.lastRunAt,
+                      timeZone,
+                    })
+                  : null
               }
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}

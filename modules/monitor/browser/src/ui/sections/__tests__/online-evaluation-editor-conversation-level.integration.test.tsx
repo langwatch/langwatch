@@ -122,7 +122,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate },
+          evaluators: { listVersions: invalidate, getCreationAllowance: invalidate },
         })) as never,
         monitors: createApiFixture(
           {

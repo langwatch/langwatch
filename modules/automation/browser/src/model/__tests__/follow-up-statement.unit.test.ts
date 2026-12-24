@@ -4,13 +4,15 @@ import {
   buildRateRule,
   buildScoreRule,
   isDrawableWhen,
+  parseFail,
   parseFollowUpWhen,
+  printDatasetStatement,
   printFailStatement,
   printFollowUpStatement,
   printRateStatement,
   printScoreStatement,
 } from "../follow-up-statement.ts";
-import { followUpWhenWords } from "../trigger-condition-words.ts";
+import { describeTriggerCondition, followUpWhenWords } from "../trigger-condition-words.ts";
 
 describe("follow-up statements", () => {
   /** @scenario "On fail writes a rows statement over the evaluation's results" */
@@ -24,7 +26,7 @@ describe("follow-up statements", () => {
   });
 
   /** @scenario "On fail reads the score of an evaluation that answers with one" */
-  it.each([[3], [0.5], [-1]])("writes and reads back a fail under %d", (failLine) => {
+  it.each([[3], [0.5], [-1], [1e-7]])("writes and reads back a fail under %d", (failLine) => {
     const query = printFailStatement({ monitorId: "monitor_1", failLine });
     expect(query).toBe(
       `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Score < ${failLine}`,
@@ -36,6 +38,28 @@ describe("follow-up statements", () => {
       `every score under ${failLine}, grouped every hour`,
     );
   });
+
+  /** @scenario "On fail reads the score of an evaluation that answers with one" */
+  it.each([[3], [1e-7]])(
+    "writes and reads back a dataset action on a score under %d",
+    (failLine) => {
+      const query = printDatasetStatement({ monitorId: "monitor_1", failLine });
+      expect(query).toBe(
+        `SELECT TraceId, Passed, Score, Label, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Score < ${failLine}`,
+      );
+      const print = printDatasetStatement;
+      expect(parseFail({ query, monitorId: "monitor_1", print })).toEqual({ failLine });
+      expect(
+        describeTriggerCondition({
+          query,
+          monitorId: "monitor_1",
+          customGraphId: null,
+          actionParams: { datasetId: "ds-1" },
+          notificationCadence: "immediate",
+        }),
+      ).toBe(`every score under ${failLine}`);
+    },
+  );
 
   /** @scenario "The rate control writes a value statement and its rule" */
   it("writes the pass rate as value, the count as n, over the dashboard period", () => {

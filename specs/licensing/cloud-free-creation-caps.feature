@@ -76,6 +76,12 @@ Feature: Cloud Free plan caps scenarios, custom evaluators and scenario runs
     Then "1 of 3 evaluators left" shows beside Turn on
     But it shows neither on a plan without an evaluator cap nor on a saved evaluation
 
+  @integration
+  Scenario: Creating an evaluation counts it against the evaluators left
+    Given a member turned a new online evaluation on, or turned on templates
+    When they open another new online evaluation
+    Then the evaluators left count the ones just created
+
   @unit
   Scenario: Cloud Free allows creating below the cap
     Given the organization is on the cloud Free plan

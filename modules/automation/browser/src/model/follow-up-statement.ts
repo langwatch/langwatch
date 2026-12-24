@@ -72,7 +72,7 @@ export function startingScoreLineOf(range: ScoreRange | undefined): number {
 export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440, 10_080] as const;
 
 const FAIL_PATTERN =
-  /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND (?:Passed = 0|Score < -?[\d.]+)$/;
+  /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND (?:Passed = 0|Score < -?[\d.]+(?:e[+-]?\d+)?)$/;
 const RATE_PATTERN =
   /^SELECT countIf\(Passed = 1\) \/ count\(\) AS value, count\(\) AS n FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed IS NOT NULL AND ScheduledAt >= \{dashboard_context_period_start:DateTime64\}$/;
 const SCORE_PATTERN =
@@ -118,7 +118,7 @@ export function parseFail({
   print: (of: FailOf) => string;
 }): { failLine?: number } | undefined {
   const statement = normaliseStatement(query ?? "");
-  const line = /AND Score < (-?[\d.]+)$/.exec(statement)?.[1];
+  const line = /AND Score < (-?[\d.]+(?:e[+-]?\d+)?)$/.exec(statement)?.[1];
   const fail = line === undefined ? {} : { failLine: Number(line) };
   return statement === print({ monitorId, ...fail }) ? fail : undefined;
 }

@@ -204,6 +204,23 @@ describe("deriveFollowUpIssues", () => {
     expect(deliverySummary({ draft, slackConnections: [], datasets: [] })).toBe("a dataset");
   });
 
+  /** @scenario "A review action naming someone who left asks for another" */
+  it("names the people and queues that are gone, once both lists have loaded", () => {
+    const annotators = [
+      { id: "queue-q-1", name: "Refund review" },
+      { id: "user-u-1", name: "Sam" },
+    ];
+    const state = { ...empty, annotation: { on: true, annotators } };
+    const issueWith = (participants?: { id: string; name: string }[]) =>
+      deriveFollowUpIssues({ state, slackConnections: [], participants }).annotation;
+
+    expect(issueWith([{ id: "queue-q-1", name: "Refund review" }])).toBe(
+      "No longer here: Sam. Pick another person or queue.",
+    );
+    expect(issueWith(annotators)).toBeUndefined();
+    expect(issueWith()).toBeUndefined();
+  });
+
   it("names each ticked action that has no destination", () => {
     const state = {
       ...empty,

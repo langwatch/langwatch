@@ -31,5 +31,6 @@ export function useListedImages({
     limit: 1,
     parses: readsText && traceIds.length > 0,
   });
-  return (images.data?.traces.length ?? 0) > 0;
+  // A read turned off keeps the answer it had for the judge before.
+  return readsText && (images.data?.traces.length ?? 0) > 0;
 }

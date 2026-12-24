@@ -1,23 +1,30 @@
 /**
  * Whether the member changed what Save would write. What the form fills in by itself before the
- * first press or key, such as a judge's default model, is where they start from.
+ * first press or key is where they start from, and a part a save already stored starts from there,
+ * even when the rest of that save failed.
  */
 import { useState } from "react";
 
+import type { WrittenForm } from "./use-online-evaluation-form.ts";
+
+const PARTS = ["evaluation", "judge"] as const;
+
 export function useUnsavedChanges({
   written,
+  persisted,
   isFollowUpChanged,
 }: {
-  /** What Save would write, as text. */
-  written: string;
+  written: WrittenForm;
+  persisted: Partial<WrittenForm>;
   isFollowUpChanged: boolean;
 }) {
   const [start, setStart] = useState(written);
   const [hasActed, setHasActed] = useState(false);
-  if (!hasActed && start !== written) setStart(written);
+  if (!hasActed && PARTS.some((part) => start[part] !== written[part])) setStart(written);
   const act = () => setHasActed(true);
+  const isFormChanged = PARTS.some((part) => (persisted[part] ?? start[part]) !== written[part]);
   return {
-    isChanged: (hasActed && start !== written) || isFollowUpChanged,
+    isChanged: (hasActed && isFormChanged) || isFollowUpChanged,
     /** Spread on the editor: any press, key or typed value inside it counts as acting. */
     watch: {
       onPointerDownCapture: act,

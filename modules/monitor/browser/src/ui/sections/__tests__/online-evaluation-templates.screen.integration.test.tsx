@@ -129,6 +129,7 @@ const store = vi.hoisted(() => ({
   spanNames: [] as { name: string; count: number }[],
   spanNamesRead: 0,
   listReads: [] as { input: unknown; filters: unknown }[],
+  allowanceReads: 0,
   applyRefusal: undefined as unknown,
 }));
 
@@ -196,7 +197,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
           },
         },
-        evaluators: { listVersions: invalidate },
+        evaluators: {
+          listVersions: invalidate,
+          getCreationAllowance: {
+            invalidate: async () => {
+              store.allowanceReads += 1;
+            },
+          },
+        },
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered([]) },
@@ -255,6 +263,7 @@ beforeEach(() => {
   store.writes = [];
   store.spanNames = [];
   store.spanNamesRead = 0;
+  store.allowanceReads = 0;
   store.listReads = [];
   store.applyRefusal = undefined;
 });
@@ -345,6 +354,7 @@ describe("given a project with the online evaluation editor on", () => {
   });
 
   describe("when a member ticks templates and presses Turn on", () => {
+    /** @scenario "Creating an evaluation counts it against the evaluators left" */
     /** @scenario "Ticking templates and pressing Turn on turns them all on" */
     it("turns both on in one request and opens the list with a notice naming how many", async () => {
       const { host } = renderGallery();
@@ -356,6 +366,7 @@ describe("given a project with the online evaluation editor on", () => {
       await user().click(screen.getByTestId("templates-turn-on"));
 
       await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+      expect(store.allowanceReads).toBe(1);
       expect(wrote("monitors.applyTemplates")).toEqual([
         {
           projectId: "proj-1",

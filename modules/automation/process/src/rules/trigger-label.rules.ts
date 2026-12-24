@@ -87,10 +87,19 @@ function isOfRemovalEvaluation(input: {
   });
 }
 
-/** A pass, or for a trigger with a line on the score a scored result that holds no pass or fail. */
+/**
+ * A pass, or for a result that holds no pass or fail, a score that is not under a line the trigger
+ * draws. Any other condition on the score, such as one above a line, says nothing of a pass.
+ */
 function isPassFor({ plan, row }: { plan: TriggerMatchPlan; row: TriggerEvaluationRow }): boolean {
   if (row.passed !== null) return row.passed;
-  return row.score !== null && plan.evaluationRow.some(({ column }) => column === "Score");
+  if (row.score === null) return false;
+  return plan.evaluationRow.some(
+    (condition) =>
+      condition.column === "Score" &&
+      (condition.operator === "less" || condition.operator === "lessOrEquals") &&
+      !matchesTriggerEvaluationRow({ plan: { ...plan, evaluationRow: [condition] }, row }),
+  );
 }
 
 /**

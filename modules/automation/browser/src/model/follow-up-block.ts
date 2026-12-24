@@ -404,7 +404,7 @@ export function withStartingScoreLine({
 
 /**
  * The line a fail is under, as the evaluation answers: a score needs one, a pass or fail none.
- * Answers the editor cannot tell keep the line their stored actions were written with.
+ * Answers the editor cannot tell keep the line they have, see withoutScoreLine.
  */
 export function fitFailLine({
   state,
@@ -420,6 +420,21 @@ export function fitFailLine({
   if (answers === "verdict") return failLine ? { ...state, failLine: undefined } : state;
   if (failLine && (!failLine.isStarting || failLine.line === scoreLine)) return state;
   return { ...state, failLine: { line: scoreLine, isStarting: true } };
+}
+
+/**
+ * The state once a judge the editor cannot tell the answers of, such as PII detection, takes the
+ * place of one it can: a line set for the other judge's score would fail clean traces, so only a
+ * line stored for this evaluation while it had such a judge comes back.
+ */
+export function withoutScoreLine({
+  state,
+  stored,
+}: {
+  state: FollowUpBlockState;
+  stored: FollowUpBlockState | undefined;
+}): FollowUpBlockState {
+  return { ...state, failLine: stored?.failLine };
 }
 
 /** Whether a ticked action acts on a fail, so what counts as one shows. */
@@ -537,19 +552,38 @@ function datasetIssueOf({
   return undefined;
 }
 
-/** The issue of each ticked action that has no destination yet. */
+/** Nothing picked, or a person or queue that is gone: one such name refuses the whole request. */
+function annotationIssueOf({
+  annotators,
+  participants,
+}: {
+  annotators: readonly NamedRef[];
+  participants: readonly NamedRef[] | undefined;
+}): string | undefined {
+  if (annotators.length === 0) return "Pick a person or a queue.";
+  const known = participants && new Set(participants.map(({ id }) => id));
+  const gone = known ? annotators.filter(({ id }) => !known.has(id)) : [];
+  if (gone.length === 0) return undefined;
+  const names = gone.map(({ name }) => name).join(", ");
+  return `No longer here: ${names}. Pick another person or queue.`;
+}
+
+/** The issue of each ticked action that has no destination yet, or one that is gone. */
 export function deriveFollowUpIssues({
   state,
   slackConnections,
   canEmail = true,
   allowsInsecureLocalUrls = false,
   datasets,
+  participants,
 }: {
   state: FollowUpBlockState;
   slackConnections: readonly SlackDestination[];
   canEmail?: boolean;
   /** The project's datasets once loaded; until then a picked dataset is taken as there. */
   datasets?: readonly NamedRef[] | undefined;
+  /** The people and queues that can review, once loaded; until then a saved one is there. */
+  participants?: readonly NamedRef[] | undefined;
   /** The server's dev switch: a webhook URL may then use http or a port. */
   allowsInsecureLocalUrls?: boolean;
 }): FollowUpIssues {
@@ -566,10 +600,9 @@ export function deriveFollowUpIssues({
       ? datasetIssueOf({ datasetId: state.dataset.datasetId, datasets })
       : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
-    annotation:
-      state.annotation.on && state.annotation.annotators.length === 0
-        ? "Pick a person or a queue."
-        : undefined,
+    annotation: state.annotation.on
+      ? annotationIssueOf({ annotators: state.annotation.annotators, participants })
+      : undefined,
   };
 }
 

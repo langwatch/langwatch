@@ -577,6 +577,11 @@ export function OnlineEvaluationResultsBody({
           reasonsRef.current?.focus({ preventScroll: true });
         }
       : undefined;
+  const quietNotice = quiet ? (
+    <Text textStyle="sm" color="orange.fg" data-testid="results-quiet">
+      {quiet}
+    </Text>
+  ) : null;
   if (totals.runs + totals.errors === 0) {
     return (
       <VStack align="stretch" gap={4}>
@@ -587,6 +592,7 @@ export function OnlineEvaluationResultsBody({
           />
         </Card>
         <LateTraces lateTraces={results.lateTraces} />
+        {quietNotice}
         {totals.skipped > 0 && afterChart}
         {failureReasons}
       </VStack>
@@ -653,11 +659,7 @@ export function OnlineEvaluationResultsBody({
         </StatTile>
       </StatTileGrid>
       <LateTraces lateTraces={results.lateTraces} />
-      {quiet && (
-        <Text textStyle="sm" color="orange.fg" data-testid="results-quiet">
-          {quiet}
-        </Text>
-      )}
+      {quietNotice}
 
       {topicTiles === undefined && (
         <Card

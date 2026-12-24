@@ -22,6 +22,7 @@ const { state, calls } = vi.hoisted(() => ({
   state: {
     monitor: null as Record<string, unknown> | null,
     monitorError: null as unknown,
+    weekLastRunAt: null as number | null,
     results: null as Record<string, unknown> | null,
     resultsError: null as unknown,
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
@@ -63,6 +64,7 @@ type DetailsClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationLatestResults: Query;
   };
@@ -140,6 +142,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       ),
       evaluations: createApiFixture<DetailsClient["evaluations"]>(
         {
+          listOnlineEvaluationSummaries: {
+            useQuery: () => ({
+              data: {
+                evaluations: [{ monitorId: "mon_judge", lastRunAt: state.weekLastRunAt }],
+              },
+            }),
+          },
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
           },
@@ -268,6 +277,7 @@ afterAll(() => vi.restoreAllMocks());
 beforeEach(() => {
   state.monitor = monitor();
   state.monitorError = null;
+  state.weekLastRunAt = null;
   state.results = versionedResults();
   state.resultsError = null;
   state.experiments = [];
@@ -315,6 +325,8 @@ describe("given an online evaluation with results", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
       const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
+      expect(getComputedStyle(heading).textOverflow).toBe("ellipsis");
+      expect(getComputedStyle(heading).overflow).toBe("hidden");
       const line = heading.parentElement as HTMLElement;
       expect(getComputedStyle(line).minWidth).toMatch(/^0/);
       expect(line).toContainElement(screen.getByRole("link", { name: /Online evaluations/ }));
@@ -356,6 +368,15 @@ describe("given an online evaluation with results", () => {
       state.results = { ...results, versions: results.versions.slice(0, 1) };
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
       expect(screen.getByTestId("results-quiet")).toHaveTextContent(/^No results since \d+ Dec$/);
+    });
+
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says it over a window that holds no run too, by the week's last run", () => {
+      state.results = { ...versionedResults(), totals: totals({ skipped: 4 }), versions: [] };
+      state.weekLastRunAt = DAY_ONE + 3 * DAY;
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+      expect(screen.getByTestId("results-empty")).toBeInTheDocument();
+      expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 11 Dec");
     });
 
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */

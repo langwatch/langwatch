@@ -39,6 +39,21 @@ Feature: Follow-up actions in the online evaluation editor
       And a judge answering with pass or fail shows no line
       And a saved action on Passed = 0 is rewritten to the score line on the next save
 
+    @integration
+    Scenario: A score line goes with the score judge it was set for
+      Given an action on a score under 3
+      When the member switches from the score judge to PII detection or code
+      Then the line goes and the action writes "Passed = 0", since a clean trace can score 0 there
+      But a line that was saved with a code judge stays with it
+
+    @integration
+    Scenario: The follow-up actions follow what the judge answers with
+      Given a peer lends the follow-up actions row
+      When the member picks a score judge
+      Then the row is told that results carry a score
+      And a pass or fail judge and a query judge tell it they carry a pass or fail
+      And PII detection and code tell it neither
+
     @unit
     Scenario: The rate control writes a value statement and its rule
       Given the evaluation "monitor_1"
@@ -74,6 +89,7 @@ Feature: Follow-up actions in the online evaluation editor
       Then the window picker goes up to 7 days
       And the line reads "with at least 20 results"
       And an alert saved over 7 days reads back into its controls
+      And the message it sends says "last 7 days"
 
     @unit
     Scenario: The average score line starts inside the judge's range
@@ -184,6 +200,13 @@ Feature: Follow-up actions in the online evaluation editor
       And "The dataset this action added to was deleted. Pick another dataset." shows next to it
       And while the datasets are still loading the summary reads "a dataset" and no issue shows
 
+    @unit @integration
+    Scenario: A review action naming someone who left asks for another
+      Given a saved "Add to annotation queue" action to "Refund review" and Sam, who left the organisation
+      When the project's queues and the organisation's members have loaded
+      Then "No longer here: Sam. Pick another person or queue." shows next to it and blocks the save
+      And while either is still loading no issue shows
+
     @unit
     Scenario: A project at the dataset list limit never reads an older dataset as deleted
       Given the project's dataset list returns its limit of 200 datasets
@@ -265,6 +288,7 @@ Feature: Follow-up actions in the online evaluation editor
       When the editor opens
       Then the ticks are disabled, no settings open and the evaluation save writes no actions
       And each saved action still shows its summary as plain text
+      And a stored score line reads "Counts as a fail below 2" as text
 
     @integration
     Scenario: Saving the evaluation keeps an action's stored name

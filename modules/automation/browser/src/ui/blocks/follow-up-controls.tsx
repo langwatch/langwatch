@@ -400,8 +400,16 @@ export function FailLineField({
   onChange,
 }: {
   line: number;
-  onChange: (line: number) => void;
+  /** Left out for a member who cannot edit, who reads the line as text. */
+  onChange?: ((line: number) => void) | undefined;
 }) {
+  if (!onChange) {
+    return (
+      <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-fail-line">
+        Counts as a fail below {line}
+      </Text>
+    );
+  }
   return (
     <HStack flexBasis="100%" gap={1.5} data-testid="follow-up-fail-line">
       <Text as="span" textStyle="xs" color="fg.muted">

@@ -39,6 +39,14 @@ Feature: A trigger can add a label to the traces it matches
       And a result with score 2, or with no score, leaves it
 
     @unit
+    Scenario: Only a score that is not under the line counts as a pass
+      Given an ADD_LABEL trigger on "Score > 8", and one on "Score <= 3 AND Label = 'unsafe'"
+      And their evaluation answers with a score and no pass or fail
+      When a later result scores 2, or 3 with another label
+      Then neither label comes off, as a high score line says nothing of a pass and 3 is still under its line
+      But a score of 4 takes the second label off
+
+    @unit
     Scenario: A passing result on an unlabelled trace writes nothing
       Given an ADD_LABEL trigger on evaluations of monitor_1
       And the trace holds no label from the trigger
