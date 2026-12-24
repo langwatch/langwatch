@@ -234,10 +234,11 @@ jobs:
   # with the public key from the base branch and checks the diff with
   # .github/scripts/cve-monitor-deps.cjs, also from the base branch: same repo,
   # bot author, dependency files only, manifest lines that only move an existing
-  # dependency's version, lockfile sources on the registries only, no major
-  # bump. It runs only for a PR whose body has a signature line. When a rule
-  # fails it comments which one and approves nothing; the low-risk evaluation
-  # then runs exactly as for any other PR.
+  # dependency's version or pin one the lockfile already has, lockfile sources
+  # on the registries only, no major bump except out of 0.x. It runs only for a
+  # PR whose body has a signature line. When a rule fails it comments which one
+  # and approves nothing; the low-risk evaluation then runs exactly as for any
+  # other PR.
   cve-monitor-deps:
     timeout-minutes: 5
     needs: preflight
@@ -298,8 +299,8 @@ jobs:
               } else {
                 const raw = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead, mediaType: { format: "diff" } });
                 diff = String(raw.data);
-                // Each changed lockfile whole, at the merge base and at the head: a diff cannot say
-                // whether a package is new.
+                // Each changed lockfile and manifest whole, at the merge base and at the head: a diff
+                // cannot say whether a package is new or which version it resolves to.
                 lockfiles = await rules.readLockfiles({ github, owner, repo, baseSha: comparison.merge_base_commit.sha, headSha, changedFiles });
               }
             } catch (error) {
@@ -372,7 +373,7 @@ jobs:
               pull_number: prNumber,
               commit_id: headSha,
               event: "APPROVE",
-              body: "Approved by automation: CVE Monitor dependency-only PR (`cve-monitor-deps`). Its signature verifies for this head with the base branch's key, and every changed line moves an existing dependency's version within its major.",
+              body: "Approved by automation: CVE Monitor dependency-only PR (`cve-monitor-deps`). Its signature verifies for this head with the base branch's key, and every change only moves or pins dependencies the repository already has, within their major or out of 0.x.",
             });
             core.setOutput("approved", "true");
             core.info(`PR #${prNumber} approved via cve-monitor-deps at ${headSha}.`);
