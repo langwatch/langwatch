@@ -366,6 +366,22 @@ describe("SignUpDecisionModelService", () => {
       expect(counted("companies", "model_capped")).toBe(1);
       expect(counted("companies", "refuse")).toBe(0);
     });
+
+    /** @scenario "Every decision model call is counted by its result" */
+    it("counts a call that never answers as timed out", async () => {
+      vi.useFakeTimers();
+      channel.reply = () => new Promise(() => undefined);
+      const decided = model().decide(QUESTION);
+      await vi.advanceTimersByTimeAsync(SIGN_UP_MODEL_TIMEOUT_MS);
+      await decided;
+
+      expect(
+        meter.valueOf("langwatch_sign_up_screening_model_results_total", {
+          subject: "sign_ups",
+          result: "model_timed_out",
+        }),
+      ).toBe(1);
+    });
   });
 
   describe("when the AI gateway refuses or cannot answer", () => {

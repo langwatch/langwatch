@@ -1,12 +1,12 @@
 import type {
   InstantEvalCategoryQuestion,
-  InstantEvalGatewayTrace,
   InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import type { SignUpDoor, SignUpScreeningGatewayKeyState } from "@langwatch/organization-contract";
 import { Secret } from "@langwatch/secrets";
 
 import type { SignUpScreeningSubject } from "../rules/sign-up-screening-gateway.rules.ts";
+import type { SignUpScreeningGatewayTrace } from "../rules/sign-up-screening-trace.rules.ts";
 
 /** The AI gateway key sign-ups are asked on (ADR-223): minted by an operator, never in code. */
 export const signUpScreeningGatewayKey = Secret.load("SIGN_UP_SCREENING_GATEWAY_KEY", {
@@ -26,7 +26,7 @@ export type SignUpDecisionModelRequest = Readonly<{
   question: InstantEvalCategoryQuestion;
   signal: AbortSignal;
   /** The screening's trace for the gateway to join, and its ids-only metadata. */
-  gatewayTrace: InstantEvalGatewayTrace;
+  gatewayTrace: SignUpScreeningGatewayTrace;
 }>;
 
 /**
