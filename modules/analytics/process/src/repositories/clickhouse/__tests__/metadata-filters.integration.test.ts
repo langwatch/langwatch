@@ -89,6 +89,7 @@ function traceAnalyticsRow(trace: (typeof TRACES)[number]) {
 }
 
 type Filters = TimeseriesQueryInput["filters"];
+type Series = TimeseriesQueryInput["series"][number] & { alias: string };
 
 /** Each graph table with its builder; both read through the proof as the repository sends them. */
 const BUILDERS = [
@@ -232,7 +233,7 @@ describe("analytics metadata value filter over a re-written trace", () => {
     await deleteTenantRows();
   });
 
-  const countWith = async (filters: Filters, series = SERIES): Promise<number> => {
+  const countWith = async (filters: Filters, series: Series = SERIES): Promise<number> => {
     resetParamCounter();
     const { sql, params } = buildTimeseriesQuery({
       ...WINDOW,
