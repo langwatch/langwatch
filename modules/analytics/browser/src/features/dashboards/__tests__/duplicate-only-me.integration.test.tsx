@@ -134,30 +134,33 @@ describe("duplicating a board from a project's sidebars", () => {
       },
     );
 
-    /** @scenario "A copy from a project's sidebar keeps the board's product" */
-    it.each(ROWS)("keeps a Gateway board's product and scope from its $row", async (shown) => {
-      const { element, isPinned } = shown;
-      const { host, calls, user } = renderRow({
-        element,
-        isPinned,
-        listed: "ORGANIZATION",
-        stored: "ORGANIZATION",
-        homeProduct: "gateway",
-      });
-
-      await user.click(await screen.findByRole("button", { name: "Actions for My notes" }));
-      await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
-
-      await waitFor(() => expect(host.navigations).toHaveLength(1));
-      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
-        {
-          projectId: "proj-1",
-          name: "My notes copy",
-          scope: "ORGANIZATION",
+    /** @scenario "With the organization's Dashboards area off, a copy from a project's sidebar keeps the board's product" */
+    it.each(ROWS)(
+      "With the organization's Dashboards area off, a copy from a project's sidebar keeps the board's product: $row",
+      async (shown) => {
+        const { element, isPinned } = shown;
+        const { host, calls, user } = renderRow({
+          element,
+          isPinned,
+          listed: "ORGANIZATION",
+          stored: "ORGANIZATION",
           homeProduct: "gateway",
-        },
-      ]);
-    });
+        });
+
+        await user.click(await screen.findByRole("button", { name: "Actions for My notes" }));
+        await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+        await waitFor(() => expect(host.navigations).toHaveLength(1));
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          {
+            projectId: "proj-1",
+            name: "My notes copy",
+            scope: "ORGANIZATION",
+            homeProduct: "gateway",
+          },
+        ]);
+      },
+    );
   });
 
   describe("given a member who may create dashboards but not edit them", () => {

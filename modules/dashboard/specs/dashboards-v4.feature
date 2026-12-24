@@ -637,9 +637,11 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And a Gateway or Governance board's copy has no Data from, since it reads all my projects anywhere
     # Evidence: the quoted boards.createAtScope and dashboardWidgets.create inputs
 
+  # With the area on, a sidebar row copies as the library does (dashboards-organization-area.feature).
   @integration
-  Scenario: A copy from a project's sidebar keeps the board's product
-    Given an Organization board homed in Gateway
+  Scenario: With the organization's Dashboards area off, a copy from a project's sidebar keeps the board's product
+    Given the organization's Dashboards area is off
+    And an Organization board homed in Gateway
     When I duplicate it from its sidebar row or its pinned row
     Then the copy is homed in Gateway, at Organization
     # Evidence: the quoted boards.createAtScope input
