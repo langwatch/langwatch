@@ -90,6 +90,28 @@ const answerOf = (value: unknown) =>
 /** A procedure's answer by path, standing in for the one below; an Error is a refusal. */
 export type LibraryAnswers = Readonly<Record<string, unknown>>;
 
+/** `boards.move`'s answer: the listed row, rehomed; a board the library does not list throws. */
+function movedRow({ listed, call }: { listed: unknown; call: UiProcedureCall }) {
+  const { dashboardId, homeProduct } = call.input as {
+    dashboardId: string;
+    homeProduct: DashboardHomeProduct;
+  };
+  const before = (Array.isArray(listed) ? listed : []).find(
+    (board: { id: string }) => board.id === dashboardId,
+  );
+  if (!before) throw new Error(`boards.move for ${dashboardId}, which the library does not list`);
+  return { ...before, homeProduct };
+}
+
+/** `boards.getById`'s answer for a listed row: its owning project, and a Data from never picked. */
+function storedRow({ listed, call }: { listed: unknown; call: UiProcedureCall }) {
+  const { projectId, dashboardId } = call.input as { projectId: string; dashboardId: string };
+  const board = (Array.isArray(listed) ? listed : []).find(
+    (each: { id: string }) => each.id === dashboardId,
+  );
+  return { ...board, projectId: board?.project?.id ?? projectId, dataFrom: null };
+}
+
 /** Answers the library, the store projects and every write, echoing the board written. */
 function libraryServer({
   listed = LISTED,
@@ -109,8 +131,10 @@ function libraryServer({
     }
     if (call.path === "boards.listInOrganization") return answerOf(listed);
     if (call.path === "boards.getAll") return Promise.resolve([]);
+    if (call.path === "boards.getById") return Promise.resolve(storedRow({ listed, call }));
     if (call.path === "boards.storeProjects") return answerOf(storeProjects);
     if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
+    if (call.path === "boards.move") return Promise.resolve(movedRow({ listed, call }));
     // No order and no placement stored: stars list oldest first, as the list names them.
     if (call.path === "boards.sidebarOrder") return Promise.resolve({ dashboardIds: [] });
     if (call.path === "boards.sidebarPlacements") return Promise.resolve({ sidebars: [] });

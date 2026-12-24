@@ -7,13 +7,16 @@ import {
   extractPlatformUrl,
   isPreciseResourceHref,
   isSoleLangwatchInvocation,
+  LANGY_WORKER_KEY_ROLE,
   type LangwatchCommand,
   parseAllLangwatchCommands,
   parseLangwatchCommand,
   toRelativeSameOriginHref,
   LangyTurnErrors,
+  type LangyWorkerCredentials,
   wordCapabilityProgress,
 } from "@langwatch/langy-contract";
+import { nowInstant } from "@langwatch/time";
 
 import {
   extractShellCommand,
@@ -250,6 +253,18 @@ interface LangyTurnRelayDeps {
    */
   refreshHandoffTtl?(a: { conversationId: string; turnId: string }): Promise<void>;
   /**
+   * Write a shutdown checkpoint's resume token into the turn's parked handoff, with its full TTL,
+   * so the liveness re-drive revives the same turn from it. False when no handoff is parked.
+   */
+  parkHandoffResumeToken?(a: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+    resumeToken: string;
+  }): Promise<boolean>;
+  /** Mark the turn finished, so a copy of its dispatch still queued does not run it again. */
+  markTurnFinished?(a: { conversationId: string; turnId: string }): Promise<void>;
+  /**
    * Per-conversation memory of "which platform address did a lookup surface for resource X". A
    * `navigate` instruction resolves its destination from here.
    */
@@ -331,6 +346,7 @@ export class RedisLangyTurnRelayRepository {
     reserveFrameNonce?: LangyTurnRelayDeps["reserveFrameNonce"];
     readHandoffRunToken?: LangyTurnRelayDeps["readHandoffRunToken"];
     refreshHandoffTtl?: LangyTurnRelayDeps["refreshHandoffTtl"];
+    parkHandoffResumeToken?: LangyTurnRelayDeps["parkHandoffResumeToken"];
     resolveResourceUrl?: LangyTurnRelayDeps["resolveResourceUrl"];
     logger?: LangyTurnRelayDeps["logger"];
   }): RedisLangyTurnRelayRepository {
@@ -351,6 +367,10 @@ export class RedisLangyTurnRelayRepository {
       ...(options.refreshHandoffTtl
         ? { refreshHandoffTtl: options.refreshHandoffTtl }
         : handoffTtlRefresher(handoff)),
+      ...(options.parkHandoffResumeToken
+        ? { parkHandoffResumeToken: options.parkHandoffResumeToken }
+        : handoffResumeTokenParker(handoff)),
+      ...handoffFinishMarker(handoff),
       resourceLinks,
       ...(options.resolveResourceUrl ? { resolveResourceUrl: options.resolveResourceUrl } : {}),
       ...(options.logger ? { logger: options.logger } : {}),
@@ -645,6 +665,7 @@ export class RedisLangyTurnRelayRepository {
       ...(text !== undefined ? { text } : {}),
       ...(frame.toolCalls !== undefined ? { toolCalls: frame.toolCalls } : {}),
     });
+    await this.markFinished({ projectId, ...at });
     return { status: "terminal" };
   }
 
@@ -674,7 +695,25 @@ export class RedisLangyTurnRelayRepository {
       ...(frame.code !== undefined ? { errorCode: frame.code } : {}),
       ...(frame.herr !== undefined ? { errorCause: frame.herr } : {}),
     });
+    await this.markFinished({ projectId, ...at });
     return { status: "terminal" };
+  }
+
+  /** Only once the outcome is recorded: an unrecorded turn must still be dispatchable. */
+  private async markFinished(turn: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<void> {
+    const { conversationId, turnId } = turn;
+    try {
+      await this.deps.markTurnFinished?.({ conversationId, turnId });
+    } catch (error) {
+      this.deps.logger?.warn(
+        { ...turn, error: error instanceof Error ? error.message : String(error) },
+        "langy relay could not mark the turn finished; a later dispatch may run it again",
+      );
+    }
   }
 
   private async applyHandoff(
@@ -683,9 +722,15 @@ export class RedisLangyTurnRelayRepository {
   ): Promise<LangyRelayOutcome> {
     const { projectId, conversationId, turnId } = envelope;
     const at = { conversationId, turnId };
-    // ADR-048: the worker checkpointed on shutdown. End the live stream and
-    // persist the opaque resume token so the next turn resumes from it. The
-    // turn is NOT failed — it will be re-driven on a fresh worker.
+    // ADR-048: the worker checkpointed on shutdown. While the turn's handoff is
+    // parked, the token goes into it and the turn stays running: the liveness
+    // re-drive revives this same turn on a fresh worker. Otherwise the live
+    // stream ends and the token waits for the next message.
+    const resumeToken = frame.resumeToken ?? "";
+    if (resumeToken !== "" && (await this.parkResumeToken({ projectId, ...at, resumeToken }))) {
+      await this.deps.buffer.appendStatus({ ...at, status: "Reconnecting to the agent…" });
+      return { status: "terminal" };
+    }
     await this.deps.buffer.markEnd(at);
     if (frame.resumeToken !== undefined && frame.resumeToken !== "") {
       await this.deps.conversations.recordTurnHandoff({
@@ -696,6 +741,28 @@ export class RedisLangyTurnRelayRepository {
       });
     }
     return { status: "terminal" };
+  }
+
+  private async parkResumeToken(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+    resumeToken: string;
+  }): Promise<boolean> {
+    try {
+      return (await this.deps.parkHandoffResumeToken?.(input)) ?? false;
+    } catch (error) {
+      this.deps.logger?.warn(
+        {
+          projectId: input.projectId,
+          conversationId: input.conversationId,
+          turnId: input.turnId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "langy relay could not park the resume token; the next message resumes the turn",
+      );
+      return false;
+    }
   }
 
   private async applyTool(
@@ -1016,6 +1083,25 @@ function handoffRunTokenReader(
   };
 }
 
+function handoffResumeTokenParker(
+  handoff: LangyTurnHandoffRepository | null,
+): Pick<LangyTurnRelayDeps, "parkHandoffResumeToken"> {
+  if (!handoff) return {};
+  return {
+    parkHandoffResumeToken: async ({ projectId, conversationId, turnId, resumeToken }) => {
+      const lookup = await handoff.read({ conversationId, turnId });
+      if (lookup.kind === "miss" || lookup.handoff.projectId !== projectId) return false;
+      await handoff.stash({
+        ...lookup.handoff,
+        credentials: withoutWorkerSessionKey(lookup.handoff.credentials),
+        resumeToken,
+        resumeParkedAt: nowInstant().epochMilliseconds,
+      });
+      return true;
+    },
+  };
+}
+
 function handoffTtlRefresher(
   handoff: LangyTurnHandoffRepository | null,
 ): Pick<LangyTurnRelayDeps, "refreshHandoffTtl"> {
@@ -1025,4 +1111,21 @@ function handoffTtlRefresher(
       await handoff.refresh({ conversationId, turnId });
     },
   };
+}
+
+function handoffFinishMarker(
+  handoff: LangyTurnHandoffRepository | null,
+): Pick<LangyTurnRelayDeps, "markTurnFinished"> {
+  if (!handoff) return {};
+  return {
+    markTurnFinished: ({ conversationId, turnId }) =>
+      handoff.markStopped({ conversationId, turnId }),
+  };
+}
+
+/** The exiting worker revokes its session key, so the revived turn mints a fresh one. */
+function withoutWorkerSessionKey(credentials: LangyWorkerCredentials): LangyWorkerCredentials {
+  if (credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.TEAM) return credentials;
+  const { langwatchApiKey: _key, langwatchApiKeyId: _keyId, ...rest } = credentials;
+  return rest;
 }

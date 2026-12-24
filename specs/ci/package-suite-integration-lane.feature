@@ -3,7 +3,7 @@ Feature: A package's integration suite runs in CI when it declares one
   I want CI to run both lanes
   So that the split does not quietly become a place where tests go to stop running
 
-  # `.github/scripts/run-package-suites.ts` discovers workspace packages and runs
+  # `cmd/packagesuites` discovers workspace packages and runs
   # one script each: `test:unit` where a package draws the distinction, `test`
   # otherwise. Most packages are fine with that — a bare `vitest run` collects
   # `*.unit.test.ts` and `*.integration.test.ts` alike.
@@ -25,7 +25,7 @@ Feature: A package's integration suite runs in CI when it declares one
   # wiring have to land together.
   Background:
     Given the workspace membership is discovered from pnpm rather than a hand-written list
-    And the two registers gate a package rather than one of its scripts
+    And the excluded register names a package and which of its scripts another workflow runs
 
   Rule: Both lanes run, and neither is optional
 
@@ -159,8 +159,8 @@ Feature: A package's integration suite runs in CI when it declares one
       Then its log group names the script with its shard argument
       And its nightly report has a name of its own that reads back as the command to rerun
 
-    # Shard 1 also runs the repo-scanning suites, the api's Postgres suites, the live api suite
-    # and the LWQL manifest check, about 240s, after its package suites.
+    # Shard 1 also runs the repo-scanning suites and the LWQL manifest check, about 30s, after
+    # its package suites.
     @unit
     Scenario: Shard 1 gets fewer suites for the steps it runs after them
       Given PACKAGE_SUITES_FIRST_SHARD_SECONDS names what shard 1 runs after its suites
@@ -376,40 +376,68 @@ Feature: A package's integration suite runs in CI when it declares one
       Then the older template is dropped
       And databases that are not a version of that template stay
 
-  Rule: The api's suites that read only the test Postgres run where it is migrated
+    @integration
+    Scenario: A suite's migrated database is copied once and reused after
+      Given a suite whose database was copied from the migrated template
+      When the suite asks for its migrated database again
+      Then it gets the same database with the rows it wrote, without a new copy
 
-    # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
-    # test-unit starts no datastore. Its suites that open the test Postgres themselves run in the
-    # package suites job instead (cmd/apipostgressuites). The live api suites, which also need
-    # Redis and ClickHouse beside a booted api, are picked only when named in LiveAdmitted
-    # (tools/apipostgres), once seen passing in that job, which stands up all three stores.
+  Rule: Every integration test file runs in some CI job, and proves something there
 
-    @unit
-    Scenario: An api suite that reads the test database itself is run by the package suites job
-      Given an api integration suite that reads LANGWATCH_TEST_DATABASE_URL itself
-      When the api's Postgres suites are picked
-      Then it is picked
-
-    @unit
-    Scenario: An api suite that boots the live stores is left to its own lane
-      Given an api integration suite that reaches the stores only through the live fixture
-      When the api's Postgres suites are picked
-      Then it is not picked
+    # The three applications were excluded from this job as a whole because test-unit runs
+    # them. test-unit runs `test`, whose config leaves integration files to a lane nothing ran,
+    # so the worker's thirteen ran in no job, and starts no datastore, so most of the api's live
+    # suites skipped every test and reported a pass. The register now names scripts.
 
     @unit
-    Scenario: A live api suite admitted by name is run by the package suites job
-      Given a live api suite named in the admitted list, beside one that is not
-      When the api's Postgres suites are picked
-      Then only the admitted one is picked, and a skipped run of it fails the job
+    Scenario: A package excluded for one script still runs its other one
+      Given a register line naming only the unit script of a package with an integration script
+      When the package suites job runs
+      Then the integration script is run
+      And a line naming every script of a package leaves it out whole
 
     @unit
-    Scenario: An api Postgres suite that passes no test fails the job
-      Given a picked api suite that skipped every test, or was not run at all
-      When its run is judged
-      Then the job fails naming that suite
+    Scenario: The three applications' integration suites run in the package suites job
+      Given the api and the worker each declare an integration script
+      When the excluded register is read
+      Then it names only their unit scripts, which test-unit runs
 
     @unit
-    Scenario: The package suites job runs the api's Postgres suites on one shard after the upgrade
+    Scenario: An integration test file no CI script collects fails the job
+      Given a file named *.integration.test.ts that every script CI runs in its package leaves out
+      When the package suites job starts
+      Then it fails, naming the file
+      And a test:browser script, or a config that picks files by a variable, counts as collecting none
+
+    @unit
+    Scenario: A registered script its workflow does not run fails the job
+      Given a register line whose reason names a workflow with no step for one of its scripts
+      When the package suites job starts
+      Then it fails, naming the workflow and the script
+
+    @unit
+    Scenario: An integration script no single report covers fails the job
+      Given a test:integration script that chains two vitest runs, or does not end in one
+      When the package suites job starts
+      Then it fails, asking for a test:integration:<name> script per run
+      And a test:integration:<name> script runs in the integration lane like the first
+
+    @unit
+    Scenario: The package suites job asks every integration file for a passed test after the upgrade
       Given the package suites job in langwatch-app-ci.yml
-      Then one shard runs the api's Postgres suites
-      And it runs them after the upgrade has migrated the test database
+      Then it runs the suites after the upgrade has migrated the test databases
+      And it requires a passed test of every integration file
+
+    @unit
+    Scenario: An integration file that skips every test fails the job
+      Given an integration suite that exits 0 with a file whose tests were all skipped
+      When its report is judged
+      Then the job fails naming that file
+      And so does an integration file a unit script collects, read from its output
+
+    @unit
+    Scenario: An integration file registered as silent may skip every test
+      Given a file named in .github/package-suites.silent with the reason it skips in CI
+      When its suite skips every test of it
+      Then the job passes
+      And a line without a reason, or naming a file that is gone, is refused

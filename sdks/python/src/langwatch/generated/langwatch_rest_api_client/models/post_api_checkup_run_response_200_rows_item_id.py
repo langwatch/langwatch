@@ -14,6 +14,8 @@ class PostApiCheckupRunResponse200RowsItemId(str, Enum):
     EMAIL = "email"
     GATEWAY = "gateway"
     GATEWAY_CONTROL_PLANE = "gateway_control_plane"
+    LANGWATCH_JUDGE = "langwatch_judge"
+    LANGWATCH_MANAGED_MODELS = "langwatch_managed_models"
     LICENSE = "license"
     LWQL = "lwql"
     MODEL_PROVIDERS = "model_providers"

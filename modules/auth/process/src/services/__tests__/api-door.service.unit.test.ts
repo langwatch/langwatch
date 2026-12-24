@@ -89,6 +89,7 @@ const peers: ApiDoorPeers = {
     hasProjectPermission: refuseEverything,
     getApiKeyProjectDecision: refuseEverything,
     listApiKeyBindings: refuseEverything,
+    findClosedPersonalProjects: async () => new Set(),
     getDecision: refuseEverything,
     getProjectAnyDecision: refuseEverything,
     checkScopeLineage: refuseEverything,
@@ -111,6 +112,7 @@ const peers: ApiDoorPeers = {
         s3Endpoint: null,
         s3AccessKeyId: null,
         s3Bucket: null,
+        directorySeat: "FULL" as const,
         createdAt: new Date(0),
         updatedAt: new Date(0),
       }),
@@ -275,6 +277,22 @@ describe("a route asking several permissions (E2)", () => {
       });
 
       expect(hasApiKeyPermission.mock.calls.map(([input]) => input.permission)).toEqual(asked);
+    });
+
+    /** @scenario "PP61c Staying on a page is not a new look" */
+    it("records no look when an open connection asks again", async () => {
+      const { identities, hasApiKeyPermission } = doorsHolding(asked);
+
+      await identities.project.authenticate({
+        request: keyRequest(),
+        permission: asked[0],
+        permissions: asked,
+        recheck: true,
+      });
+
+      expect(hasApiKeyPermission.mock.calls.map(([input]) => input)).toEqual(
+        asked.map((permission) => expect.objectContaining({ permission, recordsLook: false })),
+      );
     });
   });
 
@@ -519,6 +537,45 @@ describe("the organization door's route-scoped question at a team (H4)", () => {
 
       await expect(answer).rejects.toMatchObject({ code: "team_not_found", httpStatus: 404 });
     });
+  });
+});
+
+describe("the organization door's question at its own organization", () => {
+  async function authorizeAt(organizationId: string) {
+    const hasApiKeyPermission = vi.fn<AuthzApi["hasApiKeyPermission"]>(async () => true);
+    const { identities } = ApiDoorService.create({
+      ...peers,
+      authz: createApiFixture<ApiDoorPeers["authz"]>({ ...peers.authz, hasApiKeyPermission }),
+    }).door();
+    const caller = await identities.organization.identify!({
+      request: new Request("http://localhost/api/data-privacy/rules", {
+        headers: { authorization: "Bearer sk-lw-org-owned" },
+      }),
+    });
+    const answer = identities.organization.authorize!({
+      caller,
+      permission: "organization:manage",
+      target: { tier: "organization", id: organizationId },
+    });
+
+    return { answer: Promise.resolve(answer), hasApiKeyPermission };
+  }
+
+  /** @scenario "The organization key door answers a permission chosen at its own organization" */
+  it("asks the key's grants at its organization and permits", async () => {
+    const own = await authorizeAt("org-1");
+    const foreign = await authorizeAt("org-9");
+
+    await expect(own.answer).resolves.toMatchObject({ permitted: true });
+    expect(own.hasApiKeyPermission).toHaveBeenCalledWith({
+      apiKeyId: "key-org-owned",
+      userId: "user-2",
+      organizationId: "org-1",
+      scope: { type: "org", id: "org-1" },
+      permission: "organization:manage",
+    });
+    await expect(foreign.answer).resolves.toMatchObject({ permitted: false });
+    expect(foreign.hasApiKeyPermission).not.toHaveBeenCalled();
   });
 });
 

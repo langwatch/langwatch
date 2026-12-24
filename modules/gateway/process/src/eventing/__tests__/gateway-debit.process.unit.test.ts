@@ -255,6 +255,25 @@ describe("gateway debits process", () => {
       });
     });
 
+    /** @scenario A virtual key's request cannot charge an evaluation's day */
+    it("charges no evaluation for a stashed outcome whose metadata names one", () => {
+      const metadata = JSON.stringify({ online_evaluation_id: "monitor_1" });
+      const waiting = evolve(
+        def,
+        def.initialState,
+        processEvent(GATEWAY_SPEND_CONFIRMED_EVENT_TYPE, outcomeData({ metadata })),
+      );
+
+      const released = evolve(
+        def,
+        waiting.state,
+        processEvent(GATEWAY_SPEND_ADMITTED_EVENT_TYPE, admission()),
+        1_100,
+      );
+
+      expect(released.intents[0]?.payload).toMatchObject({ online_evaluation_id: "" });
+    });
+
     /** @scenario A self-describing admission still releases an outcome that stashed */
     it("releases a stashed outcome when the admission declares outcomes self-describing", () => {
       const released = evolve(

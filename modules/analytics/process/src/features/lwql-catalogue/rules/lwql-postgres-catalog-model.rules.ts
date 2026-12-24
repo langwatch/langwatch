@@ -77,6 +77,8 @@ export interface PostgresDatasetOverride {
   readonly rowFilter?: string;
   /** What the filter leaves out, said after the view's description; the Langy note when absent. */
   readonly rowFilterNote?: string;
+  /** Exposed columns the approved view computes, copied onto the mapping's `columnExpressions`. */
+  readonly columnExpressions?: Readonly<Record<string, string>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -707,6 +709,7 @@ function deriveModel({
       tenantSourceColumn: scope.column,
       ...(scope.tenantPath.length > 0 ? { tenantPath: scope.tenantPath } : {}),
       ...(override.rowFilter !== undefined ? { rowFilter: override.rowFilter } : {}),
+      ...(override.columnExpressions ? { columnExpressions: override.columnExpressions } : {}),
       ...(collapsesFanOut ? { entityKeyColumns } : {}),
     },
     description: viewDescription(model, override, grain),

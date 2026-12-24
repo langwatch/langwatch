@@ -18,6 +18,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { DispatchError, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
@@ -29,15 +30,18 @@ import type { SlackApi } from "@langwatch/slack-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WebhookApi, WebhookSendRequest } from "@langwatch/webhook-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   createSettlementProjects,
   settlementContext,
   settlementSummary,
   settlementTrace,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
+import { userProfile } from "../../__tests__/fixtures/user-profile.fixture.ts";
 import { automationProcessModule } from "../../automation.module.ts";
 import { AutomationPersistCapService } from "../../features/runaway/services/persist-cap.service.ts";
 
@@ -83,6 +87,7 @@ type Installed = Readonly<{
   authz?: AuthzApi;
   notification?: NotificationService;
   webhook?: WebhookApi;
+  user?: UserApi;
   slack?: SlackApi;
 }>;
 
@@ -114,6 +119,7 @@ function automationLogLines(): unknown[] {
 function peers(installed: Installed = {}) {
   return {
     "data-retention": createApiFixture<DataRetentionApi>({}),
+    "feature-flag": createApiFixture<FeatureFlagApi>(),
     analytics: createApiFixture<AnalyticsApi>(),
     monitor: createApiFixture<MonitorApi>(),
     evaluator: createApiFixture<EvaluatorApi>(),
@@ -124,10 +130,13 @@ function peers(installed: Installed = {}) {
     evaluation: createApiFixture<EvaluationApi>(),
     dataset: installed.dataset ?? createApiFixture<DatasetApi>(),
     annotation: installed.annotation ?? createApiFixture<AnnotationApi>(),
-    authz: installed.authz ?? createApiFixture<AuthzApi>(),
+    authz:
+      installed.authz ??
+      createApiFixture<AuthzApi>({ findClosedPersonalProjects: async () => new Set() }),
     notification: installed.notification ?? createApiFixture<NotificationService>(),
     slack: installed.slack ?? createApiFixture<SlackApi>(),
     webhook: installed.webhook ?? createApiFixture<WebhookApi>(),
+    user: installed.user ?? createApiFixture<UserApi>(),
   };
 }
 
@@ -158,6 +167,7 @@ describe("given the automation module installed on the worker role", () => {
     const { keys } = await installedOn("worker");
 
     expect(keys.toSorted()).toEqual([
+      "automation_microbatch:command:runTriggerMicrobatch",
       "automation_trace_erasure:command:recordTraceRowsEraseFailed",
       "automation_trace_erasure:command:recordTraceRowsErased",
       "automations:command:configureReportSchedule",
@@ -240,6 +250,7 @@ function tracesHolding(traceIds: string[]): TraceApi {
       traceIds.includes(traceId) ? settlementSummary(traceId) : null,
     getById: async ({ traceId }) => settlementTrace(traceId),
     deriveEvents: async () => [],
+    hideRestrictedContent: contentRestriction({ restricted: false }),
   });
 }
 
@@ -495,27 +506,22 @@ describe("given a memory-tier worker settling a match end to end", () => {
   });
 });
 
-function organizationOf(members: { email: string; role: "ADMIN" | "MEMBER" }[]): AuthzApi {
-  const createdAt = toDate(Temporal.Instant.fromEpochMilliseconds(0));
-  return createApiFixture<AuthzApi>({
-    listOrganizationBindings: async ({ organizationId }) =>
-      members.map(({ email, role }, index) => ({
-        id: `binding-${index}`,
-        organizationId,
-        userId: `user-${index}`,
-        groupId: null,
-        apiKeyId: null,
-        role,
-        customRoleId: null,
-        scopeType: "ORGANIZATION",
-        scopeId: organizationId,
-        createdAt,
-        user: { id: `user-${index}`, name: null, email, image: null },
-        group: null,
-        apiKey: null,
-        customRole: null,
-      })),
-  });
+/** An organization whose administrators authz names and whose addresses user holds. */
+function organizationOf(members: { email: string; role: "ADMIN" | "MEMBER" }[]) {
+  const people = members.map((member, index) => ({ ...member, id: `user-${index}` }));
+  return {
+    authz: createApiFixture<AuthzApi>({
+      findClosedPersonalProjects: async () => new Set(),
+      findActiveOrganizationAdministrators: async () =>
+        people.filter(({ role }) => role === "ADMIN").map(({ id }) => id),
+    }),
+    user: createApiFixture<UserApi>({
+      getProfiles: async ({ userIds }) =>
+        people
+          .filter(({ id }) => userIds.includes(id))
+          .map(({ id, email }) => userProfile({ id, email })),
+    }),
+  };
 }
 
 async function breachedWorker(input: {
@@ -528,7 +534,7 @@ async function breachedWorker(input: {
   const worker = await settlingWorker({
     notification,
     entitlement: planWithCeiling(1, input.nextStep),
-    authz: organizationOf([
+    ...organizationOf([
       { email: "admin@acme.test", role: "ADMIN" },
       { email: "member@acme.test", role: "MEMBER" },
     ]),

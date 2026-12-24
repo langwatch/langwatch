@@ -46,21 +46,24 @@ Feature: Scenario Connector agent
     When it is parsed for the connector agent type
     Then every field is kept
 
-  # Decision 2026-12-10: scenario fixtures are dropped. An object or list is an ordinary
-  # parameter value, so a connector declares no entity types; stored ones are kept, never read.
-  Rule: Stored configs from before fixtures were dropped
+  # Decision 2026-12-10: scenario fixtures are dropped (ADR-230). An object or list is an ordinary
+  # parameter value, so a connector declares no entity types. Amended 2026-12-14: the two old
+  # fields are removed; a stored config that carries them still loads, and a save drops them.
+  Rule: Stored configs from before fixtures were removed
 
     @unit
-    Scenario: A stored connector config with a fixtures dataset still parses and keeps it
+    Scenario: A stored connector config with a fixtures dataset still loads, and a save drops it
       Given a connector config stored with a fixturesDatasetId
       When it is read
-      Then the fixturesDatasetId is kept, so a save writes it back unchanged
+      Then it loads without the fixturesDatasetId
+      And a save writes the config without it
 
     @unit
-    Scenario: A stored connector config with fixture types still parses and keeps them unread
+    Scenario: A stored connector config with fixture types still loads, and a save drops them
       Given a connector config stored with fixtureTypes, one of them not a valid schema
       When it is read
-      Then the fixtureTypes are kept as stored, so a save writes them back unchanged
+      Then it loads without the fixtureTypes
+      And a save writes the config without them
       And the agent declares no parameter for them and no run fills a default from them
 
   # The editor (ADR-194 phase 2) sits behind the release_scenario_connector_steps flag, which runs
@@ -104,17 +107,17 @@ Feature: Scenario Connector agent
       And saving it unchanged updates the agent with the same config
 
     @integration
-    Scenario: The connector editor offers no fixtures dataset or fixture types, and saved ones are kept on save
+    Scenario: The connector editor offers no fixtures dataset or fixture types, and a save drops stored ones
       Given a saved connector stored with a fixturesDatasetId and fixtureTypes
       When a user opens it in the connector editor
       Then the editor offers no fixtures dataset field and no fixture types section
-      And saving it writes the fixturesDatasetId and fixtureTypes back unchanged
+      And saving it writes the config without the fixturesDatasetId and fixtureTypes
 
     @unit
-    Scenario: The connector editor form writes a saved connector's fixture types back unchanged
-      Given a saved connector with fixtureTypes
+    Scenario: The connector editor form drops a saved connector's fixture types on save
+      Given a saved connector with fixtureTypes and a fixturesDatasetId
       When its editor form is seeded from it and saved
-      Then the save writes the stored fixtureTypes back unchanged
+      Then the save writes neither key
       And a new connector saves no fixtureTypes key
 
     @unit

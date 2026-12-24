@@ -233,13 +233,13 @@ getGroup(input: { organizationId: string; externalScimId: string; connectionId?:
 #### `replaceGroup`
 
 ```typescript
-replaceGroup(input: { organizationId: string; externalScimId: string; connectionId?: string | null | undefined; body: string; }): Promise<ScimGroup>;
+replaceGroup(input: { organizationId: string; externalScimId: string; connectionId?: string | null | undefined; /** The presenting token: one minted by an API key never confers braids:manage. */ tokenId?: string | null | undefined; body: string; }): Promise<ScimGroup>;
 ```
 
 #### `updateGroup`
 
 ```typescript
-updateGroup(input: { organizationId: string; externalScimId: string; connectionId?: string | null | undefined; body: string; }): Promise<ScimGroup>;
+updateGroup(input: { organizationId: string; externalScimId: string; connectionId?: string | null | undefined; /** The presenting token: one minted by an API key never confers braids:manage. */ tokenId?: string | null | undefined; body: string; }): Promise<ScimGroup>;
 ```
 
 #### `deleteGroup`
@@ -471,14 +471,14 @@ type Response = unknown;
 
 Update a provisioned group
 
-Authenticated: a SCIM token carries no RBAC permission: the organization it was minted for, and whether that organization still holds the plan, are the whole of what the door decides. Declared at `src/transport/scim-protocol.rest.ts:823`.
+Authenticated: a SCIM token carries no RBAC permission: the organization it was minted for, and whether that organization still holds the plan, are the whole of what the door decides. Declared at `src/transport/scim-protocol.rest.ts:824`.
 
 Answers at `/api/scim/v2/Groups/:id`.
 
 ```typescript
 type Params = z.infer<typeof idParams>; // src/transport/scim-protocol.rest.ts:158
-// Rawbody: "text" (inline, src/transport/scim-protocol.rest.ts:827)
-// Response: inline, src/transport/scim-protocol.rest.ts:830
+// Rawbody: "text" (inline, src/transport/scim-protocol.rest.ts:828)
+// Response: inline, src/transport/scim-protocol.rest.ts:831
 type Response = unknown;
 ```
 
@@ -486,13 +486,13 @@ type Response = unknown;
 
 Deprovision a group
 
-Authenticated: a SCIM token carries no RBAC permission: the organization it was minted for, and whether that organization still holds the plan, are the whole of what the door decides. Declared at `src/transport/scim-protocol.rest.ts:854`.
+Authenticated: a SCIM token carries no RBAC permission: the organization it was minted for, and whether that organization still holds the plan, are the whole of what the door decides. Declared at `src/transport/scim-protocol.rest.ts:856`.
 
 Answers at `/api/scim/v2/Groups/:id`.
 
 ```typescript
 type Params = z.infer<typeof idParams>; // src/transport/scim-protocol.rest.ts:158
-// Response: inline, src/transport/scim-protocol.rest.ts:860
+// Response: inline, src/transport/scim-protocol.rest.ts:862
 type Response = unknown;
 ```
 

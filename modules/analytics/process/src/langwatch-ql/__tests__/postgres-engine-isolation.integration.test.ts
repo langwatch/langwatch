@@ -892,7 +892,7 @@ describe("given the PostgreSQL-resident catalog mapped into ClickHouse through t
         `GRANT SELECT ON ${database}.${PG_MAPPED_TABLE} TO ${user}`,
       ]);
       const reader = createClient({
-        url: harness.container.getHttpUrl(),
+        url: harness.httpUrl,
         username: user,
         password,
       });

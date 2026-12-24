@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { StubAuthzListingRepository } from "../repositories/__tests__/support/authz-listing.stub.ts";
 import { StubAuthzManagedGrantRepository } from "../repositories/__tests__/support/authz-managed-grant.stub.ts";
 import { AuthzGrantReaderService } from "../services/authz-grant-reader.service.ts";
+import { AuthzOrganizationBindingsService } from "../services/authz-organization-bindings.service.ts";
 
 const createdAt = new Date("2026-08-20T12:00:00.000Z");
 
@@ -30,7 +31,11 @@ function binding(overrides: Partial<AuthzAccessBinding> = {}): AuthzAccessBindin
 function setup() {
   const bindings = new StubAuthzManagedGrantRepository();
   const listing = new StubAuthzListingRepository();
-  const reader = AuthzGrantReaderService.create({ bindings, listing });
+  const reader = AuthzGrantReaderService.create({
+    bindings,
+    listing,
+    organizationBindings: AuthzOrganizationBindingsService.create({ listing }),
+  });
   return { bindings, listing, reader };
 }
 

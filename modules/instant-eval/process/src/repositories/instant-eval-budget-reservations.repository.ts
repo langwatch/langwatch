@@ -8,7 +8,7 @@
 export interface InstantEvalBudgetReservationOutcome {
   /** Whether the amount fit under the limit beside the other reservations. */
   readonly isReserved: boolean;
-  /** What the other reservations of the organization held, in nano-USD. */
+  /** In nano-USD: every live reservation with this one when held, the others when refused. */
   readonly heldNanoUsd: number;
 }
 

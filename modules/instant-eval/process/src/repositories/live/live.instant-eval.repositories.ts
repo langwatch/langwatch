@@ -1,6 +1,7 @@
+import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { RedisConnection } from "@langwatch/redis-client";
 
-import type { InstantEvalClickHouseMember } from "../clickhouse/clickhouse.instant-eval-session.store.ts";
+import { ClickHouseEvalResultsFillRepository } from "../clickhouse/clickhouse.eval-results-fill.repository.ts";
 import { ClickHouseInstantEvalRepositories } from "../clickhouse/clickhouse.instant-eval.repositories.ts";
 import type { InstantEvalRepositories } from "../instant-eval.repositories.ts";
 import { RedisInstantEvalBudgetReservationsRepository } from "../redis/redis.instant-eval-budget-reservations.repository.ts";
@@ -17,11 +18,12 @@ export class LiveInstantEvalRepositories {
     clickhouse,
     redis,
   }: Readonly<{
-    clickhouse: InstantEvalClickHouseMember;
+    clickhouse: ClickHouseQueryClient;
     redis: RedisConnection;
   }>): InstantEvalRepositories {
     return {
       ...ClickHouseInstantEvalRepositories.create({ clickhouse }),
+      evalResultsFill: ClickHouseEvalResultsFillRepository.create({ clickhouse }),
       cancellations: RedisInstantEvalCancellationRepository.create(redis),
       budgetReservations: RedisInstantEvalBudgetReservationsRepository.create({ redis }),
     };

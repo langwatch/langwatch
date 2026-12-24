@@ -1,3 +1,4 @@
+import type { CodingAgentSessionDeclarationsRepository } from "./coding-agent-session-declarations.repository.ts";
 import type { CodingAgentSessionEventRepository } from "./coding-agent-session-event.repository.ts";
 import type { CodingAgentSessionFoldCacheRepository } from "./coding-agent-session-fold-cache.repository.ts";
 import type { CodingAgentSessionRepository } from "./coding-agent-session.repository.ts";
@@ -18,4 +19,5 @@ export interface CodingAgentProjectionRepositories {
 export interface CodingAgentRepositories extends CodingAgentProjectionRepositories {
   readonly sessionContextMemo: CodingAgentSessionContextMemoRepository;
   readonly sessionFoldCache: CodingAgentSessionFoldCacheRepository;
+  readonly sessionDeclarations: CodingAgentSessionDeclarationsRepository;
 }

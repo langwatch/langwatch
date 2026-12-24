@@ -90,6 +90,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  countDefaultsByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   findOpsFactsForOrganization(): Promise<never[]> {
     return Promise.resolve([]);
   }
@@ -185,6 +189,9 @@ export class TestModelProviderService implements ModelProviderApi {
 
   generateStructured(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
+  }
+  embedTexts(): Promise<never> {
+    throw new Error("Not used by these tests.");
   }
   judgeStructured(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
@@ -305,6 +312,10 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Coding Agent tests.");
   }
 
+  createUnattributed(): Promise<never> {
+    throw new Error("Not used by Coding Agent tests.");
+  }
+
   validateStoredKey(): Promise<ModelProviderCredentialVerdict> {
     return Promise.resolve({
       outcome: "unchecked",
@@ -314,10 +325,6 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   startCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Coding Agent tests.");
-  }
-
-  pollCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
   }
 

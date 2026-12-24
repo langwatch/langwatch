@@ -15,6 +15,7 @@ import {
   instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -36,11 +37,14 @@ import type {
   InstantEvalLlmToolCallRequest,
 } from "../../channels/instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
+  MemoryInstantEvalJudgeUsageBillingRepository,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 import { InstantEvalScenarioJudgeService } from "../instant-eval-scenario-judge.service.ts";
 
@@ -104,8 +108,17 @@ function harness({
   isCloud = true,
   isProjectKnown = true,
   spentNanoUsd = 0n,
+  usageBilled = true,
   beforeDecision,
+  unreadable = [],
 }: {
+  /** Criterion keys the decision model bills for but answers with no verdict. */
+  unreadable?: readonly string[];
+  /**
+   * Whether the meter bills the organization; most suites here judge routing, so it does. A free
+   * organization holds each send's worst case first, which the synthetic LLM prices outgrow.
+   */
+  usageBilled?: boolean;
   probabilities?: Probabilities;
   /** Awaited inside each hosted decision request before it answers. */
   beforeDecision?: () => Promise<void>;
@@ -121,8 +134,18 @@ function harness({
   isProjectKnown?: boolean;
   spentNanoUsd?: bigint;
 } = {}) {
+  const holds = MemoryInstantEvalJudgeHoldRepository.create();
   const repositories = {
     ...MemoryInstantEvalJudgeRepositories.create(),
+    holds,
+    usageBilling: MemoryInstantEvalJudgeUsageBillingRepository.create({
+      rows: new Map([
+        [
+          ORGANIZATION_ID,
+          { organizationId: ORGANIZATION_ID, usageBilled, occurredAtMs: 1, fromCatchUp: false },
+        ],
+      ]),
+    }),
     projects: MemoryInstantEvalJudgeProjectRepository.create({
       rows: new Map(isProjectKnown ? [[PROJECT_ID, { organizationId: ORGANIZATION_ID }]] : []),
     }),
@@ -130,7 +153,11 @@ function harness({
   const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
     answer: async ({ questions }) => {
       await beforeDecision?.();
-      return decisionAnswer(probabilities, questions[0]?.id);
+      const id = questions[0]?.id;
+      if (id !== undefined && unreadable.includes(id)) {
+        return { verdicts: [], inputTokens: DECISION_TOKENS, isTextTruncated: false };
+      }
+      return decisionAnswer(probabilities, id);
     },
   });
   const classifierRequests: string[] = [];
@@ -184,6 +211,7 @@ function harness({
     recordSpendPriced: async (fact) => {
       recorded.push(instantEvalJudgeSpendPricedEventDataSchema.parse(fact));
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `minted-${++minted}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
     logger,
@@ -216,6 +244,7 @@ function harness({
     recorded,
     lines,
     seed,
+    holds,
   };
 }
 
@@ -266,6 +295,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
     const probabilities = { criterion_0: 0.6, criterion_1: 0.002, criterion_2: 0.4 };
 
     /** @scenario "Unsure criteria share one send of the judge's own verdict call" */
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
     it("sends the judge's own call once and reads both criteria from it by key", async () => {
       const { service, llmJudge, recorded } = harness({
         probabilities,
@@ -297,6 +327,8 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       expect(recorded).toHaveLength(1);
       expect(recorded[0]?.costNanoUsd).toBe(3 * 1_000 * 1_000 + 2_000 * 10_000 + 100 * 100_000);
       expect(recorded[0]?.inputTokens).toBe(3 * DECISION_TOKENS + 2_000);
+      // The LLM's 100 output tokens are kept on the fact; the decision requests reported none.
+      expect(recorded[0]?.outputTokens).toBe(100);
     });
   });
 
@@ -594,6 +626,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
 describe("given a scenario turn decision call", () => {
   describe("when the table names a decision backend", () => {
     /** @scenario "The turn decision is the judge's own call on the table's decision backend" */
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
     it("sends the judge's messages with both decision tools and answers the tool called", async () => {
       const { service, llmJudge, hostedDecisions, recorded } = harness({
         toolCall: () => ({
@@ -623,6 +656,8 @@ describe("given a scenario turn decision call", () => {
       expect(recorded).toEqual([
         expect.objectContaining({
           model: "langwatch-judge-preview",
+          inputTokens: 500,
+          outputTokens: 10,
           costNanoUsd: 500 * 10_000 + 10 * 100_000,
           requests: 1,
         }),
@@ -844,7 +879,10 @@ describe("given a scenario judge call that may not be answered", () => {
   describe("when the organization has spent its free budget", () => {
     /** @scenario "A spent free budget refuses the scenario judgement" */
     it("refuses it as budget exhausted and calls no backend", async () => {
-      const { service, hostedDecisions, seed } = harness({ spentNanoUsd: 1_000_000_000n });
+      const { service, hostedDecisions, seed } = harness({
+        spentNanoUsd: 1_000_000_000n,
+        usageBilled: false,
+      });
       await seed();
 
       const answer = await service.judge(scenarioJudgeCall());
@@ -978,6 +1016,137 @@ describe("given a gated scenario route", () => {
 
       expect(llmJudge.calls[0]).toMatchObject({ wire: "gemini_generate_content" });
       expect(answer).toMatchObject({ outcome: "judged", phase: "decision", decision: "verdict" });
+    });
+  });
+});
+
+describe("given a free organization a billionth of a dollar under its dollar", () => {
+  describe("when a scenario verdict call arrives, as the judge preview chat sends it", () => {
+    /** @scenario "A scenario judgement holds each send's worst case before it goes out" */
+    it("sends nothing to any backend and refuses it as budget exhausted", async () => {
+      const unsure = { criterion_0: 0.5, criterion_1: 0.5, criterion_2: 0.5 };
+      const { service, hostedDecisions, llmJudge, recorded, seed } = harness({
+        probabilities: unsure,
+        usageBilled: false,
+        spentNanoUsd: 1_000_000_000n - 1n,
+      });
+      await seed();
+
+      const answer = await service.judge(scenarioJudgeCall());
+
+      expect(answer).toMatchObject({
+        outcome: "refused",
+        code: "instant_eval_free_budget_exhausted",
+      });
+      expect(hostedDecisions.requests).toHaveLength(0);
+      expect(llmJudge.calls).toHaveLength(0);
+      expect(recorded).toEqual([]);
+    });
+  });
+
+  describe("when a scenario turn decision call arrives", () => {
+    /** @scenario "A scenario judgement holds each send's worst case before it goes out" */
+    it("sends nothing and refuses it as budget exhausted", async () => {
+      const { service, llmJudge, recorded, seed } = harness({
+        usageBilled: false,
+        spentNanoUsd: 1_000_000_000n - 1n,
+      });
+      await seed();
+
+      const answer = await service.judge(scenarioJudgeCall({ phase: "decision" }));
+
+      expect(answer).toMatchObject({
+        outcome: "refused",
+        code: "instant_eval_free_budget_exhausted",
+      });
+      expect(llmJudge.calls).toHaveLength(0);
+      expect(recorded).toEqual([]);
+    });
+  });
+});
+
+describe("given a free organization with room for the decision model but not the LLM", () => {
+  describe("when two criteria are unsure and would escalate to the shared verdict call", () => {
+    /** @scenario "A scenario judgement holds each send's worst case before it goes out" */
+    it("keeps the decision model's answers and never sends the LLM escalation", async () => {
+      const unsureTwo = { criterion_0: 0.995, criterion_1: 0.5, criterion_2: 0.5 };
+      // A cent of room: three decision sends fit, the LLM send and its output cap do not.
+      const { service, hostedDecisions, llmJudge, recorded, seed } = harness({
+        probabilities: unsureTwo,
+        usageBilled: false,
+        spentNanoUsd: 1_000_000_000n - 10_000_000n,
+      });
+      await seed();
+
+      const answer = await service.judge(scenarioJudgeCall());
+
+      expect(hostedDecisions.requests).toHaveLength(3);
+      expect(llmJudge.calls).toHaveLength(0);
+      expect(answer).toMatchObject({
+        outcome: "judged",
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "met" },
+          { key: "criterion_2", result: "met" },
+        ],
+      });
+      expect(recorded).toHaveLength(1);
+    });
+  });
+});
+
+describe("given a free organization whose paid decision sends gave no verdict", () => {
+  describe("when the shared verdict call that would settle them does not fit", () => {
+    /** @scenario "A scenario judgement holds each send's worst case before it goes out" */
+    it("is not refused as exhausted, and its charge stands as its hold", async () => {
+      const keys = ["criterion_0", "criterion_1", "criterion_2"];
+      const { service, llmJudge, recorded, seed, holds } = harness({
+        unreadable: keys,
+        usageBilled: false,
+        spentNanoUsd: 1_000_000_000n - 10_000_000n,
+      });
+      await seed();
+
+      const answer = await service.judge(scenarioJudgeCall());
+
+      expect(llmJudge.calls).toHaveLength(0);
+      expect(recorded).toHaveLength(1);
+      expect(answer).toEqual({ outcome: "unavailable" });
+      const charged = recorded[0]?.priceNanoUsd ?? 0;
+      expect(charged).toBeGreaterThan(0);
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(charged);
+    });
+  });
+});
+
+describe("given a free organization with room for the shared verdict call", () => {
+  describe("when two criteria are unsure", () => {
+    /** @scenario "A scenario judgement holds each send's worst case before it goes out" */
+    it("sends the shared call once and holds the judgement's charge until its row lands", async () => {
+      const pricing = {
+        ...SYNTHETIC_SCENARIO_PRICING,
+        backends: {
+          ...SYNTHETIC_SCENARIO_PRICING.backends,
+          "llm-a": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 1 },
+        },
+      };
+      const { service, llmJudge, recorded, holds, seed } = harness({
+        probabilities: { criterion_0: 0.995, criterion_1: 0.5, criterion_2: 0.5 },
+        toolCall: () => finishTest({ criterion_1: "true", criterion_2: "false" }),
+        pricing,
+        usageBilled: false,
+      });
+      await seed();
+
+      const answer = await service.judge(scenarioJudgeCall());
+
+      expect(answer).toMatchObject({ outcome: "judged", phase: "verdict" });
+      expect(llmJudge.calls).toHaveLength(1);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.holdId).toMatch(/^single:/);
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(
+        recorded[0]?.priceNanoUsd,
+      );
     });
   });
 });

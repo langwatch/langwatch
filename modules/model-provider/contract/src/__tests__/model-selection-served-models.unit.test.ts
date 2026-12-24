@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { isChatSurfaceCatalogModel } from "../catalog/model-catalog.ts";
 import { allModelOptions } from "../model-options.ts";
 import type { ModelProviderEditorValue } from "../model-provider-registry.ts";
 import { modelSelectionFrom } from "../model-selection.ts";
@@ -25,26 +26,40 @@ describe("given an OpenAI provider in a chat picker", () => {
   describe("when its own model list is known", () => {
     /** @scenario A catalogue model the provider's own list does not carry is not offered */
     it("offers only the catalogue ids the list carries", () => {
-      const ids = offered([openai({ servedModels: ["gpt-4.1", "gpt-6-sol", "whisper-1"] })]);
+      const ids = offered([openai({ servedModels: ["gpt-6-luna", "gpt-6-sol", "whisper-1"] })]);
 
-      expect(ids).toContain("openai/gpt-4.1");
+      expect(ids).toContain("openai/gpt-6-luna");
       expect(ids).toContain("openai/gpt-6-sol");
       expect(allModelOptions).toContain("openai/gpt-oss-120b");
       expect(ids).not.toContain("openai/gpt-oss-120b");
       const openaiIds = ids.filter((id) => id.startsWith("openai/") && !id.includes("latest"));
-      expect(openaiIds.toSorted()).toEqual(["openai/gpt-4.1", "openai/gpt-6-sol"]);
+      expect(openaiIds.toSorted()).toEqual(["openai/gpt-6-luna", "openai/gpt-6-sol"]);
     });
 
     /** @scenario Custom models are offered whatever the provider's list says */
     it("still offers a custom model the list does not carry", () => {
       const ids = offered([
         openai({
-          servedModels: ["gpt-4.1"],
+          servedModels: ["gpt-6-luna"],
           customModels: [{ modelId: "my-finetune", displayName: "Mine", mode: "chat" }],
         }),
       ]);
 
       expect(ids).toContain("openai/my-finetune");
+    });
+
+    /** @scenario A custom model of a switched-off provider is not offered */
+    it("offers no custom model of a switched-off row beside an enabled one", () => {
+      const ids = offered([
+        openai({
+          enabled: false,
+          customModels: [{ modelId: "my-finetune", displayName: "Mine", mode: "chat" }],
+        }),
+        openai({ servedModels: ["gpt-6-luna"] }),
+      ]);
+
+      expect(ids).toContain("openai/gpt-6-luna");
+      expect(ids).not.toContain("openai/my-finetune");
     });
   });
 
@@ -81,10 +96,10 @@ describe("given the catalogue's audio, realtime, image and deep research models"
         "openai/gpt-5-image",
         "openai/o3-deep-research",
       ]) {
-        expect(allModelOptions, id).toContain(id);
+        expect(isChatSurfaceCatalogModel(id), id).toBe(false);
         expect(ids, id).not.toContain(id);
       }
-      expect(ids).toContain("openai/gpt-4o");
+      expect(ids).toContain("openai/gpt-6-sol");
       expect(ids).toContain("openrouter/auto");
     });
   });

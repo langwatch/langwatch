@@ -73,6 +73,79 @@ export const analyticsProcessModule: PublishedProcessModule<
       // Level-triggered: a rerun reads the map again and inserts only what is still missing.
       run: ({ dryRun }) => app.fillLwqlProjectKeys({ dryRun }),
     }),
+    // The catalog SQL changed without a migration. The upgrade reconciler applies it.
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-session-interval-views",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces the coding session event views with the interval definitions.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-metric-points-final",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces metric_points and its floored twin with their FINAL definitions.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-evaluations-ids-twin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-conversations-view",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-evaluator-template-columns",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-batch-evaluation-nullable-results",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-conversations-origin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler adds Origin to the conversations view and its floored twin.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-session-events-unjoined-twin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the coding_session_events__unjoined twin and grants it.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-traces-window-twin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the traces__window twin and grants it.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
     REPROVISION_LWQL_VIEWS_STEP,
   ])
   .withIdIndexes(ANALYTICS_ID_INDEXES, {

@@ -6,6 +6,8 @@ import {
   allModelOptions,
   type BuiltInModel,
   isServedOnlyAsBuiltIn,
+  isShutDownModel,
+  unavailableModelMark,
   unavailableModelReason,
 } from "@langwatch/model-provider-contract";
 import { MODEL_ICON_SIZE } from "@langwatch/prompt-contract/llm-config-constants";
@@ -13,6 +15,7 @@ import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useModelSelectionOptions } from "./model-selector.tsx";
+import { ModelShutdownMark } from "./model-shutdown-mark.tsx";
 
 export interface LLMModelDisplayProps extends StackProps {
   model: string;
@@ -37,11 +40,12 @@ function getModelDisplayState({
     | undefined;
 }) {
   const providerKey = model.split("/")[0] ?? "";
-  const isProviderMissing =
+  const isUnavailable =
     !!model &&
     !isLoading &&
     !modelOption?.isBuiltIn &&
     (isServedOnlyAsBuiltIn(model) ||
+      (!modelOption && isShutDownModel(model)) ||
       (groupedByProvider.length > 0 && !groupedByProvider.some((g) => g.provider === providerKey)));
   // The inferred mark is dark-safe and covers bare ids ("gpt-5-mini") the options miss.
   const provider = inferProvider(model);
@@ -51,7 +55,7 @@ function getModelDisplayState({
     modelOption?.icon
   );
 
-  return { iconNode, isProviderMissing };
+  return { iconNode, isUnavailable };
 }
 
 /**
@@ -66,7 +70,7 @@ export function LLMModelDisplay({
   builtInModels,
   ...props
 }: LLMModelDisplayProps) {
-  const { modelOption, groupedByProvider, isLoading } = useModelSelectionOptions({
+  const { modelOption, groupedByProvider, isLoading, areProvidersRead } = useModelSelectionOptions({
     options: allModelOptions,
     model,
     mode: "chat",
@@ -76,10 +80,10 @@ export function LLMModelDisplay({
   // Model is disabled if explicitly marked or if provider is disabled
   const isDisabled = modelOption?.isDisabled ?? false;
 
-  // Invalid = the project cannot run this model: its provider is not enabled here, or it is a
-  // decision model the picker no longer offers. Same red strike and AlertTriangle the Default
-  // Models table uses, skipped while the providers query is in flight so nothing flashes.
-  const { iconNode, isProviderMissing } = getModelDisplayState({
+  // Invalid = the project cannot run this model: its provider is not enabled here or shut it
+  // down, or it is a decision model the picker no longer offers. Same red strike and
+  // AlertTriangle the Default Models table uses, skipped while the providers query is in flight.
+  const { iconNode, isUnavailable } = getModelDisplayState({
     model,
     isLoading,
     groupedByProvider,
@@ -87,7 +91,7 @@ export function LLMModelDisplay({
   });
 
   const disabledColor = isDisabled ? "fg.muted" : undefined;
-  const labelColor = isProviderMissing ? "red.fg" : disabledColor;
+  const labelColor = isUnavailable ? "red.fg" : disabledColor;
 
   const stack = (
     <HStack align="center" gap={2} {...props}>
@@ -106,7 +110,7 @@ export function LLMModelDisplay({
           lineClamp={1}
           wordBreak="break-all"
           color={labelColor}
-          textDecoration={isProviderMissing || isDisabled ? "line-through" : undefined}
+          textDecoration={isUnavailable || isDisabled ? "line-through" : undefined}
         >
           {modelOption?.label ?? model}
         </OverflownTextWithTooltip>
@@ -116,18 +120,21 @@ export function LLMModelDisplay({
           </Text>
         )}
       </VStack>
-      {isProviderMissing && (
+      {isUnavailable && (
         <HStack gap={1} color="red.fg" flexShrink={0}>
           <AlertTriangle size={14} aria-hidden />
           <Text fontSize="xs" fontWeight="medium" textTransform="uppercase" letterSpacing="wide">
-            Update needed
+            {unavailableModelMark({ model })}
           </Text>
         </HStack>
+      )}
+      {areProvidersRead && !isUnavailable && !isDisabled && !modelOption?.isCustom && (
+        <ModelShutdownMark model={model} />
       )}
     </HStack>
   );
 
-  if (!isProviderMissing) return stack;
+  if (!isUnavailable) return stack;
 
   return (
     <Tooltip

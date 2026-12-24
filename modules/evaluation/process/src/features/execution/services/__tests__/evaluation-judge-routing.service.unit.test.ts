@@ -54,4 +54,27 @@ describe("EvaluationJudgeRoutingService", () => {
     ).resolves.toBe(false);
     expect(isEnabled).not.toHaveBeenCalled();
   });
+
+  /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
+  it("reads the routed Instant flag for the project within its organization", async () => {
+    const { routing, isEnabled } = buildRouting();
+
+    await expect(
+      routing.isInstantRouted({ projectId: "proj-1", organizationId: "org-1" }),
+    ).resolves.toBe(true);
+    expect(isEnabled).toHaveBeenCalledWith("release_instant_evals_routed", {
+      kind: "project",
+      projectId: "proj-1",
+      organizationId: "org-1",
+    });
+  });
+
+  it("never reads the routed Instant flag for a project with no organization", async () => {
+    const { routing, isEnabled } = buildRouting();
+
+    await expect(
+      routing.isInstantRouted({ projectId: "proj-1", organizationId: undefined }),
+    ).resolves.toBe(false);
+    expect(isEnabled).not.toHaveBeenCalled();
+  });
 });

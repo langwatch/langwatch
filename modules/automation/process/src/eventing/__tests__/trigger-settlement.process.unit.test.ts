@@ -15,7 +15,9 @@ import {
   digestBatchKey,
   drainDue,
   pagePersistMatches,
+  settleDueAtOf,
 } from "../../rules/trigger-settlement.rules.ts";
+import { recordTriggerMatchDedupeId } from "../automation.pipeline.ts";
 
 const initialState = (): SettlementState => ({
   pendingMatches: {},
@@ -43,6 +45,35 @@ describe("trigger settlement process", () => {
 
         expect(second.nextBoundary).toBe(40_000);
       });
+    });
+  });
+
+  describe("given a passing result opens a settle window and a failing one ends it", () => {
+    /** @scenario A failing result at the end of a settle window still sends its alert */
+    it("settles the match after the failing result is stored", () => {
+      const passingAt = 60_200;
+      const failingAt = 89_900;
+      const storedAt = failingAt + 2_000;
+      const staged = new Map<string, number>();
+      for (const occurredAt of [passingAt, failingAt]) {
+        const id = recordTriggerMatchDedupeId({ ...match(), tenantId: "project-1", occurredAt });
+        if (!staged.has(id)) staged.set(id, occurredAt);
+      }
+      // The failing result's match repeats the passing one's, so only the first is recorded.
+      expect([...staged.values()]).toEqual([passingAt]);
+
+      const { state, nextBoundary } = addPending(initialState(), match(), passingAt);
+
+      expect(nextBoundary).toBeGreaterThan(storedAt);
+      expect(drainDue(state, storedAt).boundaries).toEqual([]);
+      expect(drainDue(state, nextBoundary ?? 0).boundaries).toEqual([
+        { key: nextBoundary, traceIds: ["trace-1"] },
+      ]);
+    });
+
+    it("adds no wait to a match late in its window, or to one that waits for nothing", () => {
+      expect(settleDueAtOf({ matchedAt: 75_000, traceDebounceMs: 30_000 })).toBe(105_000);
+      expect(settleDueAtOf({ matchedAt: 75_000, traceDebounceMs: 0 })).toBe(75_000);
     });
   });
 
@@ -262,8 +293,8 @@ describe("trigger settlement process", () => {
         );
         const firstWake = definition.config.onWake!(firstRound.state, {
           ...context,
-          at: 31_000,
-          now: 31_000,
+          at: 35_000,
+          now: 35_000,
         });
         const secondRound = evolve(
           firstWake.state,
@@ -271,12 +302,12 @@ describe("trigger settlement process", () => {
             action: TriggerAction.ADD_TO_DATASET,
             actionClass: "persist",
           }),
-          { ...context, at: 31_001, now: 31_001 },
+          { ...context, at: 35_001, now: 35_001 },
         );
         const secondWake = definition.config.onWake!(secondRound.state, {
           ...context,
-          at: 61_001,
-          now: 61_001,
+          at: 65_001,
+          now: 65_001,
         });
 
         // The settle-window bucket is inside the page hash, so the second
@@ -322,8 +353,8 @@ describe("trigger settlement process", () => {
           );
           return definition.config.onWake!(round.state, {
             ...context,
-            at: 31_000,
-            now: 31_000,
+            at: 35_000,
+            now: 35_000,
           }).intents?.map((intent) => intent.messageKey);
         };
 
@@ -472,6 +503,51 @@ describe("trigger settlement process", () => {
         // another trigger's row — the outbox uniqueness carries no processKey,
         // so the trigger has to be in the key itself.
         expect(overflowKeyAt(minuteStart, "trigger-2")).toBe("overflow:trigger-2:3");
+      });
+    });
+  });
+
+  describe("given a match recorded with the micro-batch mark", () => {
+    describe("when its settle window drains", () => {
+      /** @scenario "The mark travels from the recorded match to dispatch" */
+      it("carries the trace among the confirmed traces of its boundary and its persist page", () => {
+        const marked = addPending(
+          initialState(),
+          match({ traceId: "trace-a", confirmedBy: "microbatch" }),
+          1_000,
+        );
+        const both = addPending(marked.state, match({ traceId: "trace-b" }), 1_000);
+        const notify = drainDue(both.state, 1_000_000);
+        expect(notify.boundaries).toEqual([
+          {
+            key: expect.any(Number),
+            traceIds: ["trace-a", "trace-b"],
+            confirmedTraceIds: ["trace-a"],
+          },
+        ]);
+
+        const persisted = addPending(
+          initialState(),
+          match({ traceId: "trace-c", actionClass: "persist", confirmedBy: "microbatch" }),
+          1_000,
+        );
+        const [page] = drainDue(persisted.state, 1_000_000).persistPages;
+        expect(page?.confirmedTraceIds).toEqual(["trace-c"]);
+      });
+
+      /** @scenario "A match checked against an earlier query is not confirmed by it" */
+      it("carries the checked query of each trace to its boundary", () => {
+        const first = addPending(
+          initialState(),
+          match({ traceId: "trace-a", confirmedBy: "microbatch", checkedQuery: "q1" }),
+          1_000,
+        );
+        const again = addPending(first.state, match({ traceId: "trace-a" }), 1_000);
+        const [boundary] = drainDue(again.state, 1_000_000).boundaries;
+        expect(boundary).toMatchObject({
+          confirmedTraceIds: ["trace-a"],
+          checkedQueries: { "trace-a": "q1" },
+        });
       });
     });
   });

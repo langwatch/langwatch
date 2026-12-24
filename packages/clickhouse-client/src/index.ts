@@ -144,11 +144,15 @@ export {
   DuplicateRouteError,
   PLATFORM_TENANT,
   PRIVATE_ROUTE_ENV_PREFIX,
+  parseRetiredRoutingTable,
   parseRoutingTable,
+  parseStagedRoutingTable,
   PrivateRouteRefusalFactory,
   PrivateRouteUnavailableError,
   privateRouteNameOf,
   privateRouteVariableOf,
+  RETIRED_ROUTE_ENV_PREFIX,
+  STAGED_ROUTE_ENV_PREFIX,
   UnknownTenantError,
 } from "./tenancy.ts";
 export type {
@@ -264,6 +268,7 @@ export {
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
+  idIndexTenantsStatement,
 } from "./idIndexRetention.ts";
 export type {
   FillIdIndexesOptions,
@@ -285,6 +290,7 @@ export {
   fillStatement,
   IdIndexFillIncompleteError,
   idIndexFillTargets,
+  isBatchTooLarge,
   sortKeyLeadsWith,
 } from "./idIndexFill.ts";
 export type { ClickHouseClientResolver, ReadResource } from "./authorized-reads.ts";
@@ -332,3 +338,21 @@ export {
   TenantScopedReader,
   tenantScopeKey,
 } from "./authorized-reads.ts";
+export {
+  identityOf,
+  SystemIdentityAbsentError,
+  SystemIdentityAbsentErrorFactory,
+  type ClickHouseIdentity,
+  type IdentityOperation,
+} from "./identity/statementIdentity.ts";
+export {
+  ShadowSampler,
+  type ShadowDivergence,
+  type ShadowSamplerOptions,
+} from "./identity/shadowSampler.ts";
+export {
+  TENANT_IDS_SETTING,
+  TENANT_SETTING_PREFIX,
+  TenantSettingError,
+  type TenantSettingViolation,
+} from "./identity/tenantSetting.ts";

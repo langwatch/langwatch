@@ -72,6 +72,29 @@ Feature: Durable hand-off from an append to its lanes
     And the upper bound on arrival time only filters
     And the applied set it stores still holds the newest events by arrival
 
+  # Ordered past the sort key, the LIMIT alone does not stop a page's read; its own last key does.
+  @integration
+  Scenario: A history page reads only its own events however long the history grows
+    Given an aggregate's history in the ClickHouse event log, spread over several parts
+    When its history grows fivefold
+    Then reading one page of it takes about the same memory as before
+    And paging through it still returns every event once, in page order
+
+  @integration
+  Scenario: A history page stays whole while events are stored during its read
+    Given an aggregate's history in the ClickHouse event log
+    When an event of the aggregate is stored while a page of its history is being read
+    Then the page still holds as many events as were asked for
+    And so the walk through the history does not end early
+
+  @integration
+  Scenario: A long aggregate rebuilds under a per-query memory cap, and a retry ends the same
+    Given an order-insensitive fold whose aggregate has a long history in the ClickHouse event log
+    And each ClickHouse read is capped well below what the whole history's payloads take
+    When the fold rebuilds the aggregate for a missed hand-off, and the job then runs again
+    Then both runs fold every event in the history once
+    And the second run stores the same state and applied set as the first
+
   @unit
   Scenario: A paged rebuild retries a history that lags behind what the fold applied
     Given a fold that does not depend on event order and can read its history in pages
@@ -86,6 +109,36 @@ Feature: Durable hand-off from an append to its lanes
     Given a fold's queued lanes
     When a rebuild is requested for one aggregate
     Then its job shares the group of that aggregate's live fold jobs
+
+  # Each rebuild reads the aggregate's whole history, so a backlog rebuilt one job at a time
+  # reads it once per missed event.
+  @unit
+  Scenario: A backlog of missed events on one aggregate is rebuilt from one history read
+    Given a fold's queued lanes and an aggregate with a long history
+    And many of its events that were never staged on the fold's lane
+    When the hand-off outbox drains and the queue then runs the rebuild jobs
+    Then the aggregate's history is read once, not once per missed event
+    And the fold's state equals a full replay of the log
+    And the fold's subscriber has handled every missed event exactly once
+
+  @unit
+  Scenario: A fold that takes one event at a time rebuilds one missed event at a time
+    Given a fold that opted out of coalescing
+    When a rebuild is requested for several missed events of one aggregate
+    Then each missed event is rebuilt by a job of its own
+
+  @unit
+  Scenario: Rebuilding for several missed events ends as rebuilding for each in turn
+    Given a fold that missed several events of one aggregate
+    When it is rebuilt once for all of them, whether or not the history read returns them yet
+    Then its state and applied set equal those of one rebuild per missed event
+
+  @unit
+  Scenario: A missed event cannot hide a history that lags behind the fold's state
+    Given a fold whose state holds an event the history read does not return yet
+    And missed events both before and after that event
+    When the fold is rebuilt once for all of them
+    Then the rebuild refuses the incomplete history and leaves the jobs to retry
 
   @unit
   Scenario: A live event arriving during the rebuild is not lost

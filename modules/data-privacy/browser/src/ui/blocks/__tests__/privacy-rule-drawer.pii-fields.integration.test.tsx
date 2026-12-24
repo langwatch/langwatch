@@ -4,6 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-model-field-scope.feature
  */
 import {
+  type DataPrivacyRule,
   type DataPrivacyScopeAvailable,
   PLATFORM_DEFAULT_DATA_PRIVACY,
 } from "@langwatch/data-privacy-contract";
@@ -22,11 +23,11 @@ const available: DataPrivacyScopeAvailable = {
   projects: [{ id: "proj-1", name: "Web App", teamId: "team-1" }],
 };
 
-function renderDrawer(onSave = vi.fn()) {
+function renderDrawer(onSave = vi.fn(), editingRule: DataPrivacyRule | null = null) {
   renderWithDesignSystem(
     <PrivacyRuleDrawer
       open={true}
-      editingRule={null}
+      editingRule={editingRule}
       onClose={vi.fn()}
       available={available}
       audienceOptions={{ groups: [], apiKeys: [], canAddApiKeys: false }}
@@ -46,6 +47,18 @@ async function choosePiiLevel(name: "Essential" | "Strict" | "Custom") {
   const user = userEvent.setup();
   await user.click(screen.getByLabelText("PII redaction"));
   await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+}
+
+const names = (count: number) => Array.from({ length: count }, (_, index) => `field_${index + 1}`);
+
+function strictRuleWith(fields: string[]): DataPrivacyRule {
+  return {
+    scopeType: "PROJECT",
+    scopeId: "proj-1",
+    personalOnly: false,
+    name: "Web App",
+    config: { pii: { level: "strict", fields } },
+  };
 }
 
 describe("PrivacyRuleDrawer deep detection fields", () => {
@@ -100,19 +113,16 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
     });
   });
 
-  // Fifty rows of typing per test outlast the default timeout on a busy runner.
-  describe("when the rule already holds the most fields allowed", { timeout: 30_000 }, () => {
+  // The rule arrives with its fields stored, so only the rows at the limit are typed.
+  describe("when the rule already holds the most fields allowed", () => {
     /** @scenario "The drawer stops adding fields at the limit" */
     it("disables adding another field once 50 distinct names are entered", async () => {
-      renderDrawer();
-      await choosePiiLevel("Strict");
+      renderDrawer(vi.fn(), strictRuleWith(names(49)));
       const add = screen.getByRole("button", { name: /Add field/ });
-      for (let count = 1; count <= 50; count++) {
-        fireEvent.click(add);
-        fireEvent.change(screen.getByLabelText(`Deep detection field ${count}`), {
-          target: { value: `field_${count}` },
-        });
-      }
+      fireEvent.click(add);
+      fireEvent.change(screen.getByLabelText("Deep detection field 50"), {
+        target: { value: "field_50" },
+      });
 
       expect((add as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByTestId("pii-fields-limit").textContent).toBe(
@@ -122,15 +132,12 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
 
     /** @scenario "The drawer stops adding fields at the limit" */
     it("counts a repeated name once", async () => {
-      renderDrawer();
-      await choosePiiLevel("Strict");
+      renderDrawer(vi.fn(), strictRuleWith(names(49)));
       const add = screen.getByRole("button", { name: /Add field/ });
-      for (let count = 1; count <= 50; count++) {
-        fireEvent.click(add);
-        fireEvent.change(screen.getByLabelText(`Deep detection field ${count}`), {
-          target: { value: `field_${Math.min(count, 49)}` },
-        });
-      }
+      fireEvent.click(add);
+      fireEvent.change(screen.getByLabelText("Deep detection field 50"), {
+        target: { value: "field_49" },
+      });
 
       expect((add as HTMLButtonElement).disabled).toBe(false);
       expect(screen.queryByTestId("pii-fields-limit")).toBeNull();
@@ -138,16 +145,16 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
 
     /** @scenario "The drawer stops adding fields at the limit" */
     it("refuses to save more than 50 distinct names", async () => {
-      const onSave = renderDrawer();
+      // 49 distinct names and a repeat leave room for a row; it and the repeat become new names.
+      const onSave = renderDrawer(vi.fn(), strictRuleWith([...names(49), "field_49"]));
       const user = userEvent.setup();
-      await choosePiiLevel("Strict");
-      const add = screen.getByRole("button", { name: /Add field/ });
-      for (let count = 1; count <= 51; count++) fireEvent.click(add);
-      for (let count = 1; count <= 51; count++) {
-        fireEvent.change(screen.getByLabelText(`Deep detection field ${count}`), {
-          target: { value: `field_${count}` },
-        });
-      }
+      fireEvent.click(screen.getByRole("button", { name: /Add field/ }));
+      fireEvent.change(screen.getByLabelText("Deep detection field 50"), {
+        target: { value: "field_50" },
+      });
+      fireEvent.change(screen.getByLabelText("Deep detection field 51"), {
+        target: { value: "field_51" },
+      });
 
       await user.click(screen.getByRole("button", { name: "Save" }));
       expect(onSave).not.toHaveBeenCalled();

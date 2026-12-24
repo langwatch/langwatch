@@ -5,17 +5,29 @@
  * Requires LANGWATCH_TEST_DATABASE_URL. Every test gets its own Postgres schema; the schema applier
  * is a fake that writes `_prisma_migrations` rows and reports ClickHouse targets as told.
  */
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { ClickHouseError } from "@clickhouse/client";
 import { Pool } from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readImageCodeSteps } from "../../gate/image-code-steps.ts";
+import { inProcessUpgrade } from "../../gate/in-process-upgrade.ts";
 import { assertCurrent } from "../../gate/serving-gate.ts";
+import { upgradeGateOver } from "../../gate/serving-upgrade-gate.ts";
 import { createLedgerTables } from "../../ledger-tables.ts";
 import { UpgradeLedgerRepository } from "../../ledger.repository.ts";
 import type { ManifestStep, ReleaseManifest } from "../../manifest/manifest.ts";
 import type { UpgradeClickHouse } from "../../ports.ts";
-import { defineMigrationStep, type MigrationStep } from "../../step/migration-step.ts";
+import {
+  defineMigrationStep,
+  isMigrationStep,
+  type MigrationStep,
+} from "../../step/migration-step.ts";
+import { sqlReader } from "../image-upgrade.ts";
 import type { UpgradeReadHint } from "../run-hint.ts";
 import type { UpgradeRunPhase } from "../run-phases.ts";
 import { UpgradeRunnerRepository } from "../runner-ledger.repository.ts";
@@ -24,6 +36,7 @@ import type {
   UpgradeReconciler,
   UpgradeSchemaApplier,
 } from "../schema-applier.ts";
+import type { UpgradeOutcome } from "../upgrade-outcome.ts";
 import { createUpgradeRunner, type UpgradeRunnerOptions } from "../upgrade-runner.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
@@ -315,6 +328,101 @@ const dropping = (order: string[]): UpgradeSchemaApplier => ({
       { engine: "clickhouse", target: "shared", ok: true, error: null, applied: goose },
     ];
   },
+});
+
+describe.skipIf(!DB_URL)("the upgrade runner refreshing session views", () => {
+  /** @scenario "The session view upgrade step triggers LangWatchQL reconciliation on worker startup" */
+  it("admits the worker and records a failed LWQL task without repeating it on admission", async () => {
+    const release = "3.20.1";
+    const releases = { manifests: MANIFESTS.filter((manifest) => manifest.release === release) };
+    const applier = fakeApplier({ release });
+    expect(await run(runnerFor({ release, releases, applier }))).toMatchObject({ code: "done" });
+    const schemaApplies = applier.calls.length;
+    const step = readImageCodeSteps().find(
+      ({ id }) => id === "analytics:reprovision-lwql-session-interval-views",
+    );
+    if (!step) throw new Error("the image does not declare the session view refresh step");
+    const previousSteps = shippedUpTo(release);
+    const commandDir = await mkdtemp(join(tmpdir(), "upgrade-lwql-command-"));
+    const calls = join(commandDir, "calls");
+    // Replace only the subprocess, recording its argv and simulating a provisioning failure.
+    await writeFile(
+      join(commandDir, "pnpm"),
+      '#!/bin/sh\nprintf "%s\\n" "$@" >> "$LWQL_TASK_CALLS"\nexit 1\n',
+      { mode: 0o700 },
+    );
+    let completed: Promise<UpgradeOutcome> | undefined;
+    const upgrade = inProcessUpgrade({
+      boot: (use) =>
+        use({
+          migrationSteps: (isStep) => {
+            const declaration = defineMigrationStep({
+              id: step.id,
+              description: step.description,
+              kind: "data",
+              mode: "blocking",
+              run: async () => ({}),
+            });
+            return isStep(declaration) ? [declaration] : [];
+          },
+          upcastReader: () => undefined,
+          tasks: () => [],
+          runListedWork: ({ work }) => work(),
+        }),
+      databaseUrl: "postgresql://localhost:1/unused",
+      environment: { PATH: commandDir, LWQL_TASK_CALLS: calls },
+      development: false,
+      admitAtBlockingDone: true,
+      run: ({ inputs, signal }) => {
+        const runner = runnerFor({
+          release,
+          releases,
+          applier,
+          image: { release: null, steps: [...previousSteps, step] },
+          codeSteps: inputs.steps.filter(isMigrationStep),
+          ...(inputs.reconcilers === undefined ? {} : { reconcilers: inputs.reconcilers }),
+          ...(inputs.onBlockingDone === undefined ? {} : { onBlockingDone: inputs.onBlockingDone }),
+        });
+        completed = runner.run({ signal });
+        return completed;
+      },
+    });
+    const gate = upgradeGateOver({
+      role: "worker",
+      postgres: scratch.postgres,
+      close: async () => undefined,
+      tree: {
+        prismaFolders: ["20261001000000_base"],
+        gooseFiles: ["00001_base.sql"],
+        codeSteps: [step],
+      },
+      release: null,
+      withClickHouse: true,
+      processId: "test:session-view-upgrade",
+      firstInstall: upgrade,
+      wait: async () => {
+        throw new Error("the worker should reach current without waiting");
+      },
+    });
+
+    try {
+      await expect(gate.admit()).resolves.toMatchObject({ admitted: true, outcome: "current" });
+      expect(await completed).toMatchObject({
+        code: "reconciler_failed",
+        detail: { reconcilers: ["langwatchql"] },
+      });
+      expect(await statusOf(step.id)).toBe("done");
+      expect(applier.calls).toHaveLength(schemaApplies);
+      const upgrades = (await ledger().findRuns()).filter(({ kind }) => kind === "upgrade");
+      expect(upgrades.map(({ outcome }) => outcome)).toEqual(["succeeded", "failed"]);
+      await expect(gate.admit()).resolves.toMatchObject({ admitted: true, outcome: "current" });
+      expect(await readFile(calls, "utf8")).toBe("--silent\ntask\nupgrade\nlwql-provision\n");
+    } finally {
+      await completed;
+      await gate.release();
+      await rm(commandDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.skipIf(!DB_URL)("the upgrade runner", () => {
@@ -1203,6 +1311,83 @@ describe.skipIf(!DB_URL)("the upgrade runner", () => {
       expect(await statusOf("dataset:copy-keys")).not.toBe("not-needed");
       const base = (await ledger().findSteps()).find((s) => s.id === "prisma:20261001000000_base");
       expect(base).toMatchObject({ status: "done", inferred: true });
+    });
+  });
+});
+
+describe.skipIf(!DB_URL)("the upgrade runner waiting for a busy ClickHouse", () => {
+  /** Refuses the first read as busy, loses the lease during the wait, answers any later read. */
+  function busyUntilLost({ lease }: { lease: AbortController }) {
+    const query = vi
+      .fn()
+      .mockResolvedValue({ json: async () => [{ present: 1, version_id: 1, is_applied: 1 }] })
+      .mockImplementationOnce(async () => {
+        setTimeout(() => lease.abort(new Error("lease lost")), 20);
+        throw new ClickHouseError({
+          message: "Too many simultaneous queries. Maximum: 16.",
+          code: "202",
+          type: "TOO_MANY_SIMULTANEOUS_QUERIES",
+        });
+      });
+    return { query, clickhouse: sqlReader({ client: { query } }) };
+  }
+
+  const upgradeRuns = async () =>
+    (await ledger().findRuns()).filter((each) => each.kind === "upgrade");
+
+  describe("when the lease is lost while the shared read waits", () => {
+    /** @scenario "A run that loses its lease while a busy ClickHouse is waited for seeds nothing" */
+    it.each([{ ledgerState: "empty" }, { ledgerState: "seeded" }])(
+      "ends lease_lost and writes no step or run when the ledger is $ledgerState",
+      async ({ ledgerState }) => {
+        await createLedgerTables({ postgres: scratch.postgres });
+        if (ledgerState === "seeded") {
+          await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
+        }
+        await scratch.postgres.query(
+          `INSERT INTO "_prisma_migrations" ("migration_name", "finished_at")
+           VALUES ('20261002000000_add', now())`,
+        );
+        const before = { steps: await ledger().findSteps(), runs: await upgradeRuns() };
+        const lease = new AbortController();
+        const { query, clickhouse } = busyUntilLost({ lease });
+        const applier = fakeApplier({ release: "3.21.0" });
+
+        const outcome = await runnerFor({ release: "3.21.0", applier, clickhouse }).run({
+          signal: lease.signal,
+        });
+
+        expect(outcome).toMatchObject({ code: "lease_lost", exitCode: 1 });
+        expect(query).toHaveBeenCalledTimes(1);
+        expect({ steps: await ledger().findSteps(), runs: await upgradeRuns() }).toEqual(before);
+        expect(applier.calls).toEqual([]);
+      },
+    );
+  });
+
+  describe("when the lease is lost while the last shared read is being answered", () => {
+    it("ends lease_lost and writes no step or run", async () => {
+      await scratch.postgres.query(
+        `INSERT INTO "_prisma_migrations" ("migration_name", "finished_at")
+         VALUES ('20261002000000_add', now())`,
+      );
+      const lease = new AbortController();
+      const clickhouse: UpgradeClickHouse = {
+        async queryRows<Row>() {
+          lease.abort(new Error("lease lost"));
+          return [] as Row[];
+        },
+      };
+      const applier = fakeApplier({ release: "3.21.0" });
+
+      const outcome = await runnerFor({ release: "3.21.0", applier, clickhouse }).run({
+        signal: lease.signal,
+      });
+
+      expect(outcome).toMatchObject({ code: "lease_lost", exitCode: 1 });
+      expect(await ledger().findSteps()).toEqual([]);
+      expect(await upgradeRuns()).toEqual([]);
+      expect(applier.calls).toEqual([]);
     });
   });
 });

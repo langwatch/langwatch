@@ -1,6 +1,7 @@
 import {
   LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_VISIBILITY,
+  LANGY_WORKER_KEY_ROLE,
   LangyConversationNotFoundError,
   LangyEgressMisconfiguredError,
   LangyModelNotConfiguredError,
@@ -19,7 +20,12 @@ import {
   deriveLangyConversationScope,
 } from "../../../rules/langy-conversation-scope.rules.ts";
 import { langyTurnKeyRoleOf } from "../../../rules/langy-turn-key-role.rules.ts";
-import { type AskTeam, LANGY_TEAM_READ } from "../../../services/langy-team-read-gate.service.ts";
+import {
+  type AskTeam,
+  LANGY_TEAM_READ,
+  LangyTeamReadGateService,
+} from "../../../services/langy-team-read-gate.service.ts";
+import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import type { LangyTurnServiceDeps } from "./langy-turn-shared.service.ts";
 
 const logger = createLogger("langwatch:langy:turn-dependencies");
@@ -48,9 +54,16 @@ export class LangyTurnBaseDependenciesService {
     ciFollowUpRepository?: string;
     /** Asked for a new conversation; team only where team Langy is released. */
     visibility?: LangyConversationVisibility;
+    /** The API key that started the turn, when one did. */
+    startedByApiKeyId?: string;
   }): ReturnType<LangyTurnBaseDependenciesService["enrich"]> {
     const project = await this.refuseOnAggregate(input);
-    const asked = this.teamDecision(input);
+    // The turn's one team answer, handed to every check so no two disagree (ADR-232 decision 6).
+    const asked = LangyTeamReadGateService.askOnce({
+      gate: input.deps.teamGate,
+      projectId: input.projectId,
+      userId: input.userId,
+    });
     const conversation = await input.deps.conversations.ensureConversation({
       projectId: input.projectId,
       userId: input.userId,
@@ -87,28 +100,12 @@ export class LangyTurnBaseDependenciesService {
   }
 
   /**
-   * The turn's one team answer: the release, then live membership, asked at most once and handed
-   * to every check the turn makes, so no two of them can disagree (ADR-232 decision 6). A failed
-   * ask stays failed, so every check it feeds refuses.
-   */
-  private teamDecision({
-    deps,
-    projectId,
-    userId,
-  }: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0]): AskTeam {
-    let asked: ReturnType<AskTeam> | null = null;
-    const ask = () =>
-      deps.teamGate?.ask({ projectId, userId }) ?? Promise.resolve(LANGY_TEAM_READ.NO_TEAM);
-    return () => (asked ??= ask());
-  }
-
-  /**
    * The continued conversation as its writer sees it; null for a new one or one gone from view.
    * A team conversation gone from view refuses: it never continues as a private read-only turn.
    */
   private async readCurrent(
     { deps, projectId, userId }: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0],
-    conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility },
+    conversation: LangyEnsuredConversation,
     team: AskTeam,
   ) {
     if (conversation.isNew) return null;
@@ -132,7 +129,7 @@ export class LangyTurnBaseDependenciesService {
   }: {
     input: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0];
     project: Project | null;
-    conversation: { id: string; isNew: boolean };
+    conversation: LangyEnsuredConversation;
     team: AskTeam;
   }): Promise<LangyNewConversationScope | undefined> {
     if (!conversation.isNew || !project) return undefined;
@@ -162,7 +159,7 @@ export class LangyTurnBaseDependenciesService {
       conversation,
       current,
     }: {
-      conversation: { id: string; isNew: boolean };
+      conversation: LangyEnsuredConversation;
       current: { origin: string } | null;
     },
   ): boolean {
@@ -243,7 +240,7 @@ export class LangyTurnBaseDependenciesService {
   private async enrich(
     input: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0],
     resolved: ReturnType<LangyTurnBaseDependenciesService["requireResolved"]> & {
-      conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
+      conversation: LangyEnsuredConversation;
       readOnly: boolean;
       newConversationScope: LangyNewConversationScope | undefined;
       visibility: LangyConversationVisibility;
@@ -257,6 +254,11 @@ export class LangyTurnBaseDependenciesService {
     const keyRole = langyTurnKeyRoleOf(resolved);
     // Rides the probe and the envelope: the worker manager reuses a worker only for this role.
     credentials.langwatchKeyRole = keyRole;
+    // Rides the probe, the envelope and the handoff, so every mint of this turn names it. A team
+    // turn runs on the project's key, which is the same whoever started it.
+    if (input.startedByApiKeyId && keyRole !== LANGY_WORKER_KEY_ROLE.TEAM) {
+      credentials.startedByApiKeyId = input.startedByApiKeyId;
+    }
 
     // A read-only turn reads customer trace text for one person: none of it is copied out.
     credentials.mirrorTier =

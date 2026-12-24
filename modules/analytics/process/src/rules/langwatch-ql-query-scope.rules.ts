@@ -168,7 +168,7 @@ function assertNoTableModifiers({
 
 /**
  * The references to a PostgreSQL-resident view. Its PostgreSQL engine table refuses `FINAL` with
- * ILLEGAL_FINAL, and the view already keeps one row per key, so neither modifier buys anything.
+ * ILLEGAL_FINAL, and it holds one version per key and project, so neither modifier buys anything.
  */
 function postgresReferences({
   references,
@@ -397,6 +397,11 @@ function datedPicks({
         : "") +
       ")",
   );
+}
+
+/** Whether scoping can cut at this pass window: a start after the epoch (ADR-244). */
+export function isScopingWindow(window: Readonly<{ fromMs: number }>): boolean {
+  return Number.isFinite(window.fromMs) && window.fromMs > 0;
 }
 
 /**

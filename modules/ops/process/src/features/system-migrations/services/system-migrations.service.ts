@@ -82,8 +82,9 @@ export class SystemMigrationsService {
           this.deps.state.findStatusCounts({ migrationName: migration.name }),
           this.deps.state.findRecordsByStatus({
             migrationName: migration.name,
-            // A step whose `migrated` is its steady state holds nobody; only parked rows count.
-            statuses: migration.migratedIsSteady ? ["parked"] : ["migrated", "parked"],
+            statuses: ["migrated", "parked"],
+            // A steady step's bare `migrated` is settled; only its held rows need attention.
+            heldOnly: migration.migratedIsSteady ?? false,
             // Waits on the user proving the account or an operator lifting a pin: counted apart.
             exceptHeldReason: "person",
             limit: ATTENTION_LIMIT,
@@ -124,6 +125,7 @@ export class SystemMigrationsService {
   async listTenants({
     step,
     state,
+    heldOnly,
     cursor,
     limit = TENANT_PAGE_LIMIT,
   }: OpsUpgradeListTenantsInput): Promise<OpsUpgradeTenantPage> {
@@ -131,6 +133,7 @@ export class SystemMigrationsService {
     const rows = await this.deps.state.findRecordsByStatus({
       migrationName: step,
       statuses: state ? [state] : [...TENANT_MIGRATION_STATUSES],
+      heldOnly,
       limit: limit + 1,
       offset,
     });

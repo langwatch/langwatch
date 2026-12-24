@@ -8,6 +8,7 @@ import {
   type Edit,
   nestedEdit,
   pieceEdit,
+  pieceFieldsOf,
   rawEdits,
   render,
   type Template,
@@ -46,6 +47,8 @@ export type ScopedText = Readonly<{
   pieces: readonly string[];
   /** The value sent whole, as with no field rule. */
   whole: boolean;
+  /** Per piece, the listed field's key the piece is the value of; none for other pieces. */
+  fields: readonly (string | undefined)[];
   /** The value with each piece replaced by its stored text, given in piece order. */
   rebuild: (stored: readonly (string | undefined)[]) => string;
 }>;
@@ -111,26 +114,28 @@ export function scopedTextOf({
 }): ScopedText {
   if (key !== null && scope.skippedKeys.has(key)) return noText(value);
   const walk: Walk = { scope, pieces: [], nesting: 0 };
-  const readsAll = scope.fields.size === 0 || (key !== null && namesField(key, scope.fields));
+  const named = key === null ? [] : listedNamesOf(key, scope.fields).slice(0, 1);
+  const readsAll = scope.fields.size === 0 || named.length > 0;
   if (!readsAll) return fromTemplate({ template: fieldTemplate(value, walk), pieces: walk.pieces });
-  if (scope.skippedRoles.size === 0) return wholeText(value);
+  if (scope.skippedRoles.size === 0) return wholeText(value, named);
   const collected = collectTemplate(value, walk);
   if (collected.deep) return noText(value);
-  if (!collected.withheld) return wholeText(value);
+  if (!collected.withheld) return wholeText(value, named);
   return fromTemplate({ template: collected.template, pieces: walk.pieces });
 }
 
-function wholeText(value: string): ScopedText {
-  return { pieces: [value], whole: true, rebuild: (stored) => stored[0] ?? value };
+/** `fields`: the listed name the attribute is named for, when it is, which labels its value. */
+function wholeText(value: string, fields: readonly string[]): ScopedText {
+  return { pieces: [value], whole: true, fields, rebuild: (stored) => stored[0] ?? value };
 }
 
 function noText(value: string): ScopedText {
-  return { pieces: [], whole: false, rebuild: () => value };
+  return { pieces: [], whole: false, fields: [], rebuild: () => value };
 }
 
-/** An attribute named for a field, by its full key or its last dotted segment. */
-function namesField(key: string, fields: ReadonlySet<string>): boolean {
-  return fields.has(key) || fields.has(key.slice(key.lastIndexOf(".") + 1));
+/** The listed names an attribute is named for: its full key, then its last dotted segment. */
+function listedNamesOf(key: string, fields: ReadonlySet<string>): string[] {
+  return [key, key.slice(key.lastIndexOf(".") + 1)].filter((name) => fields.has(name));
 }
 
 /** Whether `text` may hold one of `names` as a JSON key, literally or spelled with escapes. */
@@ -145,9 +150,11 @@ type Walk = { scope: PiiModelScope; pieces: string[]; nesting: number };
 
 function fromTemplate({ template, pieces }: { template: Template; pieces: string[] }): ScopedText {
   if (pieces.length === 0) return noText(template.source);
+  const fields = pieceFieldsOf(template);
   return {
     pieces,
     whole: false,
+    fields: pieces.map((_, index) => fields.get(index)),
     rebuild: (stored) => render({ template, pieces, stored }),
   };
 }
@@ -160,13 +167,13 @@ function fieldTemplate(text: string, walk: Walk): Template {
   const whole = parseWholeJson(text);
   if (whole === TOO_DEEP) return unwalkedTemplate(text, walk);
   if (whole !== null) {
-    walkFields({ node: whole, underField: false, walk, template });
+    walkFields({ node: whole, path: [], walk, template });
     return template;
   }
   const mark = walk.pieces.length;
   const scan = scanObjects({
     text,
-    visit: ({ node }) => walkFields({ node, underField: false, walk, template }),
+    visit: ({ node }) => walkFields({ node, path: [], walk, template }),
   });
   if (scan === "done") return template;
   walk.pieces.length = mark;
@@ -219,42 +226,61 @@ function scanObjects({
   return "done";
 }
 
+/**
+ * `path`: under a listed key, the innermost listed key and the keys below it, through arrays
+ * (`first_name`, `value`); empty outside every listed key. Joined, it labels a value.
+ */
 function walkFields({
   node,
-  underField,
+  path,
   walk,
   template,
 }: {
   node: JsonNode;
-  underField: boolean;
+  path: readonly string[];
   walk: Walk;
   template: Template;
 }): void {
   if (node.kind === "object") {
     if (isSkippedMessage(node, walk.scope)) return;
     for (const entry of node.entries) {
-      const under = underField || walk.scope.fields.has(entry.key);
-      walkFields({ node: entry.value, underField: under, walk, template });
+      const below = pathBelow({ path, key: entry.key, fields: walk.scope.fields });
+      walkFields({ node: entry.value, path: below, walk, template });
     }
   } else if (node.kind === "array") {
-    for (const item of node.items) walkFields({ node: item, underField, walk, template });
+    for (const item of node.items) walkFields({ node: item, path, walk, template });
   } else if (node.kind === "string" && node.value.length > 0) {
-    template.edits.push(...stringEdits({ node, underField, walk }));
+    template.edits.push(...stringEdits({ node, path, walk }));
   }
+}
+
+/** An entry's path: its key alone when listed, else its key below a listed parent's path. */
+function pathBelow({
+  path,
+  key,
+  fields,
+}: {
+  path: readonly string[];
+  key: string;
+  fields: ReadonlySet<string>;
+}): readonly string[] {
+  if (fields.has(key)) return [key];
+  if (path.length === 0) return path;
+  return [...path, key];
 }
 
 /** A listed value is read but for skipped messages; any other string may hold listed keys. */
 function stringEdits({
   node,
-  underField,
+  path,
   walk,
 }: {
   node: StringNode;
-  underField: boolean;
+  path: readonly string[];
   walk: Walk;
 }): Edit[] {
-  if (underField) {
-    const { edit } = collectString(node, walk);
+  if (path.length > 0) {
+    const { edit } = collectString(node, walk, path.join("."));
     return edit === null ? [] : [edit];
   }
   const nested = fieldTemplate(node.value, { ...walk, nesting: walk.nesting + 1 });
@@ -279,10 +305,17 @@ function collectTemplate(text: string, walk: Walk): Collected {
   return { template, withheld: collectJson({ node: whole, walk, template }), deep: false };
 }
 
-/** A string sent as one piece, or as its nested pieces when it holds a skipped message. */
-function collectString(node: StringNode, walk: Walk): { edit: Edit | null; withheld: boolean } {
+/**
+ * A string sent as one piece, or as its nested pieces when it holds a skipped message. `field`:
+ * the key a listed value sits under.
+ */
+function collectString(
+  node: StringNode,
+  walk: Walk,
+  field?: string,
+): { edit: Edit | null; withheld: boolean } {
   if (walk.scope.skippedRoles.size === 0) {
-    return { edit: pieceEdit(node, walk.pieces), withheld: false };
+    return { edit: pieceEdit(node, walk.pieces, field), withheld: false };
   }
   const mark = walk.pieces.length;
   const nested = collectTemplate(node.value, { ...walk, nesting: walk.nesting + 1 });
@@ -291,7 +324,7 @@ function collectString(node: StringNode, walk: Walk): { edit: Edit | null; withh
   }
   walk.pieces.length = mark;
   if (nested.deep) return { edit: null, withheld: true };
-  return { edit: pieceEdit(node, walk.pieces), withheld: false };
+  return { edit: pieceEdit(node, walk.pieces, field), withheld: false };
 }
 
 /** Collects every string outside a skipped message; true when some text was withheld. */

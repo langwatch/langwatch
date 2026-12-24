@@ -3,6 +3,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 /**
  * @vitest-environment node
  * The feature boots as a whole: the installer, its repositories and the one app
@@ -62,6 +63,7 @@ function process(
       organization: createApiFixture<OrganizationApi>(),
       notification: createApiFixture<NotificationService>(),
       "data-privacy": createApiFixture<DataPrivacyApi>(),
+      entitlement: createApiFixture<EntitlementApi>(),
       "data-retention": createApiFixture<DataRetentionApi>({
         getPlatformDefaultRetentionDays: () => 30,
         getResolvedForProject: async () => RETAINED,

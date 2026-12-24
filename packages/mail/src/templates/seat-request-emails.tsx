@@ -46,9 +46,15 @@ function approvalSentence(approval: z.infer<typeof approvalSchema>): string {
   }
 }
 
+/** The person's name, or their address when the name is missing or blank. */
+function personShown({ name, email }: { name: string | null; email: string }): string {
+  return name?.trim() || email;
+}
+
 /** "Foo Bar (foo@acme.com)", or the address alone when no name is known. */
 function personLabel({ name, email }: { name: string | null; email: string }): string {
-  return name ? `${name} (${email})` : email;
+  const shown = personShown({ name, email });
+  return shown === email ? email : `${shown} (${email})`;
 }
 
 /** The identity provider as a person reads it, or the generic phrase. */
@@ -93,8 +99,8 @@ export type SeatRequestProps = z.infer<typeof seatRequestProps>;
 /** "Gus Growth is waiting for a seat", or the address when no name is known. */
 const seatRequestHeading = ({ personName, personEmail, askedFor }: SeatRequestProps) =>
   askedFor
-    ? `${personName ?? personEmail} asked for a full seat`
-    : `${personName ?? personEmail} is waiting for a seat`;
+    ? `${personShown({ name: personName, email: personEmail })} asked for a full seat`
+    : `${personShown({ name: personName, email: personEmail })} is waiting for a seat`;
 
 /** Why the person is asking, as the first paragraph says it. */
 function situationSentence({ props, person }: { props: SeatRequestProps; person: string }): string {
@@ -208,7 +214,7 @@ export type IdpRefusedSignInProps = z.infer<typeof idpRefusedSignInProps>;
 
 /** "Gus Growth tried to sign in to LangWatch", or the address when no name is known. */
 export const idpRefusedSignInSubject = ({ personName, personEmail }: IdpRefusedSignInProps) =>
-  `${personName ?? personEmail} tried to sign in to LangWatch`;
+  `${personShown({ name: personName, email: personEmail })} tried to sign in to LangWatch`;
 
 export const IdpRefusedSignInEmail = (props: IdpRefusedSignInProps) => (
   <EmailLayout
@@ -336,4 +342,95 @@ export const sendSeatRequestAnsweredEmail = async ({
       idempotencyKey,
     },
   });
+};
+
+/* ── A member with no team asked to be added to one. ─────────────────────── */
+
+export const teamAccessRequestProps = z.object({
+  recipientEmail: z.email(),
+  organizationName: z.string().min(1),
+  personName: z.string().nullable(),
+  personEmail: z.string().min(1),
+  /** The project link the member could not open; null when they are on no team yet. */
+  projectSlug: z.string().min(1).nullable(),
+  /** The Users page link, or null when the deployment has no public origin to link from. */
+  requestsUrl: z.url().nullable(),
+});
+
+export type TeamAccessRequestProps = z.infer<typeof teamAccessRequestProps>;
+
+/** "Gus Growth is waiting for team access in Acme Corp". */
+export const teamAccessRequestSubject = ({
+  personName,
+  personEmail,
+  organizationName,
+}: TeamAccessRequestProps) =>
+  `${personShown({ name: personName, email: personEmail })} is waiting for team access in ${organizationName}`;
+
+/** Why the member asked: on no team yet, or refused a project link they followed. */
+function teamAccessReason(props: TeamAccessRequestProps): string {
+  const who = personLabel({ name: props.personName, email: props.personEmail });
+  if (props.projectSlug) {
+    return `${who} is a member of ${props.organizationName} and tried to open the project "${props.projectSlug}", which they cannot open. They asked to be added to its team.`;
+  }
+  return `${who} is a member of ${props.organizationName} but is not on any team yet, so they cannot open any project. They asked to be added to a team.`;
+}
+
+/** The mail telling an administrator that a member asked to be added to a team. */
+export const TeamAccessRequestEmail = (props: TeamAccessRequestProps) => (
+  <EmailLayout
+    preview={teamAccessRequestSubject(props)}
+    heading={`${personShown({ name: props.personName, email: props.personEmail })} is waiting for team access`}
+    footNote={recipientNotice}
+  >
+    <Paragraph>{teamAccessReason(props)}</Paragraph>
+    <Paragraph>Add them to a team from the Users page.</Paragraph>
+    {props.requestsUrl && <PrimaryButton href={props.requestsUrl}>Open Users</PrimaryButton>}
+  </EmailLayout>
+);
+
+export const teamAccessRequestTemplate = defineTemplate({
+  id: "team-access-request",
+  title: "A member is waiting for team access",
+  sentWhen:
+    "A member who is on no team, or who follows a link to a project they cannot open, presses Request access. Sent to the organization's administrators, once a day at most per member.",
+  schema: teamAccessRequestProps,
+  subject: teamAccessRequestSubject,
+  Component: TeamAccessRequestEmail,
+  fixtures: {
+    "a named member": {
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: "Lena Lite",
+      personEmail: "lena@acme.example",
+      projectSlug: null,
+      requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
+    },
+    "a project link the member could not open": {
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: "Lena Lite",
+      personEmail: "lena@acme.example",
+      projectSlug: "billing-bot",
+      requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
+    },
+    "no public origin to link from": {
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: null,
+      personEmail: "lena@acme.example",
+      projectSlug: null,
+      requestsUrl: null,
+    },
+  },
+});
+
+/** Renders the team access request mail and sends it to one administrator. */
+export const sendTeamAccessRequestEmail = async ({
+  mailer,
+  idempotencyKey,
+  ...props
+}: TeamAccessRequestProps & { mailer: MailSender; idempotencyKey?: string }) => {
+  const { subject, html } = await renderMailTemplate(teamAccessRequestTemplate, props);
+  await sendEmail({ mailer, content: { to: props.recipientEmail, subject, html, idempotencyKey } });
 };

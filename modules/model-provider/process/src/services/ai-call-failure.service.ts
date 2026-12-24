@@ -6,8 +6,21 @@ import {
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import { APICallError, RetryError } from "ai";
+import { z } from "zod";
 
 const logger = createLogger("langwatch:modelProviders:aiCall");
+
+const bareErrorBodySchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue("not JSON");
+      return z.NEVER;
+    }
+  })
+  .pipe(z.object({ message: z.string().trim().min(1), error: z.undefined().optional() }));
 
 /** Refusals that carry their own remediation copy, so they pass through unwrapped. */
 const PASS_THROUGH_CODES: ReadonlySet<string> = new Set([
@@ -27,6 +40,19 @@ function isRetryableAiFailure(error: unknown): boolean {
   if (APICallError.isInstance(cause)) return cause.isRetryable;
 
   return true;
+}
+
+/**
+ * The provider's own words. The SDK reads only `error.message`; Bedrock and Mistral answer
+ * `{"message": ...}`, which it reports as the bare HTTP status text.
+ */
+function readFailureMessage(error: unknown): string {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (APICallError.isInstance(cause)) {
+    const body = bareErrorBodySchema.safeParse(cause.responseBody);
+    if (body.success) return body.data.message;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Whether the provider's content filter refused the input: Azure answers 400 `content_filter`. */
@@ -51,10 +77,11 @@ export class AiCallFailureService {
 
   /**
    * Rethrows an unnamed AI-call failure as a typed `AiCallFailedError` carrying the feature
-   * context and the wrapped cause. Configuration refusals pass through with their own copy.
+   * context, the model that ran when the caller knows it, and the wrapped cause. Configuration
+   * refusals pass through with their own copy.
    */
   async wrapAiCall<T>(
-    feature: { key: string; role: ModelRole; displayName: string },
+    feature: { key: string; role: ModelRole; displayName: string; model?: string },
     fn: () => Promise<T>,
   ): Promise<T> {
     try {
@@ -64,7 +91,8 @@ export class AiCallFailureService {
         throw err;
       }
 
-      const message = err instanceof Error ? err.message : String(err);
+      const ranModel = feature.model === undefined ? {} : { model: feature.model };
+      const message = readFailureMessage(err);
       const refusal = readContentFilterRefusal(err);
       if (refusal.filtered) {
         // The body says which filter fired; the request body would repeat the refused text.
@@ -80,6 +108,7 @@ export class AiCallFailureService {
           featureKey: feature.key,
           role: feature.role,
           featureDisplayName: feature.displayName,
+          ...ranModel,
         });
       }
       const retryable = isRetryableAiFailure(err);
@@ -99,6 +128,7 @@ export class AiCallFailureService {
         featureDisplayName: feature.displayName,
         originalErrorMessage: firstLine,
         retryable,
+        ...ranModel,
         // Only a handled cause carries a code worth keeping; a raw one is already logged above.
         ...(HandledError.isHandled(err) ? { reasons: [err] } : {}),
       });

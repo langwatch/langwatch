@@ -81,6 +81,7 @@ import { signInProviderSecrets } from "@langwatch/secrets";
 import type { SsoSignInProviderPipeline } from "../eventing/sso-sign-in-provider.pipeline.ts";
 import {
   buildGenericOAuthConfigs,
+  buildSocialGenericOAuthConfigs,
   buildSocialProviders,
 } from "../rules/sign-in-providers.rules.ts";
 import {
@@ -576,14 +577,16 @@ export class SsoModule implements SsoApiContract {
         { ...this.#configuration, baseUrl: input.baseUrl },
         input.onMicrosoftProfile ? { onMicrosoftProfile: input.onMicrosoftProfile } : {},
       ),
-      genericOAuthConfigs:
-        buildGenericOAuthConfigs(
+      genericOAuthConfigs: [
+        ...(buildGenericOAuthConfigs(
           { ...this.#configuration, baseUrl: input.baseUrl },
           {
             isBrokeredAddressProved: (args) =>
               this.#identity.ssoAssertion().isBrokeredAddressProved(args),
           },
-        ) ?? [],
+        ) ?? []),
+        ...buildSocialGenericOAuthConfigs({ ...this.#configuration, baseUrl: input.baseUrl }),
+      ],
     };
     await this.#signInProviderFacts.signInProviderMounted({
       provider: this.#configuration.provider,

@@ -2,6 +2,7 @@ import { generate } from "@langwatch/ksuid";
 import { CostReferenceType, CostType, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate } from "@langwatch/time";
 
+import { maxDailySpend } from "../../rules/topic-move.rules.ts";
 import {
   TopicClusteringRepository,
   type TopicClusteringModelRow,
@@ -102,6 +103,23 @@ export class PrismaTopicClusteringRepository extends TopicClusteringRepository {
         },
       },
     });
+  }
+
+  async findMaxDailyClusteringSpend(params: {
+    projectId: string;
+    sinceMs: number;
+  }): Promise<number> {
+    const rows = await this.prisma.cost.findMany({
+      where: {
+        projectId: params.projectId,
+        costType: CostType.CLUSTERING,
+        createdAt: { gte: new Date(params.sinceMs) },
+      },
+      select: { amount: true, createdAt: true },
+    });
+    return maxDailySpend(
+      rows.map((row) => ({ amount: row.amount, atMs: row.createdAt.getTime() })),
+    );
   }
 
   async findTopicModelCursor(

@@ -1,4 +1,4 @@
-import type { AuthzPermission } from "@langwatch/authorization";
+import { type AuthzPermission, PermissionDeniedError } from "@langwatch/authorization";
 import type { OrganizationSettings } from "@langwatch/organization-contract";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import type { SlackApi } from "@langwatch/slack-contract";
@@ -15,6 +15,10 @@ export const PROJECT = "project_a";
 export const OTHER_PROJECT = "project_b";
 export const MANAGER = "user_manager";
 export const VIEWER = "user_viewer";
+/** An admin of the organization, for whom a personal project is somebody else's. */
+export const ADMIN = "user_admin";
+/** Holds the right to look inside personal projects, and no permission to change one. */
+export const LOOKER = "user_looker";
 
 const projects: Record<string, ProjectIdentity> = {
   [PROJECT]: identity({ id: PROJECT, name: "Alpha" }),
@@ -47,17 +51,21 @@ function settings({ organizationId }: { organizationId: string }): OrganizationS
     s3Endpoint: null,
     s3AccessKeyId: null,
     s3Bucket: null,
+    directorySeat: "FULL" as const,
     createdAt: at,
     updatedAt: at,
   };
 }
 
-/** The service over memory twins; MANAGER holds every permission, VIEWER none. */
+/** The service over memory twins; MANAGER and ADMIN hold every permission, VIEWER and LOOKER none
+ *  that changes a connection. In a project `isPersonal` to MANAGER authz lets in nobody else. */
 export function composeSlack({
   connections,
   fingerprintKey = "test-key",
   previousFingerprintKey,
+  isPersonal = false,
 }: {
+  isPersonal?: boolean;
   connections?: SlackConnectionRepository;
   fingerprintKey?: string;
   previousFingerprintKey?: string;
@@ -75,7 +83,16 @@ export function composeSlack({
     organizations: { getSettings: (input) => Promise.resolve(settings(input)) },
     authorization: {
       hasPermission: ({ userId }: { userId: string; permission: AuthzPermission }) =>
-        Promise.resolve(userId === MANAGER),
+        Promise.resolve([MANAGER, ADMIN].includes(userId)),
+      authorizeContentPermission: async ({ principal, projectId, permission }) => {
+        const isOwner = principal?.type === "user" && principal.id === MANAGER;
+        if (!isPersonal || isOwner) return;
+        throw new PermissionDeniedError({
+          permission,
+          scope: { type: "project", id: projectId },
+          denialReason: "personal-project-private",
+        });
+      },
     },
     webApi,
     fingerprintKey,

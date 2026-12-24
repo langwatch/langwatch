@@ -105,17 +105,21 @@ describe("Feature: An online evaluation runs the engine of the evaluator version
     });
   });
 
-  describe("given the version stores the query engine and names no evaluator type", () => {
+  describe("given the version stores the agent engine and names no evaluator type", () => {
     describe("when an evaluation runs for a trace", () => {
       /** @scenario A version whose engine has no legacy type keeps the monitor's engine */
-      it("calls the monitor's engine and records the query engine", async () => {
+      it("calls the monitor's engine and records the agent engine", async () => {
         const { call, reported } = await runWith({
           checkType: "custom/test",
-          evaluator: { type: "evaluator", config: {}, engine: { kind: "query" } },
+          evaluator: {
+            type: "evaluator",
+            config: {},
+            engine: { kind: "agent", resultType: "pass_fail" },
+          },
         });
 
         expect(call.evaluatorType).toBe("custom/test");
-        expect(reported.engine).toBe("query");
+        expect(reported.engine).toBe("agent");
       });
     });
   });

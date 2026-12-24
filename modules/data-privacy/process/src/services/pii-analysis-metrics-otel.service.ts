@@ -103,11 +103,16 @@ export type PiiRedactionModelFallbackReason =
   | "unplaceable"
   /** Cloud, priced, and no organization admin accepted the model's price yet. */
   | "not_accepted"
+  /** Cloud, priced, credits released, and neither credits nor the monthly bill pays (ADR-250). */
+  | "no_credits"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 
-/** Which `error` or `unplaceable` it was, beside the reason. */
-export type PiiRedactionModelFallbackDetail = ModelErrorDetail | UnplaceableDetail;
+/**
+ * Which `error` or `unplaceable` it was, beside the reason; `backlog` is a `busy` span shed before
+ * any call, as the spans before it left it no time to finish (ADR-207 v14).
+ */
+export type PiiRedactionModelFallbackDetail = ModelErrorDetail | UnplaceableDetail | "backlog";
 
 /** What a fallback is counted with besides its reason; the organization also tallies it. */
 type FallbackScope = Readonly<{

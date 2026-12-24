@@ -17,6 +17,51 @@
       "cells": ["C1", "C2", "C3", "C4"],
       "note": "projects; not in plan 3.4, confirm the input"
     },
+    "analytics:reprovision-lwql-session-interval-views": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
+    },
+    "analytics:reprovision-lwql-metric-points-final": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
+    },
+    "analytics:reprovision-lwql-evaluations-ids-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
+    },
+    "analytics:reprovision-lwql-conversations-view": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the view, its floored twin and their grants."
+    },
+    "analytics:reprovision-lwql-evaluator-template-columns": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
+    },
+    "analytics:reprovision-lwql-conversations-origin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the view and its floored twin."
+    },
+    "analytics:reprovision-lwql-session-events-unjoined-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the coding_session_events__unjoined twin."
+    },
+    "analytics:reprovision-lwql-batch-evaluation-nullable-results": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
+    },
+    "analytics:reprovision-lwql-traces-window-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
+    },
     "analytics:reprovision-lwql-shared-row-views": {
       "status": "pending",
       "seed": "unplanned",
@@ -52,6 +97,11 @@
       "seed": "heavy:product.slack",
       "cells": ["C1", "C3"],
       "note": "one webhook connection per organization; paused triggers not yet written"
+    },
+    "automation:triggers-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs trace automations with a filterQuery or legacy filters and no query, as the previous release saved them; no seed writes one yet"
     },
     "automation:unwrap-trigger-json-text": {
       "status": "pending",
@@ -103,10 +153,40 @@
       "seed": "unplanned",
       "note": "needs My dashboards without the owner mark, as the previous release wrote them"
     },
+    "evaluation:redact-stored-evaluator-errors": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs evaluation runs whose error quotes a provider key, as the previous release stored them"
+    },
+    "evaluation:store-run-sizes": {
+      "status": "unheld",
+      "seed": "unplanned",
+      "note": "needs evaluation_runs parts written before goose 00032 added _size_bytes; every release the lab starts from already has the column"
+    },
+    "experiment:redact-stored-evaluator-errors": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs experiment results whose error quotes a provider key, as the previous release stored them"
+    },
     "evaluator:backfill-versions": {
       "status": "pending",
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
+    },
+    "evaluator:move-to-engines": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs langevals evaluators of every type with no stored engine, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
+    },
+    "evaluator:pin-workflow-versions": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs workflow evaluators without a workflowVersionId on a published workflow, as the previous release wrote them"
+    },
+    "evaluator:unpin-automatic-workflow-versions": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs workflow evaluators the previous release pinned at create or at upgrade, next to ones pinned through Use version"
     },
     "identity:clear-stored-oauth-tokens": {
       "status": "pending",
@@ -134,6 +214,11 @@
       "seed": "tenancy-sql:sso",
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
+    },
+    "monitor:move-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs online evaluations with empty, non-empty and conversation-level preconditions and no query, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
     },
     "ops:copy-identity-authz-migration-state": {
       "status": "pending",
@@ -191,6 +276,11 @@
       "seed": "unplanned",
       "note": "projection replay from the owner's event log; needs Claude Code session telemetry with a long Haiku 5.5 prompt as the old release folded it; no seed door written yet"
     },
+    "coding-agent:fill-session-declarations": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "copies older coding agent session events into the declarations table; needs Claude Code session telemetry with prompts and attributes as the old release stored it; no seed door written yet"
+    },
     "governance:replay-cost-charges": {
       "status": "pending",
       "seed": "tenancy-sql:governance",
@@ -213,6 +303,11 @@
       "seed": "tenancy-sql:unconfirmed-users",
       "cells": ["C1", "C2"],
       "note": "finalized and rolled-back identifier-backfill rows on the old image; judge each user's sign-in path is unchanged after the carry-over"
+    },
+    "instant-eval:fill-eval-results-by-question": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "copies eval_results rows written before 00148 into eval_results_by_question; needs Instant Evals results kept by the old release; no seed door written yet"
     },
     "instant-eval:copy-judge-spend": {
       "status": "seeded",
@@ -301,6 +396,11 @@
       "seed": "unplanned",
       "note": "needs evaluation lifecycle_completed facts since 2026-10-19 in the event log; no seed records one yet"
     },
+    "nurturing:replay-evaluation-reported-days": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs evaluation_reported facts in the event log; no seed records one yet"
+    },
     "nurturing:replay-trace-day-spans": {
       "status": "pending",
       "seed": "unplanned",
@@ -374,6 +474,11 @@
       "note": "prompts created by REST in 12 organizations, none tagged",
       "cells": ["C1", "C3"]
     },
+    "scenario:redact-stored-evaluator-errors": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs scenario runs whose error quotes a provider key, as the previous release stored them"
+    },
     "scenario:close-stalled-runs": {
       "status": "pending",
       "seed": "unplanned",
@@ -395,6 +500,11 @@
       "seed": "product-seeds:suite",
       "cells": ["C1", "C3"],
       "note": "open runs also from traffic:scenario"
+    },
+    "topic:move-daily-to-evaluation": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "no seed door written yet"
     },
     "topic:seed-clustering-schedules": {
       "status": "pending",

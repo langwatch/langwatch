@@ -12,7 +12,7 @@ import { optionItemRecipe, optionListContent, optionListSizes } from "./option-l
 import { PRODUCT_COLOURS, productColourTokens } from "./product-colours.ts";
 import { sectionNavigationRailRecipe } from "./section-navigation.recipe.ts";
 import { segmentGroupSlotRecipe } from "./segment-group.recipe.ts";
-import { productTextStyles, takeoverTextStyles } from "./text-styles.ts";
+import { canvasTextStyles, productTextStyles, takeoverTextStyles } from "./text-styles.ts";
 
 // Inter and JetBrains Mono are loaded by the CSS @import in the application's
 // globals.scss. This file names the families, it does not fetch them.
@@ -92,7 +92,7 @@ export const designSystemConfig = defineConfig({
     },
   },
   theme: {
-    textStyles: { ...productTextStyles, ...takeoverTextStyles },
+    textStyles: { ...productTextStyles, ...takeoverTextStyles, ...canvasTextStyles },
     keyframes: {
       // A toast rises a few pixels into place and fades out where it is: no blur, no scale.
       "toast-in": {
@@ -802,6 +802,12 @@ export const designSystemConfig = defineConfig({
           focusVisibleRing: "outside",
         },
       }),
+      // A spinner beside text in a row never gives up width, so it stays round.
+      spinner: defineRecipe({
+        base: {
+          flexShrink: 0,
+        },
+      }),
       tag: defineRecipe({
         base: {
           borderRadius: "62px",
@@ -1007,10 +1013,9 @@ export const designSystemConfig = defineConfig({
           root: {
             borderRadius: "xl",
             transition: "all 0.2s ease-in-out",
-            // The card tint at half strength, blurred: the ground's colour shows through and
-            // every card blends with it, as home's did.
+            // The card tint at half strength: the ground's colour shows through and every card
+            // blends with it, as home's did. No blur: a page of cards is a page of blur layers.
             background: "bg.card/50",
-            backdropFilter: "blur(12px)",
             borderColor: "border.card",
             // Clip children to the rounded border. Square child paints —
             // table row hover/selection/tints, header bands, code blocks —

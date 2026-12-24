@@ -68,6 +68,11 @@ const formatEvaluatorDetails = (evaluator: EvaluatorResponse): void => {
     });
   }
 
+  if (evaluator.failOn) {
+    console.log();
+    console.log(`  ${chalk.gray("Fails on:")} ${evaluator.failOn.join(", ")}`);
+  }
+
   if (evaluator.outputFields.length > 0) {
     console.log();
     console.log(chalk.bold("  Output Fields:"));

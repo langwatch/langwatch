@@ -298,26 +298,145 @@ describe("ModelProviderResolutionService.resolve", () => {
   });
 
   describe("given Langy has no model of its own", () => {
-    it("borrows the one the playground uses", async () => {
-      // Langy is the one feature with a second chance: rather than refusing a
-      // conversation, it falls back to the general default.
+    /** @scenario "An unset Langy column resolves to the Default model" */
+    it("borrows the Default model", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5.5" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({
+        model: "openai/gpt-5.5",
+        source: "role_default",
+        scope: "organization",
+        feature: { key: LANGY },
+      });
+    });
+
+    it("steps over a Default model a Langy turn cannot call", async () => {
+      // gpt-5-pro takes only high reasoning effort; a Langy turn sends medium.
       const resolver = resolverWith({
         configs: [
           config({
             scopeType: "PROJECT",
             scopeId: "project-1",
-            config: { [PLAYGROUND]: "fallback-model" },
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5.5" },
           }),
         ],
       });
 
-      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "fallback-model" });
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "openai/gpt-5.5" });
     });
 
+    /** @scenario "An unset Langy with no Default model keeps the New prompt model" */
+    it("keeps the New prompt model override when no Default is set", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "prompt-model" });
+    });
+
+    /** @scenario "A Default at any scope wins over the New prompt model override for Langy" */
+    it("prefers a Default at any scope over the New prompt model override", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "org-default" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "org-default" });
+    });
+
+    /** @scenario "Langy is refused when its only Default is a model Langy cannot run" */
+    it("refuses as restricted when the only Default is one a Langy turn cannot call", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).rejects.toMatchObject({
+        code: "model_restricted_for_feature",
+        meta: expect.objectContaining({ restrictedModels: ["openai/gpt-5-pro"] }),
+      });
+    });
+
+    it("reports a borrowed New prompt model as a role default, not Langy's override", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({
+        model: "prompt-model",
+        source: "role_default",
+      });
+    });
+
+    /** @scenario "Langy's alternate model is one Langy can run" */
+    it("never offers an alternate Langy cannot call", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({ scopeType: "PROJECT", scopeId: "project-1", config: { LANGY: "langy-model" } }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+        ],
+      });
+
+      await expect(
+        resolver.findAlternate({
+          projectId: "project-1",
+          featureKey: LANGY,
+          skipFromScope: "project",
+        }),
+      ).rejects.toMatchObject({ code: "model_not_configured" });
+    });
+
+    /** @scenario "Langy refuses when neither Langy nor Default has a model" */
     it("still refuses when neither has one", async () => {
       const resolver = resolverWith({ configs: [] });
 
-      await expect(resolve(resolver, LANGY)).rejects.toBeInstanceOf(ModelNotConfiguredError);
+      await expect(resolve(resolver, LANGY)).rejects.toMatchObject({
+        code: "model_not_configured",
+      });
     });
   });
 

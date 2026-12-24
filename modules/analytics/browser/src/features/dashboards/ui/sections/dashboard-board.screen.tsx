@@ -21,7 +21,7 @@ import {
 } from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-draft.ts";
-import { DashboardRefreshedAtContext } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
+import { DashboardRefreshProvider } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import {
   BoardDataFromContext,
   BoardDataFromNameContext,
@@ -74,9 +74,11 @@ import {
   type DataFromReads,
   dataFromGroups,
 } from "../../model/board-data-from.ts";
+import { boardPeriodKey } from "../../model/board-period.ts";
 import { DRAFT_SEGMENT, myDashboardId, offersTemplates } from "../../model/boards.ts";
 import { mayRenameBoard } from "../../model/organization-library.ts";
 import { AddBlockCard, EmptyBoard } from "../blocks/blank-board.tsx";
+import { BoardDataAggregate } from "../blocks/board-data-aggregate.tsx";
 import { BoardDataFromPicker, BoardDataSourceLabel } from "../blocks/board-data-source-label.tsx";
 import { BoardDataUnloaded } from "../blocks/board-data-unloaded.tsx";
 import { BoardDataUnreadable } from "../blocks/board-data-unreadable.tsx";
@@ -180,9 +182,8 @@ function dataSourceLabel({
   return { project: <BoardDataSourceLabel name={projectName} /> };
 }
 
-/** Renames from the title, or undefined where the reader may not: asked in the project that
- * owns the board, as the library and sidebar menus ask it. Off with the organization area: main
- * has no inline rename. */
+/** Renames from the title, or undefined where the reader may not: asked in the project that owns
+ * the board, as the library and sidebar menus ask it. Off with the organization area, like main. */
 function useBoardTitleRename({
   board,
   unsaved,
@@ -264,7 +265,7 @@ function boardDataHome({
 
 function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoard }) {
   const host = useAnalyticsHost();
-  const organizationArea = useOrganizationLibraryOpen().isOpen;
+  const { isOpen: organizationArea, isLoading: isAreaLoading } = useOrganizationLibraryOpen();
   const projectId = host.project()?.id ?? "";
   const saved = useSavedDashboards();
   const { readsOrganization, templates } = boardDataHome({
@@ -299,7 +300,6 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
     refreshedAt: autoRefresh.refreshedAt,
   });
   const picker = useBlockPickerAddress();
-  // What the ask bar had typed when it opened the picker, as the picker's first search.
   const { widgets } = boardWidgets;
   useDashboardViewed({
     dashboardId: board.id,
@@ -358,7 +358,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             onRename={renameBoard}
             onDescribe={canEdit && !isMyDashboard ? saveDescription : void 0}
             {...boardPointer({ board, unsaved, boardWidgets })}
-            action={canEdit ? <AddWidgetButton onClick={openPicker} /> : null}
+            action={stage.mayEditWidgets ? <AddWidgetButton onClick={openPicker} /> : null}
             {...projectSlot({
               organizationArea,
               readsOrganization,
@@ -390,7 +390,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
           board={subject}
           period={period}
           withSuggestions={isEmpty && canEdit}
-          {...(canEdit ? { onOpenPicker: openPicker } : {})}
+          {...(stage.mayEditWidgets ? { onOpenPicker: openPicker } : {})}
         />
         {boardWidgets.status === "pending" && <Spinner size="sm" />}
         <DataFromStatus
@@ -398,6 +398,9 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
           isDuplicating={stage.isDuplicating}
           onDuplicate={stage.duplicateMine}
           onRetry={dataFrom.retry}
+          isAreaLoading={isAreaLoading}
+          isPickerAvailable={organizationArea}
+          onChangeData={stage.mayPick ? () => dataFrom.setOpen(true) : undefined}
         />
         {boardWidgets.status === "error" && (
           <HandledErrorAlert
@@ -418,7 +421,10 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
         )}
         {showsWidgets && boardWidgets.status === "success" && widgets.length > 0 && (
           <DashboardRefetchIntervalContext.Provider value={autoRefresh.refetchInterval}>
-            <DashboardRefreshedAtContext.Provider value={autoRefresh.refreshedAt}>
+            <DashboardRefreshProvider
+              refreshedAt={autoRefresh.refreshedAt}
+              refreshNows={autoRefresh.refreshNows}
+            >
               <VStack align="stretch" gap={4}>
                 <EmptyWidgetsBanner
                   emptyWidgetNames={emptyWidgetNames}
@@ -435,7 +441,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
                   boardName={board.name}
                   widgets={widgets}
                   period={period}
-                  periodKey={`${range}:${grain}`}
+                  periodKey={boardPeriodKey({ range, grain, period })}
                   isWriting={boardWidgets.isWriting}
                   onEmptyChange={({ widget, empty: showsNoData }) =>
                     empty.report({ key: widget.id, empty: showsNoData })
@@ -483,10 +489,10 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
                 />
                 {canEdit && <AddBlockCard onClick={() => openPicker()} />}
               </VStack>
-            </DashboardRefreshedAtContext.Provider>
+            </DashboardRefreshProvider>
           </DashboardRefetchIntervalContext.Provider>
         )}
-        {canEdit && picker.isOpen && (
+        {stage.mayEditWidgets && picker.isOpen && (
           <BlockPickerDialog
             board={subject}
             period={period}
@@ -498,7 +504,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             onClose={picker.close}
           />
         )}
-        {canEdit && editor.editing && (
+        {stage.mayEditWidgets && editor.editing && (
           <BoardWidgetEditor
             key={editor.editing.widget?.id ?? "new"}
             widget={editor.editing.widget}
@@ -507,9 +513,13 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             dashboardId={board.id}
             period={period}
             isSaving={boardWidgets.isSaving}
+            saveRefusal={boardWidgets.saveRefusal}
             {...(editor.asks ? { asks: editor.asks } : {})}
             onAsk={editor.ask}
-            onClose={editor.close}
+            onClose={() => {
+              boardWidgets.clearSaveRefusal();
+              editor.close();
+            }}
             onSave={(edited) => void saveEdited(edited)}
           />
         )}
@@ -561,7 +571,7 @@ export function Board() {
   // Above the board, so every Langy ask made on a new board stores it first.
   return (
     <UnsavedBoardProvider value={unsavedLangy(unsaved)}>
-      {/* Only the board the Analytics entry lands on points back to it (AC3i, AC3t). */}
+      {/* Only the board Dashboards lands on points back to it (AC3i, AC3t). */}
       {board.id === myDashboardId({ boards, userId: host.userId() }) && <OldAnalyticsBanner />}
       <OpenBoard
         key={isDraft || board.id === draft.savedId ? draft.key : board.id}
@@ -625,8 +635,10 @@ function useBoardDataFromStage({
     shareWarning,
     mayPick,
     reads: reading?.kind === "reads" ? reading.reads : void 0,
-    // Another member's coding agents, none of my own, or no project I read: no widget runs.
+    // With nothing to read, as on a combined project or another's coding agents, no widget runs.
     showsWidgets: reading === void 0 || reading.kind === "reads",
+    // On a combined project the editor would preview another source, so one is picked first.
+    mayEditWidgets: canEdit && reading?.kind !== "aggregate",
     // An empty board runs nothing, so it never waits on Data from, nor hides when that fails.
     showsEmpty: reading === void 0 || SHOWS_EMPTY.includes(reading.kind),
     isDuplicating: copies.creatingId !== void 0,
@@ -641,11 +653,20 @@ function DataFromStatus({
   isDuplicating,
   onDuplicate,
   onRetry,
+  isAreaLoading,
+  isPickerAvailable,
+  onChangeData,
 }: {
   reading: DataFromReading | undefined;
   isDuplicating: boolean;
   onDuplicate: () => void;
   onRetry: () => void;
+  /** True until it is known whether the picker, which comes with the organization area, is here. */
+  isAreaLoading: boolean;
+  /** Whether that area is on, for this reader or another. */
+  isPickerAvailable: boolean;
+  /** Opens the Data from picker; undefined for a reader who has none. */
+  onChangeData: (() => void) | undefined;
 }) {
   switch (reading?.kind) {
     case "waiting":
@@ -654,6 +675,15 @@ function DataFromStatus({
       return <BoardDataUnloaded onRetry={onRetry} />;
     case "unreadable":
       return <BoardDataUnreadable isDuplicating={isDuplicating} onDuplicate={onDuplicate} />;
+    case "aggregate":
+      if (isAreaLoading) return <Spinner size="sm" />;
+      return (
+        <BoardDataAggregate
+          name={reading.name}
+          isPickerAvailable={isPickerAvailable}
+          onChangeData={onChangeData}
+        />
+      );
     case "no-coding-agents":
       return (
         <Text textStyle="bodySm" color="fg.muted">

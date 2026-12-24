@@ -28,6 +28,44 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(langwatch ingest context*)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/launch.mjs\" tool-context || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(lw ingest context*)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/launch.mjs\" tool-context || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(langwatch ingest context*)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/launch.mjs\" tool-context || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(lw ingest context*)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/launch.mjs\" tool-context || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

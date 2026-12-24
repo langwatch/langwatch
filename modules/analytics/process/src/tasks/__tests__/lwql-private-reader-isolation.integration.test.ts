@@ -42,6 +42,7 @@ import {
   TENANT_A,
   UNMAPPED_KEY_HASH,
   writeNamedCollectionFile,
+  requireContainer,
 } from "../../langwatch-ql/__tests__/lwql-clickhouse-harness.ts";
 import { readPrivateRoute } from "../../rules/lwql-private-route.rules.ts";
 import {
@@ -90,16 +91,17 @@ const CLICKHOUSE_CONFIG_DIRECTORY = "/etc/clickhouse-server";
 /** How long a reload may take to show in the system tables before the suite gives up. */
 const RELOAD_TIMEOUT_MS = 30_000;
 
-/** The render task's own output for `source`: the one file it writes, as written to disk. */
+/** The render task's own users.d output for `source`, as written to disk. */
 async function renderedUsersFile(
   source: Record<string, string | undefined>,
 ): Promise<{ target: string; contents: string }> {
   const outDir = await mkdtemp(join(tmpdir(), "lwql-private-reader-render-"));
   try {
     const { files } = await writeLwqlAccessConfig({ outDir, source });
-    const [file] = files;
-    if (files.length !== 1 || !file) {
-      throw new Error(`the private render wrote ${files.length} files, not users.d alone`);
+    const usersFiles = files.filter((rendered) => rendered.relativePath.startsWith("users.d/"));
+    const [file] = usersFiles;
+    if (usersFiles.length !== 1 || !file) {
+      throw new Error(`the private render wrote ${usersFiles.length} users.d files, not one`);
     }
     return {
       target: `${CLICKHOUSE_CONFIG_DIRECTORY}/${file.relativePath}`,
@@ -123,7 +125,9 @@ async function mountConfigFile({
   target: string;
   contents: string;
 }): Promise<void> {
-  await harness.container.copyContentToContainer([{ content: contents, target, mode: 0o644 }]);
+  await requireContainer(harness).copyContentToContainer([
+    { content: contents, target, mode: 0o644 },
+  ]);
   await harness.applyAsAdmin(["SYSTEM RELOAD CONFIG", "SYSTEM RELOAD USERS"]);
 }
 
@@ -134,7 +138,7 @@ async function unmountConfigFile({
   harness: LangWatchQLClickHouseHarness;
   target: string;
 }): Promise<void> {
-  await harness.container.exec(["rm", "-f", target]);
+  await requireContainer(harness).exec(["rm", "-f", target]);
   await harness.applyAsAdmin(["SYSTEM RELOAD CONFIG", "SYSTEM RELOAD USERS"]);
 }
 
@@ -224,7 +228,7 @@ describe("given one organisation's private reader on a ClickHouse holding two or
   /** Signs in as the private reader, never the admin, and proves who it is before any claim. */
   async function privateReader(capability?: string): Promise<ClickHouseClient> {
     const client = createClient({
-      url: clickHouse.container.getHttpUrl(),
+      url: clickHouse.httpUrl,
       username: definition.user.name,
       password: READER_PASSWORD,
       log: { level: ClickHouseLogLevel.OFF },
@@ -294,7 +298,7 @@ describe("given one organisation's private reader on a ClickHouse holding two or
 
   /** The private upgrade's converge, rendered mode: views and engine tables, no access entity. */
   async function convergePrivateServer(): Promise<void> {
-    const url = new URL(clickHouse.container.getConnectionUrl());
+    const url = new URL(clickHouse.connectionUrl);
     url.pathname = `/${database}`;
     const read = readPrivateRoute({ url: url.toString() });
     if ("refusal" in read) throw new Error(`the private route is refused: ${read.refusal}`);
@@ -442,7 +446,7 @@ describe("given one organisation's private reader on a ClickHouse holding two or
   describe("when the server loads the reader from the rendered users.d file", () => {
     /** @scenario "The private reader is loaded from the users.d file the render task writes" */
     it("holds the reader, its profile and every policy in the users_xml store, none by statement", async () => {
-      const mounted = await clickHouse.container.exec(["cat", usersFile.target]);
+      const mounted = await requireContainer(clickHouse).exec(["cat", usersFile.target]);
       const policyStorages = await selectRows<{ storage: string }>(
         clickHouse.admin,
         `SELECT DISTINCT storage FROM system.row_policies ` +

@@ -36,21 +36,35 @@ function parseCredentials(credential: string | undefined): GoogleDlpCredentials 
   return parsed.data;
 }
 
-/** Loads the SDK on first inspection only; see specs/setup/memory-footprint.feature. */
-async function openClient(credentials: GoogleDlpCredentials): Promise<DlpServiceClient> {
+/**
+ * Loads the SDK on first inspection only; see specs/setup/memory-footprint.feature. A regional
+ * location uses that region's endpoint, which also keeps the text in the region in transit.
+ */
+async function openClient(
+  credentials: GoogleDlpCredentials,
+  location: string,
+): Promise<DlpServiceClient> {
   const { DlpServiceClient } = await import("@google-cloud/dlp");
-  return new DlpServiceClient({ credentials });
+  const apiEndpoint = location === "global" ? void 0 : `dlp.${location}.rep.googleapis.com`;
+  return new DlpServiceClient({ credentials, ...(apiEndpoint ? { apiEndpoint } : {}) });
 }
 
 /** A port of main's `WorkerPiiAnalysisAdapter` DLP half; the client opens on first inspection. */
 export class HttpGoogleDlpChannel implements GoogleDlpChannel {
-  static create(input: { credential: string | undefined }): HttpGoogleDlpChannel {
-    return new HttpGoogleDlpChannel(parseCredentials(input.credential));
+  /** `location` is where Google processes each inspection; `global` unless residency names one. */
+  static create(input: {
+    credential: string | undefined;
+    location?: string;
+  }): HttpGoogleDlpChannel {
+    return new HttpGoogleDlpChannel(parseCredentials(input.credential), input.location ?? "global");
   }
 
   #client: Promise<DlpServiceClient> | undefined;
 
-  private constructor(private readonly credentials: GoogleDlpCredentials | undefined) {}
+  private constructor(
+    private readonly credentials: GoogleDlpCredentials | undefined,
+    private readonly location: string,
+  ) {}
 
   async inspect(input: {
     text: string;
@@ -64,7 +78,7 @@ export class HttpGoogleDlpChannel implements GoogleDlpChannel {
     }
     const client = await this.#open(credentials);
     const [response] = await client.inspectContent({
-      parent: `projects/${credentials.project_id}/locations/global`,
+      parent: `projects/${credentials.project_id}/locations/${this.location}`,
       inspectConfig: {
         infoTypes: input.infoTypes.map((name) => ({ name })),
         minLikelihood: "POSSIBLE",
@@ -90,7 +104,7 @@ export class HttpGoogleDlpChannel implements GoogleDlpChannel {
   }
 
   #open(credentials: GoogleDlpCredentials): Promise<DlpServiceClient> {
-    this.#client ??= openClient(credentials).catch((error: unknown) => {
+    this.#client ??= openClient(credentials, this.location).catch((error: unknown) => {
       this.#client = undefined;
       throw error;
     });

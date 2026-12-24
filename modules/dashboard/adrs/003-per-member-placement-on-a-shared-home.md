@@ -42,7 +42,7 @@ order per organisation and product.
 
 ## Decision
 
-1. **The home stays shared.** (Revised: "Star on…" replaces "Move to product…".) A board's home
+1. **The home stays shared.** (Revised R8; restored by R11.) A board's home
    product is a property of the board, the same for everyone, and every board keeps one
    (ADR-002 decision 8 holds). "Move to product…" still changes it, under the same rules.
 2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** (Revised:
@@ -116,8 +116,8 @@ several shared homes breaks decision 8, and the per-member form is Add existing 
 
 **Product-prefixed board routes** (`/coding-agents/dashboards/<id>`). Rejected by ADR-002
 decision 4: an address would change on a move and old links would break. Reversed by Revisions
-R4: with "Move to product…" gone, an area address names where the member placed a board, not its
-home, and `/dashboards/<id>`, the Dashboards area's address, never changes.
+R4: an area address names where the member placed a board, not its home, so it survives a move,
+and `/dashboards/<id>`, the Dashboards area's address, never changes.
 
 **A new star table per member and organisation.** Rejected: `DashboardFavourite` already holds
 one star per member and board.
@@ -144,10 +144,13 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R7. My dashboard** can be removed from a member's sidebar like any other board. It still
   cannot be deleted, and removing it does not make a new one.
 - **R8. One placement.** "Move to product…" becomes "Star on…": Dashboards, Coding agents,
-  Governance, Gateway and each non-personal project. Starring a board on an area puts it in that
+  Governance, Gateway and each non-personal project. Amended by R11: library rows keep "Move to
+  product…" beside "Star on…", and "Star on…" lists only the board's own project, the project in
+  view and any project the member starred it on. Starring a board on an area puts it in that
   area's sidebar for that member only; Add existing stars, and Remove from <area> un-stars there.
   Dashboards stars are the Dashboards area's placements. A board's home is now set at Create and
-  no menu changes it; it still decides which area's sidebar lists the board by default.
+  no menu changes it (amended by R11); it still decides which area's sidebar lists the board by
+  default.
   Storage is an open choice for the build: keep `DashboardFavourite` for Dashboards stars beside
   `DashboardSidebarPlacement` (user, organisation, area, board; added or removed), or fold stars
   into placements with a migration of existing favourites. Either is expand-only.
@@ -157,6 +160,15 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R10. Gateway needs no security review on a board.** A member who may see Gateway may use it
   on a board; "Gateway traffic" and "All your data" no longer wait on ADR-002 decision 11's review,
   and the `@security` tags are dropped.
+- **R11. Move is back on the library row, and Star on is short (15 Dec 2026,
+  langwatch/tasks#1440).** Members could no longer change a board's home, and "Star on…" listed
+  every project in the organization. The library row offers "Move to product…" again beside
+  "Star on…", over the `boards.move` procedure R8 kept; this amends R8's "no menu changes it". A
+  sidebar row offers "Star on…" and no "Move to product…". "Star on…" lists the products, then
+  only the board's own project, the project in view and any project the member already starred it
+  on, so it can be unticked; personal projects are still never offered. A project unticked there
+  stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
+  the member can no longer open that project, and is not listed the next time that submenu opens.
 
 ### Storage chosen for R8 (build, 9 Dec 2026)
 
@@ -186,8 +198,16 @@ ticked and warned on as "Your coding agents", wherever it is opened.
 `boards.setDataFrom` is an edit (`analytics:update` in the owning project) and changes
 nothing else; `boards.dataFromSources` names what the member may pick. The server refuses
 another member's coding agents, a project the member does not read (personal projects are never
-offered), and Gateway or Governance without `virtualKeys:view` or `governance:view` in the
-organization, with `dashboard_data_from_refused`.
+offered), an aggregate project, and Gateway or Governance without `virtualKeys:view` or
+`governance:view` in the organization, with `dashboard_data_from_refused`.
+
+An aggregate (ADR-177) holds no data of its own, so it cannot be a Data from. It is not
+offered, and the server refuses it by one rule wherever a Data from is written:
+`boards.setDataFrom`, and `boards.createAtScope`, which stores a new board's in the one write that
+makes it, under the same `analytics:update`. A board stored on one before that runs nothing and
+says so: `boards.getAll` names the aggregate (`dataFromAggregateName`) to a reader who reads it, and
+nothing of its members. It offers no widget to add or edit until another source is picked. Reading
+the members' data instead is a separate decision (langwatch/tasks#1459).
 
 R9 takes the narrowing path: a widget naming no projects reads the whole Data from, a widget
 naming projects inside it reads those alone, and one naming any outside it runs nothing and its
@@ -197,15 +217,24 @@ Until the governance-project read of ADR-002 decision 11 is built, "Gateway traf
 below. Coding agents read the member's own personal project; a reader who is not the source's
 member runs nothing and is offered a copy.
 
+A duplicate keeps its source's Data from, read when it is made. Another member's coding agents
+become the copier's own; the copy's widgets then name no projects, so each reads all of it. Who sees
+a copy is ADR-002 decision 13. A source never picked stays unpicked where the copy is stored in the
+project the source is shown in. Stored in another, the copy's Data from is that shown project, or
+the copier's own coding agents where it is their personal project. Where a widget names another
+project, which that Data from would refuse, the copy stays unpicked and its widgets naming none name
+the shown project. Gateway and Governance boards stay unpicked. A source the server refuses the
+copier fails the duplicate before any board is made. Whatever a board says, the query layer
+decides who reads a member's personal project (ADR-272).
+
 ### "All your data" as built (build, 9 Dec 2026)
 
 Stored as `{ kind: "all" }`, with no member in it, and open to every editor to pick. Each reader's
 browser names its runs' projects one by one: the projects `boards.dataFromSources` offers that
-reader (live, non-personal, `analytics:view`) and that reader's own personal project. No board
-ever sends `"all"`, whose list still holds other members' personal projects: "Gateway traffic",
-"Governance" and a Gateway or Governance board that never picked a Data from name the same list.
-A widget narrows inside that list (R9), except under "Gateway traffic". Opening such a board reads
-the sources and the scope graph once; either failing runs nothing and offers Retry. More than 100
-projects is the query layer's own refusal on the card. Until the governance-project Gateway read
-is built, "All your data" reads no Gateway traces and nothing for Governance beyond the projects;
-sharing it never warns.
+reader (live, not personal or aggregate, `analytics:view`) and that reader's own personal project.
+No board ever sends `"all"`: "Gateway traffic", "Governance" and a Gateway or Governance board that
+never picked a Data from name the same list. A widget narrows inside that list (R9), except under
+"Gateway traffic". Opening such a board reads the sources and the scope graph once; either
+failing runs nothing and offers Retry. More than 100 projects is the query layer's own refusal on
+the card. Until the governance-project Gateway read is built, "All your data" reads no Gateway
+traces and nothing for Governance beyond the projects; sharing it never warns.

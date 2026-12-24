@@ -27,7 +27,7 @@ services:
     image: langwatch/langwatch_nlp:latest
     command: [nlpgo]
     ports:
-      - "5563:5561" # Test port (dev uses 5561)
+      - "127.0.0.1:5563:5561" # Test port (dev uses 5561)
     restart: always
     environment:
       - LANGWATCH_ENDPOINT=http://host.docker.internal:5570
@@ -36,7 +36,7 @@ services:
   langevals:
     image: langwatch/langevals:latest
     ports:
-      - "5564:5562" # Test port (dev uses 5562)
+      - "127.0.0.1:5564:5562" # Test port (dev uses 5562)
     restart: always
     environment:
       - DISABLE_EVALUATORS_PRELOAD=true
@@ -49,7 +49,7 @@ services:
       POSTGRES_USER: prisma
       POSTGRES_PASSWORD: prisma
     ports:
-      - "5433:5432" # Test port (dev uses 5432)
+      - "127.0.0.1:5433:5432" # Test port (dev uses 5432)
     volumes:
       - test-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -61,7 +61,7 @@ services:
   redis:
     image: redis:alpine
     ports:
-      - "6380:6379" # Test port (dev uses 6379)
+      - "127.0.0.1:6380:6379" # Test port (dev uses 6379)
     volumes:
       - test-redis-data:/data
     healthcheck:
@@ -88,8 +88,8 @@ services:
         soft: 65536
         hard: 65536
     ports:
-      - "9201:9200" # Test port (dev uses 9200)
-      - "9601:9600"
+      - "127.0.0.1:9201:9200" # Test port (dev uses 9200)
+      - "127.0.0.1:9601:9600"
     volumes:
       - test-opensearch-data:/usr/share/opensearch/data
     healthcheck:

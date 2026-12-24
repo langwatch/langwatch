@@ -6,7 +6,6 @@ import {
   LangyConversationNotFoundError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
-  type LangyConversationVisibility,
   type LangyCredentials,
   type LangyMessageRow,
   type LangyWorkerKeyRole,
@@ -28,6 +27,7 @@ import {
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
 import { langyDispatchIntentOf } from "../../../rules/langy-worker-runtime.rules.ts";
 import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
+import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import { LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import type { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnOverrideService } from "./langy-turn-override.service.ts";
@@ -95,12 +95,13 @@ export class LangyTurnPreparationService {
     >;
     holdKey?: string;
     ciFollowUp?: Omit<NonNullable<StartConversationTurnInput["ciFollowUp"]>, "countTurn">;
+    startedByApiKeyId?: string;
     worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
     accessStore: LangyTurnServiceDependencies["accessStore"];
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
     credentials: LangyCredentials;
     turnModel: string;
-    conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
+    conversation: LangyEnsuredConversation;
     /** What a new conversation records about its scope; absent, it records nothing new. */
     newConversationScope?: LangyNewConversationScope;
     /** The turn's one team answer (ADR-232): every read and the team key's mint use it. */
@@ -410,18 +411,7 @@ export class LangyTurnPreparationService {
               },
             }
           : {}),
-        ...(!args.isRetry && args.lastUserMessage?.role === "user"
-          ? {
-              userMessage: {
-                userId: args.userId,
-                messageId: args.identity.messageId,
-                role: args.lastUserMessage.role,
-                parts: args.lastUserMessage.parts,
-                title,
-                ...(args.ciFollowUp ? { ciFollowUp: args.ciFollowUp } : {}),
-              },
-            }
-          : {}),
+        ...acceptedUserMessage({ args, title }),
         ...(prepared.pendingHandoff
           ? { consumeHandoffTurnId: prepared.pendingHandoff.turnId }
           : {}),
@@ -488,4 +478,20 @@ export class LangyTurnPreparationService {
         );
       });
   }
+}
+
+/** The person's own message, as the turn is accepted with it; a retry has it stored already. */
+function acceptedUserMessage({ args, title }: { args: PrepareArgs; title: string | null }) {
+  if (args.isRetry || args.lastUserMessage?.role !== "user") return {};
+  return {
+    userMessage: {
+      userId: args.userId,
+      messageId: args.identity.messageId,
+      role: args.lastUserMessage.role,
+      parts: args.lastUserMessage.parts,
+      title,
+      ...(args.ciFollowUp ? { ciFollowUp: args.ciFollowUp } : {}),
+      ...(args.startedByApiKeyId ? { startedByApiKeyId: args.startedByApiKeyId } : {}),
+    },
+  };
 }

@@ -15,6 +15,8 @@ export type EvaluationCostRow = Readonly<{
   traceId: string;
   amount: number;
   currency: string;
+  /** The UTC day the run started; the previous release seeds its daily cap from it (ADR-275). */
+  capDay?: string;
 }>;
 
 /** The row a caller reads back, which is only ever its id. */

@@ -14,8 +14,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # A star on an area is my placement there: Add existing stars, Remove from <area> un-stars, and
   # a Dashboards star is a Dashboards placement. A placement is mine alone (ADR-003): it changes
   # no board, home product, scope or other member's sidebar.
-  # "Star on…" replaces "Move to product…"; where dashboards-organization-area.feature still says
-  # "Move to product…", this file wins.
+  # "Star on…" sits beside "Move to product…" on a library row (ADR-003, Revisions R11); a sidebar
+  # row offers "Star on…" and no "Move to product…". dashboards-organization-area.feature owns
+  # the move.
   # Scenarios in other files about what a board reads describe a board whose Data from was never
   # picked. Every scenario names its evidence; UI screenshots are taken in light and dark.
 
@@ -344,10 +345,12 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the sidebar after each change
 
   @integration
-  Scenario: "Star on…" places a board on any area, for me only
+  Scenario: "Star on…" places a board on the areas that matter to it, for me only
     When I open the "⋮" menu of a board in the library or in a sidebar
-    Then it offers "Star on…" where "Move to product…" was, and no "Move to product…"
-    And it lists Dashboards, Coding agents, Governance, Gateway and each non-personal project I read
+    Then it offers "Star on…", and a sidebar row offers no "Move to product…"
+    And it lists Dashboards, Coding agents, Governance and Gateway, then by name the board's own project, the project in view and any project I starred it on, none of them personal
+    And it lists no other project of the organization
+    And a starred-on project I untick stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until I can no longer open that project, and is not listed the next time that submenu opens
     And each is ticked where the board is in my sidebar of that area
     When I tick Coding agents
     Then my Coding agents sidebar lists the board at once, as Add existing would
@@ -418,6 +421,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Given a board reading "Shop", whose widgets name no projects
     When I pick "Ops" in Data from
     Then its header reads "Data from Ops", a toast says "Data from Ops", and its widgets read "Ops"
+    And no card keeps what it showed from the earlier source
     And everyone who opens the board reads "Ops", each under their own permissions
     # Evidence: screenshots before and after, and the runs' params
 
@@ -432,6 +436,31 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When a widget's query names "Ops"
     Then that widget reads nothing and says its data is outside this board's Data from
     # Evidence: the runs' params per widget, and a screenshot of the error card
+
+  @integration
+  Scenario: A widget outside Data from names the project it reads past
+    Given a board whose Data from is "Shop"
+    When a widget's query names "Ops", which I can read
+    Then the widget says "This widget names Ops, which isn't in this board's Data from, so it reads nothing."
+    And when it names more than three projects I can read, it names the first three and counts the rest
+    And every project it names past Data from shows on hover
+    # Evidence: a screenshot of the card
+
+  @integration
+  Scenario: A widget outside Data from never names a project I can't see
+    Given a board whose Data from is "Shop"
+    When a widget's query names "Ops", which I can read, and a project I can't read
+    Then the widget says it names "Ops and a project you can't see"
+    And neither the name nor the id of the project I can't read shows anywhere on the card
+    And while the projects I can read are still loading, it names no project at all
+    # Evidence: a screenshot of the card, viewed by a member who cannot read that project
+
+  @integration
+  Scenario: A widget naming projects under Gateway traffic says why it reads nothing
+    Given a board whose Data from is "Gateway traffic"
+    When a widget's query names any project
+    Then the widget says this board's Data from can't be narrowed to projects
+    # Evidence: a screenshot of the card
 
   @integration
   Scenario: Picking a source never changes who can see the board
@@ -455,6 +484,53 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then it has no Gateway and no Governance group
     And a Data from change to either is refused, and the board is unchanged
     # Evidence: the picker as that member, and the quoted refusals
+
+  # A combined project (an aggregate) reads its member projects and holds no data of its own, so
+  # a board on one would show nothing. Reading the members' data is a separate decision.
+  @integration
+  Scenario: Data from never offers a combined project
+    Given I read "All shops", which combines "Shop" and "Workshop"
+    When I open Data from
+    Then it offers "Shop" and "Workshop", and never "All shops"
+    And a Data from change to "All shops" is refused because it is a combined project, and the board is unchanged
+    And a change to a combined project I cannot read is refused as any project I cannot read
+    # Evidence: the picker, and the quoted refusals
+
+  @unit @integration
+  Scenario: A board already on a combined project says so in place of its charts
+    Given a board I may edit whose stored Data from is "All shops"
+    When I open it
+    Then in place of the charts it says "Pick one project" and "This dashboard is set to All shops, which combines several projects. Choose one in Data from."
+    And no widget runs, and nothing is said of the projects it combines
+    And it offers no "Add a widget" and opens no widget editor, while its Data from picker stays
+    When I press "Change data" and pick "Ops"
+    Then the notice goes, the widgets read "Ops", and "Add a widget" is back
+    And a board on an ordinary project, or on a project I cannot read, opens as before
+    # Evidence: screenshots before and after, and the runs' params
+
+  @integration
+  Scenario: A member who may only view a board on a combined project is told who can fix it
+    Given a board I may only view whose stored Data from is "All shops"
+    When I open it
+    Then it says "This dashboard can't show a combined project" and "This dashboard is set to All shops, which combines several projects. Someone who can edit it can choose one."
+    And it offers no control to change it, and no widget runs
+    # Evidence: a screenshot as that member
+
+  @integration
+  Scenario: A board on a combined project waits to know if Data from can be changed
+    Given a board I may edit whose stored Data from is "All shops"
+    When I open it before it is known whether the organization's Dashboards area is on
+    Then it shows neither "Pick one project" nor "This dashboard can't show a combined project"
+    When the area is known to be on
+    Then it says "Pick one project"
+
+  @integration
+  Scenario: A board on a combined project says when Data from can't be changed
+    Given a board I may edit whose stored Data from is "All shops"
+    And the organization's Dashboards area, which brings the Data from picker, is off
+    When I open it
+    Then it says "This dashboard can't show a combined project" and "This dashboard is set to All shops, which combines several projects. Changing Data from isn't available for your organization right now."
+    And it offers no "Change data"
 
   @integration
   Scenario: Only a member who may edit the board can change Data from
@@ -492,8 +568,8 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then its widgets read the Gateway traffic of the virtual keys I can see, by the rules of "An org-level board reads Gateway traces in the governance project, for the keys I can see"
     # Evidence: as that scenario names
 
-  # Until those reads are built, Gateway traffic and Governance read my projects, as "All your
-  # data" names them (ADR-003): "all" still holds other members' personal projects.
+  # Until those reads are built, Gateway traffic and Governance name my projects one by one, as
+  # "All your data" does (ADR-003).
   @unit @integration
   Scenario: A Gateway or Governance Data from reads only my own projects
     Given an Organization board whose Data from is "Gateway traffic" or "Governance"
@@ -536,6 +612,74 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When they press "Duplicate with my data"
     Then an Only me copy is made for them, reading their own coding agents, and it opens
     # Evidence: screenshots as the colleague, the runs' params, and the copy's read
+
+  @unit @integration
+  Scenario: A copy of a board keeps its Data from
+    When I duplicate a board from the library, a sidebar row or the board itself
+    Then the copy reads the Data from the board has now
+    And a board on another member's coding agents gives a copy on my own coding agents
+    And that copy is Only me, whatever the board's scope
+    And that copy's widgets name no projects, while any other copy's widgets keep the ones they name
+    And a board never picked gives a copy that has none either, when stored in the project it was shown in
+    When the server refuses me that Data from
+    Then an error says "You can't read that data" and "You can't read the data chosen for this dashboard. Nothing was changed or copied."
+    And the copy is refused before anything is written
+    # Evidence: the quoted boards.createAtScope and dashboardWidgets.create inputs of each copy
+
+  # A board never picked reads the project it is shown in, so its copy would read another one.
+  @integration
+  Scenario: A copy stored in another project reads what its board showed
+    Given a board of "Shop" whose Data from was never picked, and "Ops" is my store project
+    When I duplicate it from the library
+    Then the copy's Data from is "Shop", whatever the board's scope
+    And a board shown in my own personal project gives a copy on my own coding agents
+    And where a widget names another project the copy has no Data from, and its widgets that name none name "Shop"
+    And a Gateway or Governance board's copy has no Data from, since it reads all my projects anywhere
+    # Evidence: the quoted boards.createAtScope and dashboardWidgets.create inputs
+
+  # With the area on, a sidebar row copies as the library does (dashboards-organization-area.feature).
+  @integration
+  Scenario: With the organization's Dashboards area off, a copy from a project's sidebar keeps the board's product
+    Given the organization's Dashboards area is off
+    And an Organization board homed in Gateway
+    When I duplicate it from its sidebar row or its pinned row
+    Then the copy is homed in Gateway, at Organization
+    # Evidence: the quoted boards.createAtScope input
+
+  @integration
+  Scenario: A copy of an Only me board is Only me
+    Given an Only me board of mine in "Shop"
+    When I duplicate it from its sidebar row or its pinned row
+    Then the copy is Only me, also when the board became Only me after the sidebar listed it
+    And a copy made there of an LLM Ops Project or Organization board is Project
+    When the server refuses me an Only me board
+    Then an error says so, and no copy is made at any other scope
+
+  @integration
+  Scenario: A dashboard that comes with widgets is refused before anything is written
+    Given I may create dashboards in "Shop" but not edit them
+    When I duplicate a Project board or add a template
+    Then an error says so, and no empty dashboard is left behind
+    # Evidence: every write each one sent
+
+  @integration
+  Scenario: A new board's Data from is checked before the board is made
+    Given I may create and edit dashboards in "Shop"
+    When a board is made with a Data from I may pick
+    Then it is stored with that Data from in the one write that makes it
+    When a board is made with a Data from I may not pick, or a combined project
+    Then it is refused as a Data from change is, and no board is made
+    And a member who may create dashboards but not edit them is refused any Data from, and no board is made
+    And a board made with no Data from has none, as before
+    # Evidence: the quoted answers, and the boards stored after each
+
+  @integration
+  Scenario: Duplicating a board on a combined project makes no copy and says why
+    Given a board whose stored Data from is the combined project "All shops"
+    When I duplicate it
+    Then an error says "Pick one project first" and "A dashboard can't read a project that combines several projects. Pick one project first."
+    And the copy is refused before anything is written
+    # Evidence: a screenshot of the error, and the library after
 
   # ---- Item 9: "All your data" ----
   # It reads Gateway traces in the governance project, with no security review (ADR-003,

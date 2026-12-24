@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { TestMailer } from "../../__tests__/mailer.test-double.ts";
 import type { EmailContent } from "../../email-sender.ts";
-import { sendIdpRefusedSignInEmail, sendSeatRequestEmail } from "../seat-request-emails.tsx";
+import {
+  sendIdpRefusedSignInEmail,
+  sendSeatRequestEmail,
+  sendTeamAccessRequestEmail,
+} from "../seat-request-emails.tsx";
 
 class RecordingMailer extends TestMailer {
   readonly sent: EmailContent[] = [];
@@ -159,5 +163,71 @@ describe("sendIdpRefusedSignInEmail", () => {
     expect(mailer.sent[0]?.html).toContain(
       "Foo Bar (foo@acme.com) tried to sign in, but your identity provider (Okta) refused it. If they should have access, assign them to the LangWatch app in Okta.",
     );
+  });
+});
+
+describe("sendTeamAccessRequestEmail", () => {
+  /** @scenario "Request access mails every administrator and answers that it was sent" */
+  it("names the member, says they wait for a team and links to the Users page", async () => {
+    const mailer = new RecordingMailer();
+
+    await sendTeamAccessRequestEmail({
+      mailer,
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: "Lena Lite",
+      personEmail: "lena@acme.example",
+      projectSlug: null,
+      requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
+    });
+
+    const [content] = mailer.sent;
+    expect(content?.to).toBe("priya@acme.example");
+    expect(content?.subject).toBe("Lena Lite is waiting for team access in Acme Corp");
+    expect(content?.html).toContain("not on any team yet");
+    expect(content?.html).toContain("https://app.langwatch.ai/settings/directory?tab=people");
+  });
+
+  describe("when the member asked from a project link they could not open", () => {
+    /** @scenario "A request from a project link names that project to the administrators" */
+    it("names the project and does not say they are on no team", async () => {
+      const mailer = new RecordingMailer();
+
+      await sendTeamAccessRequestEmail({
+        mailer,
+        recipientEmail: "priya@acme.example",
+        organizationName: "Acme Corp",
+        personName: "Lena Lite",
+        personEmail: "lena@acme.example",
+        projectSlug: "billing-bot",
+        requestsUrl: null,
+      });
+
+      const html = mailer.sent[0]?.html ?? "";
+      expect(html).toContain("billing-bot");
+      expect(html).not.toContain("not on any team yet");
+    });
+  });
+
+  describe("when the member's name is empty", () => {
+    /** @scenario "A request from a member with an empty name names them by their address" */
+    it("names them by their address in the subject and the heading", async () => {
+      const mailer = new RecordingMailer();
+
+      await sendTeamAccessRequestEmail({
+        mailer,
+        recipientEmail: "priya@acme.example",
+        organizationName: "Acme Corp",
+        personName: "  ",
+        personEmail: "lena@acme.example",
+        projectSlug: null,
+        requestsUrl: null,
+      });
+
+      const content = mailer.sent[0];
+      expect(content?.subject).toBe("lena@acme.example is waiting for team access in Acme Corp");
+      expect(content?.html).toContain("lena@acme.example is waiting for team access");
+      expect(content?.html).not.toMatch(/>\s*is waiting/);
+    });
   });
 });

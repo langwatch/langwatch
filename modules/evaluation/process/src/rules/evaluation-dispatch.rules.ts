@@ -1,4 +1,8 @@
 import { migrateLegacyMappings, type MappingState } from "@langwatch/dataset-contract";
+import {
+  getEvaluatorDataForParams,
+  type EvaluationDispatchData,
+} from "@langwatch/evaluation-contract";
 
 /** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
 export function canonicalMappingsOf(mappings: object): MappingState {
@@ -11,6 +15,36 @@ export function canonicalMappingsOf(mappings: object): MappingState {
       ),
     ),
   );
+}
+
+/** Text fields the shared conversion reads as absent when empty; a statement's `""` is a value. */
+const EMPTY_STRING_FIELDS = ["input", "output", "expected_output"] as const;
+
+/**
+ * What an evaluator reads from the variables a statement selected, alike in Test it and the live
+ * run (ADR-246 section 6): a selected empty string stays one.
+ */
+export function evaluatorDataOfVariables({
+  evaluatorType,
+  variables,
+}: {
+  evaluatorType: string;
+  variables: Record<string, unknown>;
+}): EvaluationDispatchData {
+  // A conversation-level statement selects the conversation as one transcript (ADR-260).
+  const { conversation, ...rest } = variables;
+  const transcript = typeof conversation === "string" ? { conversation } : undefined;
+  const built = getEvaluatorDataForParams(evaluatorType, transcript ? rest : variables);
+  if (built.type !== "default") return built;
+  const empty = EMPTY_STRING_FIELDS.filter((field) => variables[field] === "");
+  return {
+    ...built,
+    data: {
+      ...built.data,
+      ...Object.fromEntries(empty.map((field) => [field, ""])),
+      ...transcript,
+    },
+  };
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

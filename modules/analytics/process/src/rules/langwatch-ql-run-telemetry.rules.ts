@@ -10,6 +10,7 @@ import type { LangWatchQLRunTelemetry } from "@langwatch/analytics-contract";
 import { HandledError } from "@langwatch/handled-error";
 
 import { selectNamedProjects } from "./langwatch-ql-project-selection.rules.ts";
+import STOCK_WIDGET_IDS from "./lwql-stock-widget-ids.generated.json" with { type: "json" };
 
 /** The caller a run that names none is counted under, so no run goes uncounted. */
 export const LWQL_UNNAMED_CALLER = "unnamed";
@@ -45,6 +46,23 @@ export function langWatchQLFailureOutcome(error: unknown): LangWatchQLRunOutcome
   return "unhandled";
 }
 
+/**
+ * What a limit refusal's `meta.reads` puts on the failure line: each read's view, window and
+ * wide columns, so refusals can be counted per view. Never its hint, column or the statement.
+ */
+export function langWatchQLFailureReads(
+  error: unknown,
+): readonly { view: string; window: string; wideColumns: readonly string[] }[] {
+  if (!(error instanceof HandledError) || !Array.isArray(error.meta.reads)) return [];
+  return (error.meta.reads as readonly Record<string, unknown>[]).map(
+    ({ view, window, wideColumns }) => ({
+      view: String(view),
+      window: String(window),
+      wideColumns: Array.isArray(wideColumns) ? wideColumns.map(String) : [],
+    }),
+  );
+}
+
 /** The level a failed run is logged at. */
 export type LangWatchQLFailureLevel = "info" | "warn" | "error";
 
@@ -71,6 +89,42 @@ export function langWatchQLRunProjectIds({
   const listed = selectNamedProjects({ projects: named }).named ?? [];
   const ids = [...own, ...listed].filter((id): id is string => typeof id === "string" && id !== "");
   return [...new Set(ids)];
+}
+
+/** The `template` a widget not built from a known stock widget is counted under. */
+export const LWQL_CUSTOM_WIDGET_TEMPLATE = "custom";
+
+/**
+ * The catalogue's widgets with code, copied here because this package cannot import the
+ * catalogue; the catalogue's `stock-widget-ids-copy` test keeps the copy equal to it.
+ */
+export const LWQL_STOCK_WIDGET_IDS: readonly string[] = STOCK_WIDGET_IDS;
+
+const STOCK_WIDGETS: ReadonlySet<string> = new Set(LWQL_STOCK_WIDGET_IDS);
+
+/**
+ * Whether a failed run is a widget failure, and if so its labels. A run that is not a dashboard
+ * widget's, or that the reader cancelled, is not one. The browser sends `templateId`, so only a
+ * known stock id passes through; anything else is `custom`, and the series stay few.
+ */
+export function langWatchQLWidgetFailureLabels({
+  telemetry,
+  outcome,
+}: {
+  telemetry: LangWatchQLRunTelemetry | undefined;
+  outcome: LangWatchQLRunOutcome;
+}):
+  | Readonly<{ kind: "widget_failure"; labels: Readonly<{ template: string; outcome: string }> }>
+  | Readonly<{ kind: "not_a_widget_failure" }> {
+  if (telemetry?.caller !== "dashboard_widget" || outcome === "aborted") {
+    return { kind: "not_a_widget_failure" };
+  }
+  const { templateId } = telemetry;
+  const template =
+    templateId !== undefined && STOCK_WIDGETS.has(templateId)
+      ? templateId
+      : LWQL_CUSTOM_WIDGET_TEMPLATE;
+  return { kind: "widget_failure", labels: { template, outcome } };
 }
 
 /** The caller a run is counted under. */

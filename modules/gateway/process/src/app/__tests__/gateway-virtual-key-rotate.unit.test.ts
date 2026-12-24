@@ -49,6 +49,7 @@ async function gatewayHolding({ rotateAt }: { rotateAt: string[] }) {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories,
     config: {
@@ -66,6 +67,7 @@ async function gatewayHolding({ rotateAt }: { rotateAt: string[] }) {
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets,

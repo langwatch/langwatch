@@ -25,7 +25,7 @@ Feature: Langy works in a folder shared from the developer's machine
     Scenario: Choosing the local folder records a request the CLI can find
       When I choose to share my local folder
       Then a control request exists for this conversation, my user and this project
-      And the request expires in fifteen minutes
+      And the request expires in thirty minutes
       And the CLI signed in as me lists it
 
     @unit
@@ -70,8 +70,22 @@ Feature: Langy works in a folder shared from the developer's machine
       And the request is used up, so a second approval is refused
 
     @integration
+    Scenario: An approval that cannot mint the session key leaves the request unspent
+      Given an open control request
+      When the CLI approves it and the session key cannot be minted
+      Then the approval fails
+      And the request does not read as a folder on its way to the conversation
+
+    @integration
+    Scenario: A cancel that comes after the request was settled is refused
+      Given an open control request that a renewal from the card already replaced
+      When the CLI cancels it
+      Then the cancel is refused as an invalid request
+      And the request does not read as declined
+
+    @integration
     Scenario: An expired request is refused with the reason
-      Given a control request older than fifteen minutes
+      Given a control request older than thirty minutes
       When the CLI approves it
       Then the approval is refused as expired
       And the card in the chat reads that the request expired and offers a new one
@@ -415,6 +429,42 @@ Feature: Langy works in a folder shared from the developer's machine
       Then the call is still there when the answer arrives
       And the poll for it does not answer "not found"
       And the command gets its whole time limit from the moment of the answer
+
+    # The worker polls the call, never the card, so polling the call is what
+    # settles a card past its budget. Before, nothing read the card, the call's
+    # envelope lapsed, and Langy was told LangWatch had lost the call.
+    @unit
+    Scenario: An unanswered permission card expires while only its call is polled
+      Given a call waiting on a permission card no one answers
+      When the worker keeps polling the call past the card's budget
+      Then the card expires and the command line is told no answer arrived
+      And the call is still there for the worker to read
+
+    @unit
+    Scenario: A command waiting on the user's approval is never reported as lost
+      Given a call waiting on the user's approval
+      When no answer comes in time, or the app no longer holds the call
+      Then Langy reads that it is waiting for the user to approve a command
+      And Langy does not read that LangWatch lost the call
+
+    @unit
+    Scenario: The panel says Langy waits for an approval while a command waits on one
+      Given a call that has waited on a permission card for longer than a heartbeat
+      When the call is polled
+      Then the activity line says Langy is waiting for you to approve a command
+
+    @unit
+    Scenario: The command card says it waits for approval while its permission card is open
+      Given a running command whose permission card is still pending
+      When the panel draws the command's activity card
+      Then the card says "Waiting for your approval" instead of "Running a command…"
+      And once the card is answered the command's card goes back to its running label
+
+    @integration
+    Scenario: A long machine name in the permission card wraps inside the card
+      Given a permission card for a machine whose name is longer than the card is wide
+      When the card renders
+      Then the heading wraps onto more lines and is not cut off
 
     @unit
     Scenario: A lost call is not reported to Langy as a folder that went away

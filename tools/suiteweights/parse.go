@@ -1,5 +1,5 @@
 // Package suiteweights refreshes .github/package-suites.weights, the measured
-// seconds run-package-suites.ts splits the package-suites shards by, from the
+// seconds cmd/packagesuites splits the package-suites shards by, from the
 // job logs of recent green runs on main.
 // Spec: specs/ci/package-suites-weights.feature
 package suiteweights
@@ -23,7 +23,7 @@ type Measurement struct {
 	Part string
 }
 
-// header is the group run-package-suites.ts prints when a script ends:
+// header is the group cmd/packagesuites prints when a script ends:
 // `<package> (<dir>) — pnpm run <script> [--shard=<i>/<n>] (<seconds>s)`. A script cut
 // short by cancellation prints `(unfinished)` instead and is not a measurement.
 var header = regexp.MustCompile(`##\[group\](\S+) \([^)]*\) — pnpm run (\S+)(?: --shard=(\d+/\d+))? \((\d+)s\)\s*$`)
@@ -53,7 +53,7 @@ func ParseJobLog(log string) []Measurement {
 type Script struct{ Package, Script string }
 
 // ParseSplits reads the scripts the split register divides: `<package>  <script>  <parts>`
-// per line, `#` comments ignored. Any other line is skipped; run-package-suites.ts refuses it.
+// per line, `#` comments ignored. Any other line is skipped; cmd/packagesuites refuses it.
 func ParseSplits(source string) []Script {
 	var scripts []Script
 	for _, raw := range strings.Split(source, "\n") {

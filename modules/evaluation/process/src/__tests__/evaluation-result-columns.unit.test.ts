@@ -3,6 +3,7 @@
  * @see modules/evaluation/specs/evaluation-result-columns.feature
  */
 import {
+  EVALUATION_COMMAND_TYPES,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
   type EvaluationExecutionResult,
@@ -10,7 +11,7 @@ import {
   type EvaluationRunData,
 } from "@langwatch/evaluation-contract";
 import { EvaluatorVersionNotFoundError } from "@langwatch/evaluator-contract";
-import type { FoldProjectionStore } from "@langwatch/eventing";
+import { createTenantId, type FoldProjectionStore } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -19,7 +20,10 @@ import { describe, expect, it } from "vitest";
 import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { executionResultOf } from "../rules/evaluation-execution-result.rules.ts";
+import { withJudgeTokens } from "../rules/evaluation-judge-tokens.rules.ts";
 import { onlineEvaluationResultColumns } from "../rules/evaluation-result-columns.rules.ts";
+import { EvaluationCommandService } from "../services/evaluation-command.service.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -33,6 +37,8 @@ const RESULT_COLUMN_KEYS = [
   "reason",
   "conversationId",
   "costUsd",
+  "judgeInputTokens",
+  "judgeCacheReadTokens",
 ] as const;
 
 function resultColumnsService(flag: "on" | "off" | "unreadable") {
@@ -40,7 +46,7 @@ function resultColumnsService(flag: "on" | "off" | "unreadable") {
     flags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (key) => {
         if (flag === "unreadable") throw new Error("flag store unreachable");
-        return key === "release_online_evaluations_foundations" && flag === "on";
+        return key === "release_online_evaluations_editor" && flag === "on";
       },
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
@@ -110,6 +116,51 @@ describe("Feature: An online evaluation run records its result columns", () => {
           costUsd: 0.002,
         });
       });
+    });
+
+    describe("when the judge sends 300 uncached input tokens, reads 1700 from the cache and writes 100", () => {
+      /** @scenario An LLM judge run records its input tokens and the ones the prompt cache served */
+      it("records 2100 judge input tokens and 1700 judge cache read tokens", async () => {
+        const judged = withJudgeTokens({
+          result: { status: "processed", passed: true },
+          usage: { inputTokens: 300, cacheReadInputTokens: 1700, cacheWriteInputTokens: 100 },
+        });
+
+        const reported = await run({
+          executionResult: executionResultOf({
+            result: judged,
+            evaluationThreadId: undefined,
+            inputs: {},
+          }),
+        });
+
+        expect(reported).toMatchObject({ judgeInputTokens: 2100, judgeCacheReadTokens: 1700 });
+      });
+    });
+  });
+
+  describe("given a run whose judge reported no token usage", () => {
+    /** @scenario A run whose judge reported no token usage records no judge token columns */
+    it("records no judge tokens without usage, with an empty usage, or before the judge", async () => {
+      const empty = withJudgeTokens({
+        result: { status: "processed", passed: true },
+        usage: { inputTokens: 0, cacheReadInputTokens: 0, cacheWriteInputTokens: 0 },
+      });
+      const runs = [
+        await run({ executionResult: { status: "processed", passed: true } }),
+        await run({
+          executionResult: executionResultOf({
+            result: empty,
+            evaluationThreadId: undefined,
+            inputs: {},
+          }),
+        }),
+        await run({ executionError: new Error("evaluator crashed") }),
+      ];
+
+      for (const reported of runs) {
+        expect(reported).toMatchObject({ judgeInputTokens: null, judgeCacheReadTokens: null });
+      }
     });
   });
 
@@ -276,6 +327,8 @@ describe("Feature: An online evaluation run records its result columns", () => {
       reason: "refund_promised",
       conversationId: "thread-9",
       costUsd: 0.01,
+      judgeInputTokens: 2100,
+      judgeCacheReadTokens: 1700,
     } as const;
     const base = {
       id: "event-1",
@@ -319,6 +372,50 @@ describe("Feature: An online evaluation run records its result columns", () => {
       );
       const fromOlder = projection.handleEvaluationCompleted(older, projection.init());
       for (const key of RESULT_COLUMN_KEYS) expect(fromOlder[key]).toBeNull();
+    });
+  });
+
+  describe("given a report command for a plain evaluate call", () => {
+    const Report = EvaluationCommandService.create().report;
+    const payload = {
+      tenantId: "project-1",
+      evaluationId: "eval-evaluate",
+      evaluatorId: "monitor-2",
+      evaluatorType: "langevals/llm_boolean",
+      isGuardrail: false,
+      status: "processed",
+      passed: true,
+      occurredAt: 1,
+    } as const;
+
+    /** @scenario A report that names the evaluate origin carries it to its run */
+    it("records origin evaluate on the reported event and on the folded run", async () => {
+      const validated = Report.schema.validate({ ...payload, origin: "evaluate" });
+      if (!validated.success) throw new Error("the report command was refused");
+
+      const [event] = await new Report().handle({
+        tenantId: createTenantId("project-1"),
+        aggregateId: "eval-evaluate",
+        type: EVALUATION_COMMAND_TYPES.REPORT,
+        data: validated.data,
+      });
+      const reported = evaluationReportedEventSchema.parse(event);
+      const store: FoldProjectionStore<EvaluationRunData> = {
+        get: async () => ({ kind: "empty" as const }),
+        store: async () => {},
+      };
+      const projection = EvaluationRunFoldProjection.create({ store });
+
+      expect(reported.data.origin).toBe("evaluate");
+      expect(projection.handleEvaluationReported(reported, projection.init()).origin).toBe(
+        "evaluate",
+      );
+    });
+
+    /** @scenario A report with an origin this release does not know is refused */
+    it("refuses an origin it does not know instead of dropping it", () => {
+      expect(Report.schema.validate({ ...payload, origin: "replay" }).success).toBe(false);
+      expect(Report.schema.validate(payload).success).toBe(true);
     });
   });
 });

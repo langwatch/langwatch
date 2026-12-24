@@ -43,7 +43,7 @@ type ModelCallRules = Readonly<{
  * to short batches. A check's pieces share neither, so a guardrail never queues behind a span.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
-  single: { slots: null, failuresToOpen: 1, throttleCounts: false, coolDownMs: 2 * 60_000 },
+  single: { slots: null, failuresToOpen: 3, throttleCounts: false, coolDownMs: 60_000 },
   split: { slots: 8, failuresToOpen: 8, throttleCounts: true, coolDownMs: 60_000 },
   check: { slots: 40, failuresToOpen: 8, throttleCounts: false, coolDownMs: 60_000 },
 };

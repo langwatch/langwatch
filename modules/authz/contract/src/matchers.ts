@@ -2,7 +2,7 @@
  * Grant rules: does a binding/legacy row/resource grant carry the requested
  * permission? Walk decides which to consult and order (ADR-092 §2).
  */
-import { permissionSatisfiedBy } from "@langwatch/authorization";
+import { PERSONAL_PROJECTS_VIEW_PERMISSION, permissionSatisfiedBy } from "@langwatch/authorization";
 
 import type { AuthzScopeRef, CollectedBinding, CollectedGrants, ResourceGrant } from "./authz.ts";
 import { BILLING_ROLE_KEY, builtinRoleGrants, PROJECT_READER_ROLE_KEY } from "./roles.ts";
@@ -95,6 +95,28 @@ function customRoleGrants({
   return permissionSatisfiedBy({ granted: new Set(customPermissions), requested: permission });
 }
 
+/**
+ * ADR-272: the right to look inside personal projects is given to a person by name. Only a custom
+ * role held directly, on the whole organization, confers it: never Admin, a group or a key.
+ */
+function personalProjectsViewWithheld({
+  binding,
+  grants,
+  permission,
+}: {
+  binding: Pick<CollectedBinding, "roleKey" | "scopeType" | "viaGroupId">;
+  grants: CollectedGrants;
+  permission: string;
+}): boolean {
+  if (permission !== PERSONAL_PROJECTS_VIEW_PERMISSION) return false;
+  return (
+    !binding.roleKey.startsWith("custom:") ||
+    binding.scopeType !== "ORGANIZATION" ||
+    Boolean(binding.viaGroupId) ||
+    grants.principal.type !== "user"
+  );
+}
+
 /** Billing holds only on the organization, for a user granted it directly, and only its bag. */
 function billingBindingGrants({
   binding,
@@ -142,6 +164,7 @@ export function bindingGrants({
 
   if (developerSeatExcludes({ binding, grants })) return false;
   if (liteSeatWithholds({ binding, grants, permission })) return false;
+  if (personalProjectsViewWithheld({ binding, grants, permission })) return false;
 
   const { roleKey } = binding;
   // A custom key is authoritative, including grants imported beside a legacy
@@ -176,7 +199,8 @@ export function bindingGrants({
 
 /**
  * Organization grants retain their existing scope-specific meaning:
- * admin covers everything; member and viewer carry the organization floor.
+ * admin covers everything but the right withheld above (ADR-272); member and viewer carry the
+ * organization floor.
  */
 function organizationBindingGrants({
   roleKey,

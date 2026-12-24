@@ -406,7 +406,7 @@ const BROKEN: ChartQueryError = {
 const OUT_OF_MEMORY: ChartQueryError = {
   ...BROKEN,
   code: "query_memory_exceeded",
-  message: "Narrow the time range, add a filter, or select fewer fields.",
+  message: "Narrow the search so it reads less, then try again.",
 };
 const TIMED_OUT: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_timeout" };
 const READ_TOO_MUCH: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_scan_limit_exceeded" };
@@ -536,15 +536,49 @@ describe("given a widget on a board", () => {
     });
   });
 
+  describe("when its query is refused for reading a view with no time window", () => {
+    const REWRITE_HINT =
+      "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= {dashboard_context_period_start:DateTime} " +
+      "for a widget that follows the dashboard's period, or WHERE OccurredAt >= now() - INTERVAL 7 DAY.";
+    const REFUSED: ChartQueryError = {
+      code: "lwql_not_permitted",
+      title: "This query isn't allowed here",
+      message:
+        "This endpoint runs one read-only SELECT over the analytics datasets. Remove anything else and try again.",
+      hint: REWRITE_HINT,
+    };
+
+    /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
+    it("shows an editor the view and the rewrite", async () => {
+      const run = frameRuns(() => Promise.reject(REFUSED));
+      render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
+      await run();
+
+      expect(screen.getByText("Couldn't load")).toBeTruthy();
+      expect(screen.getByText(REWRITE_HINT)).toBeTruthy();
+    });
+
+    /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
+    it("shows a reader who cannot edit the registry's words, not the rewrite", async () => {
+      const run = frameRuns(() => Promise.reject(REFUSED));
+      render(boardWidget({ limitAudience: { kind: "editable" } }));
+      await run();
+
+      expect(screen.getByText(REFUSED.message)).toBeTruthy();
+      expect(screen.queryByText(REWRITE_HINT)).toBeNull();
+    });
+  });
+
   describe("when its query fails on a limit", () => {
     const READER_STEP = "Pick a shorter time range.";
+    const MEMORY_READER_STEP = "A shorter time range may help.";
     const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
     const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
     const OVER_DATA = "Nothing is broken. This widget had to read more data than LangWatch allows.";
 
     /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
     it.each([
-      [OUT_OF_MEMORY, `${OVER_MEMORY} ${READER_STEP}`],
+      [OUT_OF_MEMORY, `${OVER_MEMORY} ${MEMORY_READER_STEP}`],
       [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`],
       [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`],
     ])("tells a built-in card nothing is broken, for %#", async (error, words) => {
@@ -568,7 +602,7 @@ describe("given a widget on a board", () => {
 
       expect(
         screen.getByText(
-          `${OVER_MEMORY} Pick a shorter time range, add a filter, or select fewer fields.`,
+          `${OVER_MEMORY} Pick a shorter time range, add a filter, or read fewer columns.`,
         ),
       ).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Edit with Langy" }));
@@ -617,6 +651,7 @@ describe("given a widget on a board", () => {
       render(boardWidget({ limitAudience: { kind: "editable" } }));
       await run();
 
+      expect(screen.getByText(`${OVER_MEMORY} ${MEMORY_READER_STEP}`)).toBeTruthy();
       expect(
         screen.getByText("Ask someone who can edit this dashboard to change the query."),
       ).toBeTruthy();
@@ -624,9 +659,31 @@ describe("given a widget on a board", () => {
       expect(screen.queryByRole("button", { name: "Edit with Langy" })).toBeNull();
     });
 
+    const SERVER_HINT =
+      "Reading Attributes of traces is what needed the memory: read fewer of them, or a shorter period.";
+
+    /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+    it("shows an editor the server's hint for its memory refusal in place of the generic step", async () => {
+      const run = frameRuns(() => Promise.reject({ ...OUT_OF_MEMORY, hint: SERVER_HINT }));
+      render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
+      await run();
+
+      expect(screen.getByText(`${OVER_MEMORY} ${SERVER_HINT}`)).toBeTruthy();
+    });
+
+    /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+    it("keeps the reader text for a reader who cannot edit, whatever the server hints", async () => {
+      const run = frameRuns(() => Promise.reject({ ...OUT_OF_MEMORY, hint: SERVER_HINT }));
+      render(boardWidget({ limitAudience: { kind: "editable" } }));
+      await run();
+
+      expect(screen.getByText(`${OVER_MEMORY} ${MEMORY_READER_STEP}`)).toBeTruthy();
+      expect(screen.queryByText(SERVER_HINT, { exact: false })).toBeNull();
+    });
+
     /** @scenario "A failed limit card carries short words beside the full words" */
     it.each([
-      [OUT_OF_MEMORY, `${OVER_MEMORY} ${READER_STEP}`, "Hit the memory limit."],
+      [OUT_OF_MEMORY, `${OVER_MEMORY} ${MEMORY_READER_STEP}`, "Hit the memory limit."],
       [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took longer than 60 s."],
       [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`, "Read too much data."],
     ])("holds hidden short words beside the full ones for %#", async (error, full, short) => {
@@ -1069,6 +1126,28 @@ describe("given an empty widget on a board", () => {
       ).toBeTruthy();
     });
   });
+
+  describe("when its evaluations query needs the model no evaluation carries", () => {
+    /** @scenario "AC217 Needs model" */
+    it("names the model and says to choose one in the evaluator's settings", async () => {
+      const run = frameRuns(() =>
+        Promise.resolve(
+          resultWith(
+            report({
+              state: "missing",
+              unit: "evaluations",
+              fields: [{ field: "Model", label: "model", present: 0 }],
+            }),
+          ),
+        ),
+      );
+      render(boardWidget({}));
+      await run();
+
+      expect(screen.getByText("Needs model")).toBeTruthy();
+      expect(screen.getByText("Choose a model in the evaluator's settings.")).toBeTruthy();
+    });
+  });
 });
 
 describe("given a widget whose card wants to know when it is empty", () => {
@@ -1100,6 +1179,19 @@ describe("given a widget whose card wants to know when it is empty", () => {
     const onEmptyChange = vi.fn();
     frameRuns(() => new Promise(() => undefined));
     render(boardWidget({ onEmptyChange }));
+    expect(onEmptyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  /** @scenario "The frame tells its card when the widget shows no data" */
+  it("says not empty once an empty widget's frame leaves its card", async () => {
+    const onEmptyChange = vi.fn();
+    const run = frameRuns(() => Promise.resolve(resultWith(report({}))));
+    const { unmount } = render(boardWidget({ onEmptyChange }));
+    await run();
+    expect(onEmptyChange).toHaveBeenLastCalledWith(true);
+
+    unmount();
+
     expect(onEmptyChange).toHaveBeenLastCalledWith(false);
   });
 });

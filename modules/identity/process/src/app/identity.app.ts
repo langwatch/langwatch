@@ -565,8 +565,8 @@ export class IdentityModule
     const newbornSweep = IdentityNewbornReconciliationService.create({ reservations });
     const signUpIdentifiers = SignUpIdentifierService.create({ identity });
     const secrets = IdentitySecretCarryService.create(setup.repositories.secretCarry);
-    // The backfill stages without the read-your-writes wait: its proof, or the next pass, sees
-    // the fold (modules/identity/specs/identifier-backfill-throughput.feature).
+    // The fleet's backfill stages without the read-your-writes wait: the next pass sees the
+    // fold (modules/identity/specs/identifier-backfill-throughput.feature).
     const backfillLedger = IdentityLedgerStore.create({
       projectionStore: setup.repositories.identityProjection,
       heads: setup.repositories.heads,
@@ -592,9 +592,11 @@ export class IdentityModule
       secrets,
       now: () => nowInstant().epochMilliseconds,
     });
-    // A person asking for a link waits for the fold, so the pass proves and latches at once.
+    // One person at a time waits for the fold, so asking for a link or arriving by single
+    // sign-on proves and latches at once, not on a later pass.
+    const waitingBackfill = backfillOver(identity);
     const requestedAdoption = IdentityRequestedAdoptionService.create({
-      backfill: backfillOver(identity),
+      backfill: waitingBackfill,
       latch: setup.repositories.latch,
       latchCache: latch,
     });
@@ -607,7 +609,8 @@ export class IdentityModule
       offersPasskeys: () => setup.config.passkeysEnabled,
       issuesOwnPasswords: () => setup.config.localPasswords,
       selfHosted: () => !setup.config.isSaas,
-      mountedSocialMethodIds: () => setup.channels.authReads.findMountedSocialMethodIds(),
+      offeredSocialMethodIds: () => setup.channels.authReads.findOfferedSocialMethodIds(),
+      heldBackSocialMethodIds: () => setup.channels.authReads.findHeldBackSocialMethodIds(),
     });
     const passwordDoor = passwordDoorMounted(signInMethodPolicy);
     const holderCanWalkIn = breakGlassEligibility(
@@ -742,7 +745,7 @@ export class IdentityModule
       memberships: arrivalMemberships(setup.dependencies.organizations),
       authz: setup.dependencies.permissions,
       adoption: SsoArrivalAdoptionService.create({
-        backfill,
+        backfill: waitingBackfill,
         latch: setup.repositories.latch,
       }),
       addresses: setup.dependencies.users,
@@ -826,9 +829,8 @@ export class IdentityModule
           (await setup.dependencies.entitlements.getActivePlan({ organizationId })).type,
         ),
     });
-    const resolveAuthProvider = () => setup.channels.authReads.resolveAuthProvider();
-    const mountedMethods = () =>
-      SignInMethodPolicyService.findFederatedMethods(resolveAuthProvider);
+    // Never the raw named provider: one a release flag holds back must not be dialled.
+    const mountedMethods = () => signInMethodPolicy.findDialableMethods();
     // Main's router (identity/runtime.ts): projected connections first, the legacy columns
     // when none decides, the method policy, one break-glass budget, the account lookup.
     const legacyDomainRouting = LegacySsoDomainRoutingService.create({

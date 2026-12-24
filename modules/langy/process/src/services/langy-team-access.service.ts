@@ -1,6 +1,10 @@
 import { permissionSatisfiedBy } from "@langwatch/authorization";
 import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
-import { LANGY_TEAM_KEY_PERMISSIONS } from "@langwatch/langy-contract";
+import {
+  LANGY_TEAM_KEY_PERMISSIONS,
+  type LangyTeamAccessDto,
+  type LangyTeamMemberDto,
+} from "@langwatch/langy-contract";
 import { GroupNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import {
   AggregateProjectIsReadOnlyError,
@@ -9,6 +13,7 @@ import {
 } from "@langwatch/project-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import { noLangyTeamAccess } from "../rules/langy-panel-conversation-dto.rules.ts";
 import type { LangyAccessService } from "./langy-access.service.ts";
 
 /** People decided per listing; past it the list is the first ones found, as authz caps counts. */
@@ -16,10 +21,10 @@ const TEAM_MEMBERS_DECIDED_LIMIT = 500;
 /** People decided at once: each decision is one read of that person's grants. */
 const DECISIONS_AT_ONCE = 10;
 
-/** A team member as the panel shows them: who, and the face to draw. */
-export type LangyTeamMember = { userId: string; name: string | null; image: string | null };
-
 type ProjectAuthzScope = Extract<Awaited<ReturnType<AuthzApi["getScope"]>>, { type: "project" }>;
+
+/** The team half of the panel's answer; the panel adds the conversation to open on. */
+export type LangyTeamRoster = Omit<LangyTeamAccessDto, "latestTeamConversationId">;
 
 type LangyTeamAccessServiceOptions = {
   authz: Pick<AuthzApi, "getScope" | "effectivePermissions" | "listOrganizationBindings">;
@@ -33,8 +38,8 @@ type LangyTeamAccessServiceOptions = {
 
 /**
  * Who is on a scope's team: the people holding every permission of its team key, decided live on
- * every call and never stored (ADR-232 decision 6). An aggregate project is refused as read-only;
- * a personal project or an unknown one has no team. The member list also needs the release.
+ * every call and never stored (ADR-232 decision 6). Membership refuses an aggregate project as
+ * read-only; the panel reads it as no team. A personal or unknown project has no team.
  */
 export class LangyTeamAccessService {
   static create(options: LangyTeamAccessServiceOptions): LangyTeamAccessService {
@@ -78,24 +83,43 @@ export class LangyTeamAccessService {
     });
   }
 
-  /** The project's team, for the Team marker's faces; empty unless `userId` is on it. */
-  async findTeamMembers({
+  /**
+   * The panel's team answer: team, with every member's face, only for a person on the team. One
+   * scope lookup serves both questions; an aggregate project answers no team rather than refusing.
+   */
+  async resolvePanelAccess({
     projectId,
     userId,
   }: {
     projectId: string;
     userId: string;
-  }): Promise<LangyTeamMember[]> {
-    const scope = await this.findTeamScope({ projectId });
-    if (!scope) return [];
+  }): Promise<LangyTeamRoster> {
+    const scope = await this.findTeamScope({ projectId }).catch((error: unknown) => {
+      if (AggregateProjectIsReadOnlyError.is(error)) return null;
+      throw error;
+    });
+    if (!scope) return noLangyTeamAccess();
     const { organizationId } = scope;
-    if (!(await this.isTeamReleasedFor({ userId, projectId, organizationId }))) return [];
+    if (!(await this.isTeamReleasedFor({ userId, projectId, organizationId }))) {
+      return noLangyTeamAccess();
+    }
     // Nobody outside the team learns who is in it.
-    if (!(await this.holdsTeamKey({ userId, scope }))) return [];
+    if (!(await this.holdsTeamKey({ userId, scope }))) return noLangyTeamAccess();
 
+    return { canTeam: true, ...(await this.listTeamMembers({ scope, callerId: userId })) };
+  }
+
+  /** The key holders among the first candidates decided; the caller, who holds it, always. */
+  private async listTeamMembers({
+    scope,
+    callerId,
+  }: {
+    scope: ProjectAuthzScope;
+    callerId: string;
+  }): Promise<Pick<LangyTeamRoster, "members" | "membersTruncated">> {
     const candidates = await this.findCandidates({ organizationId: scope.organizationId });
     const decided = candidates.slice(0, TEAM_MEMBERS_DECIDED_LIMIT);
-    const members: LangyTeamMember[] = [];
+    const members: LangyTeamMemberDto[] = [];
     for (let start = 0; start < decided.length; start += DECISIONS_AT_ONCE) {
       const batch = decided.slice(start, start + DECISIONS_AT_ONCE);
       const holds = await Promise.all(
@@ -103,8 +127,25 @@ export class LangyTeamAccessService {
       );
       members.push(...batch.filter((_, index) => holds[index]));
     }
+    if (!members.some((member) => member.userId === callerId)) {
+      members.push(await this.callerFace({ callerId, candidates }));
+    }
 
-    return members;
+    return { members, membersTruncated: candidates.length > TEAM_MEMBERS_DECIDED_LIMIT };
+  }
+
+  /** The caller's face from the candidates, or from their profile when no binding names them. */
+  private async callerFace({
+    callerId,
+    candidates,
+  }: {
+    callerId: string;
+    candidates: LangyTeamMemberDto[];
+  }): Promise<LangyTeamMemberDto> {
+    const listed = candidates.find((candidate) => candidate.userId === callerId);
+    if (listed) return listed;
+    const profile = await this.deps.users.findById({ id: callerId });
+    return { userId: callerId, name: profile?.name ?? null, image: profile?.image ?? null };
   }
 
   /** Everyone the organization grants a role to, directly or through a group, once each. */
@@ -112,14 +153,14 @@ export class LangyTeamAccessService {
     organizationId,
   }: {
     organizationId: string;
-  }): Promise<LangyTeamMember[]> {
+  }): Promise<LangyTeamMemberDto[]> {
     const bindings = await this.deps.authz.listOrganizationBindings({ organizationId });
-    const candidates = new Map<string, LangyTeamMember>();
+    const candidates = new Map<string, LangyTeamMemberDto>();
     const groupIds = new Set<string>();
     for (const { user, groupId } of bindings) {
       if (groupId) groupIds.add(groupId);
       if (user && !candidates.has(user.id)) {
-        candidates.set(user.id, { userId: user.id, name: user.name, image: user.image });
+        candidates.set(user.id, teamMemberOf({ ...user, userId: user.id }));
       }
     }
 
@@ -128,11 +169,7 @@ export class LangyTeamAccessService {
     );
     for (const member of groupMembers.flat()) {
       if (candidates.has(member.userId)) continue;
-      candidates.set(member.userId, {
-        userId: member.userId,
-        name: member.name,
-        image: member.image,
-      });
+      candidates.set(member.userId, teamMemberOf(member));
     }
 
     return [...candidates.values()];
@@ -185,4 +222,9 @@ export class LangyTeamAccessService {
       permissionSatisfiedBy({ granted: held, requested }),
     );
   }
+}
+
+/** A candidate's face and nothing more: the email a binding or group member carries stays here. */
+function teamMemberOf({ userId, name, image }: LangyTeamMemberDto): LangyTeamMemberDto {
+  return { userId, name, image };
 }

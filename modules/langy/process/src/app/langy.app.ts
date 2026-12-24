@@ -42,7 +42,6 @@ import {
   type LangyMessageRow,
   type LangyLocalRecord,
   type LangyMessagePart,
-  type LangyMessageRole,
   LangyApi,
   type LangyApi as LangyApiContract,
   type LangyGetPageInput,
@@ -80,6 +79,7 @@ import {
   type LangyConversationMessagesDto,
   type LangyPanelCall,
   type LangyStreamFrame,
+  type LangyTeamAccessDto,
   type langyAnswerLocalPermissionInputSchema,
   type langyAnswerQuestionInputSchema,
   type langyClaimUiActionInputSchema,
@@ -95,6 +95,7 @@ import {
   type langyListInputSchema,
   type langyLocalWorkspaceStatusSchema,
   type langyPanelConversationInputSchema,
+  type langyRenewControlRequestInputSchema,
   type langyPanelCreateConversationInputSchema,
   type langyProjectInputSchema,
   type langyRecordFeedbackInputSchema,
@@ -119,6 +120,7 @@ import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
+import type { Instant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import type { z } from "zod";
@@ -382,8 +384,9 @@ export class LangyModule implements LangyApiContract {
       // Stop ends the cards and commands the turn left on the developer's machine.
       localWork: runtime,
     });
+    const { teamAccess, ...composition } = built;
     const langy = adapter.build({
-      ...built,
+      ...composition,
       commands,
       events: conversationEvents,
     });
@@ -448,6 +451,7 @@ export class LangyModule implements LangyApiContract {
       buffer,
       handoffStore: setup.repositories.turnHandoff,
       worker: channel,
+      turnHolder: setup.channels.turnHolder,
       titleGenerator: LangyTitleGeneratorService.create({
         messages: persistence.trustedMessages,
         models: setup.dependencies.modelProviders,
@@ -522,6 +526,7 @@ export class LangyModule implements LangyApiContract {
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
         conversations: persistence.langyConversationState,
+        events: conversationEvents,
         projects: setup.dependencies.projects,
         users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
@@ -558,6 +563,8 @@ export class LangyModule implements LangyApiContract {
         presence: setup.dependencies.presence,
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
         ...(built.teamGate ? { teamGate: built.teamGate } : {}),
+        teamAccess,
+        users: setup.dependencies.users,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -601,7 +608,7 @@ export class LangyModule implements LangyApiContract {
     attachments: LangyAttachmentService;
     sessionKeys: LangySessionKeyService;
     localWork: LangyTurnLocalWork;
-  }): Omit<LangyServiceCompositionOptions, "commands"> {
+  }): Omit<LangyServiceCompositionOptions, "commands"> & { teamAccess: LangyTeamAccessService } {
     const { config, dependencies, repositories } = setup;
     const { publicBaseUrl } = config;
     const navigateFallback = LangyNavigateFallbackService.create({
@@ -619,16 +626,17 @@ export class LangyModule implements LangyApiContract {
       }),
       publicBaseUrl,
     });
-    // One team gate: the release, then live membership, for every read and every turn (ADR-232).
+    // One team access: the gate asks it per read and turn, the panel lists members (ADR-232).
+    const teamAccess = LangyTeamAccessService.create({
+      authz: dependencies.authz,
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      teamRelease: LangyAccessService.create({ featureFlags: dependencies.featureFlags }),
+      users: dependencies.users,
+    });
     const teamGate = LangyTeamReadGateService.create({
       projects: dependencies.projects,
-      team: LangyTeamAccessService.create({
-        authz: dependencies.authz,
-        projects: dependencies.projects,
-        organizations: dependencies.organizations,
-        teamRelease: LangyAccessService.create({ featureFlags: dependencies.featureFlags }),
-        users: dependencies.users,
-      }),
+      team: teamAccess,
     });
     return {
       turns: {
@@ -671,6 +679,8 @@ export class LangyModule implements LangyApiContract {
         baseHost: publicBaseUrl ?? "",
         navigateFallback,
       }),
+      // The panel's team read lists the members the turn path only checks.
+      teamAccess,
     };
   }
 
@@ -722,6 +732,7 @@ export class LangyModule implements LangyApiContract {
     senders.connect(commands);
     this.dependencies.conversationProcessing.connectCommands({
       failAgentResponse: (data) => senders.failAgentResponse(data),
+      recordTurnHandoff: (data) => senders.recordTurnHandoff(data),
       generateConversationTitle: (data) => senders.generateConversationTitle(data),
     });
   }
@@ -850,7 +861,7 @@ export class LangyModule implements LangyApiContract {
   }
 
   approveLocalControlRequest(
-    input: langyContractModule.LangyControlRequestInput,
+    input: langyContractModule.LangyControlApproveInput,
   ): Promise<langyContractModule.ApproveControlRequestResponse> {
     return this.dependencies.localControlTerminal.approveRequest(input);
   }
@@ -954,6 +965,10 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.getTurnFacts(input);
   }
 
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.dependencies.langy.findRunConversationIds(input);
+  }
+
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }> {
     return this.#setupSkills.getPrompt(input);
   }
@@ -1054,15 +1069,16 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.recordPlanUpdated(input);
   }
 
-  /** Writes one line into the transcript without starting a turn (ADR-129). */
-  recordUserMessage(input: {
+  /** Writes one system line into the transcript without starting a turn (ADR-129). */
+  recordSystemNotice(input: {
     projectId: string;
     conversationId: string;
     userId: string;
     parts: LangyMessagePart[];
-    role?: LangyMessageRole;
+    title?: string | null;
+    messageId?: string;
   }): Promise<{ messageId: string }> {
-    return this.dependencies.langy.recordUserMessage(input);
+    return this.dependencies.langy.recordSystemNotice(input);
   }
 
   /** Every card and connection state for one conversation, off the durable record (ADR-129). */
@@ -1189,6 +1205,12 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.panelConversations.getModelsAllowed(input);
   }
 
+  getTeamAccess(
+    input: LangyPanelCall<typeof langyProjectInputSchema>,
+  ): Promise<LangyTeamAccessDto> {
+    return this.dependencies.panelConversations.getTeamAccess(input);
+  }
+
   recordFeedback(input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>): Promise<void> {
     return this.dependencies.panelConversations.recordFeedback(input);
   }
@@ -1272,8 +1294,8 @@ export class LangyModule implements LangyApiContract {
   }
 
   renewLocalControlRequest(
-    input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
-  ): Promise<{ expiresAt: string }> {
+    input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>,
+  ): Promise<{ expiresAt: string | null }> {
     return this.dependencies.panelLocal.renewLocalControlRequest(input);
   }
 
