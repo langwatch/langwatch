@@ -7,6 +7,7 @@ import {
   customRateAttributesOf,
   estimateModelCost,
   findMatchingModelCost,
+  findMatchingOwnCostRule,
   isModelCostUnpriced,
   normalizeBedrockModelId,
   normalizeModelName,
@@ -807,6 +808,15 @@ describe("matchModelCostWithFallbacks", () => {
       const provisioned =
         "arn:aws:bedrock:us-east-1:123456789012:provisioned-model/claude-sonnet-4-5";
       expect(findMatchingModelCost(provisioned, realCosts)).toEqual([]);
+    });
+
+    /** @scenario A project's own cost rule on the last part of an ARN still matches */
+    it("walks a span's model name with thousands of slashes without overflowing the stack", () => {
+      const rule: ModelCostRate = { model: "ACME", regex: "^a1b2$", inputCostPerToken: 0.000001 };
+      const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/";
+      const deep = `${arn}${"x/".repeat(20_000)}a1b2`;
+      expect(findMatchingOwnCostRule(deep, [rule])[0]?.model).toBe("ACME");
+      expect(findMatchingModelCost(`${"x/".repeat(20_000)}a1b2`, [rule])[0]?.model).toBe("ACME");
     });
 
     /** @scenario A Bedrock ARN that names a model reads that model's catalogue entry */

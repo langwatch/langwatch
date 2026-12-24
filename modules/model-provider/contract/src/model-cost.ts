@@ -231,10 +231,11 @@ const findModelCost = (
   model: string,
   costs: readonly ModelCostRate[],
 ): ModelCostRate | undefined => {
-  const matched = costs.find((cost) => buildSafeRegex(cost.regex)?.test(model));
-  if (matched) return matched;
-  if (model.includes("/")) return findModelCost(model.slice(model.indexOf("/") + 1), costs);
-  return undefined;
+  // A loop, not a recursion: the name comes from a span, and may hold thousands of slashes.
+  for (let part = model; ; part = part.slice(part.indexOf("/") + 1)) {
+    const matched = costs.find((cost) => buildSafeRegex(cost.regex)?.test(part));
+    if (matched || !part.includes("/")) return matched;
+  }
 };
 
 /** `[bedrock/]arn:<partition>:bedrock:<region>:<account>:<resource type>/<resource id>`. */
@@ -321,8 +322,25 @@ export const findMatchingOwnCostRule = (
 ): ModelCostRate[] => {
   const matched = findMatchingModelCost(model, rules);
   if (matched.length > 0 || normalizeBedrockArn(model) === model) return matched;
-  const onAPart = findModelCost(model, rules);
+  const remembered = ownRuleMatchesFor(rules);
+  let onAPart = remembered.get(model);
+  if (onAPart === undefined) {
+    onAPart = findModelCost(model, rules) ?? null;
+    if (remembered.size >= MATCHES_PER_COST_LIST_MAX_ENTRIES) remembered.clear();
+    if (model.length <= REMEMBERED_MODEL_NAME_MAX_LENGTH) remembered.set(model, onAPart);
+  }
   return onAPart ? [onAPart] : [];
+};
+
+/** The part-after-a-slash matches of an own rule list, remembered as the main lookup's are. */
+const ownRuleMatches = new WeakMap<readonly ModelCostRate[], RememberedMatches>();
+const ownRuleMatchesFor = (rules: readonly ModelCostRate[]): RememberedMatches => {
+  let matches = ownRuleMatches.get(rules);
+  if (!matches) {
+    matches = new Map();
+    ownRuleMatches.set(rules, matches);
+  }
+  return matches;
 };
 
 /** An ARN is priced by a rule written for the full ARN, else as the model it names: no guess. */
