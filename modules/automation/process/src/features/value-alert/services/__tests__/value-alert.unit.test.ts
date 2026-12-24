@@ -17,8 +17,14 @@ import {
 import type { Monitor } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import {
+  contentRestriction,
+  HIDDEN_SENTENCE,
+  REDACTED,
+} from "../../../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   OneProject,
   SilentLogger,
@@ -231,8 +237,10 @@ describe("ValueAlertEvaluatorService", () => {
   let monitors: Monitor[];
   let refusal: unknown;
   let latestEvaluations: TriggerLatestEvaluationService;
+  let hideRestrictedContent: TraceApi["hideRestrictedContent"];
 
   beforeEach(() => {
+    hideRestrictedContent = contentRestriction({ restricted: false });
     store = MemoryAutomationStore.create();
     incidents = MemoryValueAlertIncidentRepository.create(store);
     notifier = new RecordingNotifier();
@@ -270,6 +278,7 @@ describe("ValueAlertEvaluatorService", () => {
       monitorGate: monitorGateOver(monitors, () => now),
       incidents,
       analytics,
+      traces: { hideRestrictedContent },
       projects: new OneProject(),
       notifier,
       slackDestinations: createTestSlackDestinations(),
@@ -442,6 +451,65 @@ describe("ValueAlertEvaluatorService", () => {
     expect(open.map((row) => row.groupKey).toSorted()).toEqual(
       [groupKey("claude"), groupKey("gpt-5")].toSorted(),
     );
+  });
+
+  /** @scenario "A grouped value alert hides the group names and still alerts per group" */
+  it("sends one alert per group without its name when an attribute is restricted", async () => {
+    await expectUnnamedAlertPerGroup({ restricted: false, hiddenMetadata: ["user_id"] });
+  });
+
+  it("sends one alert per group without its name when only content is restricted", async () => {
+    await expectUnnamedAlertPerGroup({ restricted: true });
+  });
+
+  async function expectUnnamedAlertPerGroup(
+    restriction: Parameters<typeof contentRestriction>[0],
+  ): Promise<void> {
+    store.triggers.set("trigger-1", valueTrigger());
+    hideRestrictedContent = contentRestriction(restriction);
+    rows = [
+      { Model: "gpt-5", value: 0.5, n: 30 },
+      { Model: "claude", value: 0.4, n: 30 },
+    ];
+
+    await check();
+    await check();
+
+    expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
+      `fail rate (Model=${HIDDEN_SENTENCE})`,
+      `fail rate (Model=${HIDDEN_SENTENCE})`,
+    ]);
+    expect(new Set(notifier.sent.map((sent) => sent.fireDigest)).size).toBe(2);
+    const open = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(open.map((row) => row.groupKey).toSorted()).toEqual(
+      [groupKey("claude"), groupKey("gpt-5")].toSorted(),
+    );
+  }
+
+  /** @scenario "A message people read says why its text is hidden, a webhook keeps the marker" */
+  it("keeps the marker a webhook's receiver may parse", async () => {
+    store.triggers.set("trigger-1", valueTrigger({ action: "SEND_WEBHOOK" }));
+    hideRestrictedContent = contentRestriction({ restricted: true });
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+
+    await check();
+
+    expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
+      `fail rate (Model=${REDACTED})`,
+    ]);
+  });
+
+  /** @scenario "A value alert hides its group names when the privacy settings cannot be read" */
+  it("still sends the alert, without the group's name, when the settings read fails", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    hideRestrictedContent = () => Promise.reject(new Error("privacy settings unavailable"));
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+
+    expect(await check()).toMatchObject({ status: "fired" });
+
+    expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
+      `fail rate (Model=${HIDDEN_SENTENCE})`,
+    ]);
   });
 
   /** @scenario "A notification names the value for what it measures" */

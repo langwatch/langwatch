@@ -10,6 +10,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   type OwnedSpan,
   type Protections,
+  REDACTED_MARKER,
   RESERVED_INPUT_MEDIA_REFS,
   type SpanTreeNode,
   type TraceApi,
@@ -26,6 +27,7 @@ import {
   MARKED_SETTINGS,
   ORDINARY_SETTINGS,
 } from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
+import { redactOutgoingContent } from "../../../../rules/trace-outgoing-content.rules.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
 import type { TraceLogRecordReader } from "../../../claude-code/rules/claude-code-log-enrichment.rules.ts";
@@ -665,6 +667,53 @@ describe("the drawer's views of a braided trace", () => {
           expect(read).toHaveLength(2);
           expect(holding.map((span) => span.span_id)).toEqual([shownSpan]);
         }
+      });
+    });
+
+    describe("and the project drops tool calls while a custom rule limits their arguments", () => {
+      const protections: Protections = {
+        ...readerSees,
+        canSeeCapturedOutput: true,
+        contentCategories: {
+          input: visible,
+          output: visible,
+          system: visible,
+          tools: { canSee: false, restrictVisibleTo: "no one" },
+        },
+        hiddenAttributes: [{ pattern: "ai.toolCall.args", visibleTo: "members of this project" }],
+      };
+      const identity = { name: "lookup", id: "call_1" };
+      const call = { ...identity, args: { account: SECRET }, result: { balance: SECRET } };
+
+      /** @scenario "A dropped tool call that a custom rule also limits keeps only its identity" */
+      it("shows only the call's name and id, on the step and in a message", async () => {
+        const { reads, service, view } = drawer({ reader: protections });
+        const io = { type: "json" as const, value: { account: SECRET } };
+        const toolStep = step({ type: "tool", input: io, output: io });
+        reads.readSpans.mockResolvedValue([{ ...toolStep, params: { ai: { toolCall: call } } }]);
+
+        const spans = await service.spansFull(view);
+        const message = redactOutgoingContent({
+          content: { input: SECRET, attributes: { "ai.toolCall": call } },
+          protections,
+          marker: REDACTED_MARKER,
+        });
+
+        expect(spans.map(({ params }) => params)).toEqual([
+          {
+            ai: {
+              toolCall: {
+                ...identity,
+                args: "[REDACTED] (visible to members of this project)",
+                result: "[REDACTED] (visible to no one)",
+              },
+            },
+          },
+        ]);
+        expect(message.attributes).toEqual({
+          "ai.toolCall": { ...identity, args: REDACTED_MARKER, result: REDACTED_MARKER },
+        });
+        expect(JSON.stringify([spans, message])).not.toContain(SECRET);
       });
     });
 

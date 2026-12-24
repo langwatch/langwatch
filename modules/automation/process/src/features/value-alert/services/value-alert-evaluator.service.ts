@@ -13,13 +13,16 @@ import {
 } from "@langwatch/automation-contract";
 import { HandledError, isHandledTransientRefusal } from "@langwatch/handled-error";
 import { toDate, type Instant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { AutomationGraphNotifier } from "../../../channels/automation-graph-alert.channel.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
 import type { ValueAlertIncidentRepository } from "../../../repositories/value-alert-incident.repository.ts";
+import { hiddenTextMarkerFor } from "../../../rules/hidden-text-marker.rules.ts";
 import {
   decideValueAlertGroup,
+  redactGroupLabels,
   valueAlertGroupsOf,
   valueAlertMetricLabel,
   valueAlertStatement,
@@ -46,6 +49,8 @@ export type ValueAlertEvaluatorDeps = Readonly<{
     AnalyticsApi,
     "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveSavedBackgroundQueryProtections"
   >;
+  /** Hides the group names a message may not show under the project's privacy rules. */
+  traces: Pick<TraceApi, "hideRestrictedContent">;
   projects: AutomationProjectDirectory;
   notifier: AutomationGraphNotifier;
   slackDestinations: Pick<SlackDestinationService, "findSlackDestination">;
@@ -172,7 +177,7 @@ export class ValueAlertEvaluatorService {
       }),
     ]);
     const decided: { group: ValueAlertGroup; decision: ValueAlertGroupDecision }[] = [];
-    for (const group of groups.groups) {
+    for (const group of await this.withReadableLabels({ check, groups: groups.groups })) {
       const incident = open.find((row) => row.groupKey === group.key);
       const lastResolvedAt = resolved
         .filter((row) => row.groupKey === group.key)
@@ -194,6 +199,37 @@ export class ValueAlertEvaluatorService {
       decided.push({ group, decision: await this.act({ check, group, decision, incident }) });
     }
     return this.summarise({ check, decided });
+  }
+
+  /**
+   * The groups as a message may name them. A statement can rename any column, so one restricted
+   * attribute or content category hides every label. A failed read hides them too, and never
+   * stops the alert.
+   */
+  private async withReadableLabels({
+    check,
+    groups,
+  }: {
+    check: Check;
+    groups: readonly ValueAlertGroup[];
+  }): Promise<readonly ValueAlertGroup[]> {
+    const { output, request } = check;
+    if (output.groupBy.length === 0 || groups.length === 0) return groups;
+    const marker = hiddenTextMarkerFor(check.trigger);
+    try {
+      const readable = await this.deps.traces.hideRestrictedContent({
+        projectId: request.projectId,
+        contents: groups.map(({ label }) => ({ derivedText: label })),
+        marker,
+      });
+      return redactGroupLabels({ groups, output, readable, marker });
+    } catch (error) {
+      this.deps.logger.warn(
+        { ...request, error: String(error) },
+        "value alert group names are hidden: the project's privacy rules could not be read",
+      );
+      return redactGroupLabels({ groups, output, readable: [], marker });
+    }
   }
 
   /** The statement over the window, as the project; a refusal is the author's to fix. */

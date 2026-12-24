@@ -46,17 +46,19 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
 /** What replaces a value a rule hides: a placeholder, or a record keeping the call's identity. */
 function redactMatched({
+  marker,
   matchers,
   rule,
   value,
   path,
 }: {
+  marker?: string;
   matchers: readonly HiddenMatcher[];
   rule: HiddenMatcher;
   value: unknown;
   path: string;
 }): unknown {
-  const placeholder = redactedPlaceholder(rule.visibleTo);
+  const placeholder = marker ?? redactedPlaceholder(rule.visibleTo);
   const identityKeys = rule.identityKeys ?? [];
   if (!isPlainObject(value)) return placeholder;
   const hasIdentity = Object.keys(value).some((key) => identityKeys.includes(`${path}.${key}`));
@@ -66,7 +68,7 @@ function redactMatched({
     Object.entries(value).map(([key, item]) => {
       const itemPath = `${path}.${key}`;
       const hiddenBy = matchers.find((matcher) => matcher.regex.test(itemPath));
-      if (hiddenBy) return [key, redactedPlaceholder(hiddenBy.visibleTo)];
+      if (hiddenBy) return [key, marker ?? redactedPlaceholder(hiddenBy.visibleTo)];
       const isIdentity = identityKeys.includes(itemPath) && typeof item !== "object";
 
       return [key, isIdentity || item == null ? item : placeholder];
@@ -75,10 +77,12 @@ function redactMatched({
 }
 
 function redactNode({
+  marker,
   matchers,
   node,
   prefix,
 }: {
+  marker?: string;
   matchers: readonly HiddenMatcher[];
   node: Record<string, unknown>;
   prefix: string;
@@ -89,13 +93,13 @@ function redactNode({
     const path = prefix ? `${prefix}.${key}` : key;
     const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
     if (hiddenBy) {
-      next[key] = redactMatched({ matchers, rule: hiddenBy, value, path });
+      next[key] = redactMatched({ marker, matchers, rule: hiddenBy, value, path });
       changed = true;
       continue;
     }
 
     if (isPlainObject(value)) {
-      const child = redactNode({ matchers, node: value, prefix: path });
+      const child = redactNode({ marker, matchers, node: value, prefix: path });
       next[key] = child.value;
       changed = changed || child.changed;
       continue;
@@ -108,14 +112,17 @@ function redactNode({
 }
 
 /**
- * Read-time redaction of restricted custom attributes: a value whose dotted path matches a hidden
- * pattern becomes a placeholder naming who can see it. Arrays are leaves, input is never mutated,
- * the original reference returns when nothing matches.
+ * Replaces each value whose dotted path matches a hidden pattern with `marker`, or by default a
+ * placeholder naming who can see it. Arrays are leaves, input is never mutated, the original
+ * reference returns when nothing matches, and patterns compile once per redactor.
  */
 export function createAttributeRedactor({
   hidden,
+  marker,
 }: {
   hidden: readonly HiddenAttributeRule[] | undefined;
+  /** What a message shows for every hidden value; the app leaves it out and names the audience. */
+  marker?: string;
 }): AttributeRedactor {
   const matchers: HiddenMatcher[] = (hidden ?? []).map((rule) => ({
     ...rule,
@@ -127,7 +134,7 @@ export function createAttributeRedactor({
       return value;
     }
 
-    const result = redactNode({ matchers, node: value, prefix: "" });
+    const result = redactNode({ marker, matchers, node: value, prefix: "" });
 
     return (result.changed ? result.value : value) as T;
   };

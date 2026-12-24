@@ -745,6 +745,15 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the tool call reads "[REDACTED] (visible to no one)"
 
   @unit
+  Scenario: A dropped tool call that a custom rule also limits keeps only its identity
+    Given a privacy rule drops tool calls, and a custom attribute rule limits their arguments
+    And a trace stored before the rules still holds a tool call
+    When any member opens the trace, or the call is prepared for a message whose reader is unknown
+    Then the call's name and id are still visible
+    And its arguments and its result are hidden, and their text is nowhere in what is read
+    And the message shows its caller's marker for each of them
+
+  @unit
   Scenario: Hidden tool calls in trace-level span events are redacted
     Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
     When "dave" opens the trace's event timeline in the drawer or on its share page
@@ -961,3 +970,132 @@ Scenario: A failed group membership read hides group-restricted trace content
     When a member opens the trace summary
     Then the notice says a privacy rule drops them, so they are not shown here
     And it does not say they were dropped before they were stored
+
+  # An alert or a scheduled report quotes a trace to readers nobody identified:
+  # modules/automation/specs/notifications-content-setting.feature. Input, output and custom
+  # metadata can repeat each other, so a limit on one content category hides them all whole.
+  # The caller names the marker that stands for hidden text.
+
+  @unit
+  Scenario: Trace text for an unknown reader hides what the project restricts
+    Given trace input on a project is visible to "Admins" only
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the input and the output read as the caller's marker
+    And the trace's custom metadata reads as one entry holding that marker
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the input when only the output is restricted
+    Given trace output on a project is visible to "Admins" only
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the input and the output read as the caller's marker
+
+  @unit
+  Scenario: Trace text for an unknown reader reads as the marker its caller chose
+    Given a project that restricts an attribute and trace input
+    When a caller asks for a trace's text with either marker
+    Then every hidden value reads as that marker, with no audience named
+
+  @unit
+  Scenario: Trace text for an unknown reader is hidden whole when tool calls are restricted
+    Given a project that restricts or drops only its tool calls
+    And a trace whose output is a list of messages, one JSON text per line or one JSON array
+    And a tool result in it has several lines, is shorter than 8 characters or is one long line
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input and output read as the caller's marker, in an alert and in a report's row
+
+  @unit
+  Scenario: Trace text for an unknown reader is hidden whole when system instructions are restricted
+    Given a project that restricts or drops only its system instructions
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input and output read as the caller's marker, whether or not they hold an instruction
+
+  # The caller names custom metadata, so a name can hold content as well as a value can.
+  @unit
+  Scenario: Trace text for an unknown reader hides custom metadata that may hold a restricted part
+    Given a project that restricts its input, its output, its tool calls or its system instructions
+    When a trace's text is prepared for a message whose reader is unknown
+    Then all custom metadata reads as one entry holding the caller's marker, with no name and no count
+    And the trace's user, thread, customer, labels, topic, model and SDK are unchanged
+    And so are its name, time, status, cost and scores
+
+  @unit
+  Scenario: Trace text for an unknown reader shows a value of the hidden side nowhere
+    Given a project that restricts only the input or only the output of its traces
+    And a trace whose other side and custom metadata repeat a value of the restricted one
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that value is nowhere in it, whatever form the restricted side was stored in
+
+  @unit
+  Scenario: Trace text for an unknown reader is unchanged without a restriction
+    Given a project with no content restriction
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input, output, metadata and events are unchanged
+    And an input or output that was never stored is still absent
+
+  @unit
+  Scenario: Trace text for an unknown reader is hidden when the privacy policy cannot be read
+    Given a project whose privacy policy cannot be read
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input, output and metadata are redacted
+
+  @unit
+  Scenario: Trace text for an unknown reader drops the files of hidden content
+    Given trace input on a project is visible to "Admins" only
+    And a trace whose input and output carry files
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the links to the input's and the output's files are gone
+
+  @unit
+  Scenario: Trace text for an unknown reader keeps empty text empty
+    Given trace input on a project is visible to "Admins" only
+    And a trace whose stored input is empty text
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the input is still empty
+
+  @unit
+  Scenario: Trace text for an unknown reader hides event details that may hold a restricted part
+    Given a project that restricts its trace input, its trace output, its tool calls or its system instructions
+    When the text of a trace with a tracked event is prepared for a message whose reader is unknown
+    Then every detail of the event reads as the caller's marker
+    And its name and its metrics are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides restricted event attributes
+    Given a project that restricts a detail and a metric of its tracked events
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that detail is redacted and that metric is left out
+    And the event's other details and metrics are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the metadata a restricted attribute feeds
+    Given a metadata field that is filled from an attribute with another name
+    And a project that restricts that attribute by its stored name or a wildcard
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that metadata field is redacted
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the thread a restricted session names
+    Given a trace whose thread was filled from the session its coding agent or framework sent
+    And a project that restricts that session attribute by its stored name
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the trace's thread is redacted and its other metadata is unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides the models a restricted attribute names
+    Given a project that restricts the request or the response model attribute
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the trace's models read as the caller's marker
+
+  @unit
+  Scenario: A fact about a trace for an unknown reader is hidden by its own attribute's rule alone
+    Given a chart's group value, named by the attribute it comes from
+    When it is prepared for a message whose reader is unknown
+    Then it is redacted when the project restricts that attribute
+    And it is unchanged when the project restricts only its tool calls
+
+  @unit
+  Scenario: Trace text for an unknown reader hides text whose source is not named
+    Given a project that restricts any attribute or any one content category
+    And a text whose source its caller cannot name
+    When that text is prepared for a message whose reader is unknown
+    Then it reads as the caller's marker
