@@ -251,6 +251,9 @@ function eventingMember({
         : { ...eventing, groupQueue: { ...eventing.groupQueue, storage } },
     processName: config.processName,
     prisma,
+    ...(config.database?.url.trim()
+      ? { probeDatabase: { config: config.database, logger: read("logger") } }
+      : {}),
     ...(privateTenants === undefined ? {} : { privateTenants }),
     ...(eventing.participation === undefined ? {} : { participation: eventing.participation }),
     ...(eventing.groupQueue === undefined ? {} : { redis: read("redis") }),
