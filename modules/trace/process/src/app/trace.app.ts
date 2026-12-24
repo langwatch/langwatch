@@ -76,6 +76,8 @@ import {
   type UserErasureInput,
   type ExportProgressEvent,
   type Protections,
+  type TraceOutgoingContent,
+  type TraceOutgoingMarker,
   type TraceFacetsAnswer,
   type TraceFacetsQuery,
   discoverResultSchema,
@@ -571,6 +573,7 @@ import {
 import { TraceIdAdmissionService } from "../features/ingestion/services/trace-id-admission.service.ts";
 import { TraceSharedReadService } from "../features/read/services/trace-shared-read.service.ts";
 import { TraceTranscriptReadService } from "../features/read/services/trace-transcript-read.service.ts";
+import { redactOutgoingContent } from "../rules/trace-outgoing-content.rules.ts";
 import {
   traceDerivedAttrPrefixes,
   traceReadMapperPorts,
@@ -2836,6 +2839,20 @@ export class TraceModule implements TraceApi, CollectorApp {
     if (!this.#dependencies.protections)
       throw new Error("Trace protections service is unavailable");
     return this.#dependencies.protections.resolveAsAdmins(input);
+  }
+
+  async hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]> {
+    const { projectId, contents, marker } = input;
+    if (contents.length === 0) return [];
+    const protections = await this.resolveViewerProtections({
+      projectId,
+      userId: null,
+    });
+    return contents.map((content) => redactOutgoingContent({ content, protections, marker }));
   }
 
   /** A credential's read of another project: an access token is capped at its own project. */
