@@ -64,6 +64,7 @@ describe("answerAsWebshopFounder", () => {
     it.each([
       "Publish the winning draft?",
       "Should the winning draft be published?",
+      "Would you like the winning draft published?",
       "I won't touch your live prompt until you agree. Shall I publish the draft?",
     ])("keeps the draft when only the question names publishing: %s", async (question) => {
       const answer = await answerAsWebshopFounder({

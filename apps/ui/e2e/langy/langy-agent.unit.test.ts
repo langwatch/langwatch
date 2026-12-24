@@ -40,7 +40,7 @@ describe("boundOutputForJudge", () => {
 
       const shown = boundOutputForJudge({ output, input });
 
-      expect(shown).toContain("ran 2 commands and only one answer is shown");
+      expect(shown).toContain("chains 2 commands and only one answer is shown");
       expect(shown).toContain("langwatch workbench get-state a");
     });
   });

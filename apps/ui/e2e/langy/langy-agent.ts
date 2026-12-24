@@ -218,7 +218,7 @@ export function boundOutputForJudge({ output, input }: { output: string; input: 
     "this tool output was reduced for display. The agent read the full payload, so data beyond what is shown here existed. A reply citing an item or a count that is not visible here is citing the reduced part, not fabricating.";
   const missing =
     chained.length > 0
-      ? ` This line ran ${chained.length} commands and only one answer is shown. The agent read the answer of each: ${chained.join(" ; ")}`
+      ? ` This line chains ${chained.length} commands and only one answer is shown. The agent read the answer of each one that ran: ${chained.join(" ; ")}`
       : "";
   return `${capped}\n\n[Display note: ${note}${missing}]`;
 }
