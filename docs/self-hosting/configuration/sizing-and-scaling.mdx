@@ -208,7 +208,11 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 
 Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
 
-Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms. When there is no room for more work and nothing has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it. Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
+
+When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
+
+Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
 
 Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
 
@@ -221,7 +225,7 @@ Two settings in `workers.extraEnvs` control this:
 | `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
 | `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
 
-Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while nothing was held back:
+Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
 
 - `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
 - `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
