@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { PRECONDITION_FIELD_MATCHERS } from "../analytics.precondition-matchers.ts";
 import {
+  findHeldPreconditionProblems,
   findPreconditionProblems,
   matchesPreconditions,
   PRECONDITION_OFFERED_FIELDS,
@@ -54,6 +55,39 @@ describe("the precondition problems no run can apply", () => {
         { field: "events.metrics.key", key: "thumbs_up_down", rule: "is", value: "vote" },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("the precondition problems that hold a run", () => {
+  it("lets a not_contains on a field with nothing to read run, though a write refuses it", () => {
+    const stored = [
+      { field: "evaluations.label", rule: "not_contains", value: "x" },
+      { field: "metadata.value", rule: "not_contains", value: "free" },
+    ];
+
+    expect(findPreconditionProblems(stored).map(({ path }) => path)).toEqual([
+      [0, "field"],
+      [1, "key"],
+    ]);
+    expect(findHeldPreconditionProblems(stored)).toEqual([]);
+    expect(
+      matchesPreconditions({
+        traceData: {},
+        preconditions: stored.map((condition) => ({ ...condition, rule: "not_contains" as const })),
+      }),
+    ).toBe(true);
+  });
+
+  it("holds every other rule on such a field, and a not_contains no run can parse", () => {
+    const problems = findHeldPreconditionProblems([
+      { field: "evaluations.label", rule: "contains", value: "x" },
+      { field: "evaluations.label", rule: "not_contains", value: "" },
+      { field: "metadata.value", rule: "not_contains", value: "free", key: 7 },
+      { field: "", rule: "not_contains", value: "x" },
+      { rule: "not_contains", value: "x" },
+    ]);
+
+    expect(new Set(problems.map(({ path }) => path[0]))).toEqual(new Set([0, 1, 2, 3, 4]));
   });
 });
 

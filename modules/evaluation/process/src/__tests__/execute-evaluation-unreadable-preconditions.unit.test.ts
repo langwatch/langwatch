@@ -61,6 +61,33 @@ describe("an online evaluation whose stored preconditions hold an element no run
     expect(evaluations.executeForTrace).not.toHaveBeenCalled();
   });
 
+  /** @scenario "A stored not_contains on a field no trace carries still judges" */
+  it.each([
+    { field: "evaluations.label", rule: "not_contains", value: "x" },
+    { field: "traces.name", rule: "not_contains", value: "health" },
+    { field: "spans.media", rule: "not_contains", value: "image" },
+    { field: "metadata.value", rule: "not_contains", value: "free" },
+  ])("judges a trace on a stored $field not_contains", async (precondition) => {
+    const { handled, evaluations } = run([precondition]);
+
+    await handled;
+
+    expect(evaluations.executeForTrace).toHaveBeenCalledOnce();
+  });
+
+  it("still holds a list whose other element no run can apply", async () => {
+    const { handled, evaluations } = run([
+      { field: "evaluations.label", rule: "not_contains", value: "x" },
+      { field: "evaluations.label", rule: "contains", value: "x" },
+    ]);
+
+    const report = reported(await handled);
+
+    expect(report.status).toBe("skipped");
+    expect(report.details).toContain("Precondition 1");
+    expect(evaluations.executeForTrace).not.toHaveBeenCalled();
+  });
+
   it("names a pattern that does not compile", async () => {
     const { handled } = run([{ field: "input", rule: "matches_regex", value: "([unclosed" }]);
 

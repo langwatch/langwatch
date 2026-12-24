@@ -260,6 +260,14 @@ Feature: Online Evaluation Preconditions Renewal
     Then the evaluation is reported as skipped with a reason naming precondition 1 and its field
     And no evaluator is called
 
+  @unit
+  Scenario: A stored not_contains on a field no trace carries still judges
+    Given an online evaluation stored before preconditions were checked on write
+    And its only precondition is a "not_contains" on the unknown field "evaluations.label"
+    When a trace arrives
+    Then the evaluator is called, because a field with no value never contains the text
+    And a create or update holding that precondition is still refused
+
   # ────────────────────────────────────────────
   # Default Origin Precondition
   # ────────────────────────────────────────────

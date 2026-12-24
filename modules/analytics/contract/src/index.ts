@@ -10,6 +10,7 @@ export {
   type PreconditionTraceData,
 } from "./analytics.precondition-matchers.ts";
 export {
+  findHeldPreconditionProblems,
   findPreconditionProblems,
   matchesPreconditions,
   PRECONDITION_FIELD_RULES,

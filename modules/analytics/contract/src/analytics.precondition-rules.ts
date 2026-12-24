@@ -183,6 +183,27 @@ export function findPreconditionProblems(preconditions: unknown): PreconditionPr
   return preconditions.flatMap((element: unknown, index) => elementProblems(element, index));
 }
 
+/**
+ * The problems that hold a run on a stored list. A write refuses a `not_contains` on a field no
+ * trace carries, but a stored one still has an answer: with nothing to read, it is true.
+ */
+export function findHeldPreconditionProblems(preconditions: unknown): PreconditionProblem[] {
+  if (!Array.isArray(preconditions)) return [];
+  return preconditions.flatMap((element: unknown, index) =>
+    elementProblems(element, index).filter(
+      ({ path: [, key] }) =>
+        !((key === "field" || key === "key") && isReadableNotContains(element)),
+    ),
+  );
+}
+
+/** Whether an element is a `not_contains` whose field and keys are texts a matcher can take. */
+function isReadableNotContains(element: unknown): boolean {
+  const { field, rule, key, subkey } = element as Record<string, unknown>;
+  if (rule !== "not_contains" || typeof field !== "string" || field === "") return false;
+  return [key, subkey].every((name) => name === undefined || typeof name === "string");
+}
+
 /** One wrong key of an element: the key's name and why, before the element's position is known. */
 type KeyProblem = Readonly<{ key: string; message: string }>;
 
