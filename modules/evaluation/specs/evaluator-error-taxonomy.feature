@@ -65,6 +65,47 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | KeyError: 'quota'                  |
 
   @unit
+  Scenario: An experiment files an evaluator's failure under the cause its answer names
+    Given an experiment whose code evaluator answers with "ValueError: order 401 has no items"
+    When the cell is recorded
+    Then the cell shows the code's own message, not a refused provider key
+    And the run on its trace is stored with the cause evaluator_error
+    And an answer from an engine that names no cause is read by its text, as before
+
+  @unit
+  Scenario: A scenario run files an evaluator's failure under the cause it was set
+    Given a scenario run whose code evaluator fails with "ValueError: order 401 has no items"
+    When the run's evaluations are recorded
+    Then the run shows the code's own message
+    And the run on its trace is stored with the cause evaluator_error
+
+  @unit
+  Scenario: Every error type our own code sets names its cause without its text
+    Given each error type set by the query, code, workflow, test and PII engines
+    When a result carries it with a message naming a status code or a quota
+    Then the message never decides its cause
+
+  @unit
+  Scenario: A workflow's failed model call is filed by the provider's error
+    Given a workflow evaluator whose model node fails with a refused key
+    When its error is stored
+    Then it is filed under evaluator_credential_invalid
+    And a code node of the same workflow keeps its own message and evaluator_error
+
+  @unit
+  Scenario: A run the engine never finished is not filed as the customer's own error
+    Given a code or workflow evaluator whose engine fails on our side or answers too late
+    When its error is stored
+    Then its cause is evaluator_internal_error or evaluator_timeout
+    And a caller that stopped waiting names no cause
+
+  @unit
+  Scenario: A trace re-evaluated on demand stores its failure's cause
+    Given a member re-evaluates one trace with an evaluator that fails or skips it
+    When the run is recorded
+    Then its Reason is the cause of the failure, or the code of the skip
+
+  @unit
   Scenario: Every code Instant Evals refuses with is filed under a cause without reading its text
     Given each refusal and skip code of Instant Evals
     When its result is filed
@@ -84,7 +125,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
 
   @unit
   Scenario: A code evaluator that no longer exists is not filed as the customer's own error
-    Given an online evaluation whose code evaluator was archived
+    Given an online evaluation whose code evaluator, or the version it names, no longer exists
     When it evaluates a trace
     Then the run's cause is evaluator_not_found, set by the lookup that failed
 

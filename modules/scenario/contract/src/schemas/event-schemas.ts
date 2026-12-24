@@ -187,6 +187,7 @@ export {
   scenarioEvaluationResultSchema,
   type ScenarioEvaluationStatus,
   type ScenarioEvaluationResult,
+  type RecordedScenarioEvaluation,
 };
 
 /**

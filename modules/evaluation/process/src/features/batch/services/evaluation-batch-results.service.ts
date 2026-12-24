@@ -4,13 +4,15 @@ import {
   type OnlineEvaluationBatchesInput,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import { nowInstant } from "@langwatch/time";
 
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
+import { areBatchResultsGone } from "../../../rules/evaluation-batch-settle.rules.ts";
 import { shownBatchStatusOf, type BatchItemCounts } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
-/** A window none of whose runs has landed yet. */
+/** A window none of whose runs has landed yet, or whose runs passed their retention. */
 const NO_ITEMS: BatchItemCounts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
 
 type EvaluationBatchResultsDeps = Readonly<{
@@ -18,6 +20,7 @@ type EvaluationBatchResultsDeps = Readonly<{
   results: Pick<OnlineEvaluationResultsRepository, "findBatchCounts">;
   monitors: Pick<MonitorApi, "getById">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
+  now?: () => number;
 }>;
 
 /**
@@ -45,10 +48,12 @@ export class EvaluationBatchResultsService {
       monitorId,
       periodEndsMs,
     });
+    const nowMs = this.deps.now?.() ?? nowInstant().epochMilliseconds;
     return {
       monitorId,
       batches: windows.map((window, index) => {
-        const settled = counts[index] ?? NO_ITEMS;
+        const read = counts[index] ?? null;
+        const settled = read ?? NO_ITEMS;
         return {
           periodStart: window.periodStartMs,
           periodEnd: window.periodEndMs,
@@ -62,6 +67,7 @@ export class EvaluationBatchResultsService {
           error: window.error,
           startedAt: window.startedAtMs,
           finishedAt: window.finishedAtMs,
+          ...(areBatchResultsGone({ window, counts: read, nowMs }) ? { resultsGone: true } : {}),
         };
       }),
     };

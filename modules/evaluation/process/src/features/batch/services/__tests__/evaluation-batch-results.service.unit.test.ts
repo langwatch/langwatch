@@ -15,7 +15,7 @@ const MONITOR = "monitor-batch";
 const DAY_MS = 86_400_000;
 const END = Date.parse("2026-12-18T00:00:00.000Z");
 
-function harness(input: { flag?: boolean } = {}) {
+function harness(input: { flag?: boolean; nowMs?: number } = {}) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   const runs = MemoryEvaluationRunRepository.create();
   const service = EvaluationBatchResultsService.create({
@@ -23,6 +23,7 @@ function harness(input: { flag?: boolean } = {}) {
     results: MemoryOnlineEvaluationResultsRepository.create({ runs }),
     monitors: createApiFixture<MonitorApi>({ getById: async () => ({ id: MONITOR }) as never }),
     editorFlag: { isOnStrictly: async () => input.flag ?? true },
+    now: () => input.nowMs ?? END + 120_000,
   });
   /** A settled batch run as the fold writes it. */
   const settle = async (run: {
@@ -142,6 +143,30 @@ describe("a batch evaluation's windows", () => {
       skipped: 0,
       failed: 0,
     });
+  });
+
+  /** @scenario "A window whose runs passed their retention says its results are gone" */
+  it("marks a window that sent items and has no run left 7 days after it finished", async () => {
+    const { service, windows, settle } = harness({ nowMs: END + 60_000 + 7 * DAY_MS });
+    await ran(windows, { endMs: END + 1, status: "judged", matched: 9, sent: 7 });
+    await ran(windows, { endMs: END, status: "judged", matched: 9, sent: 7 });
+    await ran(windows, { endMs: END - DAY_MS, status: "judged", matched: 0, sent: 0 });
+    await ran(windows, { endMs: END - 2 * DAY_MS, status: "judged", matched: 1, sent: 1 });
+    await settle({
+      evaluationId: "eval-kept",
+      traceId: "trace-1",
+      status: "processed",
+      periodEndMs: END - 2 * DAY_MS,
+    });
+
+    const { batches } = await list(service);
+
+    expect(batches.map((batch) => batch.resultsGone)).toEqual([
+      undefined,
+      true,
+      undefined,
+      undefined,
+    ]);
   });
 
   /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */

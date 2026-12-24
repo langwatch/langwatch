@@ -164,14 +164,15 @@ function answerFor(outcome: DatasetEvaluationOutcome): LegacyAnswer {
   }
 }
 
-/** An error result with the kind and hint every evaluate door answers it with. */
+/** An error result with the kind and hint every evaluate door answers it with, its cause left out. */
 function withFailureKind(
   result: Extract<DatasetEvaluationOutcome, { outcome: "evaluated" }>["result"],
 ): unknown {
   if (result.status !== "error") return result;
   const { kind, hint } = evaluatorResultFailureOf(result);
+  const { reason: _reason, ...published } = result as typeof result & { reason?: string };
 
-  return { ...result, kind, hint };
+  return { ...published, kind, hint };
 }
 
 /** A refusal's sentence, whichever kind of failure produced it. */

@@ -384,6 +384,8 @@ const onlineEvaluationBatchSchemaDefinition = z.object({
   error: z.string().nullable(),
   startedAt: z.number().int(),
   finishedAt: z.number().int().nullable(),
+  /** Its items were sent, but no run of them is kept any more, so nothing can be counted. */
+  resultsGone: z.boolean().optional(),
 });
 export interface OnlineEvaluationBatchSchema extends Named<
   typeof onlineEvaluationBatchSchemaDefinition

@@ -274,7 +274,11 @@ export class ExperimentResultDispatchService {
       inputs: event.inputs ?? null,
       duration: event.duration ?? null,
       ...(failed
-        ? { errorType: failed.error_type, traceback: failed.traceback.map(redactSecretFragments) }
+        ? {
+            errorType: failed.error_type,
+            ...(failed.reason ? { reason: failed.reason } : {}),
+            traceback: failed.traceback.map(redactSecretFragments),
+          }
         : {}),
       ...(result.domainError ? { domainError: result.domainError } : {}),
       ...(scored?.raw_response !== undefined ? { rawResponse: scored.raw_response } : {}),

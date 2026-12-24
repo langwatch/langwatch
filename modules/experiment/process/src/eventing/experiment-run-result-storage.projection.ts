@@ -185,7 +185,10 @@ export class ExperimentRunResultStorageMapProjection
       EvaluationDetails: safeEvaluatorDetails({
         status: event.data.status,
         details: event.data.details ?? null,
-        cause: deriveEvaluatorResultCause({ error_type: event.data.errorType }),
+        cause: deriveEvaluatorResultCause({
+          error_type: event.data.errorType,
+          reason: event.data.reason,
+        }),
       }),
       EvaluationCost: event.data.cost ?? null,
       EvaluationInputs: event.data.inputs ? JSON.stringify(event.data.inputs) : null,

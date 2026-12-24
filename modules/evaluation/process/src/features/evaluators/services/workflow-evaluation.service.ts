@@ -1,13 +1,24 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
-import { evaluatorErrorTextOf } from "@langwatch/evaluation-contract";
+import {
+  evaluatorErrorTextOf,
+  evaluatorFailureOf,
+  type EvaluatorFailureCause,
+} from "@langwatch/evaluation-contract";
 import {
   singleEvaluationResultSchema,
   WORKFLOW_ERROR_TYPE,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import type { ExecutionStatus, WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  WorkflowExecutionFailedError,
+  WorkflowExecutionTimedOutError,
+  type ExecutionStatus,
+  type WorkflowApi,
+} from "@langwatch/workflow-contract";
 import { z } from "zod";
+
+import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 
 const workflowExecutionResponseSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -24,31 +35,49 @@ function workflowErrorMessageOf(error: unknown): string {
   return "";
 }
 
+/** The engine's code for a model node whose provider refused or failed the call. */
+const MODEL_CALL_FAILED = "llm_error";
+
+/**
+ * Why a node failed: a model call's error is the provider's, so its text names the cause. Any
+ * other node is the customer's own, whose message never decides one.
+ */
+function nodeFailureCauseOf(error: unknown): EvaluatorFailureCause {
+  const isModelCall =
+    typeof error === "object" && error !== null && "type" in error
+      ? error.type === MODEL_CALL_FAILED
+      : false;
+  return isModelCall ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause : "evaluator_error";
+}
+
+/** Why a run threw: the engine timed out or failed on our side, else nothing is known. */
+function thrownCauseOf(error: unknown): EvaluatorFailureCause | undefined {
+  if (error instanceof WorkflowExecutionTimedOutError) return "evaluator_timeout";
+  const isOurs = error instanceof WorkflowExecutionFailedError && error.fault === "platform";
+  return isOurs ? "evaluator_internal_error" : undefined;
+}
+
 /** What a run that gives no message of its own reads as. */
 const WORKFLOW_FAILED = "Workflow execution failed";
 
-/** A workflow's answer that did not succeed, as an error result in the workflow's own words. */
+/** A workflow's answer that did not succeed, as an error result with its cause. */
 function workflowErrorAnswerOf(response: z.infer<typeof workflowExecutionResponseSchema>): {
-  result: SingleEvaluationResult;
+  result: CausedEvaluationResult;
   status: ExecutionStatus;
 } {
   const result = response.result ?? {};
-  const message =
-    typeof result.details === "string" ? result.details : workflowErrorMessageOf(response.error);
-  return {
-    status: response.status,
-    result: singleEvaluationResultSchema.parse({
-      status: "error",
-      // The workflow is the customer's own, so its message never decides a cause.
-      details: message.trim()
-        ? evaluatorErrorTextOf(message, { cause: "evaluator_error" })
-        : WORKFLOW_FAILED,
-      error_type: WORKFLOW_ERROR_TYPE,
-      traceback: Array.isArray(result.traceback)
-        ? result.traceback.filter((entry): entry is string => typeof entry === "string")
-        : [],
-    }),
-  };
+  const own = typeof result.details === "string" ? result.details : undefined;
+  const message = own ?? workflowErrorMessageOf(response.error);
+  const cause = own === undefined ? nodeFailureCauseOf(response.error) : "evaluator_error";
+  const errored = singleEvaluationResultSchema.parse({
+    status: "error",
+    details: message.trim() ? evaluatorErrorTextOf(message, { cause }) : WORKFLOW_FAILED,
+    error_type: WORKFLOW_ERROR_TYPE,
+    traceback: Array.isArray(result.traceback)
+      ? result.traceback.filter((entry): entry is string => typeof entry === "string")
+      : [],
+  });
+  return { status: response.status, result: { ...errored, reason: cause } };
 }
 
 /** Runs an evaluator workflow through WorkflowApi and answers Evaluation's result contract. */
@@ -105,15 +134,15 @@ export class WorkflowEvaluationService {
       if (pending && input.waitForPendingGrant === false) throw error;
       // Nothing of the caught error leaves: this result is served back to the browser, and its
       // message or stack can carry absolute server paths.
-      return {
+      const cause = thrownCauseOf(error);
+      const result: CausedEvaluationResult = {
         status: "error",
-        result: singleEvaluationResultSchema.parse({
-          status: "error",
-          details: WORKFLOW_FAILED,
-          error_type: WORKFLOW_ERROR_TYPE,
-          traceback: [],
-        }),
+        details: WORKFLOW_FAILED,
+        error_type: WORKFLOW_ERROR_TYPE,
+        traceback: [],
+        ...(cause ? { reason: cause } : {}),
       };
+      return { status: "error", result };
     }
   }
 

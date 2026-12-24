@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   evaluatorErrorTextOf,
+  evaluatorFailureCauseOfHint,
   evaluatorFailureCauseSchema,
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
@@ -175,6 +176,16 @@ describe("evaluatorFailureOf", () => {
 
     expect(stored).toBe(evaluatorFailureHintOf("evaluator_rate_limited"));
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    expect(evaluatorFailureOf('{"message":"rate\\nlimit"}').cause).toBe("evaluator_rate_limited");
+  });
+
+  /** @scenario "An experiment files an evaluator's failure under the cause its answer names" */
+  it("reads every cause back from the hint it is published with, and none from other text", () => {
+    for (const cause of evaluatorFailureCauseSchema.options) {
+      expect(evaluatorFailureCauseOfHint(evaluatorFailureHintOf(cause))).toBe(cause);
+    }
+    expect(evaluatorFailureCauseOfHint("order 401 has no items")).toBeUndefined();
+    expect(evaluatorFailureCauseOfHint(undefined)).toBeUndefined();
   });
 
   it("scrubs a long dotted message in linear time", () => {
@@ -206,6 +217,26 @@ const CUSTOMER_ERROR_TYPES = [
   WORKFLOW_ERROR_TYPE,
 ];
 
+/** The error types our own query, native, test and PII engines set, with no cause beside them. */
+const OWN_ERROR_TYPES = [
+  "query_cost_ceiling",
+  "QueryResultUnreadable",
+  "QueryResultColumnMissing",
+  "QueryVariableMissing",
+  "NATIVE_EVALUATOR_NOT_FOUND",
+  "NATIVE_EVALUATOR_ERROR",
+  "EvaluationTestError",
+  "EvaluationTestTimedOut",
+  "EvaluationTestTraceTooLarge",
+  "pii_model_not_configured",
+  "pii_model_busy",
+  "pii_model_breaker_open",
+  "pii_model_timeout",
+  "pii_model_throttled",
+  "pii_model_error",
+  "pii_model_routing_error",
+];
+
 describe("evaluatorResultFailureOf", () => {
   /** @scenario "A customer's own error message never decides its cause" */
   it.each(
@@ -218,6 +249,14 @@ describe("evaluatorResultFailureOf", () => {
       cause: "evaluator_error",
       kind: "evaluator_error",
     });
+  });
+
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it.each(OWN_ERROR_TYPES)("never reads the cause of a %s from its text", (error_type) => {
+    const details = "column order_401 over quota";
+
+    expect(evaluatorResultFailureOf({ details, error_type }).cause).toBe("evaluator_error");
+    expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
   });
 
   it("still redacts a key a customer's own message quotes", () => {

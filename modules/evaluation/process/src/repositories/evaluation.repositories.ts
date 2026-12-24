@@ -30,7 +30,6 @@ export interface EvaluationRepositories {
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
   /** Each batch-level evaluation's windows (ADR-261). */
   readonly batchWindows: EvaluationBatchWindowRepository;
-  /** Each batch window's judged, capped and failed items, for 90 days (ADR-261). */
   /** The judged mark of each conversation end, for 30 days (ADR-260). */
   readonly conversationMarks: EvaluationConversationMarkRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */

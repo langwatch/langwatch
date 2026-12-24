@@ -4,7 +4,11 @@
 
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  WorkflowExecutionFailedError,
+  WorkflowExecutionTimedOutError,
+  type WorkflowApi,
+} from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { WorkflowEvaluationService } from "../workflow-evaluation.service.ts";
@@ -142,7 +146,51 @@ describe("WorkflowEvaluationService.run", () => {
       expect(outcome.result).toMatchObject({
         status: "error",
         details: "Error code: 429 - Rate limit reached for requests",
+        reason: "evaluator_error",
       });
+    });
+  });
+
+  describe("given a node of the workflow failed with an error naming 401", () => {
+    const message = "Error code: 401 - order has no items";
+
+    /** @scenario "A workflow's failed model call is filed by the provider's error" */
+    it.each([
+      ["llm_error", "evaluator_credential_invalid", /^The evaluator's model provider rejected/],
+      ["code_error", "evaluator_error", message],
+    ])("files a %s under %s", async (type, reason, details) => {
+      const workflows = stubWorkflows(() =>
+        Promise.resolve({ status: "error", error: { type, message } } as never),
+      );
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({ error_type: "WORKFLOW_ERROR", reason });
+      expect(result.details).toEqual(
+        typeof details === "string" ? details : expect.stringMatching(details),
+      );
+    });
+  });
+
+  describe("given the engine never finished the run", () => {
+    /** @scenario "A run the engine never finished is not filed as the customer's own error" */
+    it.each([
+      [new WorkflowExecutionTimedOutError({ timeoutMs: 1000 }), "evaluator_timeout"],
+      [new WorkflowExecutionFailedError(), "evaluator_internal_error"],
+    ])("files %s under %s", async (error, reason) => {
+      const workflows = stubWorkflows(() => Promise.reject(error));
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({ details: "Workflow execution failed", reason });
     });
   });
 
