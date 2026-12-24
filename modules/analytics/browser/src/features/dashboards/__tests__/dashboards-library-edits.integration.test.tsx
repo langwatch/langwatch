@@ -164,7 +164,7 @@ describe("the Dashboards library's board edits", () => {
 
   describe("when the member duplicates a board", () => {
     /** @scenario "Delete, rename and duplicate from the library" */
-    it("copies it into the store project at its scope, opens it, and names the copy", async () => {
+    it("copies it into the store project, opens it, and names the copy", async () => {
       const { host, calls, user } = renderLibrary();
 
       await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
@@ -175,14 +175,40 @@ describe("the Dashboards library's board edits", () => {
           'Duplicated as "Shop board copy"',
         ]),
       );
-      expect(inputsTo(calls, "boards.create")).toEqual([
-        { projectId: IN_VIEW.id, name: "Shop board copy" },
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: IN_VIEW.id, name: "Shop board copy", scope: "PRIVATE" },
       ]);
       expect(inputsTo(calls, "dashboardWidgets.list")).toEqual([
         { projectId: SHOP.id, dashboardId: "board-shop" },
       ]);
       expect(inputsTo(calls, "boards.setScope")).toEqual([]);
       expect(host.navigations).toEqual(["/dashboards/board-new"]);
+    });
+
+    /** @scenario "A copy from the library stored in another project is Only me" */
+    it.each(["PROJECT", "ORGANIZATION"] as const)(
+      "makes an Only me copy of another project's %s board",
+      async (scope) => {
+        const { host, calls } = await duplicateReading(null, { scope, project: SHOP });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          { projectId: IN_VIEW.id, name: "Shop board copy", scope: "PRIVATE" },
+        ]);
+      },
+    );
+
+    /** @scenario "A copy from the library keeps the board's product and scope" */
+    it("keeps the scope the server holds, not the listed one, in the board's own project", async () => {
+      const { host, calls } = await duplicateReading(null, {
+        scope: "ORGANIZATION",
+        listedScope: "PROJECT",
+      });
+
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: IN_VIEW.id, name: "Shop board copy", scope: "ORGANIZATION" },
+      ]);
     });
 
     /** @scenario "Delete, rename and duplicate from the library" */
@@ -205,7 +231,13 @@ describe("the Dashboards library's board edits", () => {
     it("keeps the product of a board homed outside LLM Ops, at its scope", async () => {
       const { host, calls, user } = renderLibrary({
         listed: [
-          row({ id: "board-gw", name: "Key spend", scope: "ORGANIZATION", homeProduct: "gateway" }),
+          row({
+            id: "board-gw",
+            name: "Key spend",
+            scope: "ORGANIZATION",
+            homeProduct: "gateway",
+            project: IN_VIEW,
+          }),
         ],
       });
 
@@ -224,14 +256,27 @@ describe("the Dashboards library's board edits", () => {
       expect(inputsTo(calls, "boards.create")).toEqual([]);
     });
 
-    /** Duplicates "Shop board" as "user-1", the server holding `dataFrom` for it. */
+    /**
+     * Duplicates "Shop board" as "user-1", the server holding `dataFrom` and `scope` for it; the
+     * store project owns it unless a test names another.
+     */
     async function duplicateReading(
       dataFrom: unknown,
-      { scope = "PROJECT", ...answers }: { scope?: DashboardScope } & LibraryAnswers = {},
+      {
+        scope = "PROJECT",
+        listedScope = scope,
+        project = IN_VIEW,
+        answers = {},
+      }: {
+        scope?: DashboardScope;
+        listedScope?: DashboardScope;
+        project?: typeof SHOP;
+        answers?: LibraryAnswers;
+      } = {},
     ) {
       const library = renderLibrary({
-        listed: [row({ id: "board-shop", name: "Shop board", scope })],
-        answers: { "boards.getById": { dataFrom }, ...answers },
+        listed: [row({ id: "board-shop", name: "Shop board", scope: listedScope, project })],
+        answers: { "boards.getById": { dataFrom, scope, projectId: project.id }, ...answers },
       });
       await library.user.click(
         await screen.findByRole("button", { name: "Actions for Shop board" }),
@@ -250,7 +295,7 @@ describe("the Dashboards library's board edits", () => {
 
       await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
       expect(inputsTo(calls, "boards.getById")).toEqual([
-        { projectId: SHOP.id, dashboardId: "board-shop" },
+        { projectId: IN_VIEW.id, dashboardId: "board-shop" },
       ]);
       expect(inputsTo(calls, "boards.createAtScope")).toEqual([
         { projectId: IN_VIEW.id, name: "Shop board copy", scope: "ORGANIZATION", dataFrom },
@@ -308,8 +353,10 @@ describe("the Dashboards library's board edits", () => {
         rowSpan: 3,
       };
       const { host, calls } = await duplicateReading(dataFrom, {
-        "dashboardWidgets.list": [widget],
-        "dashboardWidgets.create": { id: "copy-widget-1" },
+        answers: {
+          "dashboardWidgets.list": [widget],
+          "dashboardWidgets.create": { id: "copy-widget-1" },
+        },
       });
 
       await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
@@ -323,8 +370,8 @@ describe("the Dashboards library's board edits", () => {
       const { host, calls } = await duplicateReading(null);
 
       await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
-      expect(inputsTo(calls, "boards.create")).toEqual([
-        { projectId: IN_VIEW.id, name: "Shop board copy" },
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: IN_VIEW.id, name: "Shop board copy", scope: "PROJECT" },
       ]);
     });
 
@@ -338,7 +385,11 @@ describe("the Dashboards library's board edits", () => {
     it("says why and leaves no copy when the server refuses the Data from", async () => {
       const { host, calls } = await duplicateReading(
         { kind: "project", projectId: "secret" },
-        { "boards.createAtScope": new UiProcedureRefusal("dashboard_data_from_refused", 403) },
+        {
+          answers: {
+            "boards.createAtScope": new UiProcedureRefusal("dashboard_data_from_refused", 403),
+          },
+        },
       );
 
       await waitFor(() => expect(host.failures).toHaveLength(1));
@@ -346,7 +397,7 @@ describe("the Dashboards library's board edits", () => {
         expect.objectContaining({
           title: "You can't read that data",
           description:
-            "You can't read the data this dashboard uses, so nothing was changed or copied.",
+            "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
         }),
       ]);
       expect(writes(calls)).toEqual(["boards.createAtScope"]);
@@ -358,9 +409,11 @@ describe("the Dashboards library's board edits", () => {
       const { host, calls } = await duplicateReading(
         { kind: "project", projectId: "combined" },
         {
-          "boards.createAtScope": new UiProcedureRefusal("dashboard_data_from_refused", 403, {
-            kind: "aggregate",
-          }),
+          answers: {
+            "boards.createAtScope": new UiProcedureRefusal("dashboard_data_from_refused", 403, {
+              kind: "aggregate",
+            }),
+          },
         },
       );
 
@@ -369,7 +422,7 @@ describe("the Dashboards library's board edits", () => {
         expect.objectContaining({
           title: "Pick one project first",
           description:
-            "This dashboard's Data from combines several projects. Someone who can edit it needs to choose one first.",
+            "A dashboard can't read a project that combines several projects. Pick one project first.",
         }),
       ]);
       expect(writes(calls)).toEqual(["boards.createAtScope"]);

@@ -201,7 +201,7 @@ another member's coding agents, a project the member does not read (personal pro
 offered), an aggregate project, and Gateway or Governance without `virtualKeys:view` or
 `governance:view` in the organization, with `dashboard_data_from_refused`.
 
-An aggregate (ADR-177) holds no data of its own, so a board on one is silently empty. It is not
+An aggregate (ADR-177) holds no data of its own, so it cannot be a Data from. It is not
 offered, and the server refuses it by one rule wherever a Data from is written:
 `boards.setDataFrom`, and `boards.createAtScope`, which stores a new board's in the one write that
 makes it, under the same `analytics:update`. A board stored on one before that runs nothing and
@@ -218,11 +218,10 @@ below. Coding agents read the member's own personal project; a reader who is not
 member runs nothing and is offered a copy.
 
 A duplicate keeps its source's Data from, read when it is made. Another member's coding agents
-become the copier's own; the copy's widgets then name no projects, so each reads all of it, and the
-copy is Only me, whatever the source's scope, as it would open unreadable to anyone else. A source
-never picked stays unpicked, and a source the server refuses the copier fails the duplicate before
-any board is made. Whatever a board says, the query layer decides who reads a member's personal
-project (ADR-272).
+become the copier's own; the copy's widgets then name no projects, so each reads all of it. Who sees
+a copy is ADR-002 decision 13. A source never picked stays unpicked, and a source the server refuses
+the copier fails the duplicate before any board is made. Whatever a board says, the query layer
+decides who reads a member's personal project (ADR-272).
 
 ### "All your data" as built (build, 9 Dec 2026)
 

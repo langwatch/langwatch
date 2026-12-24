@@ -146,7 +146,7 @@ function newBoardPath({
   return areaBoardPath({ area: openIn, dashboardId });
 }
 
-/** Copies a board into the store project as `duplicateBoard` does, and opens it. */
+/** Copies a board into the store project and opens it; Only me when that is not its own project. */
 export function useLibraryDuplicate() {
   const { storeProject, namesInStore } = useStoreProject();
   const fromTemplate = useBoardFromTemplate({ atOrganization: true, storeProject });

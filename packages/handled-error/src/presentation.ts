@@ -899,8 +899,8 @@ const presentations = {
     titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
     describe: (error) =>
       strEq(error, "kind", "aggregate")
-        ? "This dashboard's Data from combines several projects. Someone who can edit it needs to choose one first."
-        : "You can't read the data this dashboard uses, so nothing was changed or copied.",
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",

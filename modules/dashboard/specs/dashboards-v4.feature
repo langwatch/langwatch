@@ -606,9 +606,25 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And that copy's widgets name no projects, while any other copy's widgets keep the ones they name
     And a board whose Data from was never picked gives a copy that has none either
     When the server refuses me that Data from
-    Then an error says "You can't read that data" and "You can't read the data this dashboard uses, so nothing was changed or copied."
+    Then an error says "You can't read that data" and "You can't read the data chosen for this dashboard. Nothing was changed or copied."
     And the copy is refused before anything is written
     # Evidence: the quoted boards.createAtScope and dashboardWidgets.create inputs of each copy
+
+  @integration
+  Scenario: A copy of an Only me board is Only me
+    Given an Only me board of mine in "Shop"
+    When I duplicate it from its sidebar row or its pinned row
+    Then the copy is Only me, also when the board became Only me after the sidebar listed it
+    And a copy made there of a Project or Organization board is Project
+    When the server refuses me an Only me board
+    Then an error says so, and no copy is made at any other scope
+
+  @integration
+  Scenario: A dashboard that comes with widgets is refused before anything is written
+    Given I may create dashboards in "Shop" but not edit them
+    When I duplicate a Project board or add a template
+    Then an error says so, and no empty dashboard is left behind
+    # Evidence: every write each one sent
 
   @integration
   Scenario: A new board's Data from is checked before the board is made
@@ -625,7 +641,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   Scenario: Duplicating a board on a combined project makes no copy and says why
     Given a board whose stored Data from is the combined project "All shops"
     When I duplicate it
-    Then an error says "Pick one project first" and "This dashboard's Data from combines several projects. Someone who can edit it needs to choose one first."
+    Then an error says "Pick one project first" and "A dashboard can't read a project that combines several projects. Pick one project first."
     And the copy is refused before anything is written
     # Evidence: a screenshot of the error, and the library after
 

@@ -226,7 +226,7 @@ describe("a board's Data from", () => {
 
       const sources = await as(ME).dataFromSources({ organizationId: ACME });
 
-      expect(sources.projects.map(({ id }) => id)).not.toContain(COMBINED);
+      expect(sources.projects.map(({ id }) => id)).toEqual([OPS, SHOP]);
     });
 
     /** @scenario "Data from never offers a combined project" */

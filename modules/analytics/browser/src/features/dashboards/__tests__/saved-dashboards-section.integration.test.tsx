@@ -612,8 +612,8 @@ describe("the Dashboards sidebar", () => {
       await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-new"]));
-      expect(inputsTo(calls, "boards.create")).toEqual([
-        { projectId: "proj-1", name: "Latency copy" },
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: "Latency copy", scope: "PROJECT" },
       ]);
       expect(
         inputsTo(calls, "dashboardWidgets.create").map((input) => (input as { name: string }).name),
@@ -669,8 +669,8 @@ describe("the Dashboards sidebar", () => {
       await user.click(await screen.findByRole("menuitem", { name: "Duplicate to edit" }));
 
       await waitFor(() =>
-        expect(inputsTo(calls, "boards.create")).toEqual([
-          { projectId: "proj-1", name: "Errors and failures (copy)" },
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          { projectId: "proj-1", name: "Errors and failures (copy)", scope: "PROJECT" },
         ]),
       );
     });

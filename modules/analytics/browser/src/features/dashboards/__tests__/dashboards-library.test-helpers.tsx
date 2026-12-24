@@ -103,6 +103,15 @@ function movedRow({ listed, call }: { listed: unknown; call: UiProcedureCall }) 
   return { ...before, homeProduct };
 }
 
+/** `boards.getById`'s answer for a listed row: its owning project, and a Data from never picked. */
+function storedRow({ listed, call }: { listed: unknown; call: UiProcedureCall }) {
+  const { projectId, dashboardId } = call.input as { projectId: string; dashboardId: string };
+  const board = (Array.isArray(listed) ? listed : []).find(
+    (each: { id: string }) => each.id === dashboardId,
+  );
+  return { ...board, projectId: board?.project?.id ?? projectId, dataFrom: null };
+}
+
 /** Answers the library, the store projects and every write, echoing the board written. */
 function libraryServer({
   listed = LISTED,
@@ -122,8 +131,7 @@ function libraryServer({
     }
     if (call.path === "boards.listInOrganization") return answerOf(listed);
     if (call.path === "boards.getAll") return Promise.resolve([]);
-    // A board read on its own, its Data from never picked; a test names another by `answers`.
-    if (call.path === "boards.getById") return Promise.resolve({ dataFrom: null });
+    if (call.path === "boards.getById") return Promise.resolve(storedRow({ listed, call }));
     if (call.path === "boards.storeProjects") return answerOf(storeProjects);
     if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
     if (call.path === "boards.move") return Promise.resolve(movedRow({ listed, call }));
