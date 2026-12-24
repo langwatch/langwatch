@@ -10,7 +10,8 @@ import (
 )
 
 // ScriptsFor picks the scripts the gate runs. test:unit wins over test, the same suite under
-// two names; the integration and browser scripts are extra lanes, never alternatives.
+// two names; the integration and browser scripts are extra lanes, never alternatives. A
+// test:integration:<name> script is a second integration run of its package.
 func ScriptsFor(scripts map[string]any) []string {
 	declared := func(name string) bool { s, ok := scripts[name].(string); return ok && s != "" }
 	var chosen []string
@@ -19,10 +20,16 @@ func ScriptsFor(scripts map[string]any) []string {
 	} else if declared("test") {
 		chosen = append(chosen, "test")
 	}
-	for _, lane := range []string{"test:integration", "test:browser"} {
-		if declared(lane) {
-			chosen = append(chosen, lane)
+	var integration []string
+	for name := range scripts {
+		if LaneOf(name) == laneIntegration && declared(name) {
+			integration = append(integration, name)
 		}
+	}
+	slices.Sort(integration)
+	chosen = append(chosen, integration...)
+	if declared(browserScript) {
+		chosen = append(chosen, browserScript)
 	}
 	return chosen
 }

@@ -9,33 +9,60 @@ import (
 // fileGlobs is what a vitest config says about which test files it collects.
 type fileGlobs struct {
 	include, exclude []string
-	// unread is true when an include names files this reader cannot resolve, such as a variable.
+	// unread is true when the config picks files by something this reader cannot resolve, such
+	// as a variable. Such a config collects nothing, so the file it may miss is reported.
 	unread bool
 }
 
-// globsOf reads the include and exclude arrays of a vitest config's source. A spread or a
-// variable inside an exclude is ignored; an include that is not an array is unread.
+// otherGlobs are the config keys whose include and exclude do not name test files.
+var otherGlobs = []string{"coverage", "typecheck", "optimizeDeps", "deps", "server"}
+
+// knownLists are the names an exclude may spread: vitest's own defaults, and the files the
+// package's test:repo script runs instead.
+var knownLists = []string{"configDefaults", "exclude", "repoScans"}
+
+// globsOf reads the include and exclude arrays of a vitest config's source.
 func globsOf(source string) fileGlobs {
 	var globs fileGlobs
 	tokens := tokenize(source)
-	for i := 0; i+2 < len(tokens); i++ {
-		if tokens[i+1] != ":" || (tokens[i] != "include" && tokens[i] != "exclude") {
+	for i := 1; i+2 < len(tokens); i++ {
+		if tokens[i-1] != "{" && tokens[i-1] != "," {
 			continue
 		}
-		listed := stringsIn(tokens[i+2:])
-		switch {
-		case tokens[i] == "exclude":
-			globs.exclude = append(globs.exclude, listed...)
-		case tokens[i+2] != "[":
+		switch key := tokens[i]; {
+		case slices.Contains(otherGlobs, key) && tokens[i+1] == ":" && tokens[i+2] == "{":
+			i += 2 + len(balanced(tokens[i+2:], "{", "}"))
+		case key == "include" || key == "exclude":
+			addGlobs(&globs, key, tokens[i+1:])
+		case key == "dir" || key == "projects":
 			globs.unread = true
-		default:
-			addIncludes(&globs, listed)
 		}
 	}
 	return globs
 }
 
-// addIncludes keeps the globs that name files: optimizeDeps.include lists packages instead.
+// addGlobs reads the array a key holds, given the tokens after the key.
+func addGlobs(g *fileGlobs, key string, rest []string) {
+	if rest[0] != ":" || rest[1] != "[" {
+		g.unread = true
+		return
+	}
+	var listed []string
+	for _, token := range balanced(rest[1:], "[", "]") {
+		if token[0] == '"' {
+			listed = append(listed, token[1:])
+		} else if !slices.Contains([]string{"[", "]", ","}, token) && (key == "include" || !slices.Contains(knownLists, token)) {
+			g.unread = true
+		}
+	}
+	if key == "exclude" {
+		g.exclude = append(g.exclude, listed...)
+		return
+	}
+	addIncludes(g, listed)
+}
+
+// addIncludes keeps the globs that name files, a negated one as an exclude.
 func addIncludes(g *fileGlobs, listed []string) {
 	for _, glob := range listed {
 		if negated, ok := strings.CutPrefix(glob, "!"); ok {
@@ -49,41 +76,32 @@ func addIncludes(g *fileGlobs, listed []string) {
 // collects is whether vitest would pick the file, a path relative to the package.
 func (g fileGlobs) collects(file string) bool {
 	matches := func(glob string) bool { return globPattern(glob).MatchString(file) }
-	if slices.ContainsFunc(g.exclude, matches) {
+	if g.unread || slices.ContainsFunc(g.exclude, matches) {
 		return false
 	}
-	if len(g.include) == 0 {
-		return !g.unread
-	}
-	return slices.ContainsFunc(g.include, matches)
+	return len(g.include) == 0 || slices.ContainsFunc(g.include, matches)
 }
 
-// stringsIn is the string literals of the array the tokens open with, none without one.
-func stringsIn(tokens []string) []string {
-	if tokens[0] != "[" {
-		return nil
-	}
-	var found []string
+// balanced is the tokens up to the one closing the bracket they open with.
+func balanced(tokens []string, opening, closing string) []string {
 	depth := 0
-	for _, token := range tokens {
-		switch {
-		case token == "[":
+	for i, token := range tokens {
+		switch token {
+		case opening:
 			depth++
-		case token == "]":
+		case closing:
 			depth--
-		case token[0] == '"':
-			found = append(found, token[1:])
 		}
 		if depth == 0 {
-			break
+			return tokens[:i]
 		}
 	}
-	return found
+	return tokens
 }
 
-var configToken = regexp.MustCompile("//[^\n]*|(?s:/\\*.*?\\*/)|\"[^\"\n]*\"|'[^'\n]*'|`[^`]*`|[A-Za-z_$][A-Za-z0-9_$]*|[\\[\\]:]")
+var configToken = regexp.MustCompile("//[^\n]*|(?s:/\\*.*?\\*/)|\"[^\"\n]*\"|'[^'\n]*'|`[^`]*`|[A-Za-z_$][A-Za-z0-9_$]*|[\\[\\]{},:]")
 
-// tokenize is a config's words, brackets, colons and string literals, comments left out. A
+// tokenize is a config's words, brackets, commas, colons and string literals, comments left out. A
 // literal keeps one leading quote, so it is never mistaken for a word.
 func tokenize(source string) []string {
 	var tokens []string

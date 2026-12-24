@@ -25,7 +25,7 @@ Feature: A package's integration suite runs in CI when it declares one
   # wiring have to land together.
   Background:
     Given the workspace membership is discovered from pnpm rather than a hand-written list
-    And the two registers gate a package rather than one of its scripts
+    And the excluded register names a package and which of its scripts another workflow runs
 
   Rule: Both lanes run, and neither is optional
 
@@ -407,6 +407,20 @@ Feature: A package's integration suite runs in CI when it declares one
       Given a file named *.integration.test.ts that every script CI runs in its package leaves out
       When the package suites job starts
       Then it fails, naming the file
+      And a test:browser script, or a config that picks files by a variable, counts as collecting none
+
+    @unit
+    Scenario: A registered script its workflow does not run fails the job
+      Given a register line whose reason names a workflow with no step for one of its scripts
+      When the package suites job starts
+      Then it fails, naming the workflow and the script
+
+    @unit
+    Scenario: An integration script no single report covers fails the job
+      Given a test:integration script that chains two vitest runs, or does not end in one
+      When the package suites job starts
+      Then it fails, asking for a test:integration:<name> script per run
+      And a test:integration:<name> script runs in the integration lane like the first
 
     @unit
     Scenario: The package suites job asks every integration file for a passed test after the upgrade
@@ -419,6 +433,7 @@ Feature: A package's integration suite runs in CI when it declares one
       Given an integration suite that exits 0 with a file whose tests were all skipped
       When its report is judged
       Then the job fails naming that file
+      And so does an integration file a unit script collects, read from its output
 
     @unit
     Scenario: An integration file registered as silent may skip every test

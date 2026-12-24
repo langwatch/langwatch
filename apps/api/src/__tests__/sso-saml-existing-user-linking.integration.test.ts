@@ -30,8 +30,9 @@ const IDP_ENTITY_ID = `https://idp-${SUITE}.saml-linking-test.example/entity`;
 const IDP_SSO_URL = `https://idp-${SUITE}.saml-linking-test.example/sso`;
 
 /** Identity's identifier backfill, as the runner and the arrival both key its per-tenant state. */
-const SETTLED_READS = 7;
 const D01_MIGRATION = "identity-d01-identifier-backfill";
+/** Unchanged cursor reads, half a second apart, that show a person's projection has settled. */
+const SETTLED_READS = 7;
 const organizationIds: string[] = [];
 const connectionIds: string[] = [];
 const userIds: string[] = [];

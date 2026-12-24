@@ -136,10 +136,14 @@ func discoverWorkspace(in Inputs) ([]Package, map[string]string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if lines = append(lines, unrunLines(unrun)...); len(lines) > 0 {
+	lines = append(lines, unrunLines(unrun)...)
+	lines = append(lines, UnrunElsewhere(entries, in.Root)...)
+	excluded := Exclude(discovered, entries)
+	lines = append(lines, Unjudged(discovered, excluded, func(pkg *Package, script string) string { return ManifestScript(in.Root, pkg, script) })...)
+	if len(lines) > 0 {
 		return nil, nil, refuse(lines...)
 	}
-	return discovered, Exclude(discovered, entries), nil
+	return discovered, excluded, nil
 }
 
 func parseScope(env Env) (Shard, map[string]bool, error) {

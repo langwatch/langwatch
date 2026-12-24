@@ -1,6 +1,6 @@
 # Integration test files that may skip every test in the package-suites job. Any other
-# file of a `test:integration` script that passes no test there fails the job. One file
-# per line: `<test file>  # why it skips in CI`.
+# integration file the job runs that passes no test there fails it. One file per line:
+# `<test file>  # why it skips in CI`.
 #
 # Only a file CI cannot give what it needs qualifies: a provider key, a real cloud
 # account, or a harness that runs it in another job. A datastore is not a reason, since
@@ -17,5 +17,6 @@ modules/evaluation/process/src/__tests__/provider-matrix/provider-matrix-refusal
 modules/instant-eval-judge/process/src/__tests__/decision-model-census-replay.integration.test.ts  # calls real model providers
 modules/instant-eval-judge/process/src/__tests__/decision-model-provider-matrix.integration.test.ts  # calls real model providers
 modules/analytics/process/src/tasks/__tests__/lwql-provision-pushed-replicas.integration.test.ts  # needs a ClickHouse server of two replicas, the job has one
+modules/insight/process/src/app/__tests__/insight-daily-run.live.integration.test.ts  # needs a running stack and a real Langy model
 modules/staff-access/process/src/app/__tests__/staff-access-trace-parity.integration.test.ts  # needs a real Tempo beside the fake of it
 modules/stored-object/process/src/repositories/azure/__tests__/azure.stored-object-blob.realazure.integration.test.ts  # needs a real Azure storage account

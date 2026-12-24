@@ -118,7 +118,7 @@ func (p *Plan) starter(ex Execution, proof *proof) Starter {
 			args = append(append([]string{"--filter", job.Pkg().Name, "run", job.Script}, PartArgs(job.Unit.Part)...), extra...)
 		}
 		args = append(args, proof.args(job)...)
-		return ex.Spawn(args, WorkerEnvFor(job, p.WeightOf(job.Unit) >= HeavySeconds, ex.Cores), out)
+		return ex.Spawn(args, WorkerEnvFor(job, p.WeightOf(job.Unit) >= HeavySeconds, ex.Cores), proof.watch(job, out, ex.Out))
 	}
 }
 

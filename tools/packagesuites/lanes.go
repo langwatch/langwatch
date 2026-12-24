@@ -20,7 +20,12 @@ var integrationFile = regexp.MustCompile(`\.integration\.test\.tsx?$`)
 type vitestCommand struct {
 	config           string
 	filters, exclude []string
+	// narrowed is true when an option picks files or tests in a way this reader cannot follow.
+	narrowed bool
 }
+
+// narrowingOptions leave files or tests out by a rule other than a path.
+var narrowingOptions = []string{"--project", "--dir", "--root", "-r", "--testNamePattern", "-t", "--shard", "--changed"}
 
 // vitestCommandsOf reads the `vitest run` commands of a script's body.
 func vitestCommandsOf(body string) []vitestCommand {
@@ -44,6 +49,8 @@ func vitestCommandFrom(args []string) vitestCommand {
 		}
 		value = strings.Trim(value, "\"'")
 		switch {
+		case slices.Contains(narrowingOptions, name):
+			command.narrowed = true
 		case name == "--exclude":
 			command.exclude = append(command.exclude, value)
 		case takesValue:
@@ -58,6 +65,9 @@ func vitestCommandFrom(args []string) vitestCommand {
 // collects is whether the command run in dir picks the file, a path relative to dir.
 func (c vitestCommand) collects(dir, file string) bool {
 	named := func(filter string) bool { return strings.Contains(file, filter) }
+	if c.narrowed {
+		return false
+	}
 	if len(c.filters) > 0 && !slices.ContainsFunc(c.filters, named) {
 		return false
 	}
@@ -109,7 +119,8 @@ func collectedBy(commands []vitestCommand, dir, file string) bool {
 	return slices.ContainsFunc(commands, func(command vitestCommand) bool { return command.collects(dir, file) })
 }
 
-// laneCommands is the vitest commands of every script of the package CI runs.
+// laneCommands is the vitest commands of every script of the package CI runs. The browser lane
+// is left out: its shared config collects *.browser.test files only.
 func laneCommands(dir string) ([]vitestCommand, error) {
 	scripts, err := manifestScripts(filepath.Join(dir, "package.json"))
 	if err != nil {
@@ -117,6 +128,9 @@ func laneCommands(dir string) ([]vitestCommand, error) {
 	}
 	var commands []vitestCommand
 	for _, script := range append(ScriptsFor(scripts), repoScanScript) {
+		if LaneOf(script) == laneBrowser {
+			continue
+		}
 		body, _ := scripts[script].(string)
 		commands = append(commands, vitestCommandsOf(body)...)
 	}
@@ -176,7 +190,7 @@ func skipBuiltTree(root, dir string) error {
 func unrunLines(files []string) []string {
 	lines := make([]string, len(files))
 	for i, file := range files {
-		lines[i] = fmt.Sprintf("::error file=%s::no CI job runs this file: no test, test:unit, test:integration or test:browser script of its package collects it. Collect it in one of those lanes.", file)
+		lines[i] = fmt.Sprintf("::error file=%s::no CI job runs this file: no test, test:unit or test:integration script of its package collects it. Collect it in one of those lanes.", file)
 	}
 	return lines
 }

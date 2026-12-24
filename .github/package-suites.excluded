@@ -14,9 +14,10 @@
 # that, and it sat empty long enough to be deleted: a red suite gets fixed, or
 # it gets a reason here that is one of the two above.
 #
-# A line naming a package or script the workspace no longer has fails the job. That is the
-# only automatic pressure on this file, and it is deliberate: nothing mechanical
-# can tell a justified exclusion from a capitulation, so the reason column is
+# The reason names the workflow file that runs the scripts. A line fails the job when that
+# workflow has no step running one of them, or when the workspace no longer has the package
+# or script. That is the only automatic pressure on this file, and it is deliberate: nothing
+# mechanical can tell a justified exclusion from a capitulation, so the reason column is
 # what a reviewer reads.
 
 @langwatch/platform-api  test  # test-unit in langwatch-app-ci.yml runs it
