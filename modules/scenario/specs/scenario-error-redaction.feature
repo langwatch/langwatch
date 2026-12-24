@@ -50,6 +50,13 @@ Feature: Scenario runs keep no key text in their errors
     And page after page, every scenario run of every week is read once
 
   @integration
+  Scenario: The stored-error cleanup redacts a run's newest version in each week it is stored in
+    Given a leaked scenario run stored in two weeks, a newer version in the later one
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the newest version of each week reads "[redacted]" in place of the key
+    And a version whose copy would tie with another week's version is left as it is and counted as kept
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked scenario run with every column filled
     When the background step "scenario:redact-stored-evaluator-errors" runs

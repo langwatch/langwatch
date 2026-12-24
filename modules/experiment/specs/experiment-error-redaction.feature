@@ -64,7 +64,7 @@ Feature: Experiment runs keep no key text in their errors
 
   @integration
   Scenario: Erasing an older result's trace leaves a newer result of another trace
-    Given a leaked target result of one trace, and in a later week a newer version of it of another trace
+    Given a leaked target result of one trace, and in a later week a newer version of it of another trace, or of none
     And the older result's trace is erased
     When the background step "experiment:redact-stored-evaluator-errors" runs
     Then no version of the older trace is left

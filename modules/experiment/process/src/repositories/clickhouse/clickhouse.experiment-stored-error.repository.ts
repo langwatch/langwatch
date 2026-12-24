@@ -26,7 +26,10 @@ function splitRowKey(key: string): { runId: string; projectionId: string } {
   return { runId: key.slice(0, Math.max(at, 0)), projectionId: key.slice(at + 1) };
 }
 
-/** One week's rows: the table's partition key, so a read opens that partition alone. */
+/**
+ * One week's rows: the table's partition key, so a read opens that partition alone. The cold-scan
+ * check does not know the expression as a time bound, so these reads skip it.
+ */
 const IN_WEEK = "toYearWeek(OccurredAt) = {week:UInt32}";
 
 /** A second thread would read ahead past the page's last key. */
@@ -227,6 +230,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         projectionIds: [...new Set(keys.map((key) => splitRowKey(key).projectionId))],
         comparisonFields: [...COMPARISON_INPUT_FIELDS],
       },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     return {
       rows: await this.withTraces({ tenantId, rows }),
@@ -265,6 +269,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
       `,
       params: { tenantId, week, runId, projectionId, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
       settings: IN_ORDER_SETTINGS,
+      SKIP_COLD_SCAN_CHECK: true,
     });
     return rows.map((row) => row.key);
   }
@@ -336,6 +341,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           AND ProjectionId = {projectionId:String}
       `,
       params: { tenantId, week, runId: row.runId, projectionId: row.projectionId },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     if (latest[0]?.version !== row.version) return "replaced";
     signal.throwIfAborted();
@@ -369,6 +375,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         output_format_json_quote_64bit_integers: 1,
         output_format_json_quote_decimals: 1,
       },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     const copy = copies[0];
     if (copy === undefined) return "replaced";
@@ -410,6 +417,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           )
       `,
       params: { tenantId, week, runId: row.runId, projectionId: row.projectionId },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
     const next = String(BigInt(row.version) + 1n);
@@ -433,7 +441,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         ALTER TABLE ${TABLE_NAME} DELETE
         WHERE TenantId = {tenantId:String}
           AND ${ROW_KEY} IN {keys:Array(String)}
-          AND (ifNull(TraceId, '') = ''
+          AND ((ResultType = 'evaluator' AND ifNull(TraceId, '') = '')
             OR concat(${ROW_KEY}, '\\n', ifNull(TraceId, '')) IN {owned:Array(String)})
       `,
       params: { tenantId, keys: rows.map((row) => row.key), owned },

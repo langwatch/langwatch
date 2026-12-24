@@ -503,8 +503,9 @@ describe("redactStoredErrorTexts, week by week", () => {
 
   /** @scenario "A cleanup half done by an older release sweeps its current tenant again" */
   it("sweeps the tenant of an older release's checkpoint from its first week, none before it", async () => {
+    const clean = { key: "k3", week: 3, traceIds: [], text: redactSecretFragments(LEAKED) };
     const rows = rowsOf({
-      ...severalWeeks,
+      tenant_a: [...severalWeeks.tenant_a, clean],
       a_done: [{ key: "d1", traceIds: [], text: LEAKED }],
     });
 
@@ -518,7 +519,8 @@ describe("redactStoredErrorTexts, week by week", () => {
     });
     const report = await run;
 
-    expect(texts(rows)).toEqual(["redacted", "redacted", "redacted", "redacted"]);
+    expect(texts(rows)).toEqual(Array.from({ length: 5 }, () => "redacted"));
+    expect([rows.rewrites, report.rowsRewritten]).toEqual([4, 4]);
     expect(rows.tables.a_done![0]!.text).toBe(LEAKED);
     expect(report.tenants).toBe(2);
     expect(run.saved.every((saved) => saved.inTenant === null)).toBe(true);

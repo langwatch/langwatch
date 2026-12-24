@@ -336,19 +336,22 @@ describe("given stored experiment results whose errors quote a provider key", ()
   });
 
   /** @scenario "Erasing an older result's trace leaves a newer result of another trace" */
-  it("keeps a target's newer result of another trace when the older one's trace is erased", async () => {
-    const target = { ResultType: "target", EvaluationStatus: "", TargetId: "target_rerun" };
+  it("keeps a target's newer result of another trace, or of none, when the older one's trace is erased", async () => {
+    const target = { ResultType: "target", EvaluationStatus: "" };
+    const older = {
+      ...target,
+      TargetError: LEAKED,
+      TraceId: "trace_older",
+      OccurredAt: time(-14 * 24 * 60 * 60 * 1000),
+    };
     await ch.insert({
       table: "experiment_run_items",
       format: "JSONEachRow",
       values: [
-        item("target_rerun", {
-          ...target,
-          TargetError: LEAKED,
-          TraceId: "trace_older",
-          OccurredAt: time(-14 * 24 * 60 * 60 * 1000),
-        }),
+        item("target_rerun", older),
         item("target_rerun", { ...target, TraceId: "trace_newer" }),
+        item("target_untraced", older),
+        item("target_untraced", target),
       ],
       clickhouse_settings: { async_insert: 0 },
     });
@@ -370,13 +373,18 @@ describe("given stored experiment results whose errors quote a provider key", ()
 
     const rows = await ch.query({
       query: `
-        SELECT TraceId FROM experiment_run_items
-        WHERE TenantId = {tenantId:String} AND ProjectionId = 'target_rerun'
+        SELECT ProjectionId, ifNull(TraceId, '') AS TraceId FROM experiment_run_items
+        WHERE TenantId = {tenantId:String}
+          AND ProjectionId IN ('target_rerun', 'target_untraced')
+        ORDER BY ProjectionId
       `,
       query_params: { tenantId: TENANT },
       format: "JSONEachRow",
     });
-    expect(await rows.json()).toEqual([{ TraceId: "trace_newer" }]);
+    expect(await rows.json()).toEqual([
+      { ProjectionId: "target_rerun", TraceId: "trace_newer" },
+      { ProjectionId: "target_untraced", TraceId: "" },
+    ]);
   });
 
   /** @scenario "The stored-error cleanup's newer version keeps every other column of the row" */

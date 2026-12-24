@@ -16,7 +16,10 @@ import {
 
 const TABLE_NAME = "evaluation_runs" as const;
 
-/** One week's rows: the table's partition key, so a read opens that partition alone. */
+/**
+ * One week's rows: the table's partition key, so a read opens that partition alone. The cold-scan
+ * check does not know the expression as a time bound, so these reads skip it.
+ */
 const IN_WEEK = "toYearWeek(ScheduledAt) = {week:UInt32}";
 
 /** A second thread would read ahead past the page's last key. */
@@ -180,6 +183,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         LIMIT 1 BY key
       `,
       params: { tenantId, week, keys: [...new Set(keys)] },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     return { rows, nextKey: keys.length < limit ? null : keys.at(-1)! };
   }
@@ -213,6 +217,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       `,
       params: { tenantId, week, afterKey, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
       settings: IN_ORDER_SETTINGS,
+      SKIP_COLD_SCAN_CHECK: true,
     });
     return rows.map((row) => row.key);
   }
@@ -274,6 +279,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         output_format_json_quote_64bit_integers: 1,
         output_format_json_quote_decimals: 1,
       },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     const copy = copies[0];
     if (copy === undefined) return "replaced";
@@ -317,6 +323,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
           )
       `,
       params: { tenantId, week, key: row.key },
+      SKIP_COLD_SCAN_CHECK: true,
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
     const next = String(BigInt(row.version) + 1n);
