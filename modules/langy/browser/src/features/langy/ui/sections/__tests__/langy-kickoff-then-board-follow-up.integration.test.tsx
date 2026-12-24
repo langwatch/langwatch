@@ -1,6 +1,6 @@
 /**
- * A board's questions and a guided kickoff, in either order, in a team project: the board's
- * questions go to a private chat of their own, never into the kickoff's team chat.
+ * A board's questions and a guided kickoff, in either order: the board's follow-up starts its
+ * own chat or continues the board's, never the kickoff's chat.
  * @vitest-environment jsdom
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
@@ -548,10 +548,10 @@ describe.each([
       return { kickoff, boardStart, followUp };
     },
   },
-])("given $order in a team project", ({ followUpPath, run }) => {
+])("given $order", ({ followUpPath, run }) => {
   describe("when the board asks again within the follow-up window", () => {
-    /** @scenario "A board's questions never go into the kickoff's team chat" */
-    it("keeps the board's questions in a private chat of their own", async () => {
+    /** @scenario "A board's follow-up question starts its own chat, not the kickoff's" */
+    it("starts its own chat for the board's questions", async () => {
       renderPanel();
       await waitFor(() => expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false));
       expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
