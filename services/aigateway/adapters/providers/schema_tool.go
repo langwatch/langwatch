@@ -72,9 +72,14 @@ func (c schemaToolCase) unforcedOnVertex() bool {
 }
 
 // readBack reports a schema tool the gateway sends and reads itself. Bifrost
-// loses the JSON of Claude thinking on Bedrock when words stand beside it.
+// loses the JSON of Claude thinking on Bedrock when words stand beside it, and
+// on Vertex it would force the tool on a Claude 5 model that thinks.
 func (c schemaToolCase) readBack() bool {
-	return c.onlyAsked() || (c.thinking && c.provider == bfschemas.Bedrock && bfschemas.IsAnthropicModel(c.model))
+	if c.onlyAsked() {
+		return true
+	}
+	return c.thinking && ((c.provider == bfschemas.Bedrock && bfschemas.IsAnthropicModel(c.model)) ||
+		(c.provider == bfschemas.Vertex && claudemodel.IsClaude5(c.model)))
 }
 
 // told reports a model that is also told to answer with the tool. An older

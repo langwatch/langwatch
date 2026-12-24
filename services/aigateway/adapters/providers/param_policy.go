@@ -98,6 +98,7 @@ type ruleCtx struct {
 	// deployed is the model id a deployment name stands for.
 	deployed string
 	value    gjson.Result
+	provider bfschemas.ModelProvider
 	// label and shownAs replace the lane and the row's name in a refusal, for a
 	// route that calls the target or the field something else.
 	label   string
@@ -252,10 +253,14 @@ func refineBedrockReasoning(rc ruleCtx) (disposition, string) {
 	return dispRefused, "this Bedrock model family has no reasoning mapping and the requested reasoning depth would be silently ignored"
 }
 
-// refineReasoning refuses "none" for a Claude model that cannot stop thinking.
+// refineReasoning refuses "none" for a Claude model that cannot stop thinking,
+// and drops an effort that would not reach the model.
 func refineReasoning(rc ruleCtx) (disposition, string) {
 	if rc.value.String() == "none" && claudemodel.AlwaysThinks(rc.deployedModel()) {
 		return dispRefused, "this model always thinks; \"low\" makes it think least"
+	}
+	if rc.value.String() != "none" && losesEffort(rc.provider, rc.deployedModel()) {
+		return dispDropped, "the effort does not reach this Claude model on Vertex AI, which thinks at its default level"
 	}
 	return dispMapped, ""
 }
@@ -394,7 +399,7 @@ var paramPolicyTable = map[string]map[policyLane]paramRule{
 	"reasoning_effort": {
 		laneAnthropic: {disp: dispMapped, refine: refineReasoning, note: alwaysThinksNote},
 		laneBedrock:   {disp: dispMapped, refine: refineBedrockReasoning, note: "mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only; " + alwaysThinksNote},
-		laneGemini:    {disp: dispMapped, refine: refineReasoning, note: alwaysThinksNote},
+		laneGemini:    {disp: dispMapped, refine: refineReasoning, note: alwaysThinksNote + "; dropped with a signal on Vertex AI for Claude 5 models such as Opus 5.5, which then think at their default level"},
 	},
 	"verbosity": {
 		laneAnthropic: dropped("not mapped on this lane"),
@@ -591,6 +596,7 @@ func applyParamPolicy(target policyTarget, body []byte, params *bfschemas.ChatPa
 		lane:     lane,
 		model:    target.model,
 		deployed: target.deployed,
+		provider: target.provider,
 		strict:   !dropTuningParamsEnabled(body),
 	}
 

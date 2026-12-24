@@ -11,6 +11,7 @@ import (
 	"github.com/bytedance/sonic"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -100,7 +101,12 @@ func buildMessagesResponsesRequest(
 	normalizeReasoningBudget(bfReq)
 	restoreReasoningItemIDs(bfReq)
 	dropAnthropicOnlyParams(bfReq)
-	settleResponsesThinking(bfCtx, bfReq, bedrockModelID(model, credentialFromContext(bfCtx)))
+	deployed := bedrockModelID(model, credentialFromContext(bfCtx))
+	freeSchemaTool(bfReq, deployed)
+	settleResponsesThinking(bfCtx, bfReq, deployed)
+	if gjson.GetBytes(req.Body, "output_config.effort").Exists() && losesEffort(provider, deployed) {
+		recordParamsDropped(bfCtx, []string{"output_config.effort"})
+	}
 
 	return bfReq, nil
 }

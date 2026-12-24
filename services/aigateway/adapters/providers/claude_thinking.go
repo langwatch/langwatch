@@ -29,6 +29,35 @@ func claude5Thinking(model string, effort *string, display string) map[string]an
 	return fields
 }
 
+// losesEffort reports a Claude 5 model whose effort bifrost takes out of the
+// body for Vertex, because it does not know the model takes one. The gateway
+// reports the effort as dropped there, and the model thinks at its default.
+func losesEffort(provider bfschemas.ModelProvider, model string) bool {
+	return provider == bfschemas.Vertex && claudemodel.IsClaude5(model) && !bfanthropic.SupportsEffortParameter(model)
+}
+
+// effortSent is the caller's effort, unless the provider would never see it.
+func effortSent(provider bfschemas.ModelProvider, model string, effort *string) *string {
+	if stringOf(effort) != "none" && losesEffort(provider, model) {
+		return nil
+	}
+	return effort
+}
+
+// freeSchemaTool lets a Claude 5 model on Vertex choose to call the schema tool
+// of a /v1/messages request where it may not be forced: while it thinks, or on a
+// model that never may. Chat and Responses settle this in schema_tool.go.
+func freeSchemaTool(req *bfschemas.BifrostResponsesRequest, model string) {
+	p := req.Params
+	if req.Provider != bfschemas.Vertex || !claudemodel.IsClaude5(model) || !asksForSchema(p) || p.ToolChoice != nil {
+		return
+	}
+	thinking := p.Reasoning != nil && thinks(p.Reasoning.Effort, p.Reasoning.MaxTokens)
+	if thinking || claudemodel.RefusesForcedTools(model) {
+		p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeAuto))}
+	}
+}
+
 // settleChatThinking writes the thinking of a chat request for the model the
 // provider runs. On Bedrock the fields replace what bifrost makes of the
 // smallest budget, which stays only to keep its schema tool unforced.
@@ -37,7 +66,7 @@ func settleChatThinking(bfCtx *bfschemas.BifrostContext, req *bfschemas.BifrostC
 	if p == nil || p.Reasoning == nil || !claudemodel.IsClaude5(model) {
 		return
 	}
-	fields := claude5Thinking(model, p.Reasoning.Effort, cmp.Or(stringOf(p.Reasoning.Display), "summarized"))
+	fields := claude5Thinking(model, effortSent(req.Provider, model, p.Reasoning.Effort), cmp.Or(stringOf(p.Reasoning.Display), "summarized"))
 	if req.Provider == bfschemas.Bedrock {
 		p.ExtraParams = withBedrockFields(p.ExtraParams, fields)
 		if thinks(p.Reasoning.Effort, p.Reasoning.MaxTokens) {
@@ -62,7 +91,7 @@ func settleResponsesThinking(bfCtx *bfschemas.BifrostContext, req *bfschemas.Bif
 	if stringOf(p.Reasoning.Summary) == "none" {
 		display = "omitted"
 	}
-	fields := claude5Thinking(model, p.Reasoning.Effort, display)
+	fields := claude5Thinking(model, effortSent(req.Provider, model, p.Reasoning.Effort), display)
 	if req.Provider == bfschemas.Bedrock {
 		p.ExtraParams = withBedrockFields(p.ExtraParams, fields)
 		if thinks(p.Reasoning.Effort, p.Reasoning.MaxTokens) {

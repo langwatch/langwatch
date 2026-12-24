@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
@@ -17,6 +19,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -31,7 +34,7 @@ type claudeLane struct {
 var ordinaryClaude = claudeLane{name: "bedrock", prefix: "eu.anthropic."}
 
 // vertexStandIn answers in place of Claude on Vertex, whose address is fixed,
-// and keeps the body bifrost would send.
+// and keeps the body bifrost would send, without the fields it takes out last.
 type vertexStandIn struct {
 	bedrockStandIn
 	sent []byte
@@ -45,6 +48,8 @@ func (v *vertexStandIn) PreLLMHook(ctx *bfschemas.BifrostContext, req *bfschemas
 	} else {
 		v.sent, _ = bfanthropic.BuildAnthropicResponsesRequestBody(ctx, req.ResponsesRequest, bfanthropic.AnthropicRequestBuildConfig{Provider: bfschemas.Vertex})
 	}
+	_, model, _ := req.GetRequestFields()
+	v.sent, _ = bfanthropic.StripUnsupportedFieldsFromRawBody(v.sent, bfschemas.Vertex, model)
 	return req, &bfschemas.LLMPluginShortCircuit{Response: &bfschemas.BifrostResponse{
 		ChatResponse: &bfschemas.BifrostChatResponse{}, ResponsesResponse: &bfschemas.BifrostResponsesResponse{},
 	}}, nil
@@ -104,6 +109,15 @@ var claudeLanes = []claudeLane{
 	{name: "azure", cred: domain.Credential{ID: "z", ProviderID: domain.ProviderAzure}},
 }
 
+// effortOn is the effort the lane's provider gets: bifrost takes it out on Vertex
+// for the models it does not know.
+func (l claudeLane) effortOn(model, effort string) string {
+	if l.name == "vertex" && !bfanthropic.SupportsEffortParameter(model) {
+		return ""
+	}
+	return effort
+}
+
 // lanesOf leaves out chat on Azure, which gets the caller's body as it is.
 func lanesOf(kind domain.RequestType) []claudeLane {
 	if kind == domain.RequestTypeChat {
@@ -139,7 +153,7 @@ func TestClaude5Thinking_EveryLane(t *testing.T) {
 					own := ownFields(sent)
 					require.NotEmpty(t, own.Raw, "%v", err)
 					assert.JSONEq(t, tc.thinking, cmp.Or(own.Get("thinking").Raw, "{}"), sent.Raw)
-					assert.Equal(t, tc.sent, own.Get("output_config.effort").String(), sent.Raw)
+					assert.Equal(t, lane.effortOn(tc.model, tc.sent), own.Get("output_config.effort").String(), sent.Raw)
 					assert.False(t, sent.Get("inferenceConfig.maxTokens").Exists(), "no output cap the caller did not set")
 				})
 			}
@@ -163,8 +177,11 @@ func TestClaude5Thinking_BesideASchemaAndTools(t *testing.T) {
 						own := ownFields(sent)
 						require.NotEmpty(t, own.Raw, "%v", err)
 						assert.JSONEq(t, adaptive, own.Get("thinking").Raw, sent.Raw)
-						assert.Equal(t, "low", own.Get("output_config.effort").String(), sent.Raw)
+						assert.Equal(t, lane.effortOn(model, "low"), own.Get("output_config.effort").String(), sent.Raw)
 						assert.False(t, sent.Get("toolConfig.toolChoice.tool").Exists(), "a model that thinks is not forced: %s", sent.Raw)
+						if lane.name == "vertex" && name != "tools" {
+							assert.Equal(t, "auto", sent.Get("tool_choice.type").String(), "a model that thinks is not forced: %s", sent.Raw)
+						}
 						if name != "tools" {
 							assert.Contains(t, sent.Raw, `"even"`, "the schema is still sent")
 						}
@@ -175,6 +192,70 @@ func TestClaude5Thinking_BesideASchemaAndTools(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// @scenario "Claude 5 models take a thinking level in the form they accept"
+func TestClaude5Thinking_Claude4KeepsItsBudget(t *testing.T) {
+	for kind, fields := range map[domain.RequestType]string{
+		domain.RequestTypeChat: thinkingChat + `"low"`, domain.RequestTypeResponses: thinkingInput + `"low"}`,
+	} {
+		for _, lane := range lanesOf(kind) {
+			sent, err := thinkingBody(t, lane, kind, "claude-haiku-4-5", fields)
+			own := ownFields(sent)
+			require.NotEmpty(t, own.Raw, "%v", err)
+			assert.Equal(t, "enabled", own.Get("thinking.type").String(), "%s %s: %s", lane.name, kind, sent.Raw)
+			assert.GreaterOrEqual(t, own.Get("thinking.budget_tokens").Int(), int64(anthropicMinimumThinkingBudget))
+			assert.False(t, own.Get("output_config").Exists(), sent.Raw)
+		}
+	}
+}
+
+// @scenario "A thinking level that does not reach Claude on Vertex AI is reported"
+func TestClaude5Thinking_EffortOnVertexIsReported(t *testing.T) {
+	const model = "claude-opus-5-5"
+	if bfanthropic.SupportsEffortParameter(model) {
+		t.Fatal("bifrost now sends this effort: drop losesEffort")
+	}
+	const messages = `"max_tokens":3000,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive"},"output_config":{"effort":"low"}`
+	for kind, tc := range map[domain.RequestType]struct{ fields, name string }{
+		domain.RequestTypeChat:      {thinkingChat + `"low"`, "reasoning_effort"},
+		domain.RequestTypeResponses: {thinkingInput + `"low"}`, "reasoning.effort"},
+		domain.RequestTypeMessages:  {messages, "output_config.effort"},
+	} {
+		router, cred := routerWith(t, &vertexStandIn{}), vertexCredential(t, nil)
+		ctx := pipeline.NewMetaContext(context.Background())
+		req := &domain.Request{
+			Type: kind, Model: model, Body: []byte(`{"model":"m",` + tc.fields + `}`),
+			Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderVertex, ModelID: model},
+		}
+		_, err := router.Dispatch(ctx, req, cred)
+		require.NoError(t, err)
+		assert.Equal(t, []string{tc.name}, pipeline.MetaFromContext(ctx).Snapshot().ParamsDropped)
+
+		if kind != domain.RequestTypeMessages {
+			req.Body = []byte(`{"model":"m","drop_tuning_params":false,` + tc.fields + `}`)
+			_, err = router.Dispatch(ctx, req, cred)
+			require.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "%s: %v", kind, err)
+		}
+	}
+}
+
+// @scenario "Claude 5 models take a thinking level in the form they accept"
+func TestClaude5Thinking_MessagesSchemaOnVertexIsNotForced(t *testing.T) {
+	const asked = `"max_tokens":3000,"messages":[{"role":"user","content":"hi"}],"output_config":{"format":{"type":"json_schema","schema":` + verdictSchema + `}}`
+	const thinking = `,"thinking":{"type":"adaptive"}`
+	for _, tc := range []struct{ model, more, choice string }{
+		{"claude-haiku-5-5", thinking, "auto"},
+		{"claude-opus-5-5", thinking, "auto"},
+		{"claude-opus-5-5", "", "auto"},
+		{"claude-haiku-5-5", "", "tool"},
+		{"claude-haiku-4-5", "", "tool"},
+	} {
+		sent, err := thinkingBody(t, claudeLane{name: "vertex"}, domain.RequestTypeMessages, tc.model, asked+tc.more)
+		require.NotEmpty(t, sent.Raw, "%v", err)
+		assert.Equal(t, tc.choice, sent.Get("tool_choice.type").String(), sent.Raw)
+		assert.Contains(t, sent.Get("tools").Raw, `"even"`)
 	}
 }
 
@@ -244,5 +325,34 @@ func TestSchemaTool_OlderClaudeThinkingBesideARemark(t *testing.T) {
 		} else {
 			assertAskedOutput(t, body, `{"even":true}`, 0)
 		}
+	}
+}
+
+// @scenario "A remark beside the schema does not lose the answer of an older Claude that thinks"
+func TestSchemaTool_OlderClaudeThinkingBesideARemarkStreamed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	frames := slices.Concat([]converseFrame{frameStart}, blockWords.frames(0), blockSchema.frames(1), []converseFrame{frameStop("tool_use"), frameMetadata})
+
+	chat, err := readChat(ctx, t, askedStreamOf(ctx, t, bedrockChatRequest(bedrockClaude, thinkingChat+`"low",`+chatWithSchema), frames))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"even":true}`, chat.text)
+
+	events := readEvents(ctx, t, askedStreamOf(ctx, t, bedrockResponsesRequest(bedrockClaude, thinkingInput+`"low"},`+responsesWithSchema), frames))
+	assertAskedOutput(t, events[len(events)-1].Get("response"), `{"even":true}`, 0)
+}
+
+// The Responses body holds this rule only in a schema inside the schema: bifrost
+// reads the outer one into fields that have no place for it.
+//
+// @scenario "A remark beside the schema does not lose the answer of an older Claude that thinks"
+func TestSchemaTool_OlderClaudeThinkingKeepsEveryRule(t *testing.T) {
+	const schema = `{"type":"object","minProperties":1,"properties":{"even":{"type":"boolean"}}}`
+	for _, req := range []*domain.Request{
+		bedrockChatRequest(bedrockClaude, thinkingChat+`"low","response_format":{"type":"json_schema","json_schema":{"name":"verdict","schema":`+schema+`}}`),
+		bedrockResponsesRequest(bedrockClaude, thinkingInput+`"low"},"text":{"format":{"type":"json_schema","name":"verdict","schema":{"schema":`+schema+`}}}`),
+	} {
+		sent := bifrostBedrockBody(t, req, ordinaryBedrockCred())
+		assert.JSONEq(t, schema, sent.Get("toolConfig.tools.0.toolSpec.inputSchema.json").Raw, "%s: %s", req.Type, sent.Raw)
 	}
 }

@@ -235,9 +235,18 @@ Feature: AI Gateway — OpenAI client-param compatibility translation
     Scenario: Claude 5 models take a thinking level in the form they accept
       Given a Claude 5 model on Anthropic, Bedrock with or without a private endpoint, Vertex AI or Azure
       When a chat, Responses or Messages request asks for a reasoning effort or a thinking budget
-      Then the model gets adaptive thinking with that effort, beside any JSON schema and tools
+      Then the model gets adaptive thinking, beside any JSON schema and tools
+      And it gets that effort, on every provider but Vertex AI
+      And it is not forced to call the schema tool while it thinks
       And a budget is left out, because these models refuse one
       And a Claude 4 model gets the same request as before
+
+    @unit
+    Scenario: A thinking level that does not reach Claude on Vertex AI is reported
+      Given a Claude 5 model on Vertex AI whose effort Bifrost takes out of the request
+      When a chat, Responses or Messages request asks for a reasoning effort
+      Then the model thinks at its default level, and the effort is named on X-LangWatch-Params-Dropped
+      And a chat or Responses request with drop_tuning_params false is refused with 400 unsupported_parameter
 
     @unit
     Scenario: Thinking cannot be turned off on a Claude model that always thinks
@@ -250,6 +259,12 @@ Feature: AI Gateway — OpenAI client-param compatibility translation
       Given a Claude 4 model that thinks, on Bedrock without a private endpoint
       When it writes a sentence beside the JSON the caller's schema asks for
       Then the JSON is the answer, and the request is not changed for it
+
+    @unit
+    Scenario: A rule the schema tool cannot hold is told to the model
+      Given a Claude 5 model that is asked, not forced, to call the schema tool
+      When the caller's schema has a rule the tool cannot hold, such as a least number of properties or an enum of objects
+      Then the request is sent, and the model is told that rule beside the instruction to call the tool
 
     @live
     Scenario Outline: client cap verifiably bounds output on the anthropic and bedrock lanes
