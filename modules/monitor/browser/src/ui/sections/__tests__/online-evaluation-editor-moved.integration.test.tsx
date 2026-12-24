@@ -145,6 +145,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               totalCostUsd: 0,
               hasLateCosts: false,
             })),
+            getOnlineEvaluationBacktestRun: {
+              useQuery: () => ({ data: { run: null }, dataUpdatedAt: 0, refetch: vi.fn() }),
+            },
+            startOnlineEvaluationBacktestRun: {
+              useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
+            },
+            stopOnlineEvaluationBacktestRun: {
+              useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
+            },
             backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),
             backtestOnlineEvaluationOnTraces: mutation("backtestOnTraces", () => ({
               ...BACKTESTED,

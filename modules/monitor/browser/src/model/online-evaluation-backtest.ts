@@ -279,7 +279,9 @@ export function traceAgreementLineOf(
 }
 
 /** The stored verdict a changed row shows as "was fail"; undefined when it did not change. */
-export function changedFromWordsOf(row: OnlineEvaluationTraceBacktestRow): string | undefined {
+export function changedFromWordsOf(
+  row: Pick<OnlineEvaluationTraceBacktestRow, "agrees" | "previous">,
+): string | undefined {
   if (row.agrees !== false || row.previous === null) return undefined;
   return `was ${backtestVerdictWordsOf(row.previous)}`;
 }
@@ -307,25 +309,26 @@ export function verdictTallyLineOf(rows: readonly OnlineEvaluationStoredVerdict[
   return [spread, ...parts].join(", ");
 }
 
+const FAILURE_WORDS: Readonly<Record<string, string>> = {
+  online_evaluation_test_unavailable: "Backtest is not on for this project.",
+  online_evaluation_backtest_dataset_not_found:
+    "The dataset was not found. It may have been archived; pick another one.",
+  online_evaluation_backtest_column_missing:
+    "The dataset no longer has one of the picked columns. Pick them again.",
+  online_evaluation_backtest_topics_unsupported:
+    "Topic clustering finds topics over a whole window, so it has no verdict for a single trace or row.",
+  online_evaluation_backtest_empty: "There is nothing to judge. Pick another range or dataset.",
+  online_evaluation_backtest_stalled: "The backtest stopped making progress. Run it again.",
+  validation_error: "The query cannot be run as it is. Fix it in What to evaluate.",
+};
+
+/** Why a backtest was refused or ended, by its error code, in the words the pane shows. */
+export function backtestCodeWordsOf(code: string | null): string {
+  return FAILURE_WORDS[code ?? ""] ?? "Couldn't run the backtest.";
+}
+
 /** A refused backtest's words: the wire message is the code slug, which the pane explains. */
 export function backtestFailureWordsOf(error: unknown): string {
   const spent = budgetSpentWordsOf(error);
-  if (spent !== undefined) return spent;
-  const message = error instanceof Error ? error.message : "";
-  if (message === "online_evaluation_test_unavailable") {
-    return "Backtest is not on for this project.";
-  }
-  if (message === "online_evaluation_backtest_dataset_not_found") {
-    return "The dataset was not found. It may have been archived; pick another one.";
-  }
-  if (message === "online_evaluation_backtest_column_missing") {
-    return "The dataset no longer has one of the picked columns. Pick them again.";
-  }
-  if (message === "online_evaluation_backtest_topics_unsupported") {
-    return "Topic clustering finds topics over a whole window, so it has no verdict for a single trace or row.";
-  }
-  if (message === "validation_error") {
-    return "The query cannot be run as it is. Fix it in What to evaluate.";
-  }
-  return "Couldn't run the backtest.";
+  return spent ?? backtestCodeWordsOf(error instanceof Error ? error.message : null);
 }

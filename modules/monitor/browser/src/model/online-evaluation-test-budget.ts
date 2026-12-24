@@ -11,11 +11,21 @@ function resetWordsOf(resumesAt: unknown): string {
   return `It resets on ${format(toDate(Temporal.Instant.from(resumesAt)), "d MMM yyyy, HH:mm")}.`;
 }
 
+/** The spent budget by its name, and when it resets. */
+export function budgetWordsOf({
+  budget,
+  resumesAt,
+}: {
+  budget: unknown;
+  resumesAt: unknown;
+}): string {
+  const named = typeof budget === "string" ? `The budget "${budget}"` : "A budget of this project";
+  return `${named} is spent. ${resetWordsOf(resumesAt)}`;
+}
+
 /** Which budget is spent and when it resets; undefined for any other error. */
 export function budgetSpentWordsOf(error: unknown): string | undefined {
   const handled = readHandledError(error);
   if (handled?.code !== "online_evaluation_test_budget_spent") return undefined;
-  const { budget, resumesAt } = handled.meta;
-  const named = typeof budget === "string" ? `The budget "${budget}"` : "A budget of this project";
-  return `${named} is spent. ${resetWordsOf(resumesAt)}`;
+  return budgetWordsOf({ budget: handled.meta.budget, resumesAt: handled.meta.resumesAt });
 }

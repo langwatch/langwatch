@@ -124,6 +124,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     {
       evaluations: createApiFixture(
         {
+          getOnlineEvaluationBacktestRun: {
+            useQuery: () => ({ data: { run: null }, dataUpdatedAt: 0, refetch: vi.fn() }),
+          },
+          startOnlineEvaluationBacktestRun: {
+            useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
+          },
+          stopOnlineEvaluationBacktestRun: {
+            useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
+          },
           backtestOnlineEvaluation: {
             useMutation: () => ({ mutateAsync: answerRows }),
           },

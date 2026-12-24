@@ -15,6 +15,8 @@ import {
   testRangePresetsOf,
 } from "../../model/online-evaluation-test-range.ts";
 
+const COUNT = new Intl.NumberFormat("en-US");
+
 export type TestRangeControlsProps = Readonly<{
   range: TestRange;
   onRangeChange: (range: TestRange) => void;
@@ -55,7 +57,7 @@ export function TestCountSelect({
       >
         {counts.map((option) => (
           <option key={option} value={option}>
-            {option} {noun}
+            {COUNT.format(option)} {noun}
           </option>
         ))}
       </NativeSelect.Field>

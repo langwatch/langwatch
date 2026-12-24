@@ -1,7 +1,7 @@
 /**
  * Backtest: the unsaved online evaluation run on the past traces its query matched, a few requests
- * at a time so verdicts show as they come, or on a dataset's first rows, a page at a time, with
- * each variable read from a picked column. Nothing is reported; each priced call is an EVALUATION_TEST cost row.
+ * at a time, or on a dataset's first rows, a page at a time, each variable read from a column.
+ * Nothing is reported; each priced call is an EVALUATION_TEST cost row.
  */
 import { datasetClient } from "@langwatch/dataset-client";
 import type {

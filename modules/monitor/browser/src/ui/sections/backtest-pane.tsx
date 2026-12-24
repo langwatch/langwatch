@@ -4,9 +4,8 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
+import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import {
-  Alert,
-  Badge,
   Box,
   Button,
   Grid,
@@ -27,6 +26,10 @@ import { ArrowRight, Play } from "lucide-react";
 import { useState } from "react";
 
 import {
+  type BackgroundBacktest,
+  useBackgroundBacktest,
+} from "../../behavior/use-background-backtest.ts";
+import {
   type BacktestDataset,
   type BacktestRun,
   type TraceBacktestRun,
@@ -35,18 +38,21 @@ import {
   useOnlineEvaluationBacktest,
   useOnlineEvaluationTraceBacktest,
 } from "../../behavior/use-online-evaluation-backtest.ts";
-import type { StartInput } from "../../behavior/use-online-evaluation-test.ts";
+import { type StartInput, testDraftOf } from "../../behavior/use-online-evaluation-test.ts";
+import {
+  backgroundConfirmWordsOf,
+  backtestSizeOf,
+  isBackgroundSize,
+  isBacktestActive,
+} from "../../model/online-evaluation-background-backtest.ts";
 import {
   agreementLineOf,
   BACKTEST_ROW_LIMIT,
   type BacktestColumns,
   backtestFailureWordsOf,
   backtestRowTitleOf,
-  backtestVerdictToneOf,
-  backtestVerdictWordsOf,
   backtestWaitingWordsOf,
   type BacktestSource,
-  changedFromWordsOf,
   columnOf,
   columnsForDataset,
   disagreeingTracesOf,
@@ -57,6 +63,7 @@ import {
 } from "../../model/online-evaluation-backtest.ts";
 import {
   BACKTEST_COUNTS,
+  DATASET_BACKTEST_COUNTS,
   LAST_SEVEN_DAYS,
   testCostWordsOf,
   type TestCount,
@@ -71,7 +78,15 @@ import {
   testRowLinesOf,
   testRowReadingOf,
 } from "../../model/online-evaluation-test-row.ts";
+import {
+  BacktestNotice,
+  BacktestRowList,
+  DatasetVerdictRow,
+  DisagreesChoice,
+  TraceVerdict,
+} from "../blocks/backtest-verdicts.tsx";
 import { TestCountSelect, TestRangeControls } from "../blocks/test-range-controls.tsx";
+import { BackgroundBacktestRun } from "./background-backtest.tsx";
 
 const SOURCES = [
   { value: "traces", label: "Past traces" },
@@ -84,6 +99,9 @@ const USD = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
 });
+
+/** What a background run is started with, beside the project and the evaluation. */
+type BackgroundSource = Parameters<BackgroundBacktest["start"]>[0];
 
 export type BacktestPaneProps = Readonly<{
   projectId: string;
@@ -218,20 +236,7 @@ function useDisagreeing() {
   const [isOnly, setIsOnly] = useState(false);
   return ({ rows }: { rows: readonly Readonly<{ agrees: boolean | null }>[] }) => {
     const count = rows.filter((row) => row.agrees === false).length;
-    const control = count > 0 && (
-      <SegmentedControl
-        size="xs"
-        alignSelf="flex-start"
-        aria-label="Which rows to show"
-        items={[
-          { value: "all", label: "All" },
-          { value: "disagrees", label: `Disagrees ${count}` },
-        ]}
-        value={isOnly ? "disagrees" : "all"}
-        onValueChange={({ value }) => setIsOnly(value === "disagrees")}
-        data-testid="backtest-show"
-      />
-    );
+    const control = <DisagreesChoice count={count} isOnly={isOnly} onChange={setIsOnly} />;
     return { isOnly: isOnly && count > 0, control };
   };
 }
@@ -240,63 +245,26 @@ function useDisagreeing() {
 function StoppedByBudget({ error }: { error: unknown }) {
   if (error === undefined) return null;
   return (
-    <Alert.Root status="warning" size="sm" data-testid="backtest-stopped">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>{backtestFailureWordsOf(error)}</Alert.Title>
-      </Alert.Content>
-    </Alert.Root>
+    <BacktestNotice
+      status="warning"
+      words={backtestFailureWordsOf(error)}
+      testId="backtest-stopped"
+    />
   );
 }
 
 function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }) {
   return (
-    <VStack
-      align="stretch"
-      gap={0}
-      borderWidth="1px"
-      borderRadius="lg"
-      bg="bg.panel"
-      overflow="hidden"
-      data-testid="backtest-rows"
-    >
+    <BacktestRowList>
       {rows.map((row) => (
-        <HStack
+        <DatasetVerdictRow
           key={row.rowId}
-          gap={2}
-          paddingX={3}
-          paddingY={2}
-          borderBottomWidth="1px"
-          borderColor="border.muted"
-          _last={{ borderBottomWidth: 0 }}
-          data-testid={`backtest-row-${row.rowId}`}
-        >
-          <Box flex={1} minWidth={0}>
-            <Text textStyle="sm" fontWeight="medium" truncate>
-              {backtestRowTitleOf(row)}
-            </Text>
-            {row.status !== "processed" && row.details && (
-              <Text textStyle="xs" color="fg.muted" truncate>
-                {row.details}
-              </Text>
-            )}
-          </Box>
-          {row.expected !== null && (
-            <Text textStyle="xs" color="fg.muted" flexShrink={0}>
-              expected {row.expected}
-            </Text>
-          )}
-          <Badge
-            colorPalette={backtestVerdictToneOf(row)}
-            variant={row.agrees === false ? "outline" : "subtle"}
-            flexShrink={0}
-            data-testid="backtest-verdict"
-          >
-            {backtestVerdictWordsOf(row)}
-          </Badge>
-        </HStack>
+          rowId={row.rowId}
+          title={backtestRowTitleOf(row)}
+          verdict={row}
+        />
       ))}
-    </VStack>
+    </BacktestRowList>
   );
 }
 
@@ -323,15 +291,12 @@ function RunResult({
   }
   if (run.status === "failed") {
     return (
-      <Alert.Root status="error" size="sm" data-testid="backtest-failed">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>{backtestFailureWordsOf(run.error)}</Alert.Title>
-        </Alert.Content>
-        <Button size="xs" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </Alert.Root>
+      <BacktestNotice
+        status="error"
+        words={backtestFailureWordsOf(run.error)}
+        onRetry={onRetry}
+        testId="backtest-failed"
+      />
     );
   }
   if (run.status === "idle" || run.result === undefined) return null;
@@ -368,6 +333,95 @@ function RunResult({
       )}
     </VStack>
   );
+}
+
+/**
+ * Run backtest: the pane's own requests for a short run, and for a long one a question with its
+ * cost first, then a run the worker judges.
+ */
+function RunBacktest({
+  background,
+  source,
+  size,
+  noun,
+  cost,
+  isRunning,
+  isBlocked,
+  onRun,
+}: {
+  background: BackgroundBacktest;
+  source: BackgroundSource;
+  /** How many rows the run is over. */
+  size: number;
+  noun: string;
+  cost: string;
+  isRunning: boolean;
+  isBlocked: boolean;
+  /** Runs it with the pane's own requests. */
+  onRun: () => void;
+}) {
+  const [isAsking, setIsAsking] = useState(false);
+  const isBackground = isBackgroundSize(size);
+  const isUnderWay = background.isStarting || isBacktestActive(background.run);
+  const words = backgroundConfirmWordsOf({ source: source.source.kind, size, noun, cost });
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="outline"
+        bg="bg.panel"
+        flexShrink={0}
+        onClick={isBackground ? () => setIsAsking(true) : onRun}
+        loading={isRunning || (isBackground && isUnderWay)}
+        disabled={isBlocked}
+        data-testid="run-backtest"
+      >
+        <Play size={12} /> Run backtest
+      </Button>
+      <ConfirmDialog
+        open={isAsking && !isBlocked}
+        onClose={() => setIsAsking(false)}
+        onConfirm={() => {
+          setIsAsking(false);
+          background.start(source);
+        }}
+        title={words.title}
+        description={words.description}
+        confirmLabel="Run backtest"
+        tone="default"
+      />
+    </>
+  );
+}
+
+/** The background run of the source shown, unless the pane's own later run took its place. */
+function BackgroundResult({
+  background,
+  source,
+  isPaneRunShown,
+  ...shown
+}: {
+  background: BackgroundBacktest;
+  source: BacktestSource;
+  isPaneRunShown: boolean;
+  projectId: string;
+  noun: string;
+  canViewCost: boolean;
+}) {
+  const { run, isStarting, startError } = background;
+  if (startError !== undefined) {
+    return (
+      <BacktestNotice
+        status="error"
+        words={backtestFailureWordsOf(startError)}
+        testId="background-backtest-refused"
+      />
+    );
+  }
+  const isOther = run !== undefined && run.source !== source;
+  if (isOther || (run === undefined && !isStarting)) return null;
+  if (isPaneRunShown && !isBacktestActive(run)) return null;
+  return <BackgroundBacktestRun background={background} {...shown} />;
 }
 
 /** The dataset source's run and picks, held by the pane so the other source does not lose them. */
@@ -408,7 +462,11 @@ function DatasetBacktest({
   canViewCost,
   estimate,
   source,
-}: BacktestPaneProps & { source: ReturnType<typeof useDatasetSource> }) {
+  background,
+}: BacktestPaneProps & {
+  source: ReturnType<typeof useDatasetSource>;
+  background: BackgroundBacktest;
+}) {
   const listed = useBacktestDatasets({ projectId });
   const { backtest, datasetId, picked, expectedColumn, count } = source;
   const rowCount = useBacktestRowCount({ projectId, datasetId });
@@ -423,26 +481,25 @@ function DatasetBacktest({
     (run.status === "done" || run.status === "running") && run.result !== undefined
       ? agreementLineOf({ result: run.result, expectedColumn: expected })
       : "";
+  const costWordsOf = (rows: number) =>
+    testCostWordsOf({ count: rows, costPerCallUsd: estimate?.costPerCallUsd });
   const plan = datasetPlanLineOf({
     limit: count,
     rowCount,
-    costWordsOf: (rows) =>
-      testCostWordsOf({ count: rows, costPerCallUsd: estimate?.costPerCallUsd }),
+    costWordsOf,
   });
+  const size = backtestSizeOf({ limit: count, rowCount });
   const start = () => void backtest.start(request);
 
   if (listed.isLoading) return <Skeleton height="32px" borderRadius="md" />;
   if (listed.isError) {
     return (
-      <Alert.Root status="error" size="sm" data-testid="backtest-datasets-failed">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>Couldn't list the project's datasets.</Alert.Title>
-        </Alert.Content>
-        <Button size="xs" variant="outline" onClick={listed.retry}>
-          Retry
-        </Button>
-      </Alert.Root>
+      <BacktestNotice
+        status="error"
+        words="Couldn't list the project's datasets."
+        onRetry={listed.retry}
+        testId="backtest-datasets-failed"
+      />
     );
   }
   if (listed.datasets.length === 0) {
@@ -486,22 +543,29 @@ function DatasetBacktest({
       <HStack justify="space-between" gap={2}>
         <TestCountSelect
           count={count}
-          counts={BACKTEST_COUNTS}
+          counts={DATASET_BACKTEST_COUNTS}
           onCountChange={source.setCount}
           noun="rows"
         />
-        <Button
-          size="xs"
-          variant="outline"
-          bg="bg.panel"
-          flexShrink={0}
-          onClick={start}
-          loading={run.status === "running"}
-          disabled={waiting !== ""}
-          data-testid="run-backtest"
-        >
-          <Play size={12} /> Run backtest
-        </Button>
+        <RunBacktest
+          background={background}
+          source={{
+            draft: testDraftOf(draft),
+            source: {
+              kind: "dataset",
+              datasetId,
+              columns,
+              expectedColumn: expected === "" ? null : expected,
+              limit: count,
+            },
+          }}
+          size={size}
+          noun="rows"
+          cost={costWordsOf(size)}
+          isRunning={run.status === "running"}
+          isBlocked={waiting !== ""}
+          onRun={start}
+        />
       </HStack>
       <Text
         textStyle="xs"
@@ -511,33 +575,16 @@ function DatasetBacktest({
       >
         {agreement || waiting || plan}
       </Text>
+      <BackgroundResult
+        background={background}
+        source="dataset"
+        isPaneRunShown={run.status !== "idle"}
+        projectId={projectId}
+        noun="rows"
+        canViewCost={canViewCost}
+      />
       <RunResult run={run} expectedColumn={expected} canViewCost={canViewCost} onRetry={start} />
     </VStack>
-  );
-}
-
-function TraceVerdict({ row }: { row: OnlineEvaluationTraceBacktestRow }) {
-  const was = changedFromWordsOf(row);
-  return (
-    <HStack gap={1.5} flexShrink={0}>
-      {was !== undefined && (
-        <Text
-          textStyle="xs"
-          color="fg.muted"
-          textDecoration="line-through"
-          data-testid="backtest-was"
-        >
-          {was}
-        </Text>
-      )}
-      <Badge
-        colorPalette={backtestVerdictToneOf(row)}
-        variant={row.agrees === false ? "outline" : "subtle"}
-        data-testid="backtest-verdict"
-      >
-        {backtestVerdictWordsOf(row)}
-      </Badge>
-    </HStack>
   );
 }
 
@@ -551,7 +598,7 @@ function TraceRowEnd({
   row: OnlineEvaluationTraceBacktestRow | undefined;
   isRunning: boolean;
 }) {
-  if (row) return <TraceVerdict row={row} />;
+  if (row) return <TraceVerdict verdict={row} />;
   if (isRunning) {
     return <Spinner size="xs" color="fg.muted" data-testid={`backtest-judging-${traceId}`} />;
   }
@@ -582,15 +629,7 @@ function TraceBacktestRows({
 }) {
   const judged = new Map(result.rows.map((row) => [row.traceId, row]));
   return (
-    <VStack
-      align="stretch"
-      gap={0}
-      borderWidth="1px"
-      borderRadius="lg"
-      bg="bg.panel"
-      overflow="hidden"
-      data-testid="backtest-rows"
-    >
+    <BacktestRowList>
       {result.traces.map((trace) => {
         const verdict = judged.get(trace.traceId);
         const row = verdict ?? trace;
@@ -633,7 +672,7 @@ function TraceBacktestRows({
           </Box>
         );
       })}
-    </VStack>
+    </BacktestRowList>
   );
 }
 
@@ -653,15 +692,12 @@ function TraceRunResult({
   const disagreeing = useDisagreeing();
   if (run.status === "failed") {
     return (
-      <Alert.Root status="error" size="sm" data-testid="backtest-failed">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>{backtestFailureWordsOf(run.error)}</Alert.Title>
-        </Alert.Content>
-        <Button size="xs" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </Alert.Root>
+      <BacktestNotice
+        status="error"
+        words={backtestFailureWordsOf(run.error)}
+        onRetry={onRetry}
+        testId="backtest-failed"
+      />
     );
   }
   if (run.status === "idle") return null;
@@ -723,6 +759,7 @@ function useTracesSource({ projectId }: { projectId: string }) {
 }
 
 function TracesBacktest({
+  projectId,
   draft,
   blockedReason,
   canViewCost,
@@ -730,7 +767,11 @@ function TracesBacktest({
   estimate,
   noun = "traces",
   source,
-}: BacktestPaneProps & { source: ReturnType<typeof useTracesSource> }) {
+  background,
+}: BacktestPaneProps & {
+  source: ReturnType<typeof useTracesSource>;
+  background: BackgroundBacktest;
+}) {
   const { backtest, range, setRange, count, setCount } = source;
   // An unreadable custom range blocks the run, so the fallback window is never sent.
   const window = testWindowOf(range) ?? { days: 7 };
@@ -759,18 +800,16 @@ function TracesBacktest({
           onCountChange={setCount}
           noun={noun}
         />
-        <Button
-          size="xs"
-          variant="outline"
-          bg="bg.panel"
-          flexShrink={0}
-          onClick={start}
-          loading={run.status === "running"}
-          disabled={waiting !== undefined}
-          data-testid="run-backtest"
-        >
-          <Play size={12} /> Run backtest
-        </Button>
+        <RunBacktest
+          background={background}
+          source={{ draft: testDraftOf(draft), source: { kind: "traces", window, limit: count } }}
+          size={count}
+          noun={noun}
+          cost={cost}
+          isRunning={run.status === "running"}
+          isBlocked={waiting !== undefined}
+          onRun={start}
+        />
       </HStack>
       <VStack align="stretch" gap={0.5}>
         <Text
@@ -787,6 +826,14 @@ function TracesBacktest({
           </Text>
         )}
       </VStack>
+      <BackgroundResult
+        background={background}
+        source="traces"
+        isPaneRunShown={run.status !== "idle"}
+        projectId={projectId}
+        noun={noun}
+        canViewCost={canViewCost}
+      />
       <TraceRunResult
         run={run}
         noun={noun}
@@ -799,7 +846,11 @@ function TracesBacktest({
 }
 
 export function BacktestPane(props: BacktestPaneProps) {
-  const [source, setSource] = useState<BacktestSource>("traces");
+  const [picked, setPicked] = useState<BacktestSource | undefined>(undefined);
+  const { projectId, monitorId } = props;
+  const background = useBackgroundBacktest({ projectId, monitorId });
+  // A background run found again opens on what it runs over.
+  const source = picked ?? background.run?.source ?? "traces";
   const traces = useTracesSource(props);
   const dataset = useDatasetSource(props);
   return (
@@ -809,12 +860,12 @@ export function BacktestPane(props: BacktestPaneProps) {
         aria-label="Backtest source"
         items={SOURCES}
         value={source}
-        onValueChange={({ value }) => setSource(value === "dataset" ? "dataset" : "traces")}
+        onValueChange={({ value }) => setPicked(value === "dataset" ? "dataset" : "traces")}
       />
       {source === "traces" ? (
-        <TracesBacktest {...props} source={traces} />
+        <TracesBacktest {...props} source={traces} background={background} />
       ) : (
-        <DatasetBacktest {...props} source={dataset} />
+        <DatasetBacktest {...props} source={dataset} background={background} />
       )}
     </VStack>
   );
