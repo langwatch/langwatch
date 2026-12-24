@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 
 import type { NurturingClaimRepository } from "../nurturing-claim.repository.ts";
 import type { NurturingRepositories } from "../nurturing.repositories.ts";
@@ -27,12 +27,18 @@ export class MemoryNurturingClaimRepository implements NurturingClaimRepository 
     return new MemoryNurturingClaimRepository();
   }
 
-  async claim(key: string, ttlSeconds: number): Promise<boolean> {
-    const now = nowInstant().epochMilliseconds;
+  async claim(key: string, ttlSeconds: number | null): Promise<boolean> {
+    const now = nowEpochMs();
     const until = this.#claimedUntil.get(key);
     if (until !== undefined && until > now) return false;
-    this.#claimedUntil.set(key, now + ttlSeconds * 1000);
+    this.#claimedUntil.set(key, ttlSeconds === null ? Infinity : now + ttlSeconds * 1000);
     return true;
+  }
+
+  async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    const now = nowEpochMs();
+    if ((this.#claimedUntil.get(key) ?? 0) <= now) return;
+    this.#claimedUntil.set(key, ttlSeconds === null ? Infinity : now + ttlSeconds * 1000);
   }
 
   async release(key: string): Promise<void> {
