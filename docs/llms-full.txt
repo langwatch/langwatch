@@ -44090,6 +44090,8 @@ langwatch monitor update <monitorId> --enabled false
 
 There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
 
+A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+
 ## When a query is refused
 
 The error names the field, the reason and the place in the query. The common ones:
