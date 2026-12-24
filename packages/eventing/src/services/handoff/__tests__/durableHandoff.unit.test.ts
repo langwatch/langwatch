@@ -299,6 +299,7 @@ describe("durable hand-off", () => {
 
   describe("given a backlog of events a queued fold missed on one long aggregate", () => {
     /** @scenario "A backlog of missed events on one aggregate is rebuilt from one history read" */
+    /** @scenario "One rebuild for several missed events is counted once" */
     it("reads the history once, folds every event and runs each one's subscriber", async () => {
       const handoffStore = InMemoryProcessStore.createForTesting();
       const queue = coalescingQueue();
@@ -356,6 +357,9 @@ describe("durable hand-off", () => {
       expect(redriven).toBe(missed.length);
       const historyReads = readPage.mock.calls.filter(([request]) => request.after === undefined);
       expect(historyReads).toHaveLength(1);
+      const counted = (outcome: string) => meter.valueOf("es_handoff_total", { outcome });
+      expect([counted("recorded"), counted("redriven")]).toEqual([missed.length, missed.length]);
+      expect(meter.valueOf("es_projection_rebuild_total")).toBe(1);
       const log = await eventStore.getEvents({ aggregateId, context: { tenantId }, aggregateType });
       expect(current()?.state.count).toBe(log.length);
       expect(current()?.state.seen.toSorted()).toEqual(log.map((event) => event.id).toSorted());

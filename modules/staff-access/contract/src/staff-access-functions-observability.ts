@@ -227,8 +227,8 @@ export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
       "check took, by evaluator type; how many hand-offs a queue refused, by pipeline, " +
       "lane, reason and outcome (recorded: kept for re-drive; unrecorded: not kept; redriven: a " +
       "kept one handled, or skipped as its lane is now off); how many rebuilds of an aggregate " +
-      "from its event history started, by projection and reason (a retry counts again, and a " +
-      "start does not mean it finished); over 5 minutes to 7 days. Platform-wide; no organization or project label.",
+      "from its event history started, by projection and reason (one for all the missed events a " +
+      "rebuild covers; a retry counts again, and a start does not mean it finished); over 5 minutes to 7 days. Platform-wide; no organization or project label.",
     input: metricRateInput,
     output: z.discriminatedUnion("kind", [counterOutput, histogramOutput]),
   }),

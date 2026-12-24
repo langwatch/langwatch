@@ -76,6 +76,13 @@ describe("counting rebuilds from an aggregate's history", () => {
     expect(meter.valueOf("es_projection_rebuild_total")).toBe(1);
   });
 
+  /** @scenario "One rebuild for several missed events is counted once" */
+  it("counts one rebuild for several missed events", async () => {
+    await executor.rebuildBatch(seenFold(upToSecond), [first, second], context);
+
+    expect(meter.valueOf("es_projection_rebuild_total")).toBe(1);
+  });
+
   /** @scenario "A rebuild that never reaches the history is not counted" */
   it("counts nothing when the stored state cannot be read", async () => {
     const fold = seenFold(upToSecond);

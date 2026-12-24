@@ -423,5 +423,7 @@ hand-offs named no lane, no counter covered rebuilds, and neither was on the all
 
 ### Consequences
 
+- `es_handoff_total` counts missed events and `es_projection_rebuild_total` counts history reads:
+  one rebuild covers a backlog of missed events, so the second is usually far lower.
 - Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
 - The counters say which projection and why, not which project: that stays with `platform.traces`.

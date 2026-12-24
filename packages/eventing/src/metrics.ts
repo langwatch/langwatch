@@ -118,7 +118,7 @@ const handoffTotal = counter(
 );
 const projectionRebuildTotal = counter(
   "es_projection_rebuild_total",
-  "Rebuilds of one aggregate's projection from its event history, by why they were needed",
+  "Rebuilds of one aggregate's projection from its event history, one per history read, by why",
   ["projection_kind", "projection_name", "reason"],
 );
 const subscriberEnqueueTotal = counter(
@@ -411,7 +411,10 @@ export const incrementEsHandoffTotal = ({
   | { outcome: "redriven"; reason: "none" }
 )) => handoffTotal.labels(pipelineName, laneKind, laneName, reason, outcome).inc(rows);
 
-/** Counted as the history read starts, so a rebuild its job retries is counted again. */
+/**
+ * Counted as the history read starts: once for all the events one rebuild covers, and again
+ * when its job retries. `es_handoff_total` counts the missed events themselves.
+ */
 export const incrementEsProjectionRebuildTotal = ({
   projectionKind,
   projectionName,

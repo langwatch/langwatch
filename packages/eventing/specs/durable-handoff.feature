@@ -240,6 +240,13 @@ Feature: Durable hand-off from an append to its lanes
       | an erasure                     | erasure        |
 
   @unit
+  Scenario: One rebuild for several missed events is counted once
+    Given a backlog of missed events on one aggregate
+    When the hand-off outbox drains and one rebuild covers them all
+    Then "es_handoff_total" counts every missed event as recorded and as redriven
+    And "es_projection_rebuild_total" counts one rebuild
+
+  @unit
   Scenario: A rebuild that never reaches the history is not counted
     Given a projection store whose read fails
     When a missed hand-off asks for a rebuild
