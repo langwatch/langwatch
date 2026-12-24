@@ -72,8 +72,8 @@ export async function withMappedInputs({
         protections,
       });
       if (inputs.kind === "built") {
-        const { data, droppedCategories, systemInstructions } = inputs;
-        return { kind: "data", data, droppedCategories, systemInstructions };
+        const { data, droppedCategories, systemInstructions, traceMedia } = inputs;
+        return { kind: "data", data, droppedCategories, systemInstructions, traceMedia };
       }
       return { kind: "settled", result: { status: "skipped", details: inputs.details } };
     } catch (error) {

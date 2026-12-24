@@ -9,6 +9,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -29,6 +30,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: async ({ projectId }) => ownProof({ projectId }) },

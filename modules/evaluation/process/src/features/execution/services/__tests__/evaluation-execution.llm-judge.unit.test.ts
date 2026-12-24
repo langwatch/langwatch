@@ -19,6 +19,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
 import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
@@ -111,6 +112,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([trace]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),
@@ -147,6 +149,7 @@ function buildService({
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
+      media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},

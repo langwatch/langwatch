@@ -54,6 +54,7 @@ import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { openAiApiKey, Secret } from "@langwatch/secrets";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
@@ -115,6 +116,7 @@ import {
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
+import { EvaluationJudgeMediaService } from "../features/execution/services/evaluation-judge-media.service.ts";
 import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
@@ -359,6 +361,8 @@ export class EvaluationModule implements EvaluationApiContract {
     notifications: NotificationService,
     /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-213). */
     privacy: DataPrivacyApi,
+    /** The images and audio a trace refers to, which its judge is sent (ADR-238 decision 9). */
+    storedObjects: StoredObjectApi,
   };
   static readonly secrets = {
     openAi: openAiApiKey,
@@ -621,7 +625,12 @@ export class EvaluationModule implements EvaluationApiContract {
       counts: repositories.monitorErrorRates,
       lifecycle,
     });
+    const media = EvaluationJudgeMediaService.create({
+      storedObjects: dependencies.storedObjects,
+      links: channels.mediaLinks,
+    });
     const execution = EvaluationExecutionService.create({
+      media,
       traces: dependencies.traces,
       runs: repositories.runs,
       authz: dependencies.authz,
@@ -660,6 +669,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
+        media,
         stableBlocks: monitorErrorRates,
       }),
       editorFlag,

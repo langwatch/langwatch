@@ -39,9 +39,12 @@ type Field = { key: "input" | "output" | "contexts"; tokens: number };
 export function llmJudgeTokenBudgetOf({
   maxTokens,
   model,
+  mediaTokens = 0,
 }: {
   maxTokens: number | undefined;
   model: string | undefined;
+  /** What the call's images and audio take of the model's window, beside the text. */
+  mediaTokens?: number | undefined;
 }): number {
   const budget = Math.min(
     maxTokens || LLM_JUDGE_DEFAULT_MAX_TOKENS,
@@ -49,7 +52,7 @@ export function llmJudgeTokenBudgetOf({
   );
   const window = model === undefined ? undefined : pickModelMetadata(model)?.contextLength;
   if (window === undefined || window <= LLM_JUDGE_ANSWER_RESERVE_TOKENS) return budget;
-  return Math.min(budget, window - LLM_JUDGE_ANSWER_RESERVE_TOKENS);
+  return Math.min(budget, Math.max(0, window - LLM_JUDGE_ANSWER_RESERVE_TOKENS - mediaTokens));
 }
 
 function contextTokensOf(context: string): number {

@@ -25,6 +25,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
@@ -51,6 +52,7 @@ const passed = async () => ({ status: "processed" as const, score: 1, passed: tr
 function executionOver(lost: string[] = []): EvaluationExecutionService {
   const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

@@ -10,6 +10,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
+import { judgeFiles } from "../support/judge-files.fixtures.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
 import {
   MATRIX_ORGANIZATION_ID,
@@ -108,6 +109,7 @@ export async function matrixJudge({
 }> {
   const { models, stop } = await modelProviderOverNlpgo({ nlpServiceUrl, nlpInternalSecret, rows });
   const judge = EvaluationLlmJudgeService.create({
+    media: judgeFiles(),
     models,
     flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
     projects: createApiFixture<ProjectApi>({

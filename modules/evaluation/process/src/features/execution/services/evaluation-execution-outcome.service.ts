@@ -218,6 +218,7 @@ export class EvaluationExecutionOutcomeService {
       judged: result.status === "processed",
       cost: result.cost,
       judgeTokens: result.judgeTokens,
+      judgedOn: result.judgedOn,
       // A reason code is read only on a fail, after the failing answers decided it (ADR-240).
       reason: passed === false ? result.reason : undefined,
     });

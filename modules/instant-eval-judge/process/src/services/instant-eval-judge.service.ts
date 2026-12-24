@@ -129,6 +129,7 @@ export class InstantEvalJudgeService {
     questions,
     signal,
     decisionModel,
+    media,
     route,
     costCeiling,
     requestKey,
@@ -142,7 +143,7 @@ export class InstantEvalJudgeService {
     if (decisionModel) {
       const startedAt = this.deps.now().epochMilliseconds;
       const { providerUsage, ...judgement } = await this.deps.decisionModels.classify(
-        { text, questions, decisionModel },
+        { text, questions, decisionModel, media },
         ...signalArgs,
       );
       // The AI gateway already recorded this call against its key; a second row would bill twice.

@@ -4,13 +4,19 @@
  * @see modules/evaluation/specs/judge-media.feature
  */
 import type { EvaluationJudgedOn, EvaluatorFailureCause } from "@langwatch/evaluation-contract";
-import type { JudgeContentPart } from "@langwatch/model-provider-contract";
+import { type JudgeContentPart, ModelInputUnsupportedError } from "@langwatch/model-provider-contract";
+import { z } from "zod";
 
 import {
   type FoundJudgeMedia,
   type JudgeMediaScan,
   replaceMediaTokens,
 } from "./evaluation-judge-media-scan.rules.ts";
+
+const unsupportedInputSchema = z.object({
+  model: z.string(),
+  kinds: z.array(z.enum(["image", "audio"])),
+});
 
 const MEGABYTE = 1_000_000;
 
@@ -50,7 +56,9 @@ export function judgeImageMaxBytesOf(model: string | undefined): number {
 export type JudgeMediaLeftOut =
   | Readonly<{ why: "not_available" | "too_many" | "cut" }>
   | Readonly<{ why: "too_large"; limitBytes: number }>
-  | Readonly<{ why: "unreadable_type"; mediaType: string }>;
+  | Readonly<{ why: "unreadable_type"; mediaType: string }>
+  /** The judge reads text only, so the file was not opened. */
+  | Readonly<{ why: "text_only"; model: string }>;
 
 /** One file as read: sent as a part, or left out and why. */
 export type JudgeMediaOutcome =
@@ -129,6 +137,8 @@ function reasonOf(left: JudgeMediaLeftOut): string {
       return `larger than the ${megabytesOf(left.limitBytes)} limit`;
     case "unreadable_type":
       return `of type ${left.mediaType}, which a judge cannot read`;
+    case "text_only":
+      return `not read by ${left.model}, which reads text only`;
   }
 }
 
@@ -249,8 +259,31 @@ export function judgeMediaViewOf({
   };
 }
 
+/** The files of one judge call and what reading each one gave. */
+export type JudgeMediaRead = Readonly<{
+  scan: JudgeMediaScan;
+  outcomes: readonly JudgeMediaOutcome[];
+}>;
+
+/**
+ * The model that refused a call for its audio alone, where every clip has text beside it: the
+ * judge is asked again without the clips. Any other refusal stands.
+ */
+export function deafJudgeModelOf({
+  error,
+  scan: { found },
+  outcomes,
+}: JudgeMediaRead & { error: unknown }): { kind: "deaf"; model: string } | { kind: "hears" } {
+  if (!ModelInputUnsupportedError.is(error)) return { kind: "hears" };
+  const { model, kinds } = unsupportedInputSchema.parse(error.meta);
+  const isAudioAlone = kinds.every((kind) => kind === "audio");
+  return isAudioAlone && hasTextForAudio({ found, outcomes })
+    ? { kind: "deaf", model }
+    : { kind: "hears" };
+}
+
 /** Whether every clip the call carries has text beside it, so a deaf model can still judge. */
-export function hasTextForAudio({
+function hasTextForAudio({
   found,
   outcomes,
 }: {

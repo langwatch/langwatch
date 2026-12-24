@@ -17,6 +17,7 @@ import {
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
+  isLlmJudgeEvaluator,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -29,6 +30,10 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import {
+  type JudgeTraceMedia,
+  judgeTraceMediaOf,
+} from "../../../rules/evaluation-judge-media-scan.rules.ts";
 import { traceSystemInstructionsOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
@@ -48,6 +53,7 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
@@ -107,6 +113,8 @@ export interface EvaluationExecutionDeps {
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
   llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
+  /** Reads the images and audio a judge is asked about. */
+  media: Pick<EvaluationJudgeMediaService, "read">;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,6 +163,8 @@ export type TraceInputs =
       droppedCategories: string[];
       /** The trace's own system instructions, which the LLM judge reads as context (ADR-249). */
       systemInstructions: string;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia: JudgeTraceMedia;
     };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
@@ -181,6 +191,8 @@ type RunEvaluationParams = {
   droppedCategories?: string[] | undefined;
   /** The trace's own system instructions, for that same caller. */
   systemInstructions?: string | undefined;
+  /** The files an LLM judge reads beside the captured text; absent without a trace. */
+  traceMedia?: JudgeTraceMedia | undefined;
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
@@ -275,13 +287,14 @@ export class EvaluationExecutionService {
     if (built.kind === "skipped") return built;
     const droppedCategories = built.trace.privacy?.droppedCategories ?? [];
     const systemInstructions = traceSystemInstructionsOf(built.trace.spans);
-    return { kind: "built", data: built.data, droppedCategories, systemInstructions };
+    const { data, traceMedia } = built;
+    return { kind: "built", data, droppedCategories, systemInstructions, traceMedia };
   }
 
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
     const built = await this.buildInputs(params);
     if (built.kind === "skipped") return built;
-    const { trace, data, isThreadLevel, evaluationThreadId, settings } = built;
+    const { trace, data, isThreadLevel, evaluationThreadId, settings, traceMedia } = built;
     const { projectId, evaluatorType, workflowId, evaluatorId, evaluatorVersion } = params;
     const { idempotencyKey, monitor } = params;
 
@@ -295,6 +308,7 @@ export class EvaluationExecutionService {
       data,
       settings,
       trace,
+      traceMedia,
       workflowId,
       evaluatorId,
       evaluatorVersion,
@@ -365,6 +379,9 @@ export class EvaluationExecutionService {
       isThreadLevel,
       evaluationThreadId,
       settings: normalizedSettings,
+      // Only an LLM judge reads files, and a conversation's transcript is not one trace's text.
+      traceMedia:
+        isThreadLevel || !isLlmJudgeEvaluator(evaluatorType) ? {} : judgeTraceMediaOf(trace),
     };
   }
 

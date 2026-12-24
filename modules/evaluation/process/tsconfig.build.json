@@ -44,6 +44,9 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
+      "path": "../../stored-object/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/secrets/tsconfig.build.json"
     },
     {
@@ -111,6 +114,9 @@
     },
     {
       "path": "../contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/egress/tsconfig.build.json"
     },
     {
       "path": "../../dataset/contract/tsconfig.build.json"

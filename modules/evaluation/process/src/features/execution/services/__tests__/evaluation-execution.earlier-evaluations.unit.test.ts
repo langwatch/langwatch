@@ -7,6 +7,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import type { EvaluationRunRepository } from "../../../../repositories/evaluation.repository.ts";
@@ -52,6 +53,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     traces: {
       readTracesWithSpans: async () => [trace],
       readThreadsTraces: async () => [],

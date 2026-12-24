@@ -65,7 +65,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   }
 
   async classify(
-    { text, questions, decisionModel, isBilledToLangWatch }: InstantEvalDecisionModelRequest,
+    { text, questions, media, decisionModel, isBilledToLangWatch }: InstantEvalDecisionModelRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalDecisionModelAnswer> {
     const limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
@@ -78,6 +78,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         providerModel: decisionModel.providerModel,
         text: prepared.text,
         questions,
+        media,
       }),
     );
 

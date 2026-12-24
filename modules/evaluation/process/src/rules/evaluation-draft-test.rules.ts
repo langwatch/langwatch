@@ -25,6 +25,7 @@ import {
 } from "@langwatch/monitor-contract";
 
 import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
+import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 
 /** How far back a test looks for traces its query matches. */
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -151,6 +152,8 @@ export type MappedDraftInput =
       data: EvaluationDispatchData;
       droppedCategories: string[];
       systemInstructions: string;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia: JudgeTraceMedia;
     }>
   | Readonly<{ kind: "settled"; result: SingleEvaluationResult }>;
 

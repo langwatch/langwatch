@@ -38,7 +38,7 @@ export async function judgeDraftTrace({
   const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
   if (callFree.kind === "answered") return callFree.result;
   const { evaluatorType } = draft;
-  const { droppedCategories, systemInstructions } = mapped ?? {};
+  const { droppedCategories, systemInstructions, traceMedia } = mapped ?? {};
   const run = Promise.resolve()
     .then(() =>
       deps.runner.runDraft({
@@ -47,6 +47,7 @@ export async function judgeDraftTrace({
         data: mapped?.data ?? evaluatorDataOfVariables({ evaluatorType, variables }),
         droppedCategories,
         systemInstructions,
+        traceMedia,
         settings: draft.settings,
         engine: draft.engine,
         ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),

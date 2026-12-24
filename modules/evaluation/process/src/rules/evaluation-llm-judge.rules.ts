@@ -15,7 +15,7 @@ import {
   type EvaluatorJudgeResultType,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import type { JudgeMessage } from "@langwatch/model-provider-contract";
+import type { JudgeContentPart, JudgeMessage } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import {
@@ -144,6 +144,18 @@ type ContentKey = (typeof CONTENT_KEYS)[number];
 function namedContentOf(prompt: string): Set<ContentKey> {
   const names = new Set([...prompt.matchAll(PLACEHOLDER)].map((match) => match[1]));
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
+}
+
+/** The fields a judge reads, first the ones it is sent first: its files are labelled in order. */
+export function llmJudgeFieldNamesOf({
+  prompt,
+  stableVariables = [],
+}: {
+  prompt: string;
+  stableVariables?: readonly string[] | undefined;
+}): string[] {
+  const named = [...prompt.matchAll(PLACEHOLDER)].map(([, name]) => name ?? "");
+  return [...new Set([...stableVariables, ...CONTENT_KEYS, ...named])];
 }
 
 /** A variable the prompt names, other than input, output and contexts, that carries text. */
@@ -469,6 +481,7 @@ export function llmJudgeRequestOf({
   data,
   stableVariables = [],
   contextOnly = [],
+  media,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
@@ -477,13 +490,19 @@ export function llmJudgeRequestOf({
   stableVariables?: readonly string[] | undefined;
   /** Stable variables that are context only: with nothing else, the run has nothing to judge. */
   contextOnly?: readonly string[] | undefined;
+  /** The images and audio the text names by label, and the tokens they take. */
+  media?: Readonly<{ parts: readonly JudgeContentPart[]; tokens: number }> | undefined;
 }): LlmJudgeRequest {
   if (resultType === "category" && settings.categories.length === 0) {
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
   const instructions = taskOf({ resultType, settings });
   const system = systemOf({ resultType, settings, instructions });
-  const budget = llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model });
+  const budget = llmJudgeTokenBudgetOf({
+    maxTokens: settings.maxTokens,
+    model: settings.model,
+    mediaTokens: media?.tokens,
+  });
   const stableSections = stableOf({ data, stableVariables });
   const sectionNames = new Set(stableSections.map(({ name }) => name));
   const traceContent = contentOf(
@@ -550,7 +569,7 @@ export function llmJudgeRequestOf({
   return {
     kind: "ask",
     system,
-    messages: [{ role: "user", content: [...stablePart, { type: "text", text }] }],
+    messages: [{ role: "user", content: [...stablePart, ...(media?.parts ?? []), { type: "text", text }] }],
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
     stableText,
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
