@@ -145,7 +145,10 @@ function collectedIntegrationFile({ root, cwd, args, files }) {
   const dir = relative(root, cwd);
   const config = readdirSync(cwd).find((name) => /^vitest\.config\.[cm]?[jt]s$/.test(name));
   const text = config === undefined ? "" : readFileSync(join(cwd, config), "utf8");
-  const lists = text.replace(/^\s*\/\/.*$/gm, "").matchAll(EXCLUDE_LIST);
+  // A coverage block has an exclude list of its own, which excludes no test.
+  const lists = /\bcoverage\s*:/.test(text)
+    ? []
+    : text.replace(/^\s*\/\/.*$/gm, "").matchAll(EXCLUDE_LIST);
   const excluded = [...lists].flatMap(([, list]) =>
     [...list.matchAll(INTEGRATION_GLOB)].map((match) => match[1]),
   );
@@ -347,9 +350,15 @@ export function recordPass({ run, code, output, now = Date.now() }) {
   return { kept: true };
 }
 
-/** An edit put back before the run ended leaves the digest alone, but not the change time. */
+/**
+ * An edit put back before the run ended leaves the digest alone, but not the change time;
+ * a file that came and went changes its directory's.
+ */
 function wasWritten({ root, paths, startedAt }) {
-  return paths.some((path) => {
+  const directories = new Set(paths.map((path) => dirname(path)));
+  directories.delete(".");
+
+  return [...paths, ...directories].some((path) => {
     const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
 
     return stat !== undefined && stat.ctimeMs >= startedAt;

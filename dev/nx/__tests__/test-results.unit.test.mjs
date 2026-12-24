@@ -149,9 +149,13 @@ void describe("test results", () => {
     assert.ok(plan().passed, "the same file, staged");
     git("commit", "-qm", "new");
     assert.ok(plan().passed, "the same file, committed");
-    const { mtime } = statSync(join(root, "packages/lib/dist/index.js"));
+    const built = join(root, "packages/lib/dist/index.js");
+    utimesSync(built, 1_700_000_000, 1_700_000_000);
+    assert.ok(plan().passed, "a built file with another time only");
+    const { size, mtimeMs } = statSync(built);
     put("packages/lib/dist/index.js", "BUILT\n");
-    utimesSync(join(root, "packages/lib/dist/index.js"), mtime, mtime);
+    utimesSync(built, 1_700_000_000, 1_700_000_000);
+    assert.deepEqual([statSync(built).size, statSync(built).mtimeMs], [size, mtimeMs]);
     assert.equal(plan().passed, void 0, "a built file of the same size and time");
     pass();
     put("docs/pricing/billable-events.mdx", "generated\n");
@@ -212,6 +216,10 @@ void describe("test results", () => {
     put("packages/lib/src/index.ts", "export const lib = 3;\n");
     put("packages/lib/src/index.ts", "export const lib = 2;\n");
     assert.match(pass(undone).because, /changed while it ran/);
+    const visited = plan();
+    put("packages/lib/dist/generated.js", "");
+    rmSync(join(root, "packages/lib/dist/generated.js"));
+    assert.match(pass(visited).because, /changed while it ran/);
     assert.equal(plan().passed, void 0);
   });
 
@@ -229,6 +237,11 @@ void describe("test results", () => {
       'export default { x: ["src/**/*.integration.test.ts"] };\n',
     );
     assert.match(plan({ pkg: "live" }).refused, /store/, "a glob outside exclude");
+    put(
+      "packages/live/vitest.config.ts",
+      'export default { coverage: { exclude: ["src/**/*.integration.test.ts"] } };\n',
+    );
+    assert.match(plan({ pkg: "live" }).refused, /store/, "an exclude list of coverage");
     put("packages/other/.env", "");
     assert.match(plan({ pkg: "other" }).refused, /\.env/);
   });
