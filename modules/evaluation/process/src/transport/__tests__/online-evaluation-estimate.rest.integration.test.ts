@@ -40,6 +40,7 @@ const COUNTED: OnlineEvaluationEstimate = {
   window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
   traces: { perDay: 700, isAtLeast: false },
   matched: { perDay: 200, isAtLeast: false },
+  matchedUnit: "trace",
   calls: { perDay: 100, isAtLeast: false },
   costPerCallUsd: 0.001,
   costPerDayUsd: 0.1,

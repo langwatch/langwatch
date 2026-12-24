@@ -23,6 +23,7 @@ import {
   readLevel,
   readQuery,
   readSchedule,
+  refusal,
 } from "./queryFlags";
 
 type CreatedMonitor = MonitorQueryRow & {
@@ -46,9 +47,6 @@ type CreateMonitorFlags = MonitorQueryFlags & {
 };
 
 const VALID_MODES = ["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"];
-
-const refusal = (message: string, fields: string[]): Error =>
-  Object.assign(new Error(message), commandValidationError(message, { fields }));
 
 /** The flags as the fields of the new monitor, refused before any request is sent. */
 const readCreateFlags = (options: CreateMonitorFlags) => {

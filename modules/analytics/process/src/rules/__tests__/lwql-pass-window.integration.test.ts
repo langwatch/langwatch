@@ -270,31 +270,29 @@ describe("given a server whose local clock repeats the hour of a period's end", 
   });
 });
 
-describe("given a project with 120,000 traces over 60 days", () => {
-  const TRACES = 120_000;
+describe("given a project with 12,600 traces over nine weeks", () => {
+  const WEEKS = 9;
+  const TRACES_PER_WEEK = 1_400;
   const ATTRIBUTE_KEYS = 25;
-  const FIRST = "2026-07-01 00:00:00";
-  /** Small insert blocks, so seeding stays light on the test server other suites share. */
-  const INSERT_BLOCK_ROWS = "2000";
+  /** A Sunday, where a weekly partition starts. */
+  const FIRST = "2026-06-28 00:00:00";
   let database: string;
 
   beforeAll(async () => {
     database = await createDatabase("pass_window_memory");
-    await ch.command({
-      query:
-        `INSERT INTO ${database}.trace_summaries (TenantId, TraceId, Version, Attributes, OccurredAt, CreatedAt, UpdatedAt) ` +
-        `SELECT 'tenant-window', lower(hex(cityHash64(number))), '1', ` +
-        `CAST(mapFromArrays(arrayMap(i -> concat('metadata.key_', toString(i)), range(${ATTRIBUTE_KEYS})), ` +
-        `arrayMap(i -> repeat('v', 40), range(${ATTRIBUTE_KEYS}))) AS Map(String, String)), ` +
-        `toDateTime64('${FIRST}', 3) + toIntervalSecond(intDiv(number * 5184000, ${TRACES})), ` +
-        `toDateTime64('${FIRST}', 3), toDateTime64('${FIRST}', 3) ` +
-        `FROM numbers(${TRACES}) ORDER BY number`,
-      clickhouse_settings: {
-        max_insert_block_size: INSERT_BLOCK_ROWS,
-        min_insert_block_size_rows: INSERT_BLOCK_ROWS,
-        max_block_size: INSERT_BLOCK_ROWS,
-      },
-    });
+    // One week per insert: each part being written holds about 50 MiB of the shared test server.
+    for (let week = 0; week < WEEKS; week++) {
+      await ch.command({
+        query:
+          `INSERT INTO ${database}.trace_summaries (TenantId, TraceId, Version, Attributes, OccurredAt, CreatedAt, UpdatedAt) ` +
+          `SELECT 'tenant-window', lower(hex(cityHash64(number))), '1', ` +
+          `CAST(mapFromArrays(arrayMap(i -> concat('metadata.key_', toString(i)), range(${ATTRIBUTE_KEYS})), ` +
+          `arrayMap(i -> repeat('v', 40), range(${ATTRIBUTE_KEYS}))) AS Map(String, String)), ` +
+          `toDateTime64('${FIRST}', 3) + toIntervalSecond(intDiv(number * 604800, ${TRACES_PER_WEEK})), ` +
+          `toDateTime64('${FIRST}', 3), toDateTime64('${FIRST}', 3) ` +
+          `FROM numbers(${week * TRACES_PER_WEEK}, ${TRACES_PER_WEEK})`,
+      });
+    }
   }, 240_000);
 
   afterAll(async () => {

@@ -31,9 +31,12 @@ describe("evaluation tRPC gating marks", () => {
       const procedures = declared();
 
       expect(
-        ["runEvaluation", "testOnlineEvaluation"].filter(
-          (name) => procedures.get(name)?.spends !== true,
-        ),
+        [
+          "runEvaluation",
+          "testOnlineEvaluation",
+          "backtestOnlineEvaluation",
+          "backtestOnlineEvaluationOnTraces",
+        ].filter((name) => procedures.get(name)?.spends !== true),
       ).toEqual([]);
     });
   });

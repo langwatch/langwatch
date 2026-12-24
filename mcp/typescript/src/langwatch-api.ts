@@ -150,6 +150,8 @@ export class LangWatchApiError extends Error {
    * between an agent correcting its own request and an agent guessing again.
    */
   readonly reasons?: SerializedReason[];
+  /** The endpoint redirected to another origin, so the request it refused carried no key. */
+  readonly keyDropped: boolean;
 
   constructor(
     message: string,
@@ -161,6 +163,7 @@ export class LangWatchApiError extends Error {
       docsUrl?: string;
       fault?: HandledErrorFault;
       reasons?: SerializedReason[];
+      keyDropped?: boolean;
     } = {},
   ) {
     super(message);
@@ -170,6 +173,7 @@ export class LangWatchApiError extends Error {
     this.docsUrl = options.docsUrl;
     this.fault = options.fault;
     this.reasons = options.reasons;
+    this.keyDropped = options.keyDropped ?? false;
   }
 }
 
@@ -363,6 +367,7 @@ export async function makeRequest(
         docsUrl: error.docsUrl,
         fault: error.fault,
         reasons: error.reasons,
+        keyDropped: true,
       },
     );
   }

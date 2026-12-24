@@ -70,6 +70,12 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
   "gemini/gemini-3.1-flash-lite-preview": "2026-05-25",
   "gemini/gemini-3.1-flash-image-preview": "2026-06-25",
   "gemini/gemini-3-pro-image-preview": "2026-06-25",
+  // https://docs.doubleword.ai/inference-api/models#model-deprecations
+  "doubleword/deepseek-ai/DeepSeek-V4-Pro-0813": "2026-12-21",
+  "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": "2026-12-21",
+  "doubleword/meta-models/Muse-Glimmer-30B": "2026-12-21",
+  "doubleword/meta/muse-spark-open": "2026-12-21",
+  "doubleword/moonshotai/kimi-k3": "2026-12-21",
 };
 
 /** The catalogue ids with a shutdown date, for the check that each one names a catalogue model. */

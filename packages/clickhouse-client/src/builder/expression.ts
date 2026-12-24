@@ -20,6 +20,8 @@ type Conversion = "fromUnixTimestamp64Milli";
 export type Binding = {
   readonly paramType: string;
   readonly conversion?: Conversion;
+  /** A DateTime64's scale, so a date set is built at the column's own precision. */
+  readonly precision?: number;
   readonly element?: Binding;
 };
 
@@ -57,6 +59,7 @@ export function bindingOf(type: Binding): Binding {
   return {
     paramType: type.paramType,
     ...(type.conversion === undefined ? {} : { conversion: type.conversion }),
+    ...(type.precision === undefined ? {} : { precision: type.precision }),
     ...(type.element === undefined ? {} : { element: bindingOf(type.element) }),
   };
 }
@@ -136,6 +139,7 @@ export const column = {
       clickhouse: `DateTime64(${precision})`,
       paramType: "Int64",
       conversion: "fromUnixTimestamp64Milli",
+      precision,
     }),
   dateTime: () =>
     columnType<EpochMs>({
@@ -486,13 +490,9 @@ const logic =
   (...terms: Condition<string>[]): Condition =>
     expression<boolean>({ kind: "logic", operator, terms: terms.map((term) => term.node) });
 
-const MILLIS_OF: Readonly<Record<Conversion, string>> = {
-  fromUnixTimestamp64Milli: "toUnixTimestamp64Milli",
-};
-
 /**
- * Bound values compare in the parameter's own type; a date compares as epoch millis, widened to
- * DateTime64(3) first, as toUnixTimestamp64Milli refuses a DateTime or a Date.
+ * Bound values compare in the parameter's own type; dates convert the bound millis, not the column,
+ * so `oneOf` agrees with `eq` on a sub-millisecond DateTime64(9), works on a DateTime and prunes.
  */
 function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   if (isExpression(set)) {
@@ -508,25 +508,22 @@ function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
     return expression<boolean>({ kind: "in", left: left.node, set: { kind: "cte", name } });
   }
   if (left.binding === undefined) throw unsupported(left.node);
-  const { conversion } = left.binding;
-  const widened: ExpressionNode = {
-    kind: "call",
-    name: "toDateTime64",
-    parameters: [],
-    args: [left.node, { kind: "literal", value: 3 }],
-  };
-  const subject: ExpressionNode =
-    conversion === undefined
-      ? left.node
-      : { kind: "call", name: MILLIS_OF[conversion], parameters: [], args: [widened] };
-  const binding = { paramType: `Array(${left.binding.paramType})` };
+  const { conversion, paramType } = left.binding;
   const values: unknown[] = [...set];
   values.forEach(refuseNull);
-  return expression<boolean>({
-    kind: "in",
-    left: subject,
-    set: { kind: "value", value: values, binding },
-  });
+  const bound: ValueNode = {
+    kind: "value",
+    value: values,
+    binding: { paramType: `Array(${paramType})` },
+  };
+  if (conversion === undefined)
+    return expression<boolean>({ kind: "in", left: left.node, set: bound });
+  // A set subquery, as `IN arrayMap(…)` reads as has() and prunes nothing; at the column's own
+  // scale, never under 3: a coarser set cuts a finer column, a finer one overflows a far date.
+  const scale = Math.max(3, left.binding.precision ?? 3);
+  const render = (context: RenderContext) =>
+    `(SELECT toDateTime64(${conversion}(arrayJoin(${slotOf({ node: bound, context })})), ${scale}))`;
+  return expression<boolean>({ kind: "in", left: left.node, set: { kind: "scalar", render } });
 }
 
 function range(
