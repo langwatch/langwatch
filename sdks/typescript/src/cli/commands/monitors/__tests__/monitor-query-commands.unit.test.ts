@@ -487,7 +487,7 @@ describe("checkMonitorQueryCommand()", () => {
     platform({ "POST /api/v1/monitors/estimate": () => ({ body: older }) });
     const result = await checkMonitorQueryCommand({ level });
 
-    expect(text).toMatch(/^  \S*Matched:\S* about 200 a day/m);
+    expect(text).toMatch(/^ {2}\S*Matched:\S* about 200 a day/m);
     expect(text).not.toMatch(/(Traces|Conversations) matched/);
     expect(dataOf(result).estimate).not.toHaveProperty("matchedUnit");
   });
