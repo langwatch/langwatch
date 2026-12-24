@@ -136,6 +136,27 @@ describe("given a chat they left failed its first send, and its words show as no
     expect(deviceStorageHolds(LEFT_WORDS)).toBe(false);
   });
 
+  describe("when they press Copy on them", () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    afterEach(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+
+    it("puts every unsent message on the clipboard, in order, and says it copied them", async () => {
+      const writeText = vi.fn((_text: string) => Promise.resolve());
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      act(() => useLangyMessageQueue.getState().showUnsent({ firstSendId: 8, text: "and more" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy the unsent messages" }));
+
+      expect(writeText.mock.calls).toEqual([[`${LEFT_WORDS}\n\nand more`]]);
+      expect(
+        await screen.findByRole("button", { name: "The unsent messages copied" }),
+      ).toBeTruthy();
+    });
+  });
+
   describe("when they switch organisation", () => {
     /** @scenario "Words shown as not sent go when the person switches organisation" */
     it("no longer shows them", () => {

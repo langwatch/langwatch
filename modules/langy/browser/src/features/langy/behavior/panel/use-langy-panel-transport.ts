@@ -14,6 +14,7 @@ import {
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
 import {
   isFirstSendLeft,
+  isPageChatSendLeft,
   isShownFirstSend,
   isTurnInPanelScope,
   type LangyContextChip,
@@ -495,13 +496,14 @@ function opensInOpenChat({
 }
 
 /**
- * A page's chat shows none of the first send it left. Watched here: the store records the leave
- * but never reaches the engine. The queue store sets that chat's words aside on its own.
+ * A page's chat shows none of the first send it left, nor of the page chat it replaced. Watched
+ * here: the store records the leave but never reaches the engine. The queue store sets that
+ * chat's words aside on its own.
  */
 function strandWhenPageLeavesFirstSend(strand: () => void): () => void {
   return useLangyStore.subscribe((state, previous) => {
-    if (!isFirstSendLeft(state) || isFirstSendLeft(previous)) return;
-    strand();
+    const firstLeave = isFirstSendLeft(state) && !isFirstSendLeft(previous);
+    if (firstLeave || isPageChatSendLeft({ state, previous })) strand();
   });
 }
 

@@ -458,3 +458,55 @@ describe("given a page's context chip is attached in chat A", () => {
     });
   });
 });
+
+describe("given a page's context chip is attached in a chat where nothing was sent", () => {
+  type Switch = {
+    by: string;
+    switchChat: (user: ReturnType<typeof userEvent.setup>) => Promise<void>;
+  };
+  const switches: Switch[] = [
+    {
+      by: "opening chat B from Recent chats",
+      switchChat: async (user) => {
+        listChatB();
+        await user.click(screen.getByRole("button", { name: "Recent chats" }));
+        await user.click(
+          await screen.findByRole("button", { name: new RegExp(`^${CHAT_B_TITLE}`) }),
+        );
+        await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(CHAT_B));
+      },
+    },
+    {
+      by: "starting a new chat",
+      switchChat: async (user) => {
+        await user.click(screen.getByRole("button", { name: "New chat" }));
+        await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      },
+    },
+  ];
+
+  describe.each(switches)("when the person switches chat by $by", ({ switchChat }) => {
+    it("shows the chip no more, and their next message there carries none of it", async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await waitFor(() => expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false));
+      act(() => createLangyAsk().ask({ context: [COSTS_CONTEXT] }));
+      expect(
+        await screen.findByRole("button", { name: "Context: 1 included" }),
+      ).toBeInTheDocument();
+
+      await switchChat(user);
+
+      await waitFor(() => expect(heldContext()).toBeNull());
+      const { chosenChipIds, attachedContext } = useLangyStore.getState();
+      expect({ chosen: [...chosenChipIds], attachedContext }).toEqual({
+        chosen: [],
+        attachedContext: [],
+      });
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      await typeAndSend({ user, text: QUESTION_IN_B });
+      await waitFor(() => expect(requestsCarrying(QUESTION_IN_B)).toHaveLength(1));
+      expect(requestsCarrying(QUESTION_IN_B)[0]!.input.pageContext).toBeUndefined();
+    });
+  });
+});

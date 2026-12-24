@@ -5,7 +5,7 @@
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
 
-import { hasLeftChat, isFirstSendShown, useLangyStore } from "../../../behavior/langy.store.ts";
+import { hasLeftChat, shownFirstSendId, useLangyStore } from "../../../behavior/langy.store.ts";
 import type { LangyDraftImage } from "./langy-composer-images.store.ts";
 
 export type LangyQueuedMessage = Readonly<{
@@ -228,8 +228,8 @@ useLangyStore.subscribe((state, previous) => {
   const queue = useLangyMessageQueue.getState();
   queue.dismissUnsent();
   if (previous.activeConversationId !== null) return;
-  const waiting = previous.awaitingFirstSend;
-  if (waiting && isFirstSendShown(previous)) queue.setAsideNewChat(waiting.id);
+  const shown = shownFirstSendId(previous);
+  if (shown !== null) queue.setAsideNewChat(shown);
   else queue.dropNewChat();
 });
 
