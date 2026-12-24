@@ -6,7 +6,9 @@
 
 import { type Trunk, TRUNK_PITCHES, TRUNK_QUESTIONS } from "@langwatch/analytics-catalogue";
 import { Box, Heading, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { isAggregateProjectKind } from "@langwatch/project-contract";
 
+import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
 import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
@@ -61,7 +63,28 @@ function FinderHeading({ trunk }: { trunk: Trunk | undefined }) {
 
 /** Holds the button's place, at its size, until the project's boards are known. */
 function AddTemplatePending() {
-  return <Skeleton width="150px" height="32px" borderRadius="md" aria-hidden />;
+  return (
+    <Skeleton
+      data-testid="add-template-pending"
+      width="150px"
+      height="32px"
+      borderRadius="md"
+      aria-hidden
+    />
+  );
+}
+
+/** Why no card offers Add here. No role adds one to an aggregate (ADR-177), so it names none. */
+function NoAddReason({ projectName }: { projectName: string }) {
+  const isAggregate = isAggregateProjectKind(useAnalyticsHost().project()?.kind);
+  return (
+    <Text maxWidth="560px" textStyle="bodySm" color="fg.muted" textAlign="center">
+      {isAggregate
+        ? `${projectName} reads traces from other projects and keeps no dashboards of its own. ` +
+          "Open one of those projects to add a template."
+        : `Your role cannot add templates here: ask an admin of ${projectName} if you need one.`}
+    </Text>
+  );
 }
 
 /**
@@ -125,12 +148,7 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     >
       <VStack gap={2}>
         <FinderHeading trunk={filters.trunk} />
-        {!atOrganization && !offersAdd && (
-          <Text textStyle="bodySm" color="fg.muted" textAlign="center">
-            Your role cannot add templates here: ask an admin of {reader.projectName} if you need
-            one.
-          </Text>
-        )}
+        {!atOrganization && !offersAdd && <NoAddReason projectName={reader.projectName} />}
       </VStack>
       <TemplateGallery filters={filters} onFiltersChange={setFilters} renderCard={renderCard} />
     </VStack>

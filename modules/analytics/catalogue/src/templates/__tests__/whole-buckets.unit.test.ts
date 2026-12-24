@@ -1,6 +1,7 @@
 /**
  * The window cuts today short, and often the first day, on the reader's clock. A change in a
- * total compares whole days only; a rate reads its latest day, over or not.
+ * total compares whole days only; a rate reads its latest day, over or not. Which days are whole
+ * is read off the period and the time the rows were read with, not the clock at drawing.
  * @see modules/dashboard/specs/dashboards-widget-quality.feature
  */
 
@@ -62,30 +63,34 @@ const HELPERS = [
   PIVOT,
 ].join("\n");
 
-/** What a card puts in its headline and whether it flags a problem, over one query's rows. */
-function draw({
-  card,
-  query = "main",
-  rows,
-  period,
-  grain = DAY,
-}: {
+interface Card {
   card: WidgetCode;
   query?: string;
+  grain?: number;
+}
+interface Reading {
   rows: Row[];
   period: Period;
-  grain?: number;
-}): Drawn {
+  isFetching?: boolean;
+  isRefetchError?: boolean;
+}
+
+/** A card kept on screen: each call draws it again, over what its one query holds by then. */
+function mount({ card, query = "main", grain = DAY }: Card): (reading: Reading) => Drawn {
+  let result: { data: Row[]; isFetching?: boolean; isRefetchError?: boolean } = { data: [] };
   const LW = {
-    dashboardContext: { timeWindow: period, granularitySeconds: grain },
+    dashboardContext: { timeWindow: { start: 0, end: 0 }, granularitySeconds: grain },
     formatTime: String,
+    useChartQuery: (name: string) => (name === query ? result : { data: [] }),
   };
-  // The body up to its problem signal, less the empty faces it returns early.
+  // Its queries, then the body up to its problem signal, less the faces it returns early.
+  const between = (from: string, to: number) => card.tsx.slice(card.tsx.indexOf(from), to);
   const opening = "const drawn = (() => {\n";
-  const start = card.tsx.indexOf(opening) + opening.length;
-  const signal = card.tsx.indexOf("  signalProblem(", start);
-  const body = card.tsx
-    .slice(start, card.tsx.indexOf(");\n", signal) + 2)
+  const component = "export default function Widget() {\n";
+  const signal = card.tsx.indexOf("  signalProblem(", card.tsx.indexOf(opening));
+  const queries = between(component, card.tsx.indexOf("  problemSignalled = false;\n"));
+  const figures = between(opening, card.tsx.indexOf(");\n", signal) + 2);
+  const body = (queries.slice(component.length) + figures.slice(opening.length))
     .replace(/^ {2}if \(.*\) \{\n {4}return[\s\S]*?^ {2}\}\n/gm, "")
     .replace(/^ {2}if \(.*\) return <Panel>.*\n/gm, "");
   let problem = false;
@@ -94,21 +99,23 @@ function draw({
   };
   // The stored code is what the frame runs; evaluating it is the test.
   // oxlint-disable-next-line no-implied-eval
-  const run = new Function(
+  const widget = new Function(
     "LW",
     "signalProblem",
-    "versions",
-    query,
-    `${HELPERS}\n${body}\nreturn typeof headline === "undefined" ? null : headline;`,
-  ) as (
-    lw: typeof LW,
-    signal: typeof signalProblem,
-    versions: { data: Row[] },
-    result: { data: Row[] },
-  ) => Drawn["headline"];
-  const headline = run(LW, signalProblem, { data: [] }, { data: rows });
-  return { headline, problem };
+    `${HELPERS}\nreturn () => {\n${body}\n` +
+      `return typeof headline === "undefined" ? null : headline;\n};`,
+  )(LW, signalProblem) as () => Drawn["headline"];
+  return ({ rows, period, ...state }) => {
+    LW.dashboardContext = { timeWindow: period, granularitySeconds: grain };
+    result = { data: rows, ...state };
+    problem = false;
+    const headline = widget();
+    return { headline, problem };
+  };
 }
+
+/** What a card puts in its headline and whether it flags a problem, over one query's rows. */
+const draw = ({ rows, period, ...card }: Card & Reading): Drawn => mount(card)({ rows, period });
 
 const tokens = (bucket: string, total: number) => ({
   bucket,
@@ -326,6 +333,68 @@ describe("given a last day that is short by up to an hour", () => {
 
     const { headline } = draw({ card: TOKEN_DRIFT_CODE, rows, period });
     expect(headline?.value).toBe(change);
+  });
+});
+
+describe("given a minute that ends while the card still draws the rows read during it", () => {
+  const minute = (at: string) => `2026-12-24 ${at}:00`;
+  const start = Date.parse("2026-12-24T03:00:00Z");
+  const readAt = Date.parse("2026-12-24T03:02:30Z");
+  const later = Date.parse("2026-12-24T03:03:05Z");
+  const during = { start, end: readAt };
+  const after = { start, end: later };
+
+  beforeEach(() => {
+    vi.setSystemTime(readAt);
+  });
+
+  /** @scenario "Widget quality: rows are judged by the period they were read for" */
+  it.each([
+    { refresh: "is under way", state: { isFetching: true } },
+    { refresh: "has failed", state: { isRefetchError: true } },
+  ])("keeps the change and the flag while a refresh $refresh", ({ state }) => {
+    const used = [tokens(minute("03:00"), 1000), tokens(minute("03:01"), 1050)];
+    const sent = [requests(minute("03:00"), 1000), requests(minute("03:01"), 1000)];
+    const tokenRows = [...used, tokens(minute("03:02"), 50)];
+    const requestRows = [...sent, requests(minute("03:02"), 50)];
+    const tokenCard = mount({ card: TOKEN_DRIFT_CODE, grain: MINUTE });
+    const requestCard = mount({ card: TRAFFIC_CODE, grain: MINUTE });
+    const change = tokenCard({ rows: tokenRows, period: during });
+    expect(change.headline?.value).toBe("+5%");
+    expect(requestCard({ rows: requestRows, period: during }).problem).toBe(false);
+
+    vi.setSystemTime(later);
+
+    expect(tokenCard({ rows: tokenRows, period: after, ...state })).toEqual(change);
+    expect(requestCard({ rows: requestRows, period: after, ...state }).problem).toBe(false);
+  });
+
+  /** @scenario "Widget quality: rows are judged by the period they were read for" */
+  it("counts the minute once new rows arrive", () => {
+    const card = mount({ card: TOKEN_DRIFT_CODE, grain: MINUTE });
+    const rows = [tokens(minute("03:00"), 1000), tokens(minute("03:01"), 1050)];
+    card({ rows: [...rows, tokens(minute("03:02"), 50)], period: during });
+
+    vi.setSystemTime(later);
+    const fresh = [...rows, tokens(minute("03:02"), 1500), tokens(minute("03:03"), 8)];
+
+    expect(card({ rows: fresh, period: after }).headline?.value).toBe("+50%");
+  });
+
+  /** @scenario "Widget quality: rows are judged by the period they were read for" */
+  it("does not count a day that ends while its rows stay on screen", () => {
+    const card = mount({ card: TOKEN_DRIFT_CODE });
+    const rows = [tokens(day(22), 1000), tokens(day(23), 1200), tokens(day(24), 50)];
+    // A custom period to the end of today, read at 23:30.
+    const period = {
+      start: Date.parse("2026-12-22T03:00:00Z"),
+      end: Date.parse("2026-12-25T02:59:00Z"),
+    };
+    vi.setSystemTime(Date.parse("2026-12-25T02:30:00Z"));
+    expect(card({ rows, period }).headline?.value).toBe("+20%");
+
+    vi.setSystemTime(Date.parse("2026-12-25T03:10:00Z"));
+    expect(card({ rows, period }).headline?.value).toBe("+20%");
   });
 });
 

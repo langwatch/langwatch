@@ -176,6 +176,7 @@ Feature: Workspace switcher
     Given I am on a From LangWatch board of a project
     When I pick another project from the switcher
     Then the browser opens the same board on the target project
+    And it does so even when the first project's slug equals the board's id
     # Its id names a catalogue template every project has, unlike a stored board's id.
 
   @unit

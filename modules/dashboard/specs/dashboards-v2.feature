@@ -2271,6 +2271,13 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And a template already added still links to its board
 
   @integration
+  Scenario: Templates library: an aggregate project says where templates can be added
+    Given the templates page of an aggregate project, which keeps no dashboards and takes no writes
+    Then no card offers "Add to this project"
+    And one sentence under the page's heading says to open one of the projects it reads
+    And it names no role and no admin, since nobody can add one there
+
+  @integration
   Scenario: Template card: the category icon names its category and description on hover and focus
     Given a template's card
     When the member hovers over its category icon, or moves focus to it

@@ -179,7 +179,9 @@ The chart kit is `@langwatch/charts` in widget code (`model/dashboard-widget/cha
   alike), and the label says so: "last full day against the first". A figure beside the change is
   that last full day's. The window cuts today short until the reader's midnight, and often the
   first day. A day or a week may end up to an hour after the period does, for a period that ends at
-  23:59, but never after now: a 23-hour day counts from 01:00.
+  23:59, but never after its rows came in: a 23-hour day counts from 01:00. A refresh moves the
+  period before its rows arrive, so `keepReading` holds the period and the time each set of rows
+  was read with, and they are judged by those.
 - **A usual level, and a flag for a low bucket** (requests), read whole buckets only (`wholeOf`):
   a day that has just begun is not a quiet one.
 - **A rate or a percentile** reads its latest bucket (`latest`) and never waits for a whole one.

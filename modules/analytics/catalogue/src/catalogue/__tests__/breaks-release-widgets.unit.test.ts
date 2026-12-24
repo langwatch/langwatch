@@ -64,6 +64,8 @@ describe("given the Where my agent breaks widgets", () => {
     expect(row).not.toContain("times the user saw it");
     expect(row).not.toContain("<style>");
     expect(code).toMatch(/User saw it\s*<\/div>\s*<FailureRows/);
+    // The count is the last thing on the row's line, before the bar under it.
+    expect(row).toMatch(/\{count\(row\.failures - row\.recovered\)\}\s*<\/span>\s*<\/div>\s*<div/);
   });
 
   /** @scenario "AC61b Where my agent breaks: a top-level span with nothing below it is a step" */

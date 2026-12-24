@@ -177,7 +177,33 @@ describe("given a chart over the board's period", () => {
 
 const bodyOf = (stored: string) => stored.slice(stored.indexOf("export default function"));
 
-/** Each start a statement compares needs its own `comparable` check on that key before it. */
+/**
+ * Whether the start at `index` is read only when `check` holds: right of the check's own `&&`, or
+ * in the first branch of its `?`, with nothing between that leaves it. Unsure reads as unguarded.
+ */
+function isGuarded({
+  statement,
+  index,
+  check,
+}: {
+  statement: string;
+  index: number;
+  check: string;
+}): boolean {
+  const at = statement.lastIndexOf(check, index);
+  if (at === -1) return false;
+  const before = statement.slice(0, at).trimEnd();
+  const branch = /^\s*(&&|\?)([\s\S]*)$/.exec(statement.slice(at + check.length, index));
+  if (!branch || before.endsWith("!")) return false;
+  const [, operator, rest = ""] = branch;
+  if (operator === "?" && before.endsWith("||")) return false;
+  // Text and whole calls cannot leave the branch, so only what is left of them is read.
+  let between = rest.replace(/"[^"]*"/g, "");
+  while (/\([^()]*\)/.test(between)) between = between.replace(/\([^()]*\)/g, "");
+  return !/\|\||[?:,)]/.test(between);
+}
+
+/** The starts a statement reads without a `comparable` check on that key deciding it. */
 function unguardedStarts(body: string): string[] {
   const named = new Map(
     [...body.matchAll(/const (\w+) = (comparable\(points, [^)]+\));/g)].map(
@@ -187,11 +213,10 @@ function unguardedStarts(body: string): string[] {
   return body.split(";\n").flatMap((raw) => {
     const statement = raw.replace(/\w+/g, (word) => named.get(word) ?? word);
     return [...statement.matchAll(/earliest\(points, ([^)]+)\)/g)]
-      .filter(({ index, 0: start, 1: key }) => {
-        const before = statement.slice(0, index);
-        const checks = before.split(`comparable(points, ${key})`).length - 1;
-        return checks <= before.split(start).length - 1;
-      })
+      .filter(
+        ({ index, 1: key }) =>
+          !isGuarded({ statement, index, check: `comparable(points, ${key})` }),
+      )
       .map(([start]) => start);
   });
 }
@@ -216,11 +241,16 @@ describe("given every built widget's stored code", () => {
 
     expect(unguardedStarts(`signalProblem(${guarded});\n`)).toEqual([]);
     expect(unguardedStarts(`${named}signalProblem(compared && ${rose("rate")});\n`)).toEqual([]);
+    const label = `compared ? ", from " + pct(earliest(points, "rate")) : ""`;
+    expect(unguardedStarts(`${named}const label = ${label};\n`)).toEqual([]);
     for (const [body, key] of [
       [`signalProblem(${guarded} || ${rose("p95")});\n`, "p95"],
       [`signalProblem(${guarded} || ${rose("rate")});\n`, "rate"],
       [`signalProblem(${guarded});\nconst up = ${rose("rate")};\n`, "rate"],
       [`${named}signalProblem(${rose("rate")});\n`, "rate"],
+      [`signalProblem(comparable(points, "rate") || ${rose("rate")});\n`, "rate"],
+      [`signalProblem(!comparable(points, "rate") && ${rose("rate")});\n`, "rate"],
+      [`${named}const start = compared ? "" : earliest(points, "rate");\n`, "rate"],
     ] as const) {
       expect(unguardedStarts(body), body).toEqual([`earliest(points, "${key}")`]);
     }

@@ -72,6 +72,13 @@ Feature: Dashboards widget quality: template widgets read the completeness repor
     And an hourly chart gives its hours no such slack
 
   @unit
+  Scenario: Widget quality: rows are judged by the period they were read for
+    Given a card whose last minute, hour, day or week was not over when its rows were read
+    When that one ends while the card still draws those rows, during a refresh or after a failed one
+    Then it still counts as unfinished, so the card's change and its problem flag stay the same
+    And once new rows arrive it counts as whole
+
+  @unit
   Scenario: Widget quality: a day that is not over is never a quiet one
     Given a card that flags a day far from the usual one, such as requests or spend over time
     When today has 8 requests at 00:05 and the usual full day has 1,000

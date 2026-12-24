@@ -48,6 +48,19 @@ describe("projectSwitchHref", () => {
         }),
       ).toBe("/beta/dashboards/curated/money");
     });
+
+    /** @scenario Picking a project from a From LangWatch board opens the same board */
+    it("keeps the board when the project's slug equals the board's id", () => {
+      expect(
+        projectSwitchHref({
+          pathname: "/money/dashboards/curated/money",
+          // The shell rebuilds the pattern from values, so both segments take the last name.
+          routePattern: "/:templateId/dashboards/curated/:templateId",
+          currentSlug: "money",
+          nextSlug: "beta",
+        }),
+      ).toBe("/beta/dashboards/curated/money");
+    });
   });
 
   describe("given I am on a route with no project segment", () => {
