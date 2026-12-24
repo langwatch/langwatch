@@ -8,6 +8,7 @@ import { commandValidationError } from "../../utils/errorOutput";
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
+import { readFailOnUpdate } from "./failOn";
 import { exactLookupMissError } from "./findEvaluator";
 
 /**
@@ -16,7 +17,7 @@ import { exactLookupMissError } from "./findEvaluator";
  */
 export const updateEvaluatorCommand = async (
   idOrSlug: string,
-  options: { name?: string; settings?: string; commitMessage?: string },
+  options: { name?: string; settings?: string; failOn?: string; commitMessage?: string },
 ): Promise<CommandResult | void> => {
   await resolveCredentials();
 
@@ -45,6 +46,7 @@ export const updateEvaluatorCommand = async (
     const body: UpdateEvaluatorBody = {};
     if (options.name !== undefined) body.name = options.name;
     if (options.commitMessage !== undefined) body.commitMessage = options.commitMessage;
+    if (options.failOn !== undefined) body.failOn = readFailOnUpdate(options.failOn);
     if (options.settings !== undefined) {
       // The canonical config shape is { evaluatorType, settings }: the parsed
       // JSON must land under config.settings, not at the top level of config,

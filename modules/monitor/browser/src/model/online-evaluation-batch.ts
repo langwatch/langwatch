@@ -6,6 +6,7 @@
 import {
   MONITOR_BATCH_PERIODS,
   dailySlotMinuteOf,
+  monitorPeriodConditionsOf,
   monitorScheduleSchema,
   type MonitorBatchPeriod,
   type MonitorSchedule,
@@ -267,20 +268,6 @@ export function batchHintOf({
   return `${words}${zone}, over ${windowWordsOf(schedule)}.`;
 }
 
-/** The column a batch over these items is bounded by: a trace's time, a conversation's last. */
-function periodColumnOf(item: EditorLevel): string {
-  return item === "conversation" ? "LastTraceAt" : "OccurredAt";
-}
-
-/** The two conditions that bound a batch statement by its window. */
-export function periodConditionsOf(item: EditorLevel): readonly string[] {
-  const column = periodColumnOf(item);
-  return [
-    `${column} >= {dashboard_context_period_start:DateTime64(3)}`,
-    `${column} < {dashboard_context_period_end:DateTime64(3)}`,
-  ];
-}
-
 const PERIOD_CONDITION =
   /^\(?\s*(?:OccurredAt|LastTraceAt)\s*(?:>=|<)\s*\{\s*dashboard_context_period_(?:start|end)\s*:\s*DateTime64\(3\)\s*\}\s*\)?$/i;
 
@@ -415,7 +402,7 @@ export function batchBoundingOf({
   );
   if (hasBounds || statement.trim().length === 0) return { statement, shownAt: (at) => at };
   const body = withoutClosingSemicolon({ statement, blanked });
-  const bounds = periodConditionsOf(viewItemOf(body) ?? item);
+  const bounds = monitorPeriodConditionsOf(viewItemOf(body) ?? item);
   const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
   // A selected column may be named like a clause, so without a WHERE the search starts at FROM.
   const searchFrom = where ?? outerMatchesOf({ blanked, pattern: /\bFROM\b/gi })[0] ?? 0;

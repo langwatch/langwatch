@@ -16,6 +16,7 @@ import {
   judgeAnswersOf,
   judgeFailOnCheckOf,
   PII_DETECTION_EVALUATOR,
+  promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
   readEvaluatorEngine,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
@@ -300,14 +301,6 @@ export function answersOf(judge: JudgeDraft): string[] {
     resultType: judge.resultType,
     settings: { categories: judge.categories },
   });
-}
-
-/** The `{{name}}` references in a prompt, each once, in order; dotted names stay whole. */
-export function promptVariablesOf(prompt: string): string[] {
-  const names = [...prompt.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)].flatMap((match) =>
-    match[1] ? [match[1]] : [],
-  );
-  return [...new Set(names)];
 }
 
 /** The level's default prompts the prompt is one of, or nothing for a prompt someone wrote. */
@@ -947,7 +940,7 @@ export function estimateEngineOf(judge: JudgeDraft):
         kind: "decision",
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
-        questions: Math.min(5, 1 + judge.questions.length + reasons),
+        questions: Math.min(6, 1 + judge.questions.length + reasons),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
 }

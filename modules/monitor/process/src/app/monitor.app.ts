@@ -24,8 +24,10 @@ import {
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorReplicationInput,
   type MonitorRunnableCheckInput,
@@ -180,6 +182,7 @@ export class MonitorModule implements MonitorApi {
       users: dependencies.users,
       mail: dependencies.notifications,
       renderer: ReactEmailMailRenderer.create(),
+      hasQueryPage: (projectId) => this.#queries.isEnabled(projectId),
       ...(publicBaseUrl === undefined
         ? {}
         : {
@@ -234,6 +237,14 @@ export class MonitorModule implements MonitorApi {
 
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
     return this.#queries.describe(input);
+  }
+
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults> {
+    return this.#queries.defaults(input);
   }
 
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {

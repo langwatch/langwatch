@@ -129,6 +129,11 @@ Feature: Separate experiments from online evaluations
     Then the agent follows the online evaluation or guardrail workflow
     And it does not create a batch experiment unless the user also asks for it
 
+  Scenario: Copy a judge example that names a model that still answers
+    Given the online evaluations skill and its docs page show a judge to copy
+    When an agent copies the example settings
+    Then the model they name is not one its provider has shut down or is about to
+
   Scenario: Hand off an intent to the companion skill
     Given the loaded skill does not match the user's intent
     When the request belongs to the companion experiments or online evaluations workflow

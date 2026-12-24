@@ -117,6 +117,8 @@ function analyticsOf({
   const passes: LangWatchQLPassInput[] = [];
   const sizings: string[] = [];
   const bounded: string[] = [];
+  const members: string[] = [];
+  const credentials: Parameters<AnalyticsApi["resolveApiKeyProtections"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     assertLangWatchQLWithinBounds: async ({ projectId }) => {
       if (bounded.length >= rateLimitAfter) {
@@ -124,10 +126,15 @@ function analyticsOf({
       }
       bounded.push(projectId);
     },
-    resolveRunCaller: async ({ projectId }) => ({
-      project: { id: projectId, lwqlKey: "key" },
-      protections,
-    }),
+    resolveRunCaller: async ({ projectId, userId }) => {
+      members.push(userId);
+      return { project: { id: projectId, lwqlKey: "key" }, protections };
+    },
+    resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
+    resolveApiKeyProtections: async (input) => {
+      credentials.push(input);
+      return protections;
+    },
     executeLangWatchQLPass: async (input) => {
       passes.push(input);
       if (refuse) throw refuse;
@@ -153,6 +160,8 @@ function analyticsOf({
     passes,
     sizings,
     bounded,
+    members,
+    credentials,
   };
 }
 
@@ -1110,5 +1119,35 @@ describe("OnlineEvaluationEstimateService", () => {
     const { service } = serviceOf({ analytics, cache: hanging });
     const estimate = validOf(await service.estimate(inputOf(), BY));
     expect(estimate.matched.perDay).toBe(200);
+  });
+});
+
+describe("when an API key asks for the estimate", () => {
+  /** @scenario "An API key's estimate counts what that key may read" */
+  it("reads with the key's protections and resolves no member", async () => {
+    const keyProtections = {
+      canSeeCosts: false,
+      catalogue: { permissions: ["traces:view"] },
+    } as const;
+    const analytics = analyticsOf({ protections: keyProtections });
+    const { service } = serviceOf({ analytics });
+    const credential = {
+      kind: "apiKey",
+      apiKeyId: "key_1",
+      userId: null,
+      organizationId: "organization_1",
+      projectId: "project_1",
+      teamId: "team_1",
+    } as const;
+
+    const estimate = validOf(await service.estimate(inputOf(), { credential }));
+
+    expect(estimate.matched.perDay).toBe(200);
+    expect(analytics.credentials).toEqual([{ projectId: "project_1", credential }]);
+    expect(analytics.members).toEqual([]);
+    expect(analytics.passes.map((pass) => pass.protections)).toEqual(
+      analytics.passes.map(() => keyProtections),
+    );
+    expect(analytics.bounded).toHaveLength(analytics.passes.length);
   });
 });

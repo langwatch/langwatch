@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:57`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:59`; nothing else in this package is public.
 
 #### `list`
 
@@ -60,6 +60,14 @@ A draft query's match plan, or the issues that keep it from being saved (ADR-235
 
 ```typescript
 describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
+```
+
+#### `getQueryDefaults`
+
+The query and end rule a new online evaluation starts with, and whether it can carry them.
+
+```typescript
+getQueryDefaults(input: { projectId: string; level: MonitorLevelInput; /** Also answers what this evaluator reads; throws `EvaluatorNotFoundError` when none has it. */ evaluatorId?: string | undefined; }): Promise<MonitorQueryDefaults>;
 ```
 
 #### `applyTemplates`
@@ -248,7 +256,7 @@ countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/monitor.rest.ts:108`      |
+| Declared at | `src/transport/monitor.rest.ts:112`      |
 | Base URL    | `/api/monitors`, twin `/api/v1/monitors` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -258,19 +266,19 @@ countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount
 
 List all online evaluation monitors for the project
 
-Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:112`.
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:116`.
 
 Answers at `/api/monitors`, `/api/v1/monitors`; also, undocumented, `/api/monitors/2026-08-07`, `/api/v1/monitors/2026-08-07`, `/api/monitors/latest`, `/api/v1/monitors/latest`.
 
 ```typescript
-// Response: z.array(monitorRestResponseSchema) (inline, src/transport/monitor.rest.ts:114)
+// Response: z.array(monitorRestResponseSchema) (inline, src/transport/monitor.rest.ts:118)
 ```
 
 #### `GET /template-span-names` · `getApiMonitorsTemplateSpanNames`
 
 List template span names
 
-Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:126`.
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:130`.
 
 Answers at `/api/monitors/template-span-names`, `/api/v1/monitors/template-span-names`; also, undocumented, `/api/monitors/2026-08-07/template-span-names`, `/api/v1/monitors/2026-08-07/template-span-names`, `/api/monitors/latest/template-span-names`, `/api/v1/monitors/latest/template-span-names`.
 
@@ -284,16 +292,46 @@ interface Response {
 }
 ```
 
+#### `GET /defaults` · `getApiMonitorsDefaults`
+
+Get the default query
+
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:141`.
+
+Answers at `/api/monitors/defaults`, `/api/v1/monitors/defaults`; also, undocumented, `/api/monitors/2026-08-07/defaults`, `/api/v1/monitors/2026-08-07/defaults`, `/api/monitors/latest/defaults`, `/api/v1/monitors/latest/defaults`.
+
+```typescript
+// Query: monitorRestDefaultsQuerySchema, ../contract/src/monitor-default-query.ts:148
+interface Query {
+  level?: "trace" | "thread" | "conversation" | "batch";
+  evaluatorId?: string;
+}
+type Response = z.infer<typeof monitorQueryDefaultsSchema>; // ../contract/src/monitor-default-query.ts:131
+```
+
+#### `POST /describe-query` · `postApiMonitorsDescribeQuery`
+
+Check a query
+
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:160`.
+
+Answers at `/api/monitors/describe-query`, `/api/v1/monitors/describe-query`; also, undocumented, `/api/monitors/2026-08-07/describe-query`, `/api/v1/monitors/2026-08-07/describe-query`, `/api/monitors/latest/describe-query`, `/api/v1/monitors/latest/describe-query`.
+
+```typescript
+// Body: monitorDescribeQueryInputSchema.omit({ projectId: true }) (inline, src/transport/monitor.rest.ts:162)
+type Response = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:315
+```
+
 #### `POST /templates/apply` · `postApiMonitorsTemplatesApply`
 
 Turn on templates
 
-Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:137`.
+Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:174`.
 
 Answers at `/api/monitors/templates/apply`, `/api/v1/monitors/templates/apply`; also, undocumented, `/api/monitors/2026-08-07/templates/apply`, `/api/v1/monitors/2026-08-07/templates/apply`, `/api/monitors/latest/templates/apply`, `/api/v1/monitors/latest/templates/apply`.
 
 ```typescript
-// Body: inline, src/transport/monitor.rest.ts:142
+// Body: inline, src/transport/monitor.rest.ts:179
 interface Body {
   templates: {
     templateId: string;
@@ -319,7 +357,7 @@ interface Response {
 
 Get a monitor by its ID
 
-Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:156`.
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:193`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
@@ -335,7 +373,7 @@ type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/mo
 
 Create a new online evaluation monitor
 
-Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:177`.
+Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:214`.
 
 Answers at `/api/monitors`, `/api/v1/monitors`; also, undocumented, `/api/monitors/2026-08-07`, `/api/v1/monitors/2026-08-07`, `/api/monitors/latest`, `/api/v1/monitors/latest`.
 
@@ -348,7 +386,7 @@ type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/mo
 
 Update a monitor (name, enabled state, settings, etc.)
 
-Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:219`.
+Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:256`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
@@ -362,7 +400,7 @@ type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/mo
 
 Enable or disable a monitor
 
-Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:246`.
+Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:283`.
 
 Answers at `/api/monitors/:id/toggle`, `/api/v1/monitors/:id/toggle`; also, undocumented, `/api/monitors/2026-08-07/:id/toggle`, `/api/v1/monitors/2026-08-07/:id/toggle`, `/api/monitors/latest/:id/toggle`, `/api/v1/monitors/latest/:id/toggle`.
 
@@ -383,7 +421,7 @@ interface Response {
 
 Delete a monitor
 
-Permission `evaluations:delete`. Declared at `src/transport/monitor.rest.ts:266`.
+Permission `evaluations:delete`. Declared at `src/transport/monitor.rest.ts:303`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
