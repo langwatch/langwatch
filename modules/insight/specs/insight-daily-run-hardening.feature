@@ -622,11 +622,12 @@ Feature: The daily insights run before a wider rollout
 
     @unit
     Scenario: A query that ran alone ends by its call's exit, whatever it printed
-      Given a run whose query was its call's only command, or its last after a comment, cd, export, set or an assignment
+      Given a run whose query was its call's only command, or its last after a comment, cd, export or an assignment holding no capture
       When the run checks the answer
       Then the query counts as worked when its call ended well, whatever its rows say
       And as failed when its call ended in an error
-      And as unconfirmed when setup joined by && or set -e failed and the CLI printed no failure of its own
+      And as unconfirmed when setup joined by && failed and the CLI printed no failure of its own
+      And as unconfirmed after set, or after setup holding a capture or backticks
 
     @unit
     Scenario: A query wrapped with a line continuation ends by its call's exit
@@ -646,7 +647,7 @@ Feature: The daily insights run before a wider rollout
     @unit
     Scenario: A query whose call ended with no exit failed
       Given a run whose call timed out, was killed or ended in an error with no exit code
-      And the call's only query was its last command
+      And the call's only query was its last command, after silent setup at most
       When the run checks the answer
       Then that query counts as failed
       And it is never left out of the count
@@ -654,8 +655,11 @@ Feature: The daily insights run before a wider rollout
     @unit
     Scenario: A query beside other commands couldn't be confirmed
       Given a run whose query shared its call with another command, a pipe, a redirect, --out or || true
+      Or sat in a loop, xargs, a function, an if, the background, eval, a here-document, or after exit, return or an alias
+      Or was named in the call's text more often than it was read
       When the run checks the answer
-      Then every query in that call counts as unconfirmed, whatever the call printed
+      Then every query in that call counts as unconfirmed, whatever the call printed or however it ended
+      And a query named but not read still counts as one unconfirmed
       And the answer is not refused for them
 
     @unit

@@ -27,7 +27,7 @@ type Outcome = "worked" | "failed" | "unconfirmed";
 /** One read a call tried: how it ended, and whether the call may have run it more often. */
 type Read = Readonly<{ kind: ReadKind; outcome: Outcome; isTriedUnknown: boolean }>;
 /** A shell call's command, its state and what it printed. */
-type Call = Readonly<{ type: string; command: string; state: string; said: string }>;
+type Call = Readonly<{ command: string; state: string; said: string }>;
 
 /** Subcommands of `langwatch query` that describe the language and read no data. */
 const QUERY_HELP_SUBCOMMANDS = new Set(["schema", "reference", "examples", "help"]);
@@ -36,13 +36,12 @@ const HELP_FLAGS = new Set(["--help", "-h"]);
 /** Syntax that may run a query more than once, or hide where it starts: a loop, capture, script. */
 const MAY_RUN_MORE =
   /(?:^|[\s;&|(])(?:for|while|until)\s[\s\S]*\bdo\b|`|\$\(|\b(?:ba|da|k|z)?sh\s+-\w*c\b/;
-/** A capture or a `sh -c` script whose first word is the CLI. */
-const HIDDEN_CALL =
-  /(?:\$\(|`|\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*-\w*c\s*['"])\s*(?:\S*\/)?(?:langwatch|lw)\s+(?:analytics\s+)?query\s/;
-/** Setup that prints nothing before a call's last command: `cd`, `export`, `set`, `A=b`. */
-const SETUP = /^\s*(?:(?:cd|export|set)\b|[A-Za-z_]\w*=)(?:(?!\$\()[^|&<>`()\\{}!])*$/;
+/** A query command named anywhere in the raw text: root flags or a line join may come between. */
+const NAMED_QUERY =
+  /(?<![\w.-])(?:langwatch|lw)(?:@[\w.^~-]+)?(?:(?:[ \t]|\\\n)+--?[\w-]+)*(?:[ \t]|\\\n)+(?:analytics(?:[ \t]|\\\n)+)?query(?![\w-])(?!(?:[ \t]|\\\n)+(?:schema|reference|examples|help)\b)/g;
+/** Setup that prints nothing before a call's last command: `cd`, `export`, `A=b`. */
+const SETUP = /^\s*(?:(?:cd|export)\b|[A-Za-z_]\w*=)(?:(?!\$\()[^|&<>`()\\{}!])*$/;
 const PREFIX_ASSIGNMENTS = /^\s*(?:[A-Za-z_]\w*=(?:(?!\$\()[^\s`])*\s+)+/;
-const EXITS_ON_FAILURE = /^\s*set\s+(?:-\w*e|.*\berrexit\b)/;
 /** What the CLI prints when it ran and failed: its error headline or its error document. */
 const CLI_SAID_FAILED = /^(?:✖ )?(?:Error: |Failed to )|^\{\s*"ok"\s*:\s*false/m;
 /** The exit a shell call that ran to its end reports beside its output. */
@@ -108,8 +107,8 @@ function piecesOf(syntax: string): string[] {
 
 /**
  * How the call's one read ended, when the call is that read after silent setup at most: by the
- * call's exit; `not_plain` for any other call. A call that ended with no exit, killed or timed out,
- * failed; so did one whose failed setup could have stopped it only when the CLI said it failed.
+ * call's exit, or failed when it ended with none; `not_plain` for any other call. After setup
+ * joined by `&&` a failed exit is the read's only when the CLI said it failed.
  */
 function plainOutcome({ command, state, said }: Call): Outcome | "not_plain" {
   const pieces = piecesOf(syntaxOf(command));
@@ -120,40 +119,27 @@ function plainOutcome({ command, state, said }: Call): Outcome | "not_plain" {
   if (/\s--out\b/.test(last)) return "not_plain";
   if (!setup.every((piece) => piece === "&&" || SETUP.test(piece))) return "not_plain";
   if (state === "output-available") return "worked";
-  const guarded = setup.some((piece) => piece === "&&" || EXITS_ON_FAILURE.test(piece));
-  if (guarded && EXIT_CODE.test(said) && !CLI_SAID_FAILED.test(said)) return "unconfirmed";
-  return "failed";
-}
-
-/**
- * Whether the call's only read is its last command and the call ended with no exit, killed or
- * timed out: the read was still running. A part Langy re-typed kept its first command's end.
- */
-function endedInItsRead({ type, command, state, said }: Call): boolean {
-  if (type.startsWith("tool-langwatch.") || state === "output-available") return false;
-  const last = piecesOf(syntaxOf(command)).at(-1) ?? "";
-  return !EXIT_CODE.test(said) && findLangwatchInvocations(last).length === 1;
+  const isQueryExit = !EXIT_CODE.test(said) || CLI_SAID_FAILED.test(said);
+  return setup.includes("&&") && !isQueryExit ? "unconfirmed" : "failed";
 }
 
 function readsOf(part: unknown): Read[] {
   const parsed = shellCallSchema.safeParse(part);
   if (!parsed.success) return [];
-  const { type, state, input, errorText = "", output = errorText } = parsed.data;
+  const { state, input, errorText = "", output = errorText } = parsed.data;
   const command = shellLinesOf(input.command);
   const kinds = findLangwatchInvocations(command).map(readKindOf);
-  const reads = kinds.filter((kind) => kind !== "other");
-  const isTriedUnknown = MAY_RUN_MORE.test(syntaxOf(command));
-  if (reads.length === 0) {
-    const hidden = isTriedUnknown && HIDDEN_CALL.test(command);
-    return hidden ? [{ kind: "query", outcome: "unconfirmed", isTriedUnknown }] : [];
-  }
+  const found = kinds.filter((kind) => kind !== "other");
+  // A query the parser missed, as after a comment's apostrophe, still counts, unconfirmed.
+  const named = input.command.match(NAMED_QUERY)?.length ?? 0;
+  const missed = named - found.filter((kind) => kind === "query").length;
+  const reads = [...found, ...Array<ReadKind>(Math.max(missed, 0)).fill("query")];
+  const isTriedUnknown = missed !== 0 || MAY_RUN_MORE.test(syntaxOf(command));
   const result = parseCliToolResult(output);
   const said = `${result?.kind === "text" ? result.text : output}\n${errorText}`;
-  const call = { type, command, state, said };
-  const plain = kinds.length === 1 && !isTriedUnknown ? plainOutcome(call) : "not_plain";
-  const ended = !isTriedUnknown && reads.length === 1 && endedInItsRead(call);
-  const unplain = ended ? "failed" : "unconfirmed";
-  const outcome = plain === "not_plain" ? unplain : plain;
+  const plain =
+    kinds.length === 1 && !isTriedUnknown ? plainOutcome({ command, state, said }) : "not_plain";
+  const outcome = plain === "not_plain" ? "unconfirmed" : plain;
   return reads.map((kind) => ({ kind, outcome, isTriedUnknown }));
 }
 

@@ -149,6 +149,8 @@ describe("given a call that is one query, alone or after silent setup", () => {
     ["after export and an assignment", `export A=1; B=2\n${QUERY}`],
     ["after a whole-line comment", `# Today's errors\n${QUERY}`],
     ["with its environment set before it", `cd /tmp; PATH=$PWD/bin:$PATH ${QUERY}`],
+    ["with its environment set on its own line", `PATH=$PWD/bin:$PATH ${QUERY}`],
+    ["after cd into a work folder by &&", `cd /tmp/run-1 && ${QUERY}`],
   ])("counts it by its exit, %s", (_what, command) => {
     expect(countsOf([printed(`${FAILURE}\nError: rows`, command)])).toEqual(counts(1, 0, 0));
     expect(check({ calls: [errored(command)] })).toEqual(REFUSED);
@@ -163,14 +165,43 @@ describe("given a call that is one query, alone or after silent setup", () => {
   });
 
   /** @scenario "A query that ran alone ends by its call's exit, whatever it printed" */
-  it.each([
-    ["&&", `cd /missing && ${QUERY}`],
-    ["set -e", `set -e\ncd /missing\n${QUERY}`],
-  ])("counts it as unconfirmed when setup guarded by %s failed silently", (_what, command) => {
+  it("counts it as unconfirmed when cd joined by && failed silently", () => {
+    const command = `cd /missing && ${QUERY}`;
     const failedSetup = errored(command, "cd: /missing: No such file or directory");
 
     expect(countsOf([failedSetup])).toEqual(counts(1, 0, 1));
     expect(countsOf([errored(command)])).toEqual(REFUSED);
+  });
+
+  /** @scenario "A query that ran alone ends by its call's exit, whatever it printed" */
+  it("counts it as failed when cd joined by ; failed, for the exit is the query's", () => {
+    const command = `cd /missing; ${QUERY}`;
+    const failedSetup = errored(command, "cd: /missing: No such file or directory");
+
+    expect(countsOf([failedSetup])).toEqual(REFUSED);
+    expect(readsOfRun({ parts: [failedSetup] }).queries).toEqual(counts(1, 1, 0));
+  });
+
+  /** @scenario "A query beside other commands couldn't be confirmed" */
+  it.each([
+    ["set -e before cd", `set -e; cd x; ${QUERY}`],
+    ["an export holding a capture", `export A=$(date +%F) && ${QUERY}`],
+    ["an assignment holding a capture", `A=$(date +%F); ${QUERY}`],
+    ["an assignment holding backticks", `A=\`date +%F\`; ${QUERY}`],
+    ["a prefix holding a capture", `A=$(date +%F) ${QUERY}`],
+    ["a prefix holding backticks", `A=\`date +%F\` ${QUERY}`],
+  ])("counts it as unconfirmed on every exit, after %s", (_what, command) => {
+    const endings = [
+      printed(ROWS, command),
+      errored(command),
+      errored(command, "cd: x: No such file or directory"),
+    ];
+
+    for (const part of endings) {
+      const { tried, failed, unconfirmed } = readsOfRun({ parts: [part] }).queries;
+
+      expect([tried, failed, unconfirmed]).toEqual([1, 0, 1]);
+    }
   });
 });
 
@@ -179,7 +210,6 @@ describe("given a call that ended with no exit", () => {
   it.each([
     ["alone", QUERY],
     ["after silent setup", `cd /tmp && ${QUERY}`],
-    ["after another langwatch command", `langwatch trace get t1; ${QUERY}`],
   ])("counts its only query, %s, as failed", (_what, command) => {
     expect(readsOfRun({ parts: [killed(command)] }).queries).toEqual(counts(1, 1, 0));
   });
@@ -192,8 +222,11 @@ describe("given a call that ended with no exit", () => {
   });
 
   /** @scenario "A query whose call ended with no exit failed" */
-  it("counts a query that was not the call's last command as unconfirmed", () => {
-    expect(readsOfRun({ parts: [killed(`${QUERY}; echo done`)] }).queries).toEqual(counts(1, 0, 1));
+  it.each([
+    ["not the call's last command", `${QUERY}; echo done`],
+    ["after another langwatch command", `langwatch trace get t1; ${QUERY}`],
+  ])("counts a query %s as unconfirmed", (_what, command) => {
+    expect(readsOfRun({ parts: [killed(command)] }).queries).toEqual(counts(1, 0, 1));
   });
 });
 
@@ -263,10 +296,17 @@ describe("given a call that may run more queries than it holds", () => {
     ["an echo", 'echo "langwatch query"'],
     ["a grep pattern", "grep 'langwatch query' notes.md"],
     ["a comment", `# ${QUERY}`],
-    ["the language's reference", "langwatch query schema --format json"],
     ["help", "langwatch query --help"],
-  ])("counts none for %s", (_what, command) => {
-    expect(readsOfRun({ parts: [errored(command)] }).queries).toEqual(counts(0, 0, 0));
+    ["a comment's apostrophe before it", `cd /tmp # don't\n${QUERY}`],
+  ])("counts one unconfirmed for a query named in %s", (_what, command) => {
+    expect(readsOfRun({ parts: [errored(command)] }).queries).toEqual(unknownTotal(1, 0, 1));
+  });
+
+  /** @scenario "A loop, a capture or a script may run more queries than it holds" */
+  it("counts none for the language's reference", () => {
+    const part = errored("langwatch query schema --format json");
+
+    expect(readsOfRun({ parts: [part] }).queries).toEqual(counts(0, 0, 0));
   });
 });
 
@@ -379,5 +419,42 @@ describe("given a query wrapped over lines", () => {
       expect(check({ calls })).toEqual(QUIET);
       expect(countsOf(calls)).toEqual(counts(3, 0, 3));
     });
+  });
+});
+
+describe("given a query named once that may run several times or not at all", () => {
+  const SQL = 'langwatch query "SELECT 1" --format json';
+  const endings = [
+    ["exit 0", (command: string) => printed(ROWS, command)],
+    ["exit 1", (command: string) => errored(command)],
+    ["no exit", (command: string) => killed(command)],
+  ] as const;
+  const shapes = [
+    ["a loop", `for d in 1 2; do ${SQL}; done`],
+    ["xargs", `echo p1 | xargs -I{} ${SQL} --projects {}`],
+    ["a function", `f() { ${SQL}; }`],
+    ["an if", `if [ -d /tmp ]; then ${SQL}; fi`],
+    ["||", `cd /tmp || ${SQL}`],
+    ["a capture", `echo "$(${SQL})"`],
+    ["exit first", `exit 0\n${SQL}`],
+    ["return first", `return 0; ${SQL}`],
+    ["the background", `${SQL} &`],
+    ["an alias first", `alias langwatch=echo\n${SQL}`],
+    ["eval", `eval '${SQL}'`],
+    ["a here-document", `cat <<EOF\n${SQL}\nEOF`],
+    ["two comments with apostrophes", `${SQL} # today's traces\n${SQL} # today's cost`],
+    ["an apostrophe in the first comment", `${SQL} # today's traces\n${SQL} # the cost`],
+    ["an apostrophe in the second comment", `${SQL} # the traces\n${SQL} # today's cost`],
+  ];
+  const cases = shapes.flatMap(([shape, command]) =>
+    endings.map(([ending, end]) => [shape, ending, end(command ?? "")] as const),
+  );
+
+  /** @scenario "A query beside other commands couldn't be confirmed" */
+  it.each(cases)("counts each query as unconfirmed with %s, ending in %s", (_s, _e, part) => {
+    const { tried, failed, unconfirmed } = readsOfRun({ parts: [part] }).queries;
+
+    expect(tried).toBeGreaterThan(0);
+    expect([failed, unconfirmed]).toEqual([0, tried]);
   });
 });
