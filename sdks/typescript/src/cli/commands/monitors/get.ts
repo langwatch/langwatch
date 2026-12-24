@@ -9,6 +9,7 @@ import type { CommandResult } from "../../utils/output.ts";
 import { createSpinner } from "../../utils/spinner.ts";
 import { failSpinner } from "../../utils/spinnerError.ts";
 import { findMonitor } from "./findMonitor";
+import { levelLabel, type MonitorQueryRow, queryFieldLines } from "./monitorLines";
 
 /**
  * Returns the monitor rather than printing it: the output port renders it in
@@ -22,7 +23,7 @@ export const getMonitorCommand = async (idOrSlugOrName: string): Promise<Command
 
   const spinner = createSpinner(`Fetching monitor "${idOrSlugOrName}"...`).start();
 
-  let monitor: {
+  let monitor: MonitorQueryRow & {
     id: string;
     name: string;
     slug: string;
@@ -69,10 +70,11 @@ export const getMonitorCommand = async (idOrSlugOrName: string): Promise<Command
       );
       console.log(`  ${chalk.gray("Mode:")}      ${monitor.executionMode}`);
       console.log(`  ${chalk.gray("Sample:")}    ${Math.round(monitor.sample * 100)}%`);
-      console.log(`  ${chalk.gray("Level:")}     ${monitor.level}`);
+      console.log(`  ${chalk.gray("Level:")}     ${levelLabel(monitor.level)}`);
       if (monitor.evaluatorId) {
         console.log(`  ${chalk.gray("Evaluator:")} ${monitor.evaluatorId}`);
       }
+      for (const line of queryFieldLines(monitor)) console.log(line);
       console.log(`  ${chalk.gray("Created:")}   ${new Date(monitor.createdAt).toLocaleString()}`);
       if (monitor.platformUrl) {
         console.log(`  ${chalk.bold("View:")}     ${chalk.underline(monitor.platformUrl)}`);

@@ -9,7 +9,10 @@ import {
   canonicalErrorResponse,
   projectRequestContext,
 } from "@langwatch/api/rest";
+import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { type MonitorApi, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -39,13 +42,18 @@ export function mountMonitorRest(
     permits?: boolean;
     seed?: readonly MonitorWithEvaluator[];
     evaluatorConfigs?: Record<string, unknown>;
-    /** Turns release_online_evaluations_foundations on for the project. */
-    onlineEvaluationsFoundations?: boolean;
+    /** Turns release_online_evaluations_editor on for the project. */
+    onlineEvaluationsEditor?: boolean;
     analytics?: AnalyticsApi;
+    /** The real evaluator module, in place of the evaluators double. */
+    evaluatorApi?: EvaluatorApi;
+    modelProviders?: ModelProviderApi;
+    /** Which route permissions the member holds; all of them when absent. */
+    holds?: (permission: string) => boolean;
   } = {},
 ) {
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsFoundations = options.onlineEvaluationsFoundations ?? false;
+  recoverySwitch.onlineEvaluationsEditor = options.onlineEvaluationsEditor ?? false;
   const repository = MemoryMonitorRepository.create({ seed: options.seed ?? [] });
 
   const app = createMonitorTestApp({
@@ -56,16 +64,24 @@ export function mountMonitorRest(
       hasProjectPermission: async () => options.permits ?? true,
     }),
     analytics: options.analytics,
+    evaluatorApi: options.evaluatorApi,
+    modelProviders: options.modelProviders,
   });
 
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     audit: { record: () => {} },
     identity: {
-      authenticate: () => ({
-        actor: { type: "user", id: "user-1" },
-        scope: { tier: "project", id: TEST_PROJECT.id },
-      }),
+      authenticate: ({ permission }) => {
+        if (options.holds && !options.holds(permission)) {
+          const scope = { type: "project" as const, id: TEST_PROJECT.id };
+          throw new PermissionDeniedError({ permission, scope, denialReason: "no-grant" });
+        }
+        return {
+          actor: { type: "user", id: "user-1" },
+          scope: { tier: "project", id: TEST_PROJECT.id },
+        };
+      },
     },
   });
 

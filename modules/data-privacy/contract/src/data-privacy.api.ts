@@ -1,5 +1,9 @@
 import { moduleApi } from "@langwatch/module";
-import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
+import type {
+  OtlpInstrumentationScope,
+  OtlpResource,
+  OtlpSpan,
+} from "@langwatch/otlp/trace-request";
 
 import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
 import type {
@@ -35,6 +39,16 @@ export type DataPrivacyScopeTarget = {
   scope: DataPrivacyScope;
   personalOnly: boolean;
 };
+
+/** A rule target anchored to its organization: the page with no project, or an organization key. */
+export type DataPrivacyOrganizationScopeTarget = {
+  organizationId: string;
+  scope: DataPrivacyScope;
+  personalOnly: boolean;
+};
+
+/** Who an organization-anchored write is for: a signed-in person, or null for an API key. */
+export type DataPrivacyOptionalCallerInput = { userId: string | null };
 
 export type DataPrivacyLogRecord = {
   body: string;
@@ -132,6 +146,23 @@ export interface DataPrivacyApi {
     input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
   ): Promise<DataPrivacyPolicy>;
   removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  /** The settings snapshot for the organization itself, with no project in scope. */
+  getOrganizationSnapshot(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<DataPrivacySnapshot>;
+  /**
+   * Writes the rule at a target of this organization; the door asked the target tier's
+   * permission. Only a person who manages the organization adds an API key (ADR-208).
+   * @throws {ScopeTargetNotFoundError} for a target that does not exist
+   * @throws {ScopeOutsideOrganizationError} for a target of another organization
+   */
+  setOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget & {
+      config: DataPrivacyConfig;
+    } & DataPrivacyOptionalCallerInput,
+  ): Promise<DataPrivacyPolicy>;
+  /** Removes the rule at a target of this organization, refused as the write is. */
+  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void>;
   /**
    * Records an organization admin's acceptance of the PII Redaction Model's price, which a
    * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The
@@ -143,7 +174,8 @@ export interface DataPrivacyApi {
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
-   * accepted the price, then priced per character once per `requestKey`.
+   * accepted the price, and with `pii_credits_required` (402) when nobody pays (ADR-250); then
+   * priced per character once per `requestKey`.
    */
   detectPii(input: PiiCallInput): Promise<PiiDetection>;
   /** As `detectPii`, answering the text with each entity replaced by its type marker. */
@@ -182,14 +214,35 @@ export interface DataPrivacyApi {
     tenantId: string;
   }): Promise<void>;
   /**
+   * Redacts several spans of one tenant in place, each at its own level. Spans that go to the PII
+   * model share calls of up to 8,000 characters, so a trace's spans cost one call, not one each.
+   */
+  redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void>;
+  /**
    * Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan.
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
+  /**
+   * Turns PII redaction on at Essential in the project's own rule where it resolves to off, and
+   * answers the level after; a level already on is left as it is (modules/data-privacy/adrs/002).
+   */
+  turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
-  dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
+  dropSpanContent(input: {
+    span: OtlpSpan;
+    instrumentationScope: OtlpInstrumentationScope | null;
+    projectId: string;
+  }): Promise<SpanContentDropResult>;
 }
 
 export const DataPrivacyApi = moduleApi<DataPrivacyApi>()("data-privacy");

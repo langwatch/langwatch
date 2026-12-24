@@ -1,0 +1,110 @@
+Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
+  As a LangWatch operator
+  I want each evaluator that langevals runs today moved onto the engine LangWatch runs itself
+  So that online evaluations stop depending on langevals without changing what they judge or bill
+
+  The tenant step `evaluator:move-to-engines` walks one organization at a time. For each moved
+  evaluator it appends one version authored by the system, with a history line, and records the
+  engine on the row and the version whatever the editor flag says (ADR-234 rule 7 exception).
+  The previous release keeps running every moved row: the legacy fields still name the type.
+
+  # --- What moves ---
+
+  @unit
+  Scenario: An LLM judge moves to its stored engine with the same config
+    Given a "langevals/llm_boolean", "langevals/llm_score" or "langevals/llm_category" evaluator with no stored engine
+    When the move runs
+    Then a new version authored by the system keeps the same config
+    And it stores the LLM judge engine with the evaluator's result type
+    And a judge on a decision model stores the decision engine instead
+    And its history line says it moved to LangWatch's LLM judge
+
+  @unit
+  Scenario: PII detection moves to the specialised engine with the same entities
+    Given a "presidio/pii_detection" evaluator
+    When the move runs
+    Then a new version keeps the same config and stores the specialised engine naming the type
+
+  # --- What stays ---
+
+  @unit
+  Scenario: Language detection needs no move
+    Given a "lingua/language_detection" evaluator, with any settings
+    When the move runs
+    Then nothing is written and the report does not list it
+    # It runs in nlpgo under its own type and settings (ADR-281), as native evaluators do.
+
+  @unit
+  Scenario: PII detection stays where the install cannot run the PII model
+    Given an install without the Enterprise licence the PII model needs, or with no PII model set up
+    When the move runs on its PII detection evaluator
+    Then the evaluator is left with reason "pii_model_unavailable" and nothing is written
+    And the organization ends migrated with no hold, the reason in its report
+    And when the access cannot be read, the evaluator is left with reason "pii_access_unreadable" and the organization is held pending
+    And a later run moves it once the licence or the model is there
+
+  @unit
+  Scenario: Evaluators without an exact LangWatch engine are left with a reason
+    Given evaluators of other langevals types
+    When the move runs
+    Then "ragas/*" checks are left with "ragas_port_pending"
+    And "azure/*" checks and "openai/moderation" are left with "billing_would_change"
+    And "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
+    And any other langevals type is left with "no_move_defined"
+    And code, workflow, native, query and language detection evaluators are not reported
+
+  # --- Labels ---
+
+  @unit @integration
+  Scenario: Labels on the latest version follow the moved version
+    Given an evaluator with a label on its latest version and another on an older version
+    When the move runs
+    Then the label on the latest version points at the new version
+    And the label on the older version stays where it was, and the report names it
+
+  # --- Running it ---
+
+  @unit @integration
+  Scenario: A second move changes nothing
+    Given the move already ran
+    When it runs again
+    Then every moved evaluator reads as already moved and no version is written
+    And each reports its current type, engine and version
+
+  @unit
+  Scenario: A dry run writes nothing
+    When the move runs as a dry run
+    Then it reports what it would move, with no new version number
+    And no version, label or engine is written
+
+  @unit @integration
+  Scenario: A write that finds the evaluator changed reads it again
+    Given someone saves the evaluator after the move read it
+    When the move writes
+    Then the write is refused as stale and the move reads the evaluator again before writing
+    And of two passes that prepared the same move, only the first writes a version and moves labels
+
+  # --- The tenant step ---
+
+  @unit
+  Scenario: Cloud holds a project until its editor flag is on
+    Given the hosted product
+    And a project whose release_online_evaluations_editor is off or cannot be read
+    When the step runs for its organization
+    Then nothing is written in that project
+    And with the flag off the organization is held waiting on a person, the report naming the project as "editor_flag_off"
+    And with the flag unreadable it is held as pending, retried on its own, the report naming it "editor_flag_unreadable"
+
+  @unit
+  Scenario: Self-hosted moves every project whatever the flag says
+    Given a self-hosted install with release_online_evaluations_editor off
+    When the step runs for an organization
+    Then every project's evaluators are moved and the organization is finalized
+
+  # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-274).
+  @unit
+  Scenario: An evaluator waiting on the install never holds the organization for a person
+    Given an organization whose only evaluators left wait on a licence or a model
+    When the step runs for it
+    Then the organization ends migrated with no hold, each evaluator's reason in its report
+    And on Cloud, a project whose editor flag is off still holds it for a person

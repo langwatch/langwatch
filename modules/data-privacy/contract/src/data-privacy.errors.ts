@@ -17,7 +17,7 @@ export class ScopeOutsideOrganizationError extends HandledError {
   constructor() {
     super(
       "data_privacy_scope_outside_organization",
-      "That privacy scope belongs to a different organization than this project.",
+      "That privacy scope belongs to a different organization.",
       { httpStatus: 400 },
     );
     this.name = "ScopeOutsideOrganizationError";
@@ -101,6 +101,20 @@ export class PiiPriceNotAcceptedError extends HandledError {
       { httpStatus: 403 },
     );
     this.name = "PiiPriceNotAcceptedError";
+  }
+}
+
+/** A public PII call nobody pays for once credits are released (ADR-250); nothing was charged. */
+export class PiiCreditsRequiredError extends HandledError {
+  declare readonly code: "pii_credits_required";
+
+  constructor() {
+    super(
+      "pii_credits_required",
+      "PII calls for this organization need prepaid credits; nothing was charged.",
+      { httpStatus: 402 },
+    );
+    this.name = "PiiCreditsRequiredError";
   }
 }
 

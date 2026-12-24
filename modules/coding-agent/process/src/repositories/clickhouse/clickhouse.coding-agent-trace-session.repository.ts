@@ -12,11 +12,12 @@ import {
 } from "./clickhouse.mapper.ts";
 
 const TABLE_NAME = "coding_agent_trace_sessions" as const;
-/** Every coding-agent table that carries a trace's own rows, its id index included. */
+/** Every coding-agent table that carries a trace's own rows, its id index and copies included. */
 const ERASED_TABLES = [
   TABLE_NAME,
   "coding_agent_trace_sessions_id_index",
   "coding_agent_session_events",
+  "coding_agent_session_declarations",
 ] as const;
 
 /** The columns the by-trace read selects. */

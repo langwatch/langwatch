@@ -3,7 +3,8 @@
  * prompt module's version diff draws (copied from modules/prompt/browser prompt-version-diff.ts):
  * prose compared word by word, single settings as before and after. Pure.
  */
-import { judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
+import { isMessagesJudge, judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
+import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
 export type VersionChangeStatus = "added" | "removed" | "changed";
 
@@ -28,11 +29,14 @@ export type EvaluatorVersionSnapshot = Readonly<{
 }>;
 
 const RESULT_LABELS = { pass_fail: "Pass or fail", score: "Score", category: "Category" } as const;
+const ROLE_LABELS = { system: "System", user: "User", assistant: "Assistant" } as const;
 const ENGINE_LABELS = {
   llm_judge: "LLM judge",
   decision: "Decision model",
   code: "Code",
   query: "Deterministic",
+  pii: "PII detection",
+  topics: "Topic clustering",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */
@@ -51,6 +55,27 @@ function withQueryFields(
   return fields;
 }
 
+/** A PII judge's parts: the kinds of personal data it looks for and the confidence it needs. */
+function withPiiFields(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+) {
+  const labels = new Map<string, string>(PII_ENTITY_CHOICES.map(({ key, label }) => [key, label]));
+  const kinds = judge.pii.entities.map((key) => labels.get(key) ?? key).join(", ");
+  fields.set("piiKinds", { label: "Looks for", kind: "value", text: kinds });
+  const confidence = String(judge.pii.minThreshold);
+  fields.set("piiConfidence", { label: "Confidence", kind: "value", text: confidence });
+  return fields;
+}
+
+/** The prompt as compared: a messages judge's messages each under its role. */
+function promptFieldText(judge: JudgeDraft): string {
+  if (!isMessagesJudge(judge)) return judge.prompt;
+  return judge.messages
+    .map(({ role, content }) => `${ROLE_LABELS[role]}:\n${content}`)
+    .join("\n\n");
+}
+
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
 function fieldsOf(
   judge: JudgeDraft,
@@ -67,13 +92,15 @@ function fieldsOf(
     return fields;
   }
   if (judge.engine === "query") return withQueryFields(fields, judge);
+  if (judge.engine === "pii") return withPiiFields(fields, judge);
+  if (judge.engine === "topics") return fields;
   fields.set("model", {
     label: "Model",
     kind: "value",
     text: judge.engine === "decision" ? judge.decisionModel : judge.llmModel,
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
-  fields.set("prompt", { label: "Prompt", kind: "text", text: judge.prompt });
+  fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });
   if (judge.resultType === "category") {
     fields.set("answers", {
       label: "Answers",
@@ -158,6 +185,30 @@ function fieldsOfVersion({
   return isRaw || !judge ? rawFieldsOf(version) : fieldsOf(judge);
 }
 
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+}
+
+/** The PII settings the body keeps but does not show, such as its language, as one field. */
+function withKeptPiiSettings(
+  fields: Map<string, Field>,
+  version: EvaluatorVersionSnapshot,
+): Map<string, Field> {
+  if (!fields.has("piiKinds")) return fields;
+  const settings = recordOf(recordOf(version.config).settings);
+  const { entities: _entities, min_threshold: _threshold, ...kept } = settings;
+  if (Object.keys(kept).length === 0) return fields;
+  const text = JSON.stringify(kept, null, 2);
+  return new Map([...fields, ["piiKept", { label: "Other settings", kind: "text", text }]]);
+}
+
+/** Whether two versions store different settings, the parts the editor does not show included. */
+function storesDifferently(before: EvaluatorVersionSnapshot, after: EvaluatorVersionSnapshot) {
+  return rawFieldsOf(before).get("settings")?.text !== rawFieldsOf(after).get("settings")?.text;
+}
+
 /** Every change from `before` to `after`, in the order the editor shows its parts. */
 export function evaluatorVersionChanges({
   before,
@@ -166,13 +217,30 @@ export function evaluatorVersionChanges({
   before: EvaluatorVersionSnapshot | undefined;
   after: EvaluatorVersionSnapshot;
 }): VersionChange[] {
+  const read = changesOf({ before, after, raw: false });
+  // A change only in a setting the editor keeps but does not show reads from the stored settings.
+  if (read.length === 0 && before && storesDifferently(before, after)) {
+    return changesOf({ before, after, raw: true });
+  }
+  return read;
+}
+
+function changesOf({
+  before,
+  after,
+  raw,
+}: {
+  before: EvaluatorVersionSnapshot | undefined;
+  after: EvaluatorVersionSnapshot;
+  raw: boolean;
+}): VersionChange[] {
   const afterJudge = judgeOf(after);
   const beforeJudge = before ? judgeOf(before) : undefined;
   // A judge the editor cannot read is compared by its stored settings, so a change still shows.
-  const isRaw = !afterJudge || (before !== undefined && !beforeJudge);
-  const afterFields = isRaw ? rawFieldsOf(after) : fieldsOf(afterJudge);
+  const isRaw = raw || !afterJudge || (before !== undefined && !beforeJudge);
+  const afterFields = isRaw ? rawFieldsOf(after) : withKeptPiiSettings(fieldsOf(afterJudge), after);
   const beforeFields = before
-    ? fieldsOfVersion({ version: before, judge: beforeJudge, isRaw })
+    ? withKeptPiiSettings(fieldsOfVersion({ version: before, judge: beforeJudge, isRaw }), before)
     : new Map<string, Field>();
   const keys = [...new Set([...afterFields.keys(), ...beforeFields.keys()])];
   return keys.flatMap((key) => {

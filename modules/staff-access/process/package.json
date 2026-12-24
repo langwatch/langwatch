@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@langwatch/account-suspension-contract": "workspace:*",
+    "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/audit-log-contract": "workspace:*",
@@ -63,6 +64,7 @@
     "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
+    "@langwatch/workflow-contract": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -74,7 +76,6 @@
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
-    "@langwatch/workflow-contract": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

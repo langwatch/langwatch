@@ -17,9 +17,23 @@ export type DescribeBatchCellFailure = (input: {
   domainError: BatchTargetOutput["domainError"];
 }) => BatchCellFailure | null;
 
-export type RenderBatchEvaluatorResult = (input: { result: BatchEvaluatorResult }) => ReactNode;
+/** Draws an evaluator chip; `actions` go at the foot of its popover, such as the quick filters. */
+export type RenderBatchEvaluatorResult = (input: {
+  result: BatchEvaluatorResult;
+  actions?: ReactNode;
+}) => ReactNode;
 
 export type RenderTracePeek = (input: { traceId: string }) => ReactNode;
+
+/** The thumbs and what people said, beside the evaluator chips. */
+export type RenderResultFeedback = (input: {
+  rowIndex: number;
+  targetOutput: BatchTargetOutput;
+  /** The cell holds an output, no error, and is not running. */
+  isRatable: boolean;
+  /** Tells the cell a popover is open, so Escape closes only the popover. */
+  onOpenChange: (isOpen: boolean) => void;
+}) => ReactNode;
 
 export type RenderDatasetImage = (input: { src: string }) => ReactNode;
 

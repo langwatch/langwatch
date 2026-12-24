@@ -11,7 +11,10 @@ Feature: Test an unsaved online evaluation on the project's own traces
   written as a Cost row of type EVALUATION_TEST. Nothing is reported, no action fires, and the
   calls never count toward a monitor's daily cap. ADR-244.
 
-  `evaluations.previewOnlineEvaluationTest` takes the query alone and makes the same reads,
+  A conversation-level draft reads its statement over `conversations` the same way: each row is
+  one conversation keyed by its latest trace, so the test judges a few recent conversations.
+
+  `evaluations.previewOnlineEvaluationTest` takes the query and its level and makes the same reads,
   listing the traces a test would run on with their variables before any judge runs. A test may
   then name some of them in `traceIds` to judge only those.
 
@@ -29,11 +32,11 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the draft evaluator runs on each with those variables
 
   @unit
-  Scenario: A test reads at most the number of traces it asks for, up to 10
+  Scenario: A test reads at most the number of traces it asks for, up to 50
     When the member tests a draft asking for 3 traces
     Then the keys pass asks for 3 trace ids
     And rows that repeat a trace count once, the keys read going on after the last trace id
-    And a test asking for more than 10 is refused before any read
+    And a test asking for more than 50 is refused before any read
 
   @unit
   Scenario: Each trace read counts against the project's LangWatchQL limit
@@ -52,6 +55,35 @@ Feature: Test an unsaved online evaluation on the project's own traces
   Scenario: The keys and page passes read the last 7 days only
     When the member tests a draft whose stored query has no time bound
     Then both passes cut every view the statement reads at 7 days ago on its time column
+
+  @unit
+  Scenario: A test reads the range the member picks, newest first
+    When the member tests the draft over the last 30 days
+    Then both passes cut every view the statement reads at 30 days ago
+    And the newest matches are asked for over the last day, then over the 30 days
+
+  @unit
+  Scenario: A custom range ends where the member ends it
+    When the member tests the draft from 1 December to 5 December
+    Then only matches between those two instants are picked, the newest first
+    And the answer names those two instants as the window it read
+
+  @unit
+  Scenario: A range never reads past the project's retention
+    Given a project that keeps traces for 14 days
+    When the member previews the query over the last 90 days
+    Then the passes start 14 days ago and the preview says the project keeps 14 days
+    And a range that ended before then lists nothing and reads nothing
+
+  @unit
+  Scenario: A range longer than 90 days, or one that ends before it starts, is refused
+    When the member tests the draft over such a range, or one with no end
+    Then the test is refused before any read
+
+  @unit
+  Scenario: A batch draft tested over a picked range reads it as one period
+    When the member tests a batch-level draft over the last 7 days
+    Then its period parameters run from 7 days ago to now, not over its latest closed window
 
   @unit
   Scenario: A windowed pass cuts every view at its time column
@@ -179,9 +211,103 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And no trace is read
 
   @unit
-  Scenario: Only a trace-level draft can be tested
-    When the member tests a conversation or batch level draft
-    Then the test is refused as invalid, naming the level
+  Scenario: A batch-level draft is judged on the latest closed window of its schedule
+    Given a batch level draft that runs every day at 00:00 UTC
+    When the member tests it at 12:00 UTC
+    Then its passes bind the period parameters to the day before, from 00:00 to 00:00
+    And no scoping window cuts the statement's views
+    And the answer names that day as the window it read
+
+  @unit
+  Scenario: A batch-level draft with no schedule reads the latest closed day
+    When the member tests a batch level draft that has no schedule yet
+    Then its passes bind the period parameters to the latest closed UTC day
+
+  @unit
+  Scenario: A topic clustering draft groups its window's traces into topics
+    Given a batch level topic clustering draft whose latest window holds 12 traces with text
+    When the member tests it, asking for 5 traces
+    Then the window's 12 traces are grouped in one call, up to 100 traces
+    And the grouping finds topics from scratch and keeps none for the evaluation
+    And each trace answers with its topic, or Other when it fits none
+    And the call's cost is written once as an EVALUATION_TEST cost row
+
+  @unit
+  Scenario: Testing one listed trace of a topic clustering draft groups the whole window
+    Given a batch level topic clustering draft whose latest window holds 12 traces with text
+    When the member tests one listed trace
+    Then the window's 12 traces are grouped in one call
+    And only that trace is answered, with its topic
+
+  @unit
+  Scenario: A listed trace past the sample's cap is still grouped with its window
+    Given a batch level topic clustering draft whose latest window holds more traces than a test groups
+    And a listed trace the query matches after that many
+    When the member tests that listed trace
+    Then the grouping keeps to its cap with the listed trace among them
+    And its topic is answered
+
+  @unit
+  Scenario: A listed conversation past the sample's cap is still grouped with its window
+    Given a batch level topic clustering draft over conversations, with more than a test groups
+    When the member tests a listed conversation the first read did not reach
+    Then the traces are read by that conversation too
+    And its topic is answered
+
+  @unit
+  Scenario: A topic clustering draft with too few traces says how many it needs
+    Given a batch level topic clustering draft whose latest window holds 4 traces with text
+    When the member tests it
+    Then each trace is skipped with "At least 10 traces with text are needed to find topics; this window had 4"
+
+  @unit
+  Scenario: A topic clustering draft whose grouping fails says why on each trace
+    Given the project has no embeddings model for topic clustering
+    When the member tests a batch level topic clustering draft
+    Then each trace is an error that says topic clustering has no embeddings model and where to choose one
+
+  @unit
+  Scenario: A grouping that fails after spending still counts its cost
+    Given the grouping spends 0.004 USD and then fails
+    When the member tests a batch level topic clustering draft
+    Then each trace is an error and the test's total cost is 0.004 USD
+    And one EVALUATION_TEST cost row holds that cost
+
+  @unit
+  Scenario: A grouping still running at the deadline answers as out of time
+    Given the grouping takes longer than the test's deadline
+    When the member tests a batch level topic clustering draft
+    Then each trace answers as out of time at the deadline
+    And what the grouping spent is written once when it settles
+
+  @unit
+  Scenario: A conversation-level draft is judged on recent conversations its query matches
+    Given conversations of the last 7 days, two of which the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the query is described at conversation level
+    And each matched conversation is judged once, keyed by its latest trace, with its variables
+    And one whose latest trace is a minute old is judged too, as a test applies no end rule
+
+  @unit
+  Scenario: A conversation-level draft reads its page by the matched conversations
+    Given conversations of the last 7 days the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the keys pass also reads each matched trace's ConversationId
+    And the page pass names those conversations, so it reads below the view's grouping
+    And a listed conversation tested on its own names the conversation the preview listed it with
+    And each judged trace in the answer names its conversation, so the panel never looks it up in a preview
+
+  @unit
+  Scenario: A conversation-level preview lists the matched conversations
+    Given conversations of the last 7 days, one of which the query over conversations matches
+    When the member previews the query at conversation level
+    Then the query is described at conversation level
+    And the conversation is listed by its latest trace with its variables, and nothing is judged
+
+  @unit
+  Scenario: A preview with no level reads at trace level
+    When the member previews a query without naming a level
+    Then the query is described at trace level
 
   @unit
   Scenario: A query that does not select TraceId is refused
@@ -190,8 +316,41 @@ Feature: Test an unsaved online evaluation on the project's own traces
 
   @unit
   Scenario: A query that selects no named variable is refused
-    When the member tests a draft whose query selects TraceId and nothing else
+    When the member tests a draft whose query selects TraceId and nothing else, sent with no mappings
     Then the test is refused as invalid, asking for a variable with a name
+
+  # --- An evaluation the upgrade moved: no variables, its own mappings (ADR-274) ---
+
+  @unit
+  Scenario: A draft without variables is judged on the evaluation's own mappings
+    Given a trace-level and a conversation-level draft whose query selects no variables, sent with the saved mappings
+    When the member tests it
+    Then the query finds the traces, and each is judged on the data an online run builds from those mappings
+    And the trace is read with the member's own permissions, and the answer shows that data
+
+  @unit
+  Scenario: A draft on a trace that lost content at ingestion is judged with what it lost
+    Given a trace whose input was dropped at ingestion, which an online run fails a privacy check on
+    When a draft without variables is tested on it
+    Then the run is told what the trace lost, and the verdict is the online run's
+
+  @unit
+  Scenario: A draft without variables gives the LLM judge the trace's system instructions
+    Given a trace whose agent span carries system instructions
+    When a draft without variables is tested on it with an LLM judge
+    Then the judge is sent the request an online run sends, the instructions as its stable context
+    And they are read with the member's own permissions
+
+  @unit
+  Scenario: A preview without variables lists the data the mappings give
+    When the member previews a query without variables, sent with the saved mappings
+    Then each matched trace is listed with the data an online run would build, and nothing is judged
+    And a trace the mappings give nothing for is still listed
+
+  @unit
+  Scenario: The query's variables win over the mappings sent with them
+    When the member tests a draft that selects variables and sends the saved mappings
+    Then the draft evaluator runs with the query's variables
 
   @unit
   Scenario: The flag off refuses the test

@@ -23,8 +23,8 @@ Use the HTTP fallback at the bottom of this skill ONLY when the agent cannot imp
 Read the codebase first. Find two things: the entry point that runs the agent, which is what the connect function calls, and the file that starts the service, which is where the connect function goes.
 
 ```bash
-pip install langwatch          # Python
-npm install langwatch zod      # TypeScript, Node only
+pip install "langwatch>=2.4.0"          # Python
+npm install "langwatch@>=3.4.0" zod     # TypeScript, Node only
 ```
 
 The process needs `LANGWATCH_API_KEY` in its environment. It is the same project key the CLI uses. Without a key the SDK logs one line and opens no connection.
@@ -157,6 +157,8 @@ Add hooks only when a scenario needs records to exist before its first turn, suc
 
 Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per record, with the ids and the facts the criteria check. `state` is the records with their ids, handed to every turn and to teardown. Teardown returns `{ changes }`: what it deleted.
 
+This needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0, the versions Step 2 installs, so upgrade an older one first. An earlier SDK sends the whole returned object as the state: the run lists no changes, and teardown finds no records to delete.
+
 ```python
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
@@ -185,7 +187,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
 ```
 
 - The judge and the simulated user read setup's `changes` on every turn, not the state. The exception: a setup that returns a state and no `changes` still shows the run's current state to both, until the next major release. In a red team run, only the judge gets the changes: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
-- Return only `changes` and `state`; any other key makes the whole object the state. So does a `changes` that is not a list, such as a single string: it does not fail the hook, and the judge gets none of the changes.
+- Return only `changes` and `state`; any other key makes the whole object the state. So does a `changes` that is not a list, such as a single string: the hook does not fail, but the run lists no changes, and the turns and teardown get the wrong state.
 - Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
 - A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
 - Tag every record with the run id. With no run id, setup raises and teardown deletes no record and reports that as a change; never fall back to an empty or shared tag.

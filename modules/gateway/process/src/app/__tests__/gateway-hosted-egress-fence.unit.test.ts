@@ -40,6 +40,7 @@ function boot({
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {
@@ -57,6 +58,7 @@ function boot({
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

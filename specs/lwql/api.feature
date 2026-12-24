@@ -854,6 +854,12 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then it gives no organization a password and refuses none
 
   @unit
+  Scenario: The upgrade reads the app reader and writer URLs through the secrets chain
+    Given the app reader's and writer's URLs, or their private routes, held only in the secrets chain
+    When the upgrade task resolves its environment
+    Then it lays each over the environment, as the api and worker read them, before it plans the reader walk
+
+  @unit
   Scenario: The upgrade and render tasks read private reader passwords through the secrets chain
     Given LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> is held by a source the secrets chain reads, such as the workspace .env file, and not by the task's environment
     When the upgrade provisions that organization's server, or the render task renders its reader
@@ -972,6 +978,13 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then it also writes lwql-unfiltered-views.txt at the root of LWQL_RENDER_OUT_DIR, owner-only
     And the file names, sorted and one per line, exactly the reader's grants that carry no row policy
     And the shared target writes no such file
+
+  @unit
+  Scenario: The unpoliced views list is pinned in a golden file
+    Given the default view catalog
+    When the unpoliced views file is rendered
+    Then it equals the checked-in golden file, name for name
+    And a new name, such as a new __floor twin, fails it until the golden file names it, as the deploy allow-list must before rollout
 
   @unit
   Scenario: The private render target fails by name without a key pepper
@@ -2254,6 +2267,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
       When the readable project set is resolved
       Then it holds exactly the projects the key grants analytics:view on
       And a project whose analytics:view permission is withheld is excluded
+      And a person's key excludes other members' personal projects, unless overseer access is on, that person is an overseer who made the key, and it holds analytics:view there (query-params.feature, QP09d and QP09g)
       And a project API key resolves to exactly its own project
 
     @unit

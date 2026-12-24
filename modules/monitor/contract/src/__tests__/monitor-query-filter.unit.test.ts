@@ -8,6 +8,7 @@ import type {
   LangWatchQLLiteral,
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
+import { APPLICATION_ORIGINS } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -58,6 +59,26 @@ function tracePlan(conditions: LangWatchQLExpression[], selections: LangWatchQLS
     endConditions: [],
   });
 }
+
+describe("the default scope of a trace", () => {
+  const originIn = (origins: string[]) => attribute("in", "langwatch.origin", origins);
+
+  /** @scenario "The default scope of a trace is checked as the trace arrives" */
+  it("is an origin filter, which reads a missing origin as application, and needs no micro-batch", () => {
+    const scope = originIn([...APPLICATION_ORIGINS]);
+    expect(translateMonitorCondition(scope)).toBe('origin:"application"');
+    expect(tracePlan([scope])).toMatchObject({
+      mode: "streaming",
+      conditions: [{ runsOn: "arriving_trace", filter: 'origin:"application"' }],
+    });
+  });
+
+  it("is only that exact list of origins", () => {
+    for (const origins of [["application"], ["", "simulation"], ["", "application", "workflow"]]) {
+      expect(translateMonitorCondition(originIn(origins))).not.toBe('origin:"application"');
+    }
+  });
+});
 
 describe("translateMonitorCondition", () => {
   describe("when the condition is in the vocabulary", () => {

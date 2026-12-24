@@ -128,8 +128,9 @@ Feature: A personal workspace is never the ambient context for organization work
 
   Rule: an admin keeps a selection in any team they are allowed to open
 
-    An organization admin can open every team of the organization and every
-    project in it, whether or not they were added to that team. So a project
+    An organization admin can open every shared team of the organization and
+    every project in it, whether or not they were added to that team. Another
+    person's personal project follows ADR-272 instead. So a project
     an admin picks stays picked on the pages that follow, including the pages
     that name no project in their address and the app root.
 

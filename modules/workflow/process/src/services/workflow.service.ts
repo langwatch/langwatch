@@ -4,7 +4,6 @@ import {
   archiveWorkflowCommandSchema,
   copyWorkflowCommandSchema,
   createWorkflowCommandSchema,
-  dslWithoutHttpAgentSecrets,
   publishWorkflowCommandSchema,
   runWorkflowCommandSchema,
   saveWorkflowVersionCommandSchema,
@@ -30,10 +29,7 @@ import {
 import type * as workflowContractModule from "@langwatch/workflow-contract";
 
 import type { WorkflowDslMigration, WorkflowExecution, WorkflowId } from "../app/workflow.app.ts";
-import type {
-  PersistWorkflowVersionInput,
-  WorkflowRepository,
-} from "../repositories/workflow.repository.ts";
+import type { WorkflowRepository } from "../repositories/workflow.repository.ts";
 import {
   dslForTargetProject,
   freshCopyDsl,
@@ -46,11 +42,12 @@ import type {
 } from "./studio-event-preparer.service.ts";
 import { WorkflowDatasetCopyService } from "./workflow-dataset-copy.service.ts";
 import { WorkflowDslService } from "./workflow-dsl.service.ts";
+import { WorkflowEvaluatorFieldsService } from "./workflow-evaluator-fields.service.ts";
 import { WorkflowVersionHistoryService } from "./workflow-version-history.service.ts";
+import { WorkflowVersionSaveService } from "./workflow-version-save.service.ts";
 
-/** KSUID resources for a workflow and a version row; the prefix is already on the database. */
+/** KSUID resource for a workflow; the prefix is already on the database. */
 const WORKFLOW_KSUID_RESOURCE = "workflow";
-const WORKFLOW_VERSION_KSUID_RESOURCE = "workflowversion";
 
 type WorkflowServiceOptions = {
   repository: WorkflowRepository;
@@ -118,11 +115,15 @@ export class WorkflowService {
   private constructor(private readonly options: WorkflowServiceOptions) {
     this.datasetCopies = WorkflowDatasetCopyService.create(options.datasets);
     this.versionHistory = WorkflowVersionHistoryService.create(options);
+    this.evaluatorFields = WorkflowEvaluatorFieldsService.create(options);
+    this.versionSaves = WorkflowVersionSaveService.create(options);
   }
 
   private readonly dsl = WorkflowDslService.create();
   private readonly datasetCopies: WorkflowDatasetCopyService;
   private readonly versionHistory: WorkflowVersionHistoryService;
+  private readonly evaluatorFields: WorkflowEvaluatorFieldsService;
+  private readonly versionSaves: WorkflowVersionSaveService;
 
   enrichStudioEvent(input: StudioEventPreparationInput): Promise<StudioClientEvent> {
     return this.options.studioEvents.enrich(input);
@@ -153,23 +154,12 @@ export class WorkflowService {
     });
   }
 
-  async getFields(input: {
+  getFields(input: {
     workflowId: string;
     projectId: string;
+    versionId?: string | null;
   }): Promise<WorkflowEvaluatorFields> {
-    const workflow = await this.getById({
-      id: input.workflowId,
-      projectId: input.projectId,
-      includeVersion: true,
-    });
-    const fields = this.dsl.evaluatorFields(workflow.currentVersion?.dsl);
-
-    return {
-      workflowId: workflow.id,
-      workflowName: workflow.name,
-      ...(workflow.icon ? { workflowIcon: workflow.icon } : {}),
-      ...fields,
-    };
+    return this.evaluatorFields.getFields(input);
   }
 
   list(input: { projectId: string }): Promise<Workflow[]> {
@@ -281,53 +271,8 @@ export class WorkflowService {
     input: workflowContractModule.SaveWorkflowVersionCommand,
   ): Promise<WorkflowVersion> {
     const command = this.parse(saveWorkflowVersionCommandSchema, input);
-    const workflow = await this.getById({
-      id: command.workflowId,
-      projectId: command.projectId,
-      includeVersion: true,
-    });
-    const versions = await this.options.repository.findVersions({
-      workflowId: command.workflowId,
-      projectId: command.projectId,
-    });
-    const latest = versions[0];
-    const major = Number.parseInt((latest?.version ?? "0.0").split(".")[0] ?? "0", 10);
-    const dsl = dslWithoutHttpAgentSecrets({
-      ...command.dsl,
-      workflow_id: command.workflowId,
-      state: {},
-    });
-    const autoSaved = versions.find((version) => version.autoSaved);
-    // An autosave rewrites the one autosaved row, so it keeps that row's number.
-    const autoSavedNumber = autoSaved?.version ?? String(major + 1);
-    const persist: PersistWorkflowVersionInput = {
-      id: this.id(WORKFLOW_VERSION_KSUID_RESOURCE),
-      workflowId: command.workflowId,
-      projectId: command.projectId,
-      parentId: workflow.currentVersionId,
-      version: command.autoSaved ? autoSavedNumber : String(command.dsl.version),
-      autoSaved: command.autoSaved,
-      commitMessage: command.commitMessage,
-      authorId: command.authorId,
-      dsl,
-    };
-    const version = autoSaved
-      ? await this.options.repository.updateAutoSavedVersion({
-          ...persist,
-          id: autoSaved.id,
-        })
-      : await this.options.repository.createVersion(persist);
-    await this.options.repository.updateWorkflow({
-      id: command.workflowId,
-      projectId: command.projectId,
-      data: {
-        ...this.dsl.metadata(dsl),
-        currentVersionId: version.id,
-        ...(command.setAsLatestVersion === false ? {} : { latestVersionId: version.id }),
-      },
-    });
 
-    return version;
+    return this.versionSaves.save(command);
   }
 
   async publish(input: workflowContractModule.PublishWorkflowCommand): Promise<Workflow> {
@@ -464,7 +409,15 @@ export class WorkflowService {
       versionId: command.versionId,
     });
 
-    return this.options.execution.execute({ ...command, version, signal: opts.signal });
+    return this.options.execution.execute({
+      ...command,
+      version,
+      signal: opts.signal,
+      ...(opts.waitForPendingGrant === undefined
+        ? {}
+        : { waitForPendingGrant: opts.waitForPendingGrant }),
+      ...(opts.onlineEvaluation ? { onlineEvaluation: opts.onlineEvaluation } : {}),
+    });
   }
 
   private async latestVersion(workflowId: string, projectId: string): Promise<WorkflowVersion> {

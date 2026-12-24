@@ -38,6 +38,7 @@ function pipelineOver({
     unconfirmedSince: MemoryLwqlUnconfirmedSinceRepository.create(),
     app: {
       probeLwqlAccessModelOwner: async () => "config_store",
+      refreshLwqlAccessModelAnswer: async () => undefined,
       convergeLwqlAccessModel: async () => undefined,
       findLwqlAppOwnedDrift: async () => ({ clickHouse: [], postgres: [], isKeyMapMissing: false }),
       convergeLwqlAppOwnedObjects: async () => undefined,

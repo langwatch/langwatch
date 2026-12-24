@@ -7,6 +7,7 @@
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { InstantEvalJudgeSpendPricedEventData } from "@langwatch/instant-eval-judge-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,8 +18,10 @@ import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import { INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import { RecordInstantEvalJudgeSpendPricedCommand } from "../instant-eval-judge-spend.commands.ts";
 import { buildInstantEvalJudgeSpendPipeline } from "../instant-eval-judge-spend.pipeline.ts";
@@ -39,7 +42,10 @@ function harness() {
     eventStore: EventStoreMemory.createForTesting(),
     processStore: InMemoryProcessStore.createForTesting(),
   });
-  const registered = eventing.register(buildInstantEvalJudgeSpendPipeline({ facts }));
+  const judge = createApiFixture<Pick<InstantEvalJudgeService, "recordKeptSpend">>();
+  const registered = eventing.register(
+    buildInstantEvalJudgeSpendPipeline({ facts, judge, pruneRecorded: async () => void 0 }),
+  );
   const append = (fact: InstantEvalJudgeSpendPricedEventData) =>
     registered.commands.recordSpendPriced.send(fact);
   return { repositories, facts, append };
@@ -69,6 +75,7 @@ describe("given the judge's spend pipeline", () => {
         ...publicInstantEvalJudgeRouter({ classifier, limiter }),
         isCloud: true,
         recordSpendPriced: append,
+        spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
         mintRequestId: () => "request-1",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
       });
@@ -115,6 +122,27 @@ describe("given the judge's spend pipeline", () => {
     });
   });
 
+  describe("when Instant Evals asks for the spend total once a row has landed", () => {
+    /** @scenario "The judge answers its spend total to the runs' free budget" */
+    it("counts the row, in a number of nano USD", async () => {
+      const { facts, append } = harness();
+      const { fact } = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "request-total",
+        inputTokens: 500,
+        occurredAt: NOW,
+      });
+
+      await append(fact);
+      await vi.waitFor(async () => expect((await total(facts)).spendNanoUsd).toBeGreaterThan(0n));
+
+      await expect(
+        facts.getSpendTotalNanoUsd({ organizationId: ORGANIZATION_ID }),
+      ).resolves.toEqual({ spendNanoUsd: fact.priceNanoUsd });
+    });
+  });
+
   describe("when one request is priced twice", () => {
     it("keeps one row for it", async () => {
       const { facts, append } = harness();
@@ -131,6 +159,61 @@ describe("given the judge's spend pipeline", () => {
       await vi.waitFor(async () => expect((await total(facts)).spendNanoUsd).toBeGreaterThan(0n));
 
       expect((await total(facts)).spendNanoUsd).toBe(BigInt(fact.priceNanoUsd));
+    });
+  });
+
+  describe("when a paid LangWatch models API call is priced", () => {
+    /** @scenario "A model call's spend is written to the ledger as a LangWatch models call" */
+    it("writes no row to the judge's own free allowance total", async () => {
+      const { facts, append } = harness();
+      const { fact } = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "request-model-call",
+        inputTokens: 500,
+        occurredAt: NOW,
+      });
+      const inPlatform = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "request-in-platform",
+        inputTokens: 500,
+        occurredAt: NOW,
+      }).fact;
+
+      await append({ ...fact, billedAs: "model_call" });
+      await append(inPlatform);
+      await vi.waitFor(async () => expect((await total(facts)).spendNanoUsd).toBeGreaterThan(0n));
+
+      expect((await total(facts)).spendNanoUsd).toBe(BigInt(inPlatform.priceNanoUsd));
+    });
+  });
+
+  describe("when the hold store never answers as a spend row lands", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("keeps the row, logs the hold left to lapse, and does not stall the subscriber", async () => {
+      vi.useFakeTimers();
+      try {
+        const repositories = MemoryInstantEvalJudgeRepositories.create();
+        repositories.holds.post = () => new Promise<void>(() => undefined);
+        const error = vi.fn();
+        const facts = InstantEvalJudgeFactsService.create({ repositories, logger: { error } });
+
+        const recorded = facts.recordSpend({
+          organizationId: ORGANIZATION_ID,
+          requestId: "request-1",
+          spendNanoUsd: 40n,
+          occurredAtMs: NOW,
+          holdId: "single:hold-1",
+        });
+        await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS);
+
+        expect(await recorded).toEqual({ outcome: "recorded" });
+        expect((await total(facts)).spendNanoUsd).toBe(40n);
+        expect(error).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

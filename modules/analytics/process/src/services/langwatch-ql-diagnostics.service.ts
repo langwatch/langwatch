@@ -11,7 +11,11 @@ import {
   timeWindowReads,
   unboundedReadsOnce,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
-import { bareViewName, periodLowerBound } from "../rules/langwatch-ql-time-window-hints.rules.ts";
+import {
+  bareViewName,
+  isMonthTimeColumn,
+  periodLowerBound,
+} from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import { LangWatchQLBucketDiagnosticsService } from "./langwatch-ql-bucket-diagnostics.service.ts";
 import { LangWatchQLFanoutDiagnosticsService } from "./langwatch-ql-fanout-diagnostics.service.ts";
 import { LangWatchQLSlowQueryDiagnosticsService } from "./langwatch-ql-slow-query-diagnostics.service.ts";
@@ -108,8 +112,9 @@ function unboundedTimeRangeDiagnostics(
   input: LangWatchQLDiagnosticsInput,
 ): LangWatchQLDiagnostic[] {
   return unboundedReadsOnce({ reads: timeWindowReads(input) }).map(
-    ({ viewName, timeColumn, window }) => {
+    ({ viewName, view: definition, timeColumn, window }) => {
       const view = bareViewName(viewName);
+      const isMonth = isMonthTimeColumn(definition);
       const condition =
         window === "none"
           ? `with no condition on ${timeColumn}`
@@ -119,7 +124,7 @@ function unboundedTimeRangeDiagnostics(
         message:
           `${view} was read ${condition}, so the read covers the whole history this project ` +
           `has rather than a window of it. Add a bare lower bound, such as ` +
-          `${periodLowerBound(timeColumn)}.`,
+          `${periodLowerBound({ timeColumn, isMonth })}.`,
         meta: {
           view,
           /** Filter on this column to bound the read. */

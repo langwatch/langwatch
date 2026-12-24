@@ -9,6 +9,8 @@ import { createContext, useContext } from "react";
 export type MonitorScope = {
   projectId: string | undefined;
   projectSlug: string | undefined;
+  /** The project's organization, whose plan words a paused online evaluation. */
+  organizationId?: string | undefined;
 };
 
 /** One project the reader may replicate a monitor into. */
@@ -28,6 +30,8 @@ export type MonitorCopyTarget = {
 export type MonitorFailureNotice = {
   error: unknown;
   fallbackTitle: string;
+  /** A headline that wins over the registry's, for a failure whose part matters more. */
+  title?: string;
   description?: string;
   id?: string;
 };
@@ -70,9 +74,6 @@ export abstract class MonitorHostApi {
 
   /** Whether the project has the online evaluation editor; undefined while not yet answered. */
   abstract isEditorEnabled(): boolean | undefined;
-
-  /** Whether the project runs the one-minute micro-batch; undefined while not yet answered. */
-  abstract isMicrobatchEnabled(): boolean | undefined;
 
   abstract openOverlay(request: MonitorOverlayRequest): void;
 

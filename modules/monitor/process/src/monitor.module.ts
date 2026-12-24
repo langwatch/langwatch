@@ -1,10 +1,12 @@
 import { projectRequestContextOf } from "@langwatch/api/rest";
 import type { MonitorApi, MonitorServerConfig } from "@langwatch/monitor-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
+import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { MonitorModule } from "./app/monitor.app.ts";
 import { monitorAutoPauseEventing } from "./eventing/monitor-auto-pause.pipeline.ts";
 import { monitorEvaluatorCleanupEventing } from "./eventing/monitor-evaluator-cleanup.pipeline.ts";
+import { monitorLifecycleEventing } from "./eventing/monitor-lifecycle.pipeline.ts";
 import { monitorRepositories } from "./repositories/monitor-repositories.registry.ts";
 import { createMonitorsRest } from "./transport/monitor.rest.ts";
 import { monitorTrpcTransport } from "./transport/monitor.trpc.ts";
@@ -19,4 +21,25 @@ export const monitorProcessModule: PublishedProcessModule<
   .withTransports(createMonitorsRest(), monitorTrpcTransport)
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
   .withEventing(monitorEvaluatorCleanupEventing)
-  .withEventing(monitorAutoPauseEventing);
+  .withEventing(monitorAutoPauseEventing)
+  .withEventing(monitorLifecycleEventing)
+  // Cloud enrols one organization at a time; a project waits while its editor flag is off.
+  .withMigrations(({ app }) => [
+    defineMigrationStep({
+      id: "monitor:move-to-queries",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Online evaluations move to LangWatch engines and queries",
+      description:
+        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match and kept on or off as it was.",
+      // An older image ignores kept conditions and leaves a stale query on a level edit (ADR-274).
+      needsOldWritersGone: true,
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: false,
+      // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveTenantToQueries(args),
+    }),
+  ]);

@@ -42,7 +42,7 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 - **Safe on partial data.** Teardown can run after a failed setup, with partial state or none, so check each id exists before you delete it, and remove everything you can.
 - **Safe to run twice.** Treat "already gone" as success.
-- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still runs, with the state setup returned.
+- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made. The exception is a setup that ran to its end and fails on what it returned: a hook with a change that is not a string, or a block whose answer breaks a rule, such as a state over 64 KiB. Teardown then gets the state setup returned.
 - **Throw when the data cannot be made.** A setup that catches the error and returns an empty state makes the agent face data that does not exist. A setup that fails marks the run **Not scored** instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
@@ -55,7 +55,7 @@ A hook's state and changes show on the run page as returned, with no redaction, 
 
 ## Setup and teardown report what changed
 
-Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per thing setup did. `state` is the records with their ids, for the turns and teardown. Teardown returns `{ changes }`: what it deleted, and what it could not.
+Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per thing setup did. `state` is the records with their ids, for the turns and teardown. Teardown returns `{ changes }`: what it deleted, and what it could not. In a hook, this needs Python `langwatch` 2.4.0 or later, or TypeScript `langwatch` 3.4.0 or later.
 
 ```python
 # Setup, as a hook or a Scenario Connector block
@@ -108,6 +108,6 @@ The rules above hold everywhere. Where the code runs depends on your path.
 
 A Scenario Connector and setup hooks read the test data from the scenario's parameters, as the scenario set it: `input["params"]` in a block, `params` in a hook. LangWatch fills in no defaults, so setup applies its own. Test code keeps its test data, and its factories, in the test files.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Keep that state to the records the criteria check, with no secrets.
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Keep that state to the records the criteria check, with no secrets.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.

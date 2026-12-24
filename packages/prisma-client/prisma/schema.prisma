@@ -1138,6 +1138,10 @@ model OrganizationUser {
   /// is waiting for one. Cleared when the membership is enabled.
   seatPendingSince DateTime?
 
+  /// Set with seatPendingSince for a directory arrival the organization lands on a Lite Member
+  /// seat: they wait for a Lite seat, so a freed full seat never admits them.
+  seatPendingLite Boolean @default(false)
+
   @@id([userId, organizationId])
   @@index([organizationId])
   @@index([userId])
@@ -1203,6 +1207,17 @@ model SeatRequest {
   @@index([userId])
 }
 
+/// An admin asked for overseer access to the organization's personal projects (modules/organization/
+/// specs/overseer-access-request.feature). One row per organization; it never turns access on.
+model OverseerAccessRequest {
+  organizationId    String    @id
+  requestedByUserId String
+  reason            String?
+  requestedAt       DateTime
+  /// When LangWatch staff were told; null while they were not.
+  staffNotifiedAt   DateTime?
+}
+
 /// Held by the one seat-taking write running on an organization (seat-requests.feature). A
 /// row past expiresAt is free to take; a holder deletes its own row when its write is done.
 model OrganizationSeatLease {
@@ -1218,7 +1233,7 @@ model OrganizationSeatLease {
 model OrganizationAccessNotice {
   id             String    @id
   organizationId String
-  /// seat_request | idp_refused
+  /// seat_request | idp_refused | team_access
   kind           String
   email          String
   name           String?
@@ -1230,6 +1245,12 @@ model OrganizationAccessNotice {
   createdAt      DateTime  @default(now())
   /// Set once the notice was handed to the mailer; null if a send never started.
   mailedAt       DateTime?
+  /// Set once the mail reached its recipients; a set mailedAt without it is a send in flight.
+  deliveredAt    DateTime?
+  /// The project link a team access ask named, null when it named none.
+  projectSlug    String?
+  /// Recipients this notice's mail already reached, so a retry mails only the rest.
+  mailedToUserIds String[] @default([])
 
   @@unique([organizationId, kind, email, dayKey])
 }
@@ -1374,6 +1395,11 @@ model Organization {
   /// organisation settings page only; the join flow never asks, and an
   /// invitation always names its own role.
   joinerRole                 OrganizationUserRole @default(MEMBER)
+  /// The seat a SCIM create or a first single sign-on lands on while one is
+  /// free: `FULL` (default, a full member seat) or `LITE` (a Lite Member seat,
+  /// an admin promotes later). A Developer joiner seat and a directory group
+  /// asserting the admin role are unaffected.
+  directorySeat              String               @default("FULL")
   /// The domains an administrator NAMED when turning automatic joining on.
   /// Empty means automatic joining admits nobody whatever `domainJoin` says -
   /// which is what keeps a setting left on from admitting a domain nobody
@@ -1823,6 +1849,10 @@ model ScimToken {
   /// secret, so a dump on its own is inert. Every new row is the latter.
   hashScheme     String       @default("sha256")
   description    String?
+  /// The API key that minted this token, null when a person minted it. A key never
+  /// braids (ADR-201 §2), so a token it minted never adds anyone to a group that
+  /// confers braids:manage. No relation: a revoked key leaves its token's ceiling as it was.
+  mintedByApiKeyId String?
   createdAt      DateTime     @default(now())
   lastUsedAt     DateTime?
 
@@ -2331,6 +2361,7 @@ model Monitor {
   updatedAt         DateTime                @default(now()) @updatedAt
   autoPausedAt      DateTime? // Set when the monitor paused itself because its evaluations mostly errored
   autoPausedReason  String? // Why it paused itself; cleared with autoPausedAt when enabled again
+  autoPausedCause   String? // The cause of the error it paused over; null when only its text says
   evaluatorLabel    String? // The evaluator's deploy label this monitor runs; null runs the latest
   createdById       String? // The user who created the monitor; null before creators were recorded
   updatedById       String? // The user who changed it last
@@ -2340,10 +2371,36 @@ model Monitor {
   dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
+  systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
+  batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
+  evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
+  preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
   @@index([projectId])
   @@index([evaluatorId])
+}
+
+/// One window of a batch-level online evaluation: what it matched and sent, and how it ended
+/// (ADR-261). The window's end identifies it; a row is claimed before the window runs.
+model OnlineEvaluationBatchWindow {
+  id          String    @id
+  projectId   String
+  monitorId   String
+  periodStart DateTime
+  periodEnd   DateTime
+  /// running, judged, capped, limited, failed or crashed
+  status      String
+  matched     Int       @default(0)
+  sent        Int       @default(0)
+  error       String?
+  startedAt   DateTime
+  finishedAt  DateTime?
+  /// When the batch clock recorded that the window's results settled (ADR-263)
+  reportedAt  DateTime?
+
+  @@unique([projectId, monitorId, periodEnd])
+  @@index([monitorId, periodEnd])
 }
 
 enum CostType {
@@ -2413,6 +2470,40 @@ model Topic {
 
   @@index([parentId])
   @@index([projectId])
+}
+
+/// A topic an online evaluation's topic clustering found (ADR-262): its name, and the centroid and
+/// p95 distance later windows assign by. Kept apart from `Topic`, which the daily clustering owns.
+model EvaluationTopic {
+  id              String   @id
+  projectId       String
+  monitorId       String
+  name            String
+  centroid        Json
+  p95Distance     Float
+  embeddingsModel String
+  createdAt       DateTime @default(now())
+
+  @@index([projectId, monitorId])
+}
+
+/// The online evaluation a project's topics are read from (at most one per project), and the move
+/// from the daily topic clustering that created it: where its backfill got to and when it finished.
+model TopicDefaultEvaluation {
+  projectId     String    @id
+  evaluatorId   String
+  /// The move's derived online evaluation id, written with the row; null once the move finished without one.
+  monitorId      String?
+  /// Whether the move created its online evaluation; it creates it only while this is false.
+  monitorCreated Boolean   @default(false)
+  /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
+  backfillAfter String?
+  movedAt       DateTime?
+  /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).
+  version       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 }
 
 model Dataset {
@@ -2719,13 +2810,28 @@ model InsightProjection {
   /// and files no twin. NULL for an insight saved from a chat and on a row folded before
   /// the column existed.
   findingKey               String?
+  /// Up to three `{ id, label, prompt }` a run proposed, the primary first. NULL on a row
+  /// folded before the column existed, which reads as none.
+  actions                  Json?
+  /// `{ body, header }` the card previews; NULL when there is none.
+  draft                    Json?
+  /// person | team. A team insight is the project's, read by every reader, and its owner
+  /// column is NULL; every row folded before the column existed is "person".
+  audience                 String  @default("person")
+  /// `{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none.
+  turnSource               Json?
+  /// `turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by
+  /// source is an index probe and not a JSON comparison. NULL with `turnSource`.
+  turnSourceKey            String?
 
   @@index([projectId, filedAt])
   @@index([projectId, ownerUserId, filedAt])
+  @@index([projectId, audience, filedAt])
+  @@index([projectId, turnSourceKey])
 }
 
-/// One reader's own state on one insight (seen, done, kept), folded from the same stream.
-/// An insight has one reader today, its owner; a later forward may add more.
+/// One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the
+/// same stream: a personal insight's owner, or each member reading a team insight.
 model InsightReaderProjection {
   id                String @id
   projectId         String
@@ -2734,6 +2840,15 @@ model InsightReaderProjection {
   seenAt            Float?
   archivedAt        Float?
   keptAt            Float?
+  /// Out of the reader's Inbox until then; NULL when not postponed.
+  postponedUntil    Float?
+  /// When they postponed it; NULL when not postponed.
+  postponedAt       Float?
+  /// Their last press or comment on the card: when, action | comment, and the action a
+  /// press named (NULL for a comment). NULL until they made one.
+  actedAt           Float?
+  actionKind        String?
+  actionId          String?
   createdAt         Float
   updatedAt         Float
   occurredAt        Float
@@ -2765,6 +2880,9 @@ model InsightDailyScheduleProjection {
   hour                  Int?
   timezone              String?
   maxInsights           Int?
+  /// The person's writing notes for the run: plain text, at most 500 characters. NULL when
+  /// they wrote none.
+  instructions          String?
   /// The last run that recorded an outcome. NULL until one did.
   lastRunId             String?
   lastRunAt             Float?
@@ -2775,6 +2893,9 @@ model InsightDailyScheduleProjection {
   /// How many insights the run found still true and renewed.
   lastRunRenewed        Int?
   lastRunConversationId String?
+  /// The Langy conversation a card's actions and comments post into: the first one a settled
+  /// run named, kept. NULL until a run named one.
+  conversationId        String?
   /// The scheduled days in a row whose run ended skipped, and the slot of the newest counted.
   consecutiveSkips      Int     @default(0)
   skipStreakSlot        Float?
@@ -2903,9 +3024,9 @@ model BatchEvaluation {
   project      Project    @relation(fields: [projectId], references: [id])
   data         Json       @default("{}")
   status       String
-  score        Float
+  score        Float?
   label        String?
-  passed       Boolean
+  passed       Boolean?
   details      String
   cost         Float
   datasetSlug  String
@@ -2927,6 +3048,7 @@ enum TriggerAction {
   ADD_TO_ANNOTATION_QUEUE
   SEND_SLACK_MESSAGE
   SEND_WEBHOOK
+  ADD_LABEL
 }
 
 // The three automation kinds, distinguished by WHAT FIRES them (ADR-042):
@@ -2964,6 +3086,14 @@ model Trigger {
   // Evaluated in-memory against fold state at dispatch (never per-trace CH),
   // fail-closed on any unevaluable field.
   filterQuery          String?
+  // The LangWatchQL statement the trigger matches by, behind release_online_evaluations_editor.
+  // NULL = still on `filterQuery` or `filters`. `matchPlan` is derived from it on every write.
+  query                String?
+  matchPlan            Json?
+  // The online evaluation a follow-up action reads; a plain id, no relation.
+  monitorId            String?
+  // What the silent migration of the old condition decided (ADR-258); NULL = never checked.
+  queryMigration       Json?
   lastRunAt            Float                     @default(0)
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @default(now()) @updatedAt
@@ -2974,6 +3104,9 @@ model Trigger {
   // and resuming must clear both. Today the only value is "runaway_volume".
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
+  // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
+  savedById            String?
   message              String?
   deleted              Boolean                   @default(false)
   alertType            AlertType?
@@ -3003,6 +3136,7 @@ model Trigger {
   customGraph          CustomGraph?              @relation(fields: [customGraphId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
+  @@index([projectId, monitorId])
 }
 
 /// Who can use a Slack connection (ADR-093 §5a): every project in the
@@ -3248,6 +3382,34 @@ model Experiment {
   @@index([projectId])
   @@index([workflowId])
   @@index([projectId, archivedAt])
+}
+
+/// One person's verdict on one stored output of an experiment. Plain ids, no relations.
+model ExperimentResultFeedback {
+  id           String   @id
+  projectId    String
+  experimentId String
+  /// "v1:" + sha256 of the output judged; see experiment-result-feedback-key.rules.ts
+  resultKey    String
+  /// The run it was last given in; information only, not part of the identity.
+  runId        String
+  /// The run's row, not the board's.
+  rowIndex     Int
+  targetId     String
+  traceId      String?
+  /// Null once the author is erased.
+  userId       String?
+  /// "up" or "down", checked by Zod at the boundary.
+  verdict      String
+  comment      String?
+  /// A short free-text label the author put on the output; checked for length by Zod.
+  category     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, experimentId, resultKey, userId], map: "ExperimentResultFeedback_result_author_key")
+  @@index([projectId, traceId])
+  @@index([userId])
 }
 
 // One snapshot of an experiment's workbench state, at one version.
@@ -3825,17 +3987,19 @@ model LangyPullRequest {
 
 /// Rebuildable operational message fact. One source event produces one row.
 model LangyMessageProjection {
-  id             String @id @default(nanoid())
+  id             String  @id @default(nanoid())
   projectId      String
-  ConversationId String @map("conversationId")
-  MessageId      String @map("messageId")
-  Role           String @map("role")
-  Parts          Json   @map("parts")
-  SourceEventId  String @map("sourceEventId")
-  OccurredAt     Float  @map("occurredAt")
-  AcceptedAt     Float  @map("acceptedAt")
-  CreatedAt      Float  @map("createdAt")
-  UpdatedAt      Float  @map("updatedAt")
+  ConversationId String  @map("conversationId")
+  MessageId      String  @map("messageId")
+  Role           String  @map("role")
+  Parts          Json    @map("parts")
+  /// Who sent the message; null for an answer, an import, or a row from before it was kept.
+  UserId         String? @map("userId")
+  SourceEventId  String  @map("sourceEventId")
+  OccurredAt     Float   @map("occurredAt")
+  AcceptedAt     Float   @map("acceptedAt")
+  CreatedAt      Float   @map("createdAt")
+  UpdatedAt      Float   @map("updatedAt")
 
   @@unique([projectId, ConversationId, MessageId])
   @@unique([projectId, SourceEventId])
@@ -3883,6 +4047,12 @@ model TriggerSent {
   // `traceId` is NULL for graph alerts, so without this two evaluators could
   // both open an incident and both dispatch.
   openIncidentKey String?      @unique
+  // An alert on a query's value: the group this incident is for (GROUP BY values as JSON, '' for
+  // none). Kept on resolve, so the group's cooldown can read when it last resolved.
+  groupKey        String?
+  // Set while a value or batch alert's claim waits for its notification; NULL once sent, and on
+  // every row written before it existed. A stale one is retried (ADR-263).
+  sendPendingAt   DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @default(now()) @updatedAt
 
@@ -4769,9 +4939,14 @@ model Evaluator {
   engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
+  /// The workflow version a workflow evaluator runs; null runs the published one.
+  workflowVersionId     String?
   copiedFromEvaluatorId String?
   copiedFrom            Evaluator?         @relation("EvaluatorCopies", fields: [copiedFromEvaluatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copiedEvaluators      Evaluator[]        @relation("EvaluatorCopies")
+  /// The shipped template this evaluator was made from and its version (ADR-265); never re-synced.
+  templateId            String?
+  templateVersion       Int?
   monitors              Monitor[] // Monitors using this evaluator
   gatewayGuardrails     GatewayGuardrail[] @relation("EvaluatorGatewayGuardrails")
   archivedAt            DateTime?
@@ -4800,6 +4975,8 @@ model EvaluatorVersion {
   /// The engine this version snapshots (ADR-234); null for versions written before it.
   engine        Json?
   workflowId    String?
+  /// The workflow version this version runs; null runs the published one.
+  workflowVersionId String?
   commitMessage String?
   authorId      String?
   /// "user", "api_key" or "system": who wrote the version when authorId is null.
@@ -5397,7 +5574,7 @@ model ApiKey {
   permissionMode  String        @default("all") // "all" | "readonly" | "restricted"
   userId          String?
   user            User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdByUserId String? // null = self-created; set when admin creates for another user
+  createdByUserId String? // who made the key, or who else last rotated it; null on older keys
   organizationId  String
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   roleBindings    RoleBinding[]
@@ -8262,6 +8439,139 @@ model BlockedSeatChange {
   createdAt      DateTime  @default(now())
   /// When the admin was emailed; null while the change still waits.
   notifiedAt     DateTime?
+
+  @@index([organizationId])
+}
+
+/// One prepaid credits purchase (ADR-250): a one-off Stripe Checkout payment, spent first on
+/// billable Strict PII checks for 12 months. Billing owns it. Amounts are whole US cents.
+model CreditPurchase {
+  id                      String    @id @default(nanoid())
+  organizationId          String
+  /// The credit bought, in US cents, whatever currency the card was charged in.
+  amountUsdCents          Int
+  /// What the card was charged before VAT, in the minor unit of `chargedCurrency` (the same number in EUR as in USD).
+  chargedAmountMinor      Int
+  /// "USD" or "EUR".
+  chargedCurrency         String
+  /// One purchase per paid checkout: a replayed webhook finds this row.
+  stripeCheckoutSessionId String    @unique
+  stripePaymentIntentId   String?
+  stripeInvoiceId         String?
+  purchasedByUserId       String?
+  /// When our webhook recorded the paid checkout, never Stripe's event time.
+  purchasedAt             DateTime
+  /// purchasedAt plus 12 calendar months.
+  expiresAt               DateTime
+  /// "paid", "disputed", "kept" (a dispute we won) or "refunded_by_stripe".
+  state                   String    @default("paid")
+  disputedAt              DateTime?
+  keptAt                  DateTime?
+  refundedAt              DateTime?
+  /// When "Your credits ran out" went out for this, the newest purchase.
+  depletionNoticeSentAt   DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
+/// One Stripe dispute on a credits purchase's payment (ADR-250 decision 18): each stamped once,
+/// at our clock. The purchase pays for nothing while any of its disputes is open.
+model CreditPurchaseDispute {
+  id                    String    @id @default(nanoid())
+  organizationId        String
+  creditPurchaseId      String
+  stripePaymentIntentId String
+  /// Stripe's dispute id (dp_...).
+  stripeDisputeId       String
+  /// When we recorded the chargeback, or the win when its opening was never seen.
+  disputedAt            DateTime
+  /// When we recorded the win; null while the dispute stops the credit.
+  keptAt                DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([creditPurchaseId, stripeDisputeId])
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
+/// An organisation's agreement to auto top-up of prepaid credits (ADR-253), kept for good: a new
+/// agreement ends the one before as replaced, and no row is deleted (Visa stored credentials).
+model CreditAutoTopUpAgreement {
+  id                      String    @id @default(nanoid())
+  organizationId          String
+  /// "on", "paused" (a top-up waits for the cardholder) or "ended".
+  status                  String    @default("on")
+  /// The credit each top-up adds, in US cents: the purchase's amount.
+  amountUsdCents          Int
+  /// What each top-up charges before tax, in the minor unit of `chargedCurrency`.
+  chargedAmountMinor      Int
+  chargedCurrency         String
+  thresholdUsdCents       Int
+  monthlyLimitUsdCents    Int
+  stripeCustomerId        String
+  /// The card saved at the checkout that turned it on.
+  stripePaymentMethodId   String
+  cardBrand               String
+  cardLast4               String
+  termsVersion            String
+  /// The exact wording shown beside the box and above Pay.
+  termsText               String
+  agreedByUserId          String?
+  agreedAt                DateTime
+  /// The paid checkout that turned it on: a replayed webhook finds this row.
+  stripeCheckoutSessionId String    @unique
+  /// The one top-up charging now, claimed by a conditional write.
+  inFlightAttemptId       String?
+  pausedAt                DateTime?
+  /// The pause's "confirm this payment" email is still to be sent; the sweep sends it again.
+  confirmMailPending      Boolean   @default(false)
+  /// The UTC month ("2026-12") the "monthly limit reached" email went out for.
+  limitNoticeMonth        String?
+  endedAt                 DateTime?
+  /// "turned_off", "declined", "not_confirmed", "not_chargeable", "disputed", "refunded" or "replaced".
+  endReason               String?
+  endedByUserId           String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([organizationId])
+}
+
+/// One auto top-up charge (ADR-253); its id is the Stripe idempotency key of every call it makes.
+model CreditAutoTopUpAttempt {
+  id                 String    @id
+  agreementId        String
+  organizationId     String
+  amountUsdCents     Int
+  chargedAmountMinor Int
+  chargedCurrency    String
+  /// "claimed" (not yet sent), "charging", "paid", "needs_confirmation", "declined" or "voided".
+  status             String    @default("charging")
+  stripeInvoiceId    String?   @unique
+  /// The invoice's page, where the cardholder confirms a payment the bank asked about.
+  confirmUrl         String?
+  failureCode        String?
+  startedAt          DateTime
+  settledAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([organizationId, startedAt])
+}
+
+/// One "your credits payment did not go through" email per failed credits checkout (ADR-250
+/// decision 14): claimed before sending, so a redelivered webhook sends nothing.
+model CreditPaymentFailureNotice {
+  id                      String   @id @default(nanoid())
+  organizationId          String
+  stripeCheckoutSessionId String   @unique
+  /// When the email was claimed, just before it was sent.
+  claimedAt               DateTime
+  createdAt               DateTime @default(now())
 
   @@index([organizationId])
 }

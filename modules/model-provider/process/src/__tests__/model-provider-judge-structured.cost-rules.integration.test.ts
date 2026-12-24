@@ -93,7 +93,7 @@ describe.skipIf(!DB_URL)("judge call pricing with a stored cost rule (real Postg
       projects: createApiFixture<ProjectApi>(),
       executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
     });
-    vi.spyOn(execution, "resolveWithModel").mockResolvedValue({
+    vi.spyOn(execution, "resolveWithModel").mockImplementation(async (input) => ({
       handle: new MockLanguageModelV3({
         doGenerate: async () => ({
           content: [
@@ -113,7 +113,9 @@ describe.skipIf(!DB_URL)("judge call pricing with a stored cost rule (real Postg
         }),
       }),
       model: JUDGE_MODEL,
-    });
+      dialect: "chat",
+      projectRates: input.projectRates ?? [],
+    }));
     const service = ModelProviderJudgeStructuredService.create({
       execution,
       aiCallFailures: AiCallFailureService.create(),

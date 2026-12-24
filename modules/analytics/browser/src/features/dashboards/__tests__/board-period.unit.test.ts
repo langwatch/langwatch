@@ -10,9 +10,11 @@ import {
   boardGrainFits,
   boardPeriodBounds,
   boardPeriodGranularity,
+  boardPeriodKey,
   boardRangeSpanMs,
   boardRefreshApplies,
   boardWindowEnd,
+  isBoardPeriodPreset,
   parseBoardRange,
 } from "../model/board-period.ts";
 
@@ -151,7 +153,7 @@ describe("given a custom range", () => {
     expect(boardRefreshApplies({ now: TO + 1 })).toBe(true);
   });
 
-  /** @scenario "AC19g An address without a usable custom window reads the default range" */
+  /** @scenario "AC19g An address without a usable custom window reads the remembered range, else the default" */
   it.each([
     [{}],
     [{ from: "2026-11-04T09:00:00Z" }],
@@ -161,12 +163,43 @@ describe("given a custom range", () => {
     expect(parseBoardRange({ range: "custom", ...window })).toEqual({ range: "30d" });
   });
 
-  /** @scenario "AC19g An address without a usable custom window reads the default range" */
+  /** @scenario "AC19g An address without a usable custom window reads the remembered range, else the default" */
   it("keeps reading a preset address as before", () => {
     expect(parseBoardRange({ range: "7d", from: "2026-11-04T09:00:00Z" })).toEqual({
       range: "7d",
     });
     expect(parseBoardRange({ range: "nonsense" })).toEqual({ range: "30d" });
+  });
+});
+
+describe("given a remembered range", () => {
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("reads it where the address names no usable range", () => {
+    expect(parseBoardRange({ fallback: "7d" })).toEqual({ range: "7d" });
+    expect(parseBoardRange({ range: "nonsense", fallback: "live" })).toEqual({ range: "live" });
+  });
+
+  /** @scenario "AC19g An address without a usable custom window reads the remembered range, else the default" */
+  it("reads the remembered range over an unusable custom window", () => {
+    expect(parseBoardRange({ range: "custom", fallback: "7d" })).toEqual({ range: "7d" });
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("lets a range in the address win over it", () => {
+    expect(parseBoardRange({ range: "24h", fallback: "7d" })).toEqual({ range: "24h" });
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it.each([[undefined], [null], [""], ["custom"], ["30"], [7], [{ range: "7d" }]])(
+    "does not take %o for a preset",
+    (value) => {
+      expect(isBoardPeriodPreset(value)).toBe(false);
+    },
+  );
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("takes every preset for one", () => {
+    expect(BOARD_PERIOD_PRESETS.every(isBoardPeriodPreset)).toBe(true);
   });
 });
 
@@ -176,5 +209,21 @@ describe("fitGranularity", () => {
     expect(boardPeriodGranularity({ grain: "1d", periodStart: 0, periodEnd: thirtyYears })).toBe(
       WEEK_S,
     );
+  });
+});
+
+describe("boardPeriodKey", () => {
+  const period = { periodStart: 1_000, periodEnd: 2_000, granularitySeconds: 3600 } as const;
+
+  /** @scenario "A paused widget runs again when the member asks" */
+  it("names a custom range's bounds, so a new custom window starts its widgets over", () => {
+    expect(boardPeriodKey({ range: "custom", grain: "auto", period })).toBe(
+      "custom:auto:1000:2000",
+    );
+  });
+
+  /** @scenario "A paused widget runs again when the member asks" */
+  it("leaves a preset range's moving end out, so a refresh does not", () => {
+    expect(boardPeriodKey({ range: "24h", grain: "1h", period })).toBe("24h:1h");
   });
 });

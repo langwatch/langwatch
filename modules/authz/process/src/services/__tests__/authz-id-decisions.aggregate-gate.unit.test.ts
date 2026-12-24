@@ -30,8 +30,8 @@ function makeAuthz({ role, kind }: { role: "ADMIN" | "MEMBER"; kind: string }) {
       findApiKeyOwner: vi.fn().mockResolvedValue({ userId: alice.id }),
       findProjectLineage: vi
         .fn()
-        .mockResolvedValue({ teamId: "team-1", organizationId: ORG, kind }),
-      findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+        .mockResolvedValue({ teamId: "team-1", organizationId: ORG, isPersonal: false, kind }),
+      findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
     }),
     listing: new StubAuthzListingRepository(),
     bindings: new StubAuthzManagedGrantRepository(),

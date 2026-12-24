@@ -143,6 +143,9 @@ export class LangWatchQLPolicyValidationService {
         validation,
         database,
         views: catalogShapes.visibleViews({ protections, views, catalog }),
+        // Judges where the bound is written: a keyed floor its flag keeps shut refuses no bound
+        // the rewrite would carry into the twin once open.
+        keyedFloor: true,
       }),
       gatedColumns: catalogShapes.gatedColumns({ protections, views }),
     });

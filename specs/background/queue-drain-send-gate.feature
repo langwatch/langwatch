@@ -153,3 +153,81 @@ Feature: A queue drain accepts the work it is producing
     Given a queue that refuses a dispatch for any other reason
     When the projection router dispatches events to it
     Then the failure is logged at error level
+
+  # A command sent after the drain is handed off, not dropped
+  #
+  # A request or job that outlives the drain grace still sends commands: an
+  # evaluate call reporting its verdict, a trace trigger queueing an online
+  # evaluation, a retry of a judge that was not up. Those sends were refused
+  # and the work was lost, so a trace missed its evaluation result. A command
+  # send refused because the drain has finished is recorded in the hand-off
+  # outbox (the rows a lane that fails to stage already gets) and staged again
+  # by the next process, with what is left of its delay and its original dedup.
+
+  @unit @regression @drain-send-gate
+  Scenario: A command sent after the drain has finished is recorded for re-send
+    Given a queue whose drain has finished
+    When a command is sent on it
+    Then the send succeeds
+    And one hand-off row holds the command, its payload, its delay and its dedup id
+
+  @unit @regression @drain-send-gate
+  Scenario: A recorded command is staged again by the next process, once
+    Given a command recorded in the hand-off outbox after a drain
+    When the hand-off outbox drains twice on an open queue
+    Then the command is staged once, with its dedup id and what is left of its delay
+
+  @unit @regression @drain-send-gate
+  Scenario: A recorded command that was exempt from the backlog bound is staged again exempt
+    Given a command sent exempt from its tenant's backlog bound, and one sent without
+    And a drain refused both, so both are recorded in the hand-off outbox
+    When the hand-off outbox drains on an open queue
+    Then the first is staged exempt from the bound again, and the second is not
+
+  @unit @regression @drain-send-gate
+  Scenario: A worker without command hand-offs leaves recorded commands alone
+    Given a command recorded in the hand-off outbox after a drain
+    When a worker that hosts only the lane hand-off outbox drains it
+    Then the command row is not claimed, attempted or dead
+    And a worker with command hand-offs stages it afterwards
+
+  @unit @regression @drain-send-gate
+  Scenario: A batch of commands refused after the drain is recorded whole
+    Given a queue whose drain has finished
+    When a batch of commands is sent on it
+    Then each command of the batch has its own hand-off row
+
+  @unit @regression @drain-send-gate
+  Scenario: Commands sent one by one after the drain are each recorded
+    Given a queue whose drain has finished part way through a send of several commands
+    When the commands are sent one by one, each with its own answer
+    Then each refused command has its own hand-off row
+    And every command is answered as staged
+
+  @unit @regression @drain-send-gate
+  Scenario: A command refused for any other reason still fails the send
+    Given a queue that refuses a send for a reason other than a finished drain
+    When a command is sent on it
+    Then the send fails with that reason
+    And no hand-off row is written
+
+  @unit @regression @drain-send-gate
+  Scenario: A command the outbox cannot record still fails the send
+    Given a queue whose drain has finished
+    And a hand-off outbox that refuses the write
+    When a command is sent on it
+    Then the send fails with the drain refusal, so the caller can still answer retryable
+
+  @unit @regression @drain-send-gate
+  Scenario: A refused command keeps only what is left of its lane's default delay
+    Given a command whose lane delays every send by default
+    And a queue whose drain has finished
+    When the command is sent on it without naming a delay
+    Then the hand-off row records the lane's delay
+    And the next process stages it with only the rest of that delay
+
+  @unit @regression @drain-send-gate
+  Scenario: Identical commands without deduplication each keep their own row
+    Given a queue whose drain has finished
+    When the same command without deduplication is sent on it twice
+    Then each send has its own hand-off row

@@ -22,6 +22,8 @@ export type DescribedStatementParts =
       conditions: LangWatchQLCondition[];
       selections: LangWatchQLSelection[];
       hasLimit: boolean;
+      groupBy: string[];
+      afterWhere: string[];
     }>
   | Readonly<{ ok: false; issues: LangWatchQLStatementIssue[] }>;
 
@@ -71,7 +73,7 @@ function sourcesOf(select: SqlAstNode): (string | null)[] {
 }
 
 /** The one table a SELECT reads, as a list of none (a join, a subquery) or one name. */
-function viewsOf(select: SqlAstNode): string[] {
+export function viewsOf(select: SqlAstNode): string[] {
   const sources = sourcesOf(select);
   const [view] = sources;
   return sources.length === 1 && typeof view === "string" ? [view] : [];
@@ -135,7 +137,21 @@ function subqueryOf(sql: string, node: SqlAstNode): LangWatchQLExpression {
         : sourceText(sql, item),
     ),
     conditions: filtersOf(sql, select),
+    ...(cutsRows(select) || afterWhereOf(sql, select).length > 0 ? { narrowed: true } : {}),
   };
+}
+
+/** Whether a SELECT bounds its own row count: LIMIT, OFFSET or LIMIT BY. */
+function cutsRows(select: SqlAstNode): boolean {
+  const hasLimitBy = typeof select.limit_by === "object" && select.limit_by !== null;
+  return isNode(select.limit) || isNode(select.offset) || hasLimitBy;
+}
+
+/** The HAVING and QUALIFY of a SELECT as written: they filter rows after WHERE. */
+function afterWhereOf(sql: string, select: SqlAstNode): string[] {
+  return [select.having, select.qualify].flatMap((node) =>
+    isNode(node) ? [sourceText(sql, node)] : [],
+  );
 }
 
 /** One expression, broken down as far as a vocabulary needs. */
@@ -283,6 +299,12 @@ function selectionsOf(input: {
   });
 }
 
+/** The GROUP BY expressions as written; `ALL` for GROUP BY ALL, none without a GROUP BY. */
+function groupByOf(sql: string, select: SqlAstNode): string[] {
+  if (select.group_by_all === true) return ["ALL"];
+  return nodes(select.group_by).map((node) => sourceText(sql, node));
+}
+
 /** The description of an accepted statement, or the issues that keep it from having one. */
 export function describeAcceptedStatement(input: DescribeInput): DescribedStatementParts {
   const { sql, statement, columnsOf, appFunctionByAlias } = input;
@@ -315,6 +337,8 @@ export function describeAcceptedStatement(input: DescribeInput): DescribedStatem
     view,
     conditions: filtersOf(sql, select),
     selections: selectionsOf({ sql, select, appFunctionByAlias }),
-    hasLimit: select.limit !== undefined && select.limit !== null,
+    hasLimit: cutsRows(select),
+    groupBy: groupByOf(sql, select),
+    afterWhere: afterWhereOf(sql, select),
   };
 }

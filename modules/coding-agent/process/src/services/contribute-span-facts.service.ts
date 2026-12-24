@@ -2,7 +2,7 @@ import {
   type ContributeSpanFactsCommandData,
   contributeSpanFactsCommandDataSchema,
   CONTRIBUTE_SPAN_FACTS_COMMAND_TYPE,
-  isStampableContext,
+  getSubagentId,
   SPAN_FACTS_CONTRIBUTED_EVENT_TYPE,
   SPAN_FACTS_CONTRIBUTED_EVENT_VERSION_LATEST,
   type SessionWorkingContext,
@@ -88,12 +88,11 @@ export class EventingContributeSpanFactsService implements CommandHandler<
     data: ContributeSpanFactsCommandData,
   ): Promise<SessionWorkingContext | null> {
     try {
-      const context = await this.deps.contextMemo.find({
+      return await this.deps.contextMemo.findStampable({
         tenantId: data.tenantId,
         sessionId: data.sessionId,
+        agentId: getSubagentId(data.facts),
       });
-      if (context === null || !isStampableContext(context)) return null;
-      return context;
     } catch {
       return null;
     }

@@ -4,7 +4,9 @@
  * @vitest-environment node
  */
 import type { AgentApi } from "@langwatch/agent-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   ClickHouseQueryClient,
@@ -19,8 +21,13 @@ import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
-import { ExperimentApi } from "@langwatch/experiment-contract";
-import type { ModelCost, ModelProviderApi } from "@langwatch/model-provider-contract";
+import { ExperimentApi, type ExperimentDspyStep } from "@langwatch/experiment-contract";
+import {
+  findMatchingModelCost,
+  getStaticModelCostRates,
+  type ModelCost,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -32,6 +39,7 @@ import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
+import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import type { TraceApi } from "@langwatch/trace-contract";
 import {
   parseStudioWorkflow,
@@ -42,6 +50,57 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { experimentProcessModule } from "../../experiment.module.ts";
+import { experimentDspyStepsRest } from "../../transport/experiment-dspy-steps.rest.ts";
+
+/** POSTs one DSPy step calling each model (1,000 in, 500 out) through the log_steps door. */
+async function logStepsThroughTheDoor({
+  app,
+  models,
+}: {
+  app: ExperimentApi;
+  models: string[];
+}): Promise<Response> {
+  const rest = createRestRuntime({
+    audit: { record: () => {} },
+    authorization: restTestAuthorization(),
+    identity: {
+      authenticate: () => ({
+        actor: { type: "api_key", id: "key_1" },
+        scope: { tier: "project", id: "project_1" },
+      }),
+    },
+  });
+  const hono = rest.mount(experimentDspyStepsRest.router(), {
+    app: () => app,
+    onError: canonicalErrorResponse,
+  });
+  const step = {
+    experiment_slug: "optimizer-log",
+    run_id: "run_1",
+    index: "0",
+    score: 1,
+    label: "score",
+    optimizer: { name: "MIPROv2", parameters: {} },
+    predictors: [],
+    examples: [],
+    llm_calls: models.map((model) => ({
+      __class__: "dspy.LM",
+      response: {
+        object: "chat.completion",
+        model,
+        usage: { prompt_tokens: 1_000, completion_tokens: 500 },
+      },
+    })),
+    timestamps: { created_at: 1_700_000_000_000 },
+  };
+  return hono.fetch(
+    new Request("http://api.test/api/dspy/log_steps", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer sk-lw-key" },
+      body: JSON.stringify([step]),
+    }),
+  );
+}
 
 /** A ClickHouse that holds no rows: every read answers empty, every write is kept. */
 class EmptyDriver implements QueryDriver {
@@ -124,6 +183,7 @@ async function bootWorker({
       dataset: createApiFixture<DatasetApi>({}),
       monitor: createApiFixture<MonitorApi>({}),
       agent: createApiFixture<AgentApi>({}),
+      annotation: createApiFixture<AnnotationApi>({}),
       evaluator: createApiFixture<EvaluatorApi>({}),
       prompt: createApiFixture<PromptApi>({}),
       authz: createApiFixture<AuthzApi>({}),
@@ -222,22 +282,35 @@ describe("experiment installed in the worker", () => {
   });
 
   /** @scenario "The optimizer log prices against the project's cost rules and the static catalogue" */
-  it("lists the project's custom cost rules ahead of the static catalogue", async () => {
+  it("prices a logged call by the project's rule, and one no rule matches from the catalogue", async () => {
     const { runtime } = await bootWorker();
 
     try {
-      const rates = await runtime.service(ExperimentApi).listModelCosts({ projectId: "project_1" });
-
-      expect(rates[0]).toEqual({
-        model: "my-fine-tune",
-        regex: "^my-fine-tune$",
-        inputCostPerToken: 0.001,
-        outputCostPerToken: 0.002,
-        cacheReadCostPerToken: undefined,
-        cacheCreationCostPerToken: undefined,
-        cacheCreation1hCostPerToken: undefined,
+      const installed = runtime.service(ExperimentApi);
+      const stored: ExperimentDspyStep[] = [];
+      const app = new Proxy(installed, {
+        get: (target, key, receiver) =>
+          key === "upsertDspyStep"
+            ? async (step: ExperimentDspyStep) => {
+                stored.push(step);
+                await target.upsertDspyStep(step);
+              }
+            : Reflect.get(target, key, receiver),
       });
-      expect(rates.length).toBeGreaterThan(1);
+      const response = await logStepsThroughTheDoor({
+        app,
+        models: ["my-fine-tune", "openai/gpt-5-mini"],
+      });
+
+      expect(response.status).toBe(200);
+      const [onRule, onCatalogue] = stored[0]?.llmCalls ?? [];
+      expect(onRule?.cost).toBeCloseTo(1_000 * 0.001 + 500 * 0.002, 9);
+      const [catalogue] = findMatchingModelCost("openai/gpt-5-mini", getStaticModelCostRates());
+      expect(onCatalogue?.cost ?? 0).toBeGreaterThan(0);
+      expect(onCatalogue?.cost).toBeCloseTo(
+        1_000 * (catalogue?.inputCostPerToken ?? 0) + 500 * (catalogue?.outputCostPerToken ?? 0),
+        9,
+      );
     } finally {
       await runtime.stop();
     }

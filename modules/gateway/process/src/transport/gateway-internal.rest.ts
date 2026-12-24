@@ -4,10 +4,12 @@
  * HMAC gate; each capability is OPTIONAL, refusing (503) rather than silent.
  */
 import { anyAuthenticated } from "@langwatch/api/access";
+import { jsonTextField } from "@langwatch/api/json-text-field";
 import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   type RestDeclaredResult,
+  type RestSignedTenant,
 } from "@langwatch/api/rest";
 import {
   gatewayInternalHeadersSchema,
@@ -32,7 +34,7 @@ import {
 } from "@langwatch/gateway-contract";
 import { moduleApi } from "@langwatch/module";
 import { resolveRequestBound } from "@langwatch/plans";
-import type { z } from "zod";
+import { z } from "zod";
 
 const BODY_LIMIT_JSON_BYTES = resolveRequestBound("bodyLimitJsonBytes", "ENTERPRISE");
 
@@ -44,6 +46,15 @@ const PRODUCES_JSON = "application/json";
  */
 const GATEWAY_INTERNAL_GATE =
   "the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs";
+
+/** The project the gateway resolved the caller's key to and signed into a models call. */
+const signedModelsCallOfText = jsonTextField(z.object({ project_id: z.string().min(1) }));
+
+/** The account gates judge that project's organization, never the gateway (#10598). */
+const signedModelsCallTenant: RestSignedTenant = (raw) => {
+  const envelope = signedModelsCallOfText.safeParse(raw);
+  return envelope.success ? { tier: "project", id: envelope.data.project_id } : null;
+};
 
 export type GatewayInternalRawRequest = Readonly<{ raw: string }>;
 /** A secret-bearing ask: the sealing key ids the gateway offers ride beside it. */
@@ -269,6 +280,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
+  .withSignedTenant(signedModelsCallTenant)
   .responds(gatewayInternalModelsAnswers)
   .withDocs({ hide: true })
   .handle(({ app, input, raw }) =>

@@ -197,7 +197,7 @@ class ProducerOnlyEvaluationOutcomes {
     return Promise.reject(producerOnly(this.role, "record an evaluation's outcome on its trace"));
   }
 
-  recordReported(): Promise<void> {
+  recordReportedBatch(): Promise<void> {
     return Promise.reject(producerOnly(this.role, "record an evaluation's outcome on its trace"));
   }
 }

@@ -7,7 +7,7 @@ description: Create the test data a scenario needs before its first turn and rem
 
 ## What are setup and teardown hooks
 
-Setup and teardown hooks are two optional functions you declare on a connected agent, which LangWatch calls around each scenario run. **Setup** runs before the first turn and returns the state the run starts with, such as the ids of a test customer and her order. **Teardown** runs after the last turn and gets that state, so it can delete what setup made.
+Setup and teardown hooks are two optional functions you declare on a connected agent, which LangWatch calls around each scenario run. **Setup** runs before the first turn. It returns a list of what it changed, such as "Created customer cus_42 with order ord_7", and the state the run starts with, such as the ids of that customer and her order. **Teardown** runs after the last turn and gets that state, so it can delete what setup made.
 
 Both hooks run in your own process, the one that already answers the agent's turns, so they can use your database, your secrets and your internal APIs the same way the agent does. LangWatch calls them over the connection the SDK already holds open.
 
@@ -30,7 +30,7 @@ The example tests a refund-support agent. The scenario holds its world as two pa
 ```typescript TypeScript
 import { connectAgent } from "langwatch/agent";
 
-// Your own code: create the customer, then its order; delete in reverse.
+// Your own code: create the customer, then its order; delete this run's records in reverse.
 import { createTestData, deleteTestData } from "./test-data";
 import { runSupportAgent } from "./support-agent";
 
@@ -43,25 +43,33 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ messages, 
 });
 
 supportAgent.scenario.setup(async (run, params) => {
+  // Every record is tagged with the run id, so never create untagged data
+  if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
   // params.customer and params.order: the scenario's test data, as JSON objects
-  return await createTestData({
+  const created = await createTestData({
     customer: params.customer,
     order: params.order,
-    runId: run.scenarioRunId ?? "unknown-run",
+    runId: run.scenarioRunId,
   });
+  return {
+    changes: [`Created customer ${created.customer.id} with order ${created.order.id}`],
+    state: created,
+  };
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  return await deleteTestData(state); // for example { deleted: { orders: 1, customers: 1 } }
+  if (!run.scenarioRunId) return { changes: ["Skipped every delete: the run has no id to match the records' tags against"] };
+  // For example { changes: ["Deleted order ord_7", "Deleted customer cus_42"] }
+  return await deleteTestData(state, run.scenarioRunId);
 });
 ```
 
 ```python Python
 import langwatch
 
-# Your own code: create the customer, then its order; delete in reverse.
+# Your own code: create the customer, then its order; delete this run's records in reverse.
 from test_data import create_test_data, delete_test_data
 from support_agent import run_support_agent
 
@@ -75,10 +83,17 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    # Every record is tagged with the run id, so never create untagged data
+    if not run.scenario_run_id:
+        raise ValueError("No run id: setup creates no test data without one")
     # customer and order: the scenario's test data, as JSON objects
-    return await create_test_data(
-        customer=customer, order=order, run_id=run.scenario_run_id or "unknown-run"
-    )
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
+    return {
+        "changes": [
+            f"Created customer {created['customer']['id']} with order {created['order']['id']}"
+        ],
+        "state": created,
+    }
 
 
 @support_agent.scenario.teardown
@@ -86,12 +101,15 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    return await delete_test_data(state)  # for example {"deleted": {"orders": 1, "customers": 1}}
+    if not run.scenario_run_id:
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
+    # For example {"changes": ["Deleted order ord_7", "Deleted customer cus_42"]}
+    return await delete_test_data(state, run.scenario_run_id)
 ```
 
 </CodeGroup>
 
-`createTestData` and `deleteTestData` (`create_test_data` and `delete_test_data`) are your own code: defaults for the fields the scenario leaves out, the create calls in order, and deletes in reverse. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-test-data-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
+`createTestData` and `deleteTestData` (`create_test_data` and `delete_test_data`) are your own code: defaults for the fields the scenario leaves out, the create calls in order, each record tagged with the run id, and deletes in reverse of the records with that tag. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-test-data-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
 
 The test data for this example sits on the scenario as two parameters, `customer` and `order`. In the scenario editor, add each with **+ Parameter** and type its JSON as the value, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-test-data-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch passes the JSON on as it is: it fills in no defaults and resolves no links, so your setup applies its own defaults.
 
@@ -100,22 +118,45 @@ The hook arguments:
 | Argument | What it is |
 |---|---|
 | `run` | The run the hook is called for: `scenarioRunId`, `scenarioName` and `batchRunId` in TypeScript, `scenario_run_id`, `scenario_name` and `batch_run_id` in Python. |
-| `state` | A JSON object. Setup returns it, every turn receives the latest version, and teardown receives it last. |
+| `state` | A JSON object. Setup returns it, every turn of your agent receives the latest version, and teardown receives it last. |
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument now gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. Python `langwatch` 2.2.0 is published. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade to the TypeScript release after 3.1.0 once it is published.
+  **SDK versions:** returning `{ changes, state }`, as the example does, needs Python `langwatch` 2.4.0 or later, or TypeScript `langwatch` 3.4.0 or later. On an earlier version the SDK sends the whole object a hook returns as the state, so teardown receives `{ changes, state }` and the run lists no changes. There, return the state itself, such as `return created`: the run shows it under **Handoff state** with a note asking for `changes`. See [Return what changed](#return-what-changed).
 </Note>
 
 <Note>
-  **Not yet available:** the TypeScript `langwatch` release after 3.1.0 is not published yet, so on a published TypeScript version, hooks get no object or list values in `params`.
+  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and TypeScript `langwatch` 3.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`.
 </Note>
 
-Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
+Pass what a turn needs from setup through the state: setup returns the created records as its `state`, and the agent reads their ids from `state`, as in the example.
 
 Return `{ output, state }` from a turn in TypeScript, or `langwatch.AgentReply(output, state=...)` in Python, to update the state. LangWatch keeps the newest state, and a turn that returns none leaves it unchanged. A setup that returns no value starts the run with an empty state: the turns and teardown receive `{}`, as a Scenario Connector's blocks do.
 
-Teardown's return value is optional. If it returns an object, the run shows it under **Returned by teardown**.
+Teardown's return value is optional. If it returns `changes`, the run shows them under **Changed by teardown**. If it returns any other object, the run shows it under **Returned by teardown**.
+
+## Return what changed
+
+Each hook returns an object with two optional keys. The SDK reads this answer from Python `langwatch` 2.4.0 and TypeScript `langwatch` 3.4.0; an earlier SDK sends whatever the hook returns as the state.
+
+| Key | What it is |
+|---|---|
+| `changes` | A list of strings, one plain sentence per thing the hook did, such as `"Refunded order ord_7"`. |
+| `state` | A JSON object handed to your agent's turns and to teardown. Teardown's `state` is shown on the run. |
+
+LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object. So `{ state: { customerId } }` hands on the customer id.
+
+Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed. A hook written before then that returns only a `state` key now hands on only what that key holds.
+
+Write each change as a sentence a reviewer would understand, with the ids in it, such as `"Created customer cus_42 with order ord_7"`. The judge reads setup's changes to tell a right answer from a wrong one, so keep secrets out of them.
+
+The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit still succeeds: the run keeps none of them and says they were over a limit, and the judge and the simulated user see neither them nor the state.
+
+If a change is not a string, the hook fails and its error shows which change. A setup that fails this way still hands its state to teardown, so teardown can clean up.
+
+In a Scenario Connector, only a `changes` that is a list of strings counts. A teardown or call block written before `changes` existed keeps working: its own `changes` field is shown as part of what teardown returned, or ignored in a call block.
+
+LangWatch also records each change as a `scenario.change` event, with the change as its `summary`, on the hook's span.
 
 In Python, a hook's keyword arguments join the agent's run parameters. If the agent and a hook declare the same name with a different type or default, the SDK logs a `parameters_invalid` warning and does not register the agent. In TypeScript, the hooks receive the parameters you declare in `connectAgent`.
 
@@ -127,7 +168,18 @@ In Python, a hook's keyword arguments join the agent's run parameters. If the ag
 
 The agent receives the latest state on every turn, as `state`, so it can look up Anna's real customer id.
 
-The simulated user and the judge get the current state on every turn too, as a system message that starts with `Current test state:`, so they can check the agent's answers against the real test data. That message is part of their prompts, which means the state costs tokens and is sent to your model provider.
+On every turn, the simulated user and the judge get a short system note with the run parameters and what setup changed:
+
+```text
+Parameters: customer={"name":"Anna","loyaltyTier":"gold"}, order={"status":"delivered","total":49.9}
+Setup changed: Created customer cus_42 with order ord_7
+```
+
+They can then check the agent's answers against the real test data. The note is part of their prompts, so it costs tokens and is sent to your model provider. The state stays out of it: it is a private handoff between setup, your agent and teardown.
+
+<Warning>
+  If setup returns a state and no `changes`, LangWatch keeps the older behaviour and puts the whole state in the note, as `Current test state:` followed by the JSON. The run shows a warning asking for `changes`. This fallback ends in the next major release, after which the judge stops reading the state.
+</Warning>
 
 ## What happens when a hook fails
 
@@ -139,6 +191,7 @@ The simulated user and the judge get the current state on every turn too, as a s
 | Teardown fails, times out, or does not run | The score does not change. The run shows the error and "Test data may be left behind." A teardown that failed or timed out also shows the state it was given. |
 | Live instances of the agent exist, but none declared the hook | The call fails with `hook_not_declared`, and the agent function does not run. |
 | A state, or teardown's returned object, is over 64 KiB | The call fails with `agent_payload_too_large`. The cap applies to a turn's state update too. |
+| A hook's `changes` break a limit | The hook still succeeds. The run keeps none of its changes and says they were over a limit. |
 
 Each hook has a 60 second timeout. The agent's per-turn timeout does not apply to hooks, and you cannot change the hook timeout per scenario.
 
@@ -150,7 +203,7 @@ Open the run from **Agent Testing**, or from **Simulations > Runs** in the sideb
 
 | Band shows | Setup | Teardown |
 |---|---|---|
-| Only a duration | It succeeded. **State at start** lists the state it returned. | It succeeded. Its returned object shows under **Returned by teardown**. |
+| Only a duration | It succeeded. **Changed by setup** lists its changes, with its state folded under **Handoff state**. A setup that returned no changes shows its state under **Handoff state**, below a note asking for `changes`. | It succeeded. Its changes show under **Changed by teardown**, and any other returned object under **Returned by teardown**. |
 | **failed** | It threw an error, or no instance of the agent took the call. The band shows the error. | It threw an error or timed out. The band shows the error, **State given to teardown**, and "Test data may be left behind." |
 | **timed out** | It ran past 60 seconds. | Not used: a timed-out teardown shows as **failed**. |
 | **not run** | Not used. | LangWatch called teardown but no instance of the agent was online to take it. The band shows the error and "Test data may be left behind." |
@@ -166,7 +219,7 @@ To inspect the data a run made, open the run from **Simulations > Runs** and cho
 
 - Each hook has 60 seconds. Seed slow data once, ahead of time, and have setup pick from it instead of building it on every run.
 - The state, and teardown's returned object, are at most 64 KiB each. A larger one fails the call with `agent_payload_too_large`, and the run keeps no copy of it.
-- The state and the returned object are stored on the run, and the state is sent to the model provider. Read credentials from your own process's environment, never from the state.
+- The changes, the state and the returned object are stored on the run, and setup's changes are sent to the model provider, as is the state of a setup that returns no changes. Read credentials from your own process's environment, never from any of them.
 - All of a run's parameter values together, object and list values included, are at most 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved.
 - One object or list value nests at most 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts.
 - Not yet available: teardown for a run whose scenario process is killed. Name your test data with the run id, so you can find what is left behind.

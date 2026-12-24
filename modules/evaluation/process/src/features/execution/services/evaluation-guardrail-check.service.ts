@@ -68,11 +68,13 @@ export class EvaluationGuardrailCheckService {
           data: guardrailDataOf(input),
           settings: input.settings,
           ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+          ...(input.evaluatorId ? { evaluatorId: input.evaluatorId } : {}),
           ...(typeof input.evaluatorVersion === "number"
             ? { evaluatorVersion: input.evaluatorVersion }
             : {}),
           signal,
           guardrailDirection: input.direction,
+          onlineEvaluation: { id: input.guardrail.monitorId, name: input.guardrail.name },
           verdictEngine: input.verdictEngine,
         }),
       });

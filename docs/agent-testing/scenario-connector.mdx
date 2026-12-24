@@ -117,7 +117,7 @@ return {"changes": ["Deleted order ord_1", "Deleted customer cus_1"]}
 |---|---|---|
 | Setup | **Changed by setup** on the run, and a `scenario.change` event on the setup span | The simulated user and the judge, on every turn |
 | Call | Under its turn on the run, and a `scenario.change` event on the turn's span | People reading the run only. The judge scores the conversation |
-| Teardown | **Changed by teardown** on the run | People reading the run only. The score never reads them |
+| Teardown | **Changed by teardown** on the run, and a `scenario.change` event on the teardown span | People reading the run only. The score never reads them |
 
 In a red team run, the call blocks' changes show after the conversation, under the turn they were reported on, and only the judge gets setup's changes: the attacker plays the user without them.
 

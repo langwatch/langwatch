@@ -13,7 +13,7 @@ import {
  * have queued, and the process ports a mount supplies.
  */
 import type { RestResolvedProjectCredential } from "@langwatch/authorization";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { EvaluatorApi, EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
@@ -436,6 +436,8 @@ export function mountSuiteFamilies(
     caller?: RestFamilyCaller | undefined;
     /** The project reads the Agent Testing interface (`release_ui_agent_testing_v2_enabled`). */
     agentTesting?: boolean;
+    /** The saved evaluators the project holds, for runs that attach some. */
+    evaluators?: EvaluatorWithFields[];
   } = {},
 ) {
   const caller = options.caller ?? {};
@@ -460,7 +462,10 @@ export function mountSuiteFamilies(
         findOrganizationId: async () => TEST_PROJECT.organizationId,
         getOrganizationId: async () => TEST_PROJECT.organizationId,
       }),
-      evaluators: createApiFixture<EvaluatorApi>({}),
+      evaluators: createApiFixture<EvaluatorApi>({
+        getAllWithFields: async () => options.evaluators ?? [],
+        findByIdWithFields: async ({ id }) => options.evaluators?.find((one) => one.id === id),
+      }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async () => options.agentTesting ?? false,
       }),

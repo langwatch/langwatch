@@ -1,20 +1,13 @@
 /**
- * The strip under the editor: matched traces, model calls and cost a day for the statement, and
- * what they were counted on. ADR-243.
+ * The strip under the editor: matched traces, model calls and cost a day for the statement, the
+ * daily cap, and what they were counted on. ADR-243.
  */
-import { InputGroup } from "@langwatch/design-system/input-group";
-import {
-  Field,
-  HStack,
-  Input,
-  Separator,
-  Skeleton,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
-import { Clock, Shield } from "lucide-react";
+import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -34,9 +27,19 @@ function costPerDay(cost: number | null): string {
   return `${USD.format(cost)} a day`;
 }
 
-function Cell({ label, value, isLoading }: { label: string; value: string; isLoading: boolean }) {
+function Cell({
+  label,
+  value,
+  isLoading,
+  testId,
+}: {
+  label: string;
+  value: string;
+  isLoading: boolean;
+  testId?: string;
+}) {
   return (
-    <VStack align="start" gap={0} flexShrink={0}>
+    <VStack align="start" gap={0} flexShrink={0} data-testid={testId}>
       <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
         {label}
       </Text>
@@ -62,12 +65,17 @@ const PRICED_AS = {
   decision: "priced as the Decision model",
   code: "code calls no model",
   query: "the query's own result calls no model",
+  pii: "at most the LangWatch PII model's rate per character read; free-listed and self-hosted organizations pay nothing",
+  specialised: "topic clustering uses the project's topic models",
 } as const;
 
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
-      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${PRICED_AS[estimate.engine ?? "decision"]}`;
+      return [
+        `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
+        ...(estimate.engine ? [PRICED_AS[estimate.engine]] : []),
+      ].join(", ");
     case "refused":
       return estimate.message;
     case "failed":
@@ -79,92 +87,79 @@ function noteOf(estimate: CostEstimate): string {
   }
 }
 
-/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-241). */
-export type DailyCapField = Readonly<{
-  value: string;
-  onChange: (value: string) => void;
-  /** Why the typed cap cannot be saved, shown under it. */
-  error?: string | undefined;
-}>;
-
-function DailyCap({ cap }: { cap: DailyCapField }) {
-  return (
-    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto" flexShrink={0}>
-      <HStack gap={2} color="fg.muted">
-        <Shield size={14} />
-        <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
-          Daily cap
-        </Field.Label>
-        <InputGroup startElement="$" width="96px">
-          <Input
-            size="sm"
-            fontWeight="semibold"
-            fontVariantNumeric="tabular-nums"
-            inputMode="decimal"
-            placeholder="No cap"
-            value={cap.value}
-            onChange={(event) => cap.onChange(event.target.value)}
-            data-testid="daily-cap"
-          />
-        </InputGroup>
-      </HStack>
-      {cap.error && <Field.ErrorText>{cap.error}</Field.ErrorText>}
-    </Field.Root>
-  );
-}
-
 export function CostStrip({
   estimate,
   dailyCap,
+  promptCacheShare,
 }: {
   estimate: CostEstimate;
+  /** The spend cap; absent for a judge that calls no model. */
   dailyCap?: DailyCapField | undefined;
+  /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
+  promptCacheShare?: number | null | undefined;
 }) {
   const figures = estimate.status === "estimated" ? estimate.estimate : undefined;
+  const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
 
   return (
     <HStack
       data-testid="cost-strip"
-      as="output"
-      aria-live="polite"
       gap={4}
       flexWrap={{ base: "wrap", md: "nowrap" }}
       minHeight="56px"
       paddingLeft={6}
-      // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={16}
+      // Clears the Ask Langy pill the shell pins to the bottom right corner.
+      paddingRight={40}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"
       bg="bg.panel"
       flexShrink={0}
     >
-      <Cell
-        label="Matched"
-        value={figures ? perDay(figures.matched) : empty}
-        isLoading={isLoading}
-      />
-      <Separator orientation="vertical" height="28px" />
-      <Cell
-        label="Model calls"
-        value={figures ? perDay(figures.calls) : empty}
-        isLoading={isLoading}
-      />
-      <Separator orientation="vertical" height="28px" />
-      <Cell
-        label="Estimated cost"
-        value={figures ? costPerDay(figures.costPerDayUsd) : empty}
-        isLoading={isLoading}
-      />
-      <HStack gap={1.5} color="fg.muted" minWidth={0} flex={1}>
+      <HStack as="output" aria-live="polite" gap={4} flexShrink={0}>
+        <Cell
+          label="Matched"
+          value={figures ? perDay(figures.matched) : empty}
+          isLoading={isLoading}
+        />
+        <Separator orientation="vertical" height="28px" />
+        <Cell
+          label="Model calls"
+          value={figures ? perDay(figures.calls) : empty}
+          isLoading={isLoading}
+        />
+        <Separator orientation="vertical" height="28px" />
+        <Cell
+          label="Estimated cost"
+          value={figures ? costPerDay(figures.costPerDayUsd) : empty}
+          isLoading={isLoading}
+        />
+      </HStack>
+      {dailyCap && (
+        <>
+          <Separator orientation="vertical" height="28px" />
+          <DailyCap cap={dailyCap} />
+        </>
+      )}
+      {cached && (
+        <>
+          <Separator orientation="vertical" height="28px" />
+          <Cell
+            label="Prompt cache"
+            value={cached}
+            isLoading={false}
+            testId="cost-strip-prompt-cache"
+          />
+        </>
+      )}
+      <HStack as="output" aria-live="polite" gap={1.5} color="fg.muted" minWidth={0} flex={1}>
         <Clock size={12} aria-hidden />
         <Text textStyle="xs" truncate data-testid="cost-strip-note">
           {noteOf(estimate)}
         </Text>
       </HStack>
-      {dailyCap && <DailyCap cap={dailyCap} />}
     </HStack>
   );
 }

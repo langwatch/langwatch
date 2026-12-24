@@ -3,16 +3,18 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
   and ClickHouse applies no filter of the caller's below it: a pass that wanted the thread id of
   fifty traces read every trace's attribute map. Each such view keyed by trace has a trace-ids
   twin, cut by a list of trace ids inside the subquery, and the key, sample and page passes read
-  it with the traces they already hold. Why: modules/analytics/adrs/006-stock-widget-views-latest-in-order.md,
+  it with the traces they already hold. A subquery of trace ids in the statement's WHERE, which an
+  online evaluation condition such as Tool called writes, is cut to the same traces. Why: modules/analytics/adrs/006-stock-widget-views-latest-in-order.md,
   amendment 2026-11-24.
 
   @unit
   Scenario: A latest-in-order view keyed by trace gets a trace-ids twin cut before LIMIT 1 BY
     Given the shipped catalogue
     When its views are provisioned
-    Then traces, trace_metrics and simulation_trace_metrics each get a twin named <view>__ids
+    Then traces, evaluations, trace_metrics and simulation_trace_metrics each get a twin named <view>__ids
     And the twin is its view with "TraceId IN ({lwql_trace_ids:Array(String)})" read before ORDER BY and LIMIT 1 BY, and nothing else
-    And a view a caller's filter already reaches, such as spans, or one not keyed by trace, such as evaluations, gets none
+    And the evaluations twin, keyed by evaluation, keeps every version of each evaluation with any version on those traces
+    And a view a caller's filter already reaches, such as spans, or one not keyed by trace, such as simulations, gets none
 
   @unit
   Scenario: Each trace-ids twin is granted to the restricted identity
@@ -26,7 +28,51 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
     And whose result rows are the view's rows, one each, carrying the view's own TraceId
     When the pass composes its read
     Then the view is read through its twin, under the name the statement gave it
-    And a subquery in its WHERE still reads the view itself
+
+  @unit
+  Scenario: A trace subquery in a pass statement is cut to the pass's traces
+    Given a pass statement the cut cannot change, whose WHERE keeps traces by "TraceId IN (SELECT TraceId FROM <view> WHERE ...)" or NOT IN, under AND or OR
+    When the pass composes its read
+    Then the subquery's WHERE also asks for TraceId in the pass's traces
+    And a subquery over a view with a twin, such as evaluations, reads that twin
+    And a subquery that groups, limits, joins or has no WHERE, or whose left side is not the outer trace, is left as written
+
+  @unit
+  Scenario: A windowed pass reads the trace-ids twin inside its window
+    Given a pass with a start time, which puts "(SELECT * FROM <view> WHERE ...) AS <name>" around each view it reads
+    When the pass composes a read the cut cannot change
+    Then the view inside the window is read through its twin, and the window stays as it was
+    And a trace subquery whose view is inside a window is cut the same way
+    And a FROM subquery that selects columns, groups, orders, limits, joins or nests another is left as written
+
+  @integration
+  Scenario: A windowed pass returns the rows the read as written returns
+    Given traces with several versions, some moved in or out of the window by the newest one, and another tenant's traces of the same ids
+    When a sample, a first key page, a later key page, a later span-keyed page and a page pass run with a start time
+    Then each returns exactly the rows, in the order and up to the limit, that the read as written returns
+    And only the calling tenant's newest versions at or after the start time come back
+
+  @integration
+  Scenario: A windowed evaluations page reads only its own traces' runs
+    Given a project with 360,000 evaluation runs
+    When a page pass of 500 traces reads one evaluator's runs with a start time
+    Then it answers the same rows as the read as written, through the evaluations twin
+    And it uses less memory than the read as written
+
+  @integration
+  Scenario: A windowed page pass over a long history stays under the memory cap
+    Given a project with 120,000 traces of 4 KB input each
+    When a page pass of 500 traces runs with a start time and reads their input, under a 200 MB cap
+    Then it answers exactly the page's traces from the start time on
+    And it uses under 100 MB and reads a small share of the project's traces
+
+  @integration
+  Scenario: Online evaluation conditions on spans and evaluations stay well under the memory cap
+    Given a project with 120,000 traces, 8 spans and 3 evaluation runs each
+    When a page pass of 500 traces keeps those that called a tool, whose conversation ended, or that another evaluation labelled bad, under a 200 MB cap
+    Then each answers exactly the page's matching traces
+    And each uses under 100 MB and reads a small share of the project's rows
+    And the same statement read without the cut reads every span of the project
 
   @unit
   Scenario: A pass statement the cut could change reads the view as written
@@ -39,9 +85,9 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
   Scenario: A key or sample pass reads its keys over the trace-ids twin, cut by its page's traces
     Given a key or sample pass that projects a key column beyond the row ids
     When it runs over a statement the cut cannot change
-    Then it first reads the page's row ids from the statement as written
+    Then it first reads the page's row ids from the statement as written, or through the windowed twin when it bounds the time on both sides (dedup-window.feature)
     And then reads the page's keys under the same condition, order and limit, over the twin cut by those traces
-    And a pass of the ids alone, a probe and a count stay one read of the statement as written
+    And a pass of the ids alone, a probe and a count stay one read, and a probe reads the statement as written
 
   @unit
   Scenario: A page pass reads the trace-ids twin cut by its own traces

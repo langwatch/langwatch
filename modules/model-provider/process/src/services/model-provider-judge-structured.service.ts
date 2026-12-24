@@ -4,6 +4,7 @@
  * Spec: specs/model-provider-judge-structured.feature
  */
 import {
+  AiCallFailedError,
   findFeatureByKey,
   getStaticModelCostRates,
   judgeMessageSchema,
@@ -14,18 +15,38 @@ import {
   type ModelCostRate,
   type ModelProviderJudgeStructuredInput,
   type ModelProviderJudgeStructuredResult,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
-import { generateText, tool } from "ai";
+import {
+  type FinishReason,
+  generateText,
+  type LanguageModel,
+  type LanguageModelUsage,
+  NoObjectGeneratedError,
+  Output,
+  tool,
+} from "ai";
 import { z } from "zod";
 
+import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
   judgeCostOf,
-  judgeModelMessagesOf,
+  judgeInvalidVerdictReasonOf,
+  judgePromptOf,
+  type JudgePromptCache,
+  judgeTemperatureOptionOf,
   judgeUsageOf,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
+import {
+  askedToolInstruction,
+  isToolRefusedForReasoning,
+  judgeVerdictWireOf,
+  type JudgeVerdictWire,
+} from "../rules/judge-verdict-wire.rules.ts";
+import { hourCacheWritesOf } from "../rules/vercel-provider-usage.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
 
@@ -69,6 +90,143 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
+/**
+ * What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). The
+ * project's rules ride along, so the spend row is priced by the same lookup as the run (10986).
+ */
+function executionRequestOf({
+  input,
+  projectRates,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  projectRates: readonly ModelCostRate[] | undefined;
+}): {
+  projectId: string;
+  featureKey: string;
+  model?: string;
+  preferMessagesDialect?: boolean;
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  projectRates?: readonly ModelCostRate[];
+} {
+  return {
+    ...(projectRates?.length ? { projectRates } : {}),
+    projectId: input.projectId,
+    featureKey: input.featureKey,
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.promptCache?.ttl ? { preferMessagesDialect: true } : {}),
+    ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
+  };
+}
+
+/** The call's prompt-cache request, when it asked for one. */
+function cacheOptionOf({
+  input,
+  dialect,
+  model,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  dialect: ExecutionDialect;
+  model: string;
+}): { cache?: JudgePromptCache } {
+  const promptCache = input.promptCache;
+  if (!promptCache) return {};
+  const ttl = promptCache.ttl === undefined ? {} : { ttl: promptCache.ttl };
+  return { cache: { dialect, model, key: promptCache.key, ...ttl } };
+}
+
+/** What the model answered: the parsed verdict, why the schema refused it, or none at all. */
+type JudgeAnswer = {
+  verdict:
+    | { kind: "given"; object: unknown }
+    | { kind: "refused"; error: unknown }
+    | { kind: "missing"; reason: string };
+  usage: LanguageModelUsage | undefined;
+};
+
+/** Everything one judge call sends beside its schema and how the verdict comes back. */
+type JudgeCall = { model: LanguageModel } & ReturnType<typeof judgePromptOf> &
+  Pick<Parameters<typeof generateText>[0], "abortSignal" | "maxRetries" | "temperature">;
+
+/** Why an answer the provider ended holds no verdict; evaluations read the cause in this text. */
+function missingVerdictReasonOf({
+  finishReason,
+  otherwise,
+}: {
+  finishReason: FinishReason;
+  otherwise: string;
+}): string {
+  if (finishReason === "content-filter") {
+    return "The provider's content filter stopped the judge model's answer";
+  }
+  return finishReason === "length"
+    ? "The judge model's answer was cut short at its output limit, so it holds no verdict"
+    : otherwise;
+}
+
+/** The verdict as the arguments of one tool call, forced where the model accepts that. */
+async function verdictByTool({
+  call,
+  schema,
+  isForced,
+}: {
+  call: JudgeCall;
+  schema: z.ZodType;
+  isForced: boolean;
+}): Promise<JudgeAnswer> {
+  const result = await generateText({
+    ...call,
+    tools: { [VERDICT_TOOL]: tool({ description: VERDICT_TOOL_DESCRIPTION, inputSchema: schema }) },
+    toolChoice: isForced ? { type: "tool", toolName: VERDICT_TOOL } : "auto",
+  });
+  const called = result.toolCalls.find(({ toolName }) => toolName === VERDICT_TOOL);
+  if (!called) {
+    const reason = missingVerdictReasonOf({
+      finishReason: result.finishReason,
+      otherwise: "The judge model answered without calling the verdict tool",
+    });
+    return { verdict: { kind: "missing", reason }, usage: result.usage };
+  }
+  return {
+    verdict: called.invalid
+      ? { kind: "refused", error: called.error }
+      : { kind: "given", object: called.input },
+    usage: result.usage,
+  };
+}
+
+/** The verdict as the answer's own JSON, for a model that refuses tools. */
+async function verdictByJson({
+  call,
+  schema,
+}: {
+  call: JudgeCall;
+  schema: z.ZodType;
+}): Promise<JudgeAnswer> {
+  try {
+    const result = await generateText({
+      ...call,
+      output: Output.object({ schema, name: VERDICT_TOOL }),
+    });
+    // The SDK reads the JSON only from an answer that ended by itself, and throws on any other.
+    if (result.finishReason !== "stop") {
+      const reason = missingVerdictReasonOf({
+        finishReason: result.finishReason,
+        otherwise: "The judge model stopped early and returned no verdict",
+      });
+      return { verdict: { kind: "missing", reason }, usage: result.usage };
+    }
+    return { verdict: { kind: "given", object: result.output }, usage: result.usage };
+  } catch (error) {
+    if (!NoObjectGeneratedError.isInstance(error)) throw error;
+    return { verdict: { kind: "refused", error }, usage: error.usage };
+  }
+}
+
+/** The system turn, ending in the instruction to call the tool when nothing else forces it. */
+function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire }): string {
+  return wire === "asked_tool" ? `${system}\n\n${askedToolInstruction(VERDICT_TOOL)}` : system;
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -106,52 +264,94 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const answered = await this.aiCallFailures.wrapAiCall(feature, async () => {
-      const { handle, model } = await this.execution.resolveWithModel({
-        projectId: input.projectId,
-        featureKey: input.featureKey,
-        ...(input.model === undefined ? {} : { model: input.model }),
-      });
+    const rules = await this.projectRates(input.projectId);
+    const resolved = await this.aiCallFailures.wrapAiCall(feature, () =>
+      this.execution.resolveWithModel(
+        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
+      ),
+    );
+    const { handle, model, dialect } = resolved;
+    const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
+      const cacheOption = cacheOptionOf({ input, dialect, model });
 
-      // A forced tool call carries the schema on every OpenAI-compatible wire; a JSON response
-      // format does not (the proxy handle drops it without structured outputs), see ADR-236.
-      const result = await generateText({
+      const wire = judgeVerdictWireOf(model);
+      const system = systemFor({ system: input.system, wire });
+      const call: JudgeCall = {
         model: handle,
-        system: input.system,
-        messages: judgeModelMessagesOf(messages),
-        tools: {
-          [VERDICT_TOOL]: tool({
-            description: VERDICT_TOOL_DESCRIPTION,
-            inputSchema: input.schema,
-          }),
-        },
-        toolChoice: { type: "tool", toolName: VERDICT_TOOL },
+        ...judgePromptOf({ model, system, messages, ...cacheOption }),
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
-        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
-      });
-      // The SDK already parsed the arguments with the schema; parsing again re-runs transforms.
-      const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
-      if (!verdict) throw new Error("The judge model answered without calling the verdict tool");
-      if (verdict.invalid) throw verdict.error;
-      // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
-      const object = verdict.input as z.infer<Schema>;
-      return { model, object, usage: result.usage };
+        ...judgeTemperatureOptionOf({
+          model,
+          temperature: input.temperature,
+          deterministic: input.deterministic,
+        }),
+      };
+      const answer =
+        wire === "json_schema"
+          ? await verdictByJson({ call, schema: input.schema })
+          : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
+      return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
+    // The model answered: a missing or invalid verdict is its answer, not a passing failure.
+    const { verdict } = answered;
+    if (verdict.kind !== "given") {
+      const reason =
+        verdict.kind === "refused" ? judgeInvalidVerdictReasonOf(verdict.error) : verdict.reason;
+      this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
+      throw new AiCallFailedError({
+        featureKey: feature.key,
+        role: feature.role,
+        featureDisplayName: feature.displayName,
+        originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
+        retryable: false,
+        model,
+      });
+    }
+    // The SDK parsed the verdict with the schema and types a generic one's as unknown.
+    const object = verdict.object as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
-    const projectRates = await this.projectRates(input.projectId);
-    const cost = projectRates.readable
+    // The handle hands back only the rules that may price this call: none on a managed provider.
+    const cost = rules.readable
       ? judgeCostOf({
-          model: answered.model,
+          model,
           usage,
-          projectRates: projectRates.rates,
+          cacheWrite1hTokens: answered.hourWrites,
+          projectRates: resolved.projectRates,
           catalogueRates: getStaticModelCostRates(),
         })
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
-    return { object: answered.object, model: answered.model, usage, costUsd };
+    return { object, model, usage, costUsd };
+  }
+
+  /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */
+  private async verdictByToolElseJson({
+    call,
+    schema,
+    wire,
+    model,
+  }: {
+    call: JudgeCall;
+    schema: z.ZodType;
+    wire: JudgeVerdictWire;
+    model: string;
+  }): Promise<JudgeAnswer> {
+    const isForced = wire === "forced_tool";
+    try {
+      return await verdictByTool({ call, schema, isForced });
+    } catch (error) {
+      // An asked tool's prompt names the tool, so only a forced one can be asked again as JSON.
+      if (!isForced || !isToolRefusedForReasoning(error)) throw error;
+      // The error itself carries the request, so the trace's text, and stays out of the log.
+      this.logger.info(
+        { model },
+        "The judge model refuses tools while it reasons; asking for JSON",
+      );
+      return verdictByJson({ call, schema });
+    }
   }
 
   /**

@@ -10,11 +10,8 @@ Feature: Proxy passthrough — playground LLM calls via /go/proxy/v1/*
   # and forwards verbatim — preserving every byte of the OpenAI shape including
   # streaming SSE, tool calls, image content, and the function-calling Beta variants.
 
-  # All scenarios are @unimplemented because services/nlpgo/ does not yet exist.
-  # The TS feature-parity checker only scans TS test roots, so Go-side proxy
-  # passthrough scenarios cannot be bound via @scenario JSDoc. TS-side routing
-  # logic is partially in [gone] src/server/routes/playground.ts; Go-side
-  # tests will live under services/nlpgo/. Aspirational pending nlpgo stand-up.
+  # The Go tests are in services/nlpgo/adapters/httpapi/playground_proxy_test.go. A
+  # scenario tagged @unimplemented has no test bound to it yet.
 
   Background:
     Given nlpgo is running with the in-process AI Gateway dispatcher loaded
@@ -137,13 +134,14 @@ Feature: Proxy passthrough — playground LLM calls via /go/proxy/v1/*
   # Errors
   # ============================================================================
 
-  @integration @v1 @unimplemented
-  Scenario: gateway 4xx errors are forwarded with envelope intact
-    Given the gateway returns a 400 with envelope { "type": "model_invalid", "message": "..." }
-    When nlpgo proxies the error back
-    Then the client receives status 400
-    And the body is the same envelope verbatim
-    And nlpgo emits an access-log line tagged status=400
+  @unit @v1
+  Scenario: a provider's refusal keeps its status, message and retry headers
+    Given a provider refuses a synchronous or a streamed call
+    When nlpgo answers the client
+    Then the client receives the provider's own status, never 502
+    And the body is the provider's own when the dispatcher kept it
+    And otherwise it is an error envelope with the provider's message and code
+    And a Retry-After header the provider sent is passed on
 
   @integration @v1 @unimplemented
   Scenario: gateway timeout surfaces as 504 with a clear envelope, no half-written stream

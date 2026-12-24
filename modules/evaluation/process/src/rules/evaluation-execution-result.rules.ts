@@ -5,7 +5,8 @@ import {
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 
-import { decisionReasonFieldOf } from "./evaluation-decision-questions.rules.ts";
+import { resultReasonFieldOf } from "./evaluation-failure-cause.rules.ts";
+import { judgeTokensFieldOf } from "./evaluation-judge-tokens.rules.ts";
 
 /**
  * One evaluator answer as the caller reads it: an error carries its detail as `error` and its
@@ -35,10 +36,11 @@ export function executionResultOf({
     passed: result.status === "processed" ? (result.passed ?? undefined) : undefined,
     label: result.status === "processed" ? (result.label ?? undefined) : undefined,
     details: isError ? undefined : (rawDetails ?? undefined),
-    ...decisionReasonFieldOf(result),
+    ...resultReasonFieldOf(result),
     error: isError ? (rawDetails ?? "Evaluator failed") : undefined,
     errorDetails: traceback,
     cost: billed.kind === "billed" ? billed.cost : undefined,
+    ...judgeTokensFieldOf(result),
     evaluationThreadId,
     inputs,
   };

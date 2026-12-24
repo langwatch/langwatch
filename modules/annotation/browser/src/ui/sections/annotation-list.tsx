@@ -6,7 +6,7 @@ import {
 import { downloadCsv } from "@langwatch/csv/download";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
-import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
+import { type EmptyNextStep, NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Pagination } from "@langwatch/design-system/pagination";
 import { Box, Button, Flex, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
@@ -14,7 +14,8 @@ import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { SectionNavigationHeader } from "@langwatch/design-system/section-navigation-frame";
 import { SelectionActionBar } from "@langwatch/design-system/selection-action-bar";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { ChevronDown, Database, Download, Inbox, SquarePen, Trash2 } from "lucide-react";
+import { useAskLangy } from "@langwatch/langy-client";
+import { ChevronDown, Database, Inbox, SquarePen, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { annotationApi } from "../../behavior/annotation-api.ts";
@@ -23,7 +24,11 @@ import { useAnnotationPeriod } from "../../behavior/use-annotation-period.ts";
 import { useAnnotationQueues } from "../../behavior/use-annotation-queues.ts";
 import { useAnnotationQueueList, useScoreTypes } from "../../behavior/use-annotation-reads.ts";
 import { useFieldRedaction } from "../../behavior/use-field-redaction.ts";
-import { usePersonalDatasetGate } from "../../behavior/use-personal-feature-gate.ts";
+import {
+  type PersonalFeatureGate,
+  usePersonalDatasetGate,
+} from "../../behavior/use-personal-feature-gate.ts";
+import { datasetHandoff } from "../../model/annotation-dataset-handoff.ts";
 import {
   annotationListExport,
   csvFileName,
@@ -38,6 +43,8 @@ import {
 } from "../../model/annotation-list-paging.ts";
 import {
   addDatasetRecordAddress,
+  closedDrawerAddress,
+  CREATE_DATASET_DRAWER,
   queueEditorAddress,
   traceDetailsAddress,
 } from "../../model/annotation-overlay-address.ts";
@@ -50,12 +57,15 @@ import {
 } from "../../model/annotation-period.ts";
 import { queueItemHref } from "../../model/annotation-queue-walk.ts";
 import { queueItemsToRows, type AnnotationRow } from "../../model/annotation-row.ts";
+import { annotationScenarioAsk } from "../../model/annotation-scenario-ask.ts";
+import { annotationTraceFocus } from "../../model/annotation-trace-focus.ts";
 import { annotationViewCopy, viewReadsMemberQueues } from "../../model/annotation-view.ts";
 import type { AnnotationView } from "../../model/annotation-view.ts";
 import { AnnotationTable } from "../blocks/annotation-table.tsx";
 import { PersonalFeatureGateDialog } from "../blocks/personal-feature-gate-dialog.tsx";
 import { AnnotationColumnsMenu } from "../elements/annotation-columns-menu.tsx";
 import { annotationColumnOptions } from "../elements/annotation-columns.ts";
+import { AnnotationExportMenu } from "../elements/annotation-export-menu.tsx";
 import { AnnotationQueueFilter } from "../elements/annotation-queue-filter.tsx";
 import { PeriodPicker } from "../elements/period-picker.tsx";
 import { RedactedField } from "../elements/redacted-field.tsx";
@@ -237,9 +247,8 @@ export function AnnotationList({
    */
   rows: providedRows,
   rowsLoading,
-  /** Replaces "export what is on screen" with the screen's own export. */
-  exportLabel,
-  onExport,
+  /** Replaces "download what is on screen" with the screen's own CSV of everything it loaded. */
+  onDownloadCsv,
   /** Replaces the view's empty-state words, for a screen whose read failed. */
   emptyNotice,
 }: {
@@ -251,8 +260,7 @@ export function AnnotationList({
   titleContent?: ReactNode;
   rows?: AnnotationRow[];
   rowsLoading?: boolean;
-  exportLabel?: string;
-  onExport?: () => void;
+  onDownloadCsv?: () => void;
   emptyNotice?: { title: string; description: string };
 }) {
   const copy = annotationViewCopy(view);
@@ -390,6 +398,11 @@ export function AnnotationList({
           current: query,
           traceId: row.traceId,
           ...(row.occurredAtMs === void 0 ? {} : { occurredAtMs: row.occurredAtMs }),
+          focus: annotationTraceFocus({
+            traceId: row.traceId,
+            annotations: row.annotations,
+            traceMetadata: row.trace?.metadata,
+          }),
         }),
       );
     },
@@ -417,11 +430,12 @@ export function AnnotationList({
   );
 
   const addTraceIdsToDataset = useCallback(
-    async (traceIds: string[]) => {
+    async (traceIds: string[]): Promise<boolean> => {
       const allowed = await datasetGate.requestEnable();
-      if (!allowed) return;
+      if (!allowed) return false;
 
       setQuery(addDatasetRecordAddress({ current: query, traceIds }));
+      return true;
     },
     [datasetGate, query, setQuery],
   );
@@ -446,6 +460,9 @@ export function AnnotationList({
     () => Array.from(new Set(selectedRows.map((row) => row.traceId))),
     [selectedRows],
   );
+
+  // What the export menu acts on: every row a screen supplied, else the queue page on screen.
+  const listTraceIds = Array.from(new Set((providedRows ?? pageRows).map((row) => row.traceId)));
 
   const selectedQueueItemIds = useMemo(
     () => selectedRows.map((row) => row.queueItemId).filter((id): id is string => id !== null),
@@ -496,9 +513,15 @@ export function AnnotationList({
               hasChoices={columnChoices.hasChoices}
             />
 
-            <PageLayout.HeaderButton onClick={onExport ?? exportPage}>
-              {exportLabel ?? "Export"} <Download size={16} />
-            </PageLayout.HeaderButton>
+            <ListExportMenu
+              host={host}
+              query={query}
+              setQuery={setQuery}
+              datasetGate={datasetGate}
+              traceIds={listTraceIds}
+              onDownloadCsv={onDownloadCsv ?? exportPage}
+              onAddToDataset={addTraceIdsToDataset}
+            />
           </>
         )}
       </SectionNavigationHeader>
@@ -516,13 +539,11 @@ export function AnnotationList({
         <NoDataInfoBlock
           title={emptyNotice?.title ?? copy.noDataTitle}
           description={emptyNotice?.description ?? copy.noDataDescription}
-          next={[
-            {
-              kind: "docs",
-              label: "How annotation queues work",
-              href: "https://docs.langwatch.ai/annotations/queues",
-            },
-          ]}
+          next={emptyStateLinks({
+            pointsToAllItems: copy.pointsToAllItems,
+            projectSlug: project?.slug,
+            navigate: (href) => host.navigate(href),
+          })}
           icon={<SquarePen />}
         />
       )}
@@ -618,6 +639,101 @@ export function AnnotationList({
   );
 }
 
+/** The empty list's next steps: All items for the lists that only show queued work, then docs. */
+function emptyStateLinks({
+  pointsToAllItems,
+  projectSlug,
+  navigate,
+}: {
+  pointsToAllItems: boolean;
+  projectSlug: string | undefined;
+  navigate: (href: string) => void;
+}): [EmptyNextStep, ...EmptyNextStep[]] {
+  const docs: EmptyNextStep = {
+    kind: "docs",
+    label: "How annotation queues work",
+    href: "https://docs.langwatch.ai/annotations/queues",
+  };
+  if (!pointsToAllItems || !projectSlug) return [docs];
+  return [
+    {
+      kind: "setting",
+      label: "See all items",
+      href: `/${projectSlug}/annotations/all`,
+      onNavigate: ({ href }) => navigate(href),
+    },
+    docs,
+  ];
+}
+
+/** The header's export menu over every trace the list holds. */
+function ListExportMenu({
+  host,
+  query,
+  setQuery,
+  datasetGate,
+  traceIds,
+  onDownloadCsv,
+  onAddToDataset,
+}: {
+  host: AnnotationHostApi;
+  query: Record<string, string | undefined>;
+  setQuery: (next: Record<string, string | undefined>) => void;
+  datasetGate: PersonalFeatureGate;
+  traceIds: string[];
+  onDownloadCsv: () => void;
+  /** Resolves true once the dataset gate let the hand-off open. */
+  onAddToDataset: (traceIds: string[]) => Promise<boolean>;
+}) {
+  const langy = useAskLangy();
+  const handoff = datasetHandoff({ traceIds });
+  const noteLeftOut = () => {
+    if (handoff.leftOut) host.succeeded(handoff.leftOut);
+  };
+
+  const addToDataset = async () => {
+    if (await onAddToDataset(handoff.traceIds)) noteLeftOut();
+  };
+
+  // A new dataset is made first; the hand-off then opens on it with these traces.
+  const createDataset = async () => {
+    const allowed = await datasetGate.requestEnable();
+    if (!allowed) return;
+
+    let createdDatasetId: string | undefined;
+    host.openDrawer(CREATE_DATASET_DRAWER, {
+      onSuccess: (saved: { datasetId: string }) => {
+        createdDatasetId = saved.datasetId;
+      },
+      onClose: () => {
+        if (!createdDatasetId) {
+          setQuery(closedDrawerAddress(query));
+          return;
+        }
+        noteLeftOut();
+        setQuery(
+          addDatasetRecordAddress({
+            current: query,
+            traceIds: handoff.traceIds,
+            datasetId: createdDatasetId,
+          }),
+        );
+      },
+    });
+  };
+
+  return (
+    <AnnotationExportMenu
+      onDownloadCsv={onDownloadCsv}
+      onAddToDataset={() => void addToDataset()}
+      onCreateDataset={() => void createDataset()}
+      {...(langy.canAsk
+        ? { onCreateScenario: () => langy.ask(annotationScenarioAsk({ traceIds })) }
+        : {})}
+    />
+  );
+}
+
 /**
  * What the reviewer can do with the rows they picked: hand them to a dataset,
  * queue them for another pass, or take them off the queue they are on. On a
@@ -643,7 +759,7 @@ function SelectionActions({
   pageQueue?: PageQueue;
   isRemoving: boolean;
   onClear: () => void;
-  onAddToDataset: (traceIds: string[]) => Promise<void>;
+  onAddToDataset: (traceIds: string[]) => Promise<unknown>;
   onRemoveFromQueue: (queueItemIds: string[]) => void;
 }) {
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);

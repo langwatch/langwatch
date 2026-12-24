@@ -125,8 +125,10 @@ func TestRevocation_ConcurrentRevokeNeverServes(t *testing.T) {
 			}()
 		}
 		time.Sleep(2 * time.Millisecond)
-		svc.applyChange("org_1", CacheChange{Kind: ChangeKindVirtualKeyRevoked, VirtualKeyID: "vk_race"})
+		// The control plane refuses a key before it emits the revoke, so a
+		// confirmation that begins after the event lifts the denial by design.
 		res.down.Store(true)
+		svc.applyChange("org_1", CacheChange{Kind: ChangeKindVirtualKeyRevoked, VirtualKeyID: "vk_race"})
 		revoked.Store(true)
 		time.Sleep(10 * time.Millisecond)
 		close(stop)

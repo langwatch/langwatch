@@ -2,6 +2,7 @@ package render
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/config"
 )
@@ -11,16 +12,15 @@ type customSettingsPrefixesConfig struct {
 	CustomSettingsPrefixes string `yaml:"custom_settings_prefixes"`
 }
 
-// renderCustomSettingsPrefixes writes custom-settings-prefixes.yaml declaring
-// the `custom_` settings prefix. A LangWatchQL deployment prerequisite: the
-// per-query tenant capability travels as a `custom_`-prefixed setting, and
-// without the declared prefix the server rejects the settings profile with
-// UNKNOWN_SETTING (115) before any of the access model can be created.
-// Unconditional — the prefix declaration alone changes nothing for a server
-// that never uses such a setting.
+// customSettingsPrefixes: `custom_` carries LangWatchQL's tenant capability,
+// `SQL_` the app reader's tenant set and enforce switch (ADR-272).
+var customSettingsPrefixes = []string{"SQL_", "custom_"}
+
+// renderCustomSettingsPrefixes declares them; undeclared, the server refuses
+// either settings profile with UNKNOWN_SETTING (115). Unconditional.
 func renderCustomSettingsPrefixes(configD string) error {
 	return writeYAML(filepath.Join(configD, "custom-settings-prefixes.yaml"), customSettingsPrefixesConfig{
-		CustomSettingsPrefixes: "custom_",
+		CustomSettingsPrefixes: strings.Join(customSettingsPrefixes, ","),
 	})
 }
 
@@ -40,17 +40,18 @@ var renderedCollectionGrants = []string{
 }
 
 // renderAccessManagement: sql mode gets the access-DDL flags; rendered mode
-// (LWQL_ACCESS_DIR) gets a grants list instead, and ClickHouse refuses one
-// beside the flags, so they are removed; DEFAULT_USER_ACCESS_MANAGEMENT=false
-// sets both to 0, and =true keeps the flags even in rendered mode. The secrets
-// grant is never given: it would expose the PostgreSQL password via SHOW CREATE.
+// (LWQL_ACCESS_DIR) and SQL access storage, where the admin user runs the
+// DDL, get a grants list instead, and ClickHouse refuses one beside the
+// flags, so they are removed; DEFAULT_USER_ACCESS_MANAGEMENT=false sets both
+// to 0, and =true keeps the flags in every mode. The secrets grant is never
+// given: it would expose the PostgreSQL password via SHOW CREATE.
 func renderAccessManagement(input *config.Input, usersD string) error {
 	var user map[string]any
 	explicit := input.DefaultUserAccessManagement != nil
 	switch {
 	case !input.GrantsDefaultAccessManagement():
 		user = map[string]any{"access_management": 0, "named_collection_control": 0}
-	case input.LWQLAccessDir != "" && !explicit:
+	case (input.LWQLAccessDir != "" || input.SQLAccessStorage) && !explicit:
 		remove := map[string]string{"@remove": "1"}
 		user = map[string]any{
 			"access_management":        remove,

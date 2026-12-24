@@ -10,13 +10,19 @@ import {
   type LangWatchQLFloorSite,
   METADATA_FIELDS,
 } from "./langwatch-ql-validation-shape.rules.ts";
-import { conjuncts, lowerBoundPairsOf, nodesOf } from "./lwql-lower-bound.rules.ts";
+import {
+  conjuncts,
+  type LangWatchQLBoundPair,
+  lowerBoundPairsOf,
+  nodesOf,
+  upperBoundPairsOf,
+} from "./lwql-lower-bound.rules.ts";
 import {
   FLOORED_DEDUP_STRATEGIES,
   type LangWatchQLDedupStrategy,
   type LangWatchQLKeyedFloorFlag,
   type LangWatchQLKeyedFloorGate,
-  LWQL_KEYED_FLOOR_FLAG,
+  LWQL_DEFAULT_DEDUP_STRATEGY,
 } from "./lwql-view-dedup-shape.rules.ts";
 
 /** The parameter a floored view takes its lower bound in. */
@@ -34,6 +40,14 @@ export function isFlooredViewName(relation: string): boolean {
   return relation.endsWith(FLOOR_SUFFIX);
 }
 
+/**
+ * Whether a floor column of `type` holds a YYYYMM month rather than a time, as a rollup's
+ * partition month does: its twin compares the month of its bound, and a bound is a month.
+ */
+export function isMonthFloorType(type: string): boolean {
+  return /^U?Int32$/.test(type);
+}
+
 /** The view a floored twin is cut from (whose columns it carries), else `relation` itself. */
 export function baseViewName(relation: string): string {
   return isFlooredViewName(relation) ? relation.slice(0, -FLOOR_SUFFIX.length) : relation;
@@ -41,8 +55,8 @@ export function baseViewName(relation: string): string {
 
 /**
  * Whether a view read under `strategy` gets a floored twin: it declares a floor column, and its
- * dedup or its join's derived relation reads the bound (analytics ADR-005, amendment 2026-12-11);
- * a keyed one only under latest-in-order or in-tuple (analytics ADR-006, amendment 2026-12-11).
+ * dedup (FINAL only without a join), join's derived relation or rollup GROUP BY reads the bound
+ * (ADR-005); a keyed one only under latest-in-order or in-tuple (ADR-006, 2026-12-11).
  */
 export function hasFlooredTwin({
   view,
@@ -56,17 +70,18 @@ export function hasFlooredTwin({
     return strategy === "latest-in-order" || strategy === "in-tuple";
   }
   const isFlooredDedup = strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy);
-  return isFlooredDedup || view.join?.select !== undefined;
-}
-
-/** The release flag that opens a keyed view's floor; callers check `floorKind` first. */
-function keyedFloorFlag(view: LangWatchQLViewDefinition): LangWatchQLKeyedFloorFlag {
-  return view.dedup.floorFlag ?? LWQL_KEYED_FLOOR_FLAG;
+  const isFlooredFinal =
+    strategy === "final" && !view.join && !view.dedup.aggregating && !view.postgres;
+  // A rollup's partitions hold each key's newest state last, so cutting older ones changes none.
+  const isFlooredRollup =
+    view.dedup.aggregating === true && strategy !== "settled" && !view.join && !view.postgres;
+  return isFlooredDedup || isFlooredFinal || isFlooredRollup || view.join?.select !== undefined;
 }
 
 /**
  * Whether a bounded read of `view` is sent to its floored twin: it has one, by the strategy its
- * catalog entry pins, and a keyed twin only while the release flag that opens it is on.
+ * catalog entry pins or else the default, and a keyed twin behind a release flag only while
+ * that flag is on.
  */
 export function isFloorable({
   view,
@@ -75,12 +90,13 @@ export function isFloorable({
   view: LangWatchQLViewDefinition;
   keyedFloor: LangWatchQLKeyedFloorGate;
 }): boolean {
-  if (view.dedup.floorKind === "keyed") {
-    const isOpen =
-      typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(keyedFloorFlag(view));
+  const { floorFlag } = view.dedup;
+  if (view.dedup.floorKind === "keyed" && floorFlag !== undefined) {
+    const isOpen = typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(floorFlag);
     if (!isOpen) return false;
   }
-  return hasFlooredTwin({ view, strategy: view.dedup.strategy });
+  // Provisioning renders an unpinned view with SHIPPED_LWQL_DEDUP, which is this default.
+  return hasFlooredTwin({ view, strategy: view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY });
 }
 
 function floorableViews({
@@ -89,15 +105,16 @@ function floorableViews({
 }: {
   views: readonly LangWatchQLViewDefinition[];
   keyedFloor: LangWatchQLKeyedFloorGate;
-}): { name: string; floorColumn: string }[] {
-  return views.flatMap((view) =>
-    view.dedup.floorColumn !== undefined && isFloorable({ view, keyedFloor })
-      ? [{ name: view.name, floorColumn: view.dedup.floorColumn }]
-      : [],
-  );
+}): FloorableView[] {
+  return views.flatMap((view) => {
+    const { floorColumn } = view.dedup;
+    if (floorColumn === undefined || !isFloorable({ view, keyedFloor })) return [];
+    const type = view.columns.find(({ name }) => name === floorColumn)?.type ?? "";
+    return [{ name: view.name, floorColumn, isMonth: isMonthFloorType(type) }];
+  });
 }
 
-/** The release flags of the keyed-floor views `sql` names: the only ones a run needs to ask. */
+/** The release flags of the flagged keyed-floor views `sql` names: all a run needs to ask. */
 export function keyedFloorFlagsNamed({
   sql,
   views,
@@ -107,15 +124,14 @@ export function keyedFloorFlagsNamed({
 }): Set<LangWatchQLKeyedFloorFlag> {
   const lowered = sql.toLowerCase();
   return new Set(
-    views.flatMap((view) => {
-      const isNamedKeyed =
-        view.dedup.floorKind === "keyed" && lowered.includes(view.name.toLowerCase());
-      return isNamedKeyed ? [keyedFloorFlag(view)] : [];
+    views.flatMap(({ name, dedup }) => {
+      const isNamedKeyed = dedup.floorKind === "keyed" && lowered.includes(name.toLowerCase());
+      return isNamedKeyed && dedup.floorFlag !== undefined ? [dedup.floorFlag] : [];
     }),
   );
 }
 
-/** The floored twins `views` provision, keyed ones included whatever a run's flag says. */
+/** The floored twins `views` provision, keyed ones included whatever a run's flags say. */
 export function flooredViewNames(views: readonly LangWatchQLViewDefinition[]): string[] {
   return floorableViews({ views, keyedFloor: true }).map(({ name }) => flooredViewName(name));
 }
@@ -126,7 +142,12 @@ const INNER_JOINS = ["INNER", "COMMA", "CROSS"];
 const LEFT_PRESERVING_JOINS = [...INNER_JOINS, "LEFT"];
 
 type Span = { readonly start: number; readonly end: number };
-type FloorableView = { readonly name: string; readonly floorColumn: string };
+type FloorableView = {
+  readonly name: string;
+  readonly floorColumn: string;
+  /** Whether the floor column is a YYYYMM month, so the bound is one too. */
+  readonly isMonth: boolean;
+};
 type Replacement = Span & { readonly text: string };
 /** The column sets a `database.view` qualifier can own. */
 const COLUMN_SETS = ["QualifiedAsterisk", "QualifiedColumnsRegexpMatcher"];
@@ -139,6 +160,8 @@ export type FloorStatementFacts = {
   readonly aliases: ReadonlySet<string>;
   /** Lower-cased `database.table` of every `database.table.column` or `database.table.*`. */
   readonly qualifiedColumnOwners: ReadonlySet<string>;
+  /** The qualifier of every `qualifier.column` or `qualifier.*`, as written. */
+  readonly qualifiers: ReadonlySet<string>;
 };
 
 /**
@@ -152,8 +175,12 @@ export type FloorSite = {
   /** Its alias, else its name as written: what qualifies its columns. */
   readonly qualifier: string;
   readonly alias: string | undefined;
-  /** Each of its columns the SELECT's WHERE bounds below, as written, to the first bound. */
-  readonly bounds: ReadonlyMap<string, SqlAstNode>;
+  /** Each of its columns the SELECT's WHERE bounds below, as written, to every bound on it. */
+  readonly bounds: ReadonlyMap<string, readonly SqlAstNode[]>;
+  /** The same, bounded above. */
+  readonly upperBounds: ReadonlyMap<string, readonly SqlAstNode[]>;
+  /** Whether its twin takes its name as an alias: not where a SELECT alias holds the name. */
+  readonly keepsName: boolean;
 };
 
 /** Where a node sits in the statement: none for a tree built without locations. */
@@ -192,8 +219,13 @@ export function collectNodes(
     ]);
 }
 
-/** Whether a WHERE bound on the table at `index` holds before the FROM joins it to the rest. */
+/**
+ * Whether a WHERE bound on the table at `index` holds before the FROM joins it to the rest. Not on
+ * the right of an ASOF join: it picks the nearest row first, so a row cut early lets another match.
+ */
 function filtersBeforeJoin(elements: readonly SqlAstNode[], index: number): boolean {
+  const [ownJoin] = nodesOf(elements[index]?.table_join);
+  if (ownJoin?.strictness === "ASOF") return false;
   const kinds = elements
     .slice(1)
     .flatMap((element) => nodesOf(element.table_join))
@@ -224,22 +256,22 @@ function boundColumnOf({
   return isBare && isOnlyTable && !aliases.has(first) ? [first] : [];
 }
 
-/** Each column `where` bounds below on the table `qualifier` names, to its first bound. */
+/** Each column `pairs` bounds on the table `qualifier` names, to every bound on it. */
 function boundsOn({
-  where,
+  pairs,
   qualifier,
   isOnlyTable,
   aliases,
 }: {
-  where: readonly SqlAstNode[];
+  pairs: readonly LangWatchQLBoundPair[];
   qualifier: string;
   isOnlyTable: boolean;
   aliases: ReadonlySet<string>;
-}): Map<string, SqlAstNode> {
-  const bounds = new Map<string, SqlAstNode>();
-  for (const { column, bound } of where.flatMap(lowerBoundPairsOf)) {
+}): Map<string, SqlAstNode[]> {
+  const bounds = new Map<string, SqlAstNode[]>();
+  for (const { column, bound } of pairs) {
     for (const name of boundColumnOf({ identifier: column, qualifier, isOnlyTable, aliases })) {
-      if (!bounds.has(name)) bounds.set(name, bound);
+      bounds.set(name, [...(bounds.get(name) ?? []), bound]);
     }
   }
   return bounds;
@@ -281,20 +313,27 @@ function floorSiteAt({
   if (isNameKeptOffTwin({ name: table.name, written, alias, facts })) return [];
   if (!filtersBeforeJoin(elements, index)) return [];
   const qualifier = alias ?? table.name;
-  // A SELECT alias of the same name would own `qualifier.column` instead of this table.
-  if (facts.aliases.has(qualifier)) return [];
+  // A SELECT alias of the same name would own `qualifier.column` instead of this table, so only
+  // a bare bound reaches it, and only on a table its statement never qualifies a column by.
+  const isNameShadowed = facts.aliases.has(qualifier);
+  if (isNameShadowed && (alias !== undefined || facts.qualifiers.has(qualifier))) return [];
   const [span] = spansOf(table);
   if (!span || !facts.sql.slice(span.start, span.end).endsWith(table.name)) return [];
 
-  const isOnlyTable = elements.length === 1;
-  const bounds = boundsOn({ where, qualifier, isOnlyTable, aliases: facts.aliases });
+  // An ARRAY JOIN is an element of the FROM too, but names no table a bare column could be of.
+  const tables = elements.filter((element) => nodesOf(element.table_expression).length > 0);
+  const isOnlyTable = tables.length === 1;
+  const named = { qualifier, isOnlyTable, aliases: facts.aliases };
+  const bounds = boundsOn({ ...named, pairs: where.flatMap(lowerBoundPairsOf) });
   if (bounds.size === 0) return [];
+  const upperBounds = boundsOn({ ...named, pairs: where.flatMap(upperBoundPairsOf) });
   const qualified = qualifyTableName({
     table: table.name,
     database: written,
     defaultDatabase: facts.database,
   });
-  return [{ table, qualified, qualifier, alias, bounds }];
+  const keepsName = !isNameShadowed;
+  return [{ table, qualified, qualifier, alias, bounds, upperBounds, keepsName }];
 }
 
 /**
@@ -347,24 +386,30 @@ export function floorStatementFacts({
       Object.values(source).flatMap(nodesOf),
     ),
   );
-  const columnOwners = collectNodes(statements, (node) => node.type === "Identifier").flatMap(
-    ({ name_parts }) =>
-      Array.isArray(name_parts) && name_parts.length > 2
-        ? [`${name_parts[0]}.${name_parts[1]}`.toLowerCase()]
-        : [],
+  const identifierParts = collectNodes(statements, (node) => node.type === "Identifier").flatMap(
+    ({ name_parts }) => (Array.isArray(name_parts) ? [name_parts.map(String)] : []),
+  );
+  const columnOwners = identifierParts.flatMap((parts) =>
+    parts.length > 2 ? [`${parts[0]}.${parts[1]}`.toLowerCase()] : [],
   );
   // `db.view.*` carries its owner as a two-part qualifier.
-  const columnSetOwners = collectNodes(statements, (node) => COLUMN_SETS.includes(node.type))
+  const columnSetQualifiers = collectNodes(statements, (node) => COLUMN_SETS.includes(node.type))
     .flatMap(({ qualifier }) => nodesOf(qualifier))
-    .flatMap(({ name_parts }) =>
-      Array.isArray(name_parts) && name_parts.length === 2
-        ? [name_parts.join(".").toLowerCase()]
-        : [],
+    .flatMap(({ name_parts, name }) =>
+      Array.isArray(name_parts) ? [name_parts.map(String)] : [[String(name)]],
     );
+  const columnSetOwners = columnSetQualifiers.flatMap((parts) =>
+    parts.length === 2 ? [parts.join(".").toLowerCase()] : [],
+  );
   return {
     sql,
     database,
     qualifiedColumnOwners: new Set([...columnOwners, ...columnSetOwners]),
+    qualifiers: new Set(
+      [...identifierParts.filter((parts) => parts.length === 2), ...columnSetQualifiers].map(
+        ([first]) => String(first),
+      ),
+    ),
     withNames: new Set(
       collectNodes(statements, (node) => node.type === "WithElement").flatMap(({ name }) =>
         typeof name === "string" ? [name.trim().toLowerCase()] : [],
@@ -382,6 +427,29 @@ export function floorStatementFacts({
   };
 }
 
+/** A twin's argument for one bound: the instant it names, in the zone its parameter is read in. */
+export function instantArgumentOf({
+  bound,
+  sql,
+  isMonth = false,
+  zone = "timezone()",
+}: {
+  bound: SqlAstNode;
+  sql: string;
+  isMonth?: boolean;
+  /** The parameter's zone, as SQL: the server's own, unless its type names one. */
+  zone?: string;
+}): string {
+  const { start, end } = getSpan(bound);
+  const written = sql.slice(start, end);
+  // A month bound starts the parameter at its first day, whose month the twin compares.
+  const instant = isMonth
+    ? `makeDate(intDiv((${written}), 100), (${written}) % 100, 1)`
+    : `(${written})`;
+  // The argument travels as text without a zone: a bound in another zone is moved into it first.
+  return `toTimeZone(toDateTime64(${instant}, 3), ${zone})`;
+}
+
 /** The floored reference a site gets, when its view is floorable and the site bounds its floor. */
 function replacementFor({
   site,
@@ -393,19 +461,20 @@ function replacementFor({
   sql: string;
 }): Replacement[] {
   const view = floorable.get(site.qualified);
-  const bound = view && site.bounds.get(view.floorColumn);
-  if (!bound) return [];
+  const bounds = view ? (site.bounds.get(view.floorColumn) ?? []) : [];
+  if (!view || bounds.length === 0) return [];
   const { table, alias } = site;
   const name = String(table.name);
   const span = getSpan(table);
   const text = sql.slice(span.start, span.end);
-  const boundSpan = getSpan(bound);
-  // The parameter is read as server-local time: a bound in another zone is moved into it first.
-  const floor = `toTimeZone(toDateTime64((${sql.slice(boundSpan.start, boundSpan.end)}), 3), timezone())`;
+  const floors = bounds.map((bound) => instantArgumentOf({ bound, sql, isMonth: view.isMonth }));
+  // The WHERE keeps only rows past every bound, so the latest one is the floor.
+  const floor = floors.length === 1 ? floors.join("") : `greatest(${floors.join(", ")})`;
   const call =
     `${text.slice(0, text.length - name.length)}${flooredViewName(name)}` +
     `(${LWQL_FLOOR_PARAMETER} = ${floor})`;
-  return [{ ...span, text: alias === undefined ? `${call} AS ${name}` : call }];
+  const isNamed = alias === undefined && site.keepsName;
+  return [{ ...span, text: isNamed ? `${call} AS ${name}` : call }];
 }
 
 /**
@@ -423,7 +492,7 @@ export function floorLangWatchQLDedup({
   /** Where unqualified view names resolve. */
   database: string;
   views: readonly LangWatchQLViewDefinition[];
-  /** The keyed floors the run reads: the release flags on for every project it reads. */
+  /** The flagged keyed floors the run reads: the release flags on for every project it reads. */
   keyedFloor?: LangWatchQLKeyedFloorGate;
 }): string {
   const candidates = floorableViews({ views, keyedFloor });

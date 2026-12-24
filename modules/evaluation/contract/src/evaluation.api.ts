@@ -1,4 +1,4 @@
-import type { Authorization } from "@langwatch/authorization";
+import type { Authorization, RestProjectCredentialPrincipal } from "@langwatch/authorization";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -21,11 +21,16 @@ import type {
 } from "./evaluation-rest.schemas.ts";
 import type {
   CustomEvaluator,
+  EvaluationInputs,
   EvaluationProjectScope,
+  OnlineEvaluationBacktestInput,
+  OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
   OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
+  OnlineEvaluationTraceBacktestInput,
+  OnlineEvaluationTraceBacktestResult,
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
@@ -49,9 +54,15 @@ import type {
   MonitorPerformanceQuery,
   OnlineEvaluationPerformance,
   OnlineEvaluationResults,
+  OnlineEvaluationBatches,
+  OnlineEvaluationBatchesInput,
+  OnlineEvaluationLatestResults,
+  OnlineEvaluationLatestResultsInput,
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummaries,
   OnlineEvaluationSummariesInput,
+  OnlineEvaluationTopics,
+  OnlineEvaluationTopicsInput,
 } from "./evaluation.performance.ts";
 import type {
   EvaluationInputsQuery,
@@ -68,6 +79,11 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+
+/** Who asks for an estimate: a member, or the credential of a REST request. */
+export type OnlineEvaluationEstimateReader =
+  | Readonly<{ id: string }>
+  | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
@@ -88,6 +104,19 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult>;
+  /** Runs an unsaved online evaluation on a dataset's first rows as the member; reports nothing. */
+  backtestOnlineEvaluation(options: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult>;
+  /**
+   * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
+   * each verdict set beside the saved evaluation's stored one; reports nothing.
+   */
+  backtestOnlineEvaluationOnTraces(options: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;
@@ -101,21 +130,32 @@ export interface EvaluationApi {
   getRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData>;
   findRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData | null>;
   findRunsByTraceId(input: EvaluationRunsByTraceQuery): Promise<EvaluationRunData[]>;
+  /**
+   * One run's inputs, offloaded ones read back, for a job acting as the project (an automation
+   * writing a dataset row); empty when the run or its inputs are gone. Members read `findInputs`.
+   */
+  resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>>;
   /** A page of one project's finished evaluations on a trace, oldest first; for backfills. */
   listEvaluationOutcomes(input: EvaluationOutcomesQuery): Promise<EvaluationOutcomePage>;
-  /** Read through the proof; null when none are stored or the viewer may not read content. */
+  /**
+   * Read through the proof; the preview when only the preview was kept; null when none are stored
+   * or the viewer may not read content.
+   */
   findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null>;
+  ): Promise<EvaluationInputs>;
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]>;
   /** The seven-day trend of every monitor the project has; none when it has no monitors. */
   findMonitorPerformance(
     input: MonitorPerformanceForProjectInput,
   ): Promise<OnlineEvaluationPerformance[]>;
-  /** Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243). */
+  /**
+   * Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243), counted
+   * with what the member or the API key asking may read.
+   */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
@@ -127,6 +167,17 @@ export interface EvaluationApi {
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults>;
+  /** One online evaluation's newest results in a window, newest first (ADR-245). */
+  listOnlineEvaluationLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationLatestResults>;
+  /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
+  listOnlineEvaluationBatches(
+    input: OnlineEvaluationBatchesInput,
+  ): Promise<OnlineEvaluationBatches>;
+  /** A topic clustering evaluation's topics over a window, with the share resolved (ADR-262). */
+  listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */

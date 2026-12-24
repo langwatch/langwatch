@@ -16,7 +16,7 @@ from langwatch.utils.transformation import (
 )
 from opentelemetry import trace as trace_api
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.trace import Link
+from opentelemetry.trace import Link, format_trace_id
 from typing import (
     Dict,
     List,
@@ -232,7 +232,7 @@ class LangWatchTrace:
     def trace_id(self) -> Optional[str]:
         if self._trace_id is None:
             return None
-        return self._trace_id.to_bytes(16, "big").hex()
+        return format_trace_id(self._trace_id)
 
     def _create_root_span(self):
         """Create the root span if parameters were provided."""
@@ -461,6 +461,18 @@ class LangWatchTrace:
 
         if self.root_span is not None:
             self.root_span.update(**update_kwargs)
+
+    def end_conversation(self) -> None:
+        """Mark this trace's conversation as ended.
+
+        Sets the reserved `langwatch.conversation.ended` attribute to true on the
+        root span, so a conversation-level online evaluation judges the
+        conversation when this trace arrives instead of waiting for the quiet
+        minutes.
+        """
+        ensure_setup()
+        if self.root_span is not None:
+            self.root_span.end_conversation()
 
     @deprecated(
         reason="Evaluations should be actioned on the span object directly, not a trace. This method will be removed in a future version.",

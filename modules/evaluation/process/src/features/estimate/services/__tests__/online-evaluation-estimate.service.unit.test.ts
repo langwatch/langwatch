@@ -21,7 +21,7 @@ import {
   estimateModelCost,
   type ModelCost,
   type ModelCostEstimateInput,
-  type ModelProviderApi,
+  ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 import { MonitorApi, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { monitorProcessModule } from "@langwatch/monitor-process";
@@ -117,6 +117,8 @@ function analyticsOf({
   const passes: LangWatchQLPassInput[] = [];
   const sizings: string[] = [];
   const bounded: string[] = [];
+  const members: string[] = [];
+  const credentials: Parameters<AnalyticsApi["resolveApiKeyProtections"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     assertLangWatchQLWithinBounds: async ({ projectId }) => {
       if (bounded.length >= rateLimitAfter) {
@@ -124,10 +126,15 @@ function analyticsOf({
       }
       bounded.push(projectId);
     },
-    resolveRunCaller: async ({ projectId }) => ({
-      project: { id: projectId, lwqlKey: "key" },
-      protections,
-    }),
+    resolveRunCaller: async ({ projectId, userId }) => {
+      members.push(userId);
+      return { project: { id: projectId, lwqlKey: "key" }, protections };
+    },
+    resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
+    resolveApiKeyProtections: async (input) => {
+      credentials.push(input);
+      return protections;
+    },
     executeLangWatchQLPass: async (input) => {
       passes.push(input);
       if (refuse) throw refuse;
@@ -153,6 +160,8 @@ function analyticsOf({
     passes,
     sizings,
     bounded,
+    members,
+    credentials,
   };
 }
 
@@ -165,6 +174,7 @@ function serviceOf({
   price = () => 0,
   estimateCost,
   costs = [],
+  managed = false,
   nowMs,
   monitors: monitorsOverride,
 }: {
@@ -178,6 +188,8 @@ function serviceOf({
   estimateCost?: (input: ModelCostEstimateInput) => number;
   /** The project's cost rules, or the failure reading them answers. */
   costs?: ModelCost[] | Error;
+  /** Whether LangWatch supplies the judge model's provider to the organization. */
+  managed?: boolean;
   nowMs?: { value: number };
   /** The monitor module itself, in place of the scripted description. */
   monitors?: Pick<MonitorApi, "describeQuery">;
@@ -205,7 +217,10 @@ function serviceOf({
         if (costs instanceof Error) throw costs;
         return costs;
       },
+      isManagedProvider: ({ organizationId, provider }) =>
+        managed && organizationId === "organization_1" && provider === "openai",
     }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
@@ -239,9 +254,48 @@ function validOf<T extends { valid: boolean }>(estimate: T): Extract<T, { valid:
 
 const BATCH_QUERY =
   "SELECT TraceId FROM traces WHERE Attributes['team'] = 'support' " +
-  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
 
-/** What analytics answers for the batch draft: the team condition and the period parameter. */
+/** The statement the editor builds for Batch, judging each conversation. */
+const BATCH_CONVERSATION_QUERY =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+
+function periodBound(name: "greaterOrEquals" | "less", parameter: string) {
+  return {
+    text: `LastTraceAt ${name === "less" ? "<" : ">="} {${parameter}:DateTime64(3)}`,
+    expression: {
+      kind: "call" as const,
+      name,
+      arguments: [
+        { kind: "column" as const, name: "LastTraceAt" },
+        { kind: "parameter" as const, name: parameter, type: "DateTime64(3)" },
+      ],
+    },
+  };
+}
+
+const BATCH_CONVERSATION_DESCRIPTION: LangWatchQLStatementDescription = {
+  valid: true,
+  view: "conversations",
+  conditions: [
+    periodBound("greaterOrEquals", "dashboard_context_period_start"),
+    periodBound("less", "dashboard_context_period_end"),
+  ],
+  selections: [
+    { text: "TraceId", alias: null, appFunction: null },
+    { text: "ConversationId", alias: null, appFunction: null },
+  ],
+  parameters: [
+    { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+    { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+  ],
+  hasLimit: false,
+};
+
+/** What analytics answers for the batch draft: the team condition and the period parameters. */
 const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
   valid: true,
   view: "traces",
@@ -264,9 +318,34 @@ const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
         ],
       },
     },
+    {
+      text: "OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+      expression: {
+        kind: "call",
+        name: "greaterOrEquals",
+        arguments: [
+          { kind: "column", name: "OccurredAt" },
+          { kind: "parameter", name: "dashboard_context_period_start", type: "DateTime64(3)" },
+        ],
+      },
+    },
+    {
+      text: "OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+      expression: {
+        kind: "call",
+        name: "less",
+        arguments: [
+          { kind: "column", name: "OccurredAt" },
+          { kind: "parameter", name: "dashboard_context_period_end", type: "DateTime64(3)" },
+        ],
+      },
+    },
   ],
   selections: [{ text: "TraceId", alias: null, appFunction: null }],
-  parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  parameters: [
+    { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+    { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+  ],
   hasLimit: false,
 };
 
@@ -283,7 +362,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
       testPeer({
         token: FeatureFlagApi,
         instance: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_foundations",
+          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_editor",
         }),
       }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
@@ -303,6 +382,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
           },
         }),
       }),
+      testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],
@@ -500,6 +580,60 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.pricing.basis).toBe("model_rate");
     });
 
+    /** @scenario "An LLM judge on a provider LangWatch supplies is priced at the catalogue rate" */
+    it("prices a judge on a managed provider at the catalogue rate, not the project's rule", async () => {
+      const { service } = serviceOf({
+        costs: [costRule({ model: "openai/gpt-5", input: 2e-6, output: 8e-6 })],
+        estimateCost: (input) => estimateModelCost(input, [CATALOGUE_GPT_5]),
+        managed: true,
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5", prompt: "abcd" } }),
+          BY,
+        ),
+      );
+      const promptTokens = Math.ceil((4_000 + 4) / 4) + LLM_JUDGE_FRAMING_TOKENS;
+      expect(estimate.costPerCallUsd).toBeCloseTo(
+        promptTokens * 1e-5 + LLM_JUDGE_ANSWER_TOKENS * 4e-5,
+      );
+    });
+
+    /** @scenario "An LLM judge on a provider LangWatch supplies is priced at the catalogue rate" */
+    it("leaves an unlisted judge model on a managed provider unpriced despite a project rule", async () => {
+      const { service } = serviceOf({
+        costs: [costRule({ model: "openai/acme-judge", input: 1e-3, output: 2e-3 })],
+        estimateCost: (input) => estimateModelCost(input, []),
+        managed: true,
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/acme-judge" } }),
+          BY,
+        ),
+      );
+      expect(estimate.costPerCallUsd).toBeNull();
+      expect(estimate.pricing.basis).toBe("unpriced");
+    });
+
+    /** @scenario "A project cost rule that would price an LLM judge below zero is ignored" */
+    it("prices a judge at the catalogue rate when the project's rule would make it negative", async () => {
+      const { service } = serviceOf({
+        costs: [costRule({ model: "openai/gpt-5", input: -1e-4, output: 8e-6 })],
+        estimateCost: (input) => estimateModelCost(input, [CATALOGUE_GPT_5]),
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5", prompt: "abcd" } }),
+          BY,
+        ),
+      );
+      const promptTokens = Math.ceil((4_000 + 4) / 4) + LLM_JUDGE_FRAMING_TOKENS;
+      expect(estimate.costPerCallUsd).toBeCloseTo(
+        promptTokens * 1e-5 + LLM_JUDGE_ANSWER_TOKENS * 4e-5,
+      );
+    });
+
     /** @scenario "Cost rules that cannot be read leave an LLM judge unpriced" */
     it("leaves an LLM judge unpriced when the project's cost rules cannot be read", async () => {
       const { service } = serviceOf({
@@ -554,6 +688,15 @@ describe("OnlineEvaluationEstimateService", () => {
       });
       expect(analytics.passes.some((pass) => pass.pass.kind === "keys")).toBe(false);
       expect(analytics.sizings).toEqual([]);
+    });
+
+    /** @scenario "PII detection is priced at the PII model's rate per character" */
+    it("prices PII detection at the PII model's published rate for the sampled text", async () => {
+      const { service } = serviceOf();
+      const estimate = validOf(await service.estimate(inputOf({ engine: { kind: "pii" } }), BY));
+      expect(estimate.pricing.basis).toBe("model_rate");
+      expect(estimate.pricing.tokensPerCall).toBeNull();
+      expect(estimate.costPerCallUsd).toBeCloseTo(4_000 * 0.0000005);
     });
 
     /** @scenario "An agent or specialised evaluator is not priced" */
@@ -876,6 +1019,70 @@ describe("OnlineEvaluationEstimateService", () => {
     });
   });
 
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts a batch over conversations on the conversations view, one over traces on traces", async () => {
+    const overConversations = analyticsOf();
+    const conversations = await serviceOf({
+      analytics: overConversations,
+      plan: planOf([condition("TraceCount >= 2")]),
+    }).service.estimate(
+      inputOf({ level: "batch", query: "SELECT TraceId, ConversationId FROM conversations" }),
+      BY,
+    );
+    const counted = overConversations.counts()[1];
+    expect(counted).toContain("FROM conversations WHERE (TraceCount >= 2)");
+    expect(counted).toContain("LastTraceAt >=");
+    expect(counted).not.toContain("FROM traces");
+
+    const overTraces = analyticsOf();
+    const traces = await serviceOf({ analytics: overTraces }).service.estimate(
+      inputOf({ level: "batch", query: "SELECT TraceId FROM traces" }),
+      BY,
+    );
+    expect(overTraces.counts()[1]).not.toContain("GROUP BY");
+    expect(conversations).toMatchObject({ valid: true, matchedUnit: "conversation" });
+    expect(traces).toMatchObject({ valid: true, matchedUnit: "trace" });
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts the editor's batch over conversations without its LastTraceAt window", async () => {
+    const runtime = await bootMonitors({
+      [BATCH_CONVERSATION_QUERY]: BATCH_CONVERSATION_DESCRIPTION,
+    });
+    try {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({ analytics, monitors: runtime.service(MonitorApi) });
+      const estimate = await service.estimate(
+        inputOf({ level: "batch", query: BATCH_CONVERSATION_QUERY }),
+        BY,
+      );
+      expect(estimate.valid).toBe(true);
+      expect(analytics.counts()[1]).toContain("FROM conversations");
+      expect(analytics.counts()[1]).not.toContain("dashboard_context_period");
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("reads the turns and sizes a call from the traces of the matched conversations", async () => {
+    const analytics = analyticsOf({ turns: 6 });
+    await serviceOf({ analytics, plan: planOf([condition("TraceCount >= 2")]) }).service.estimate(
+      inputOf({
+        level: "batch",
+        query: "SELECT TraceId, ConversationId FROM conversations",
+        engine: { kind: "llm_judge", model: "openai/gpt-5" },
+      }),
+      BY,
+    );
+    const statements = analytics.passes.map((pass) => pass.sql);
+    const overMatched = statements.filter((sql) =>
+      sql.includes("IN (SELECT ConversationId FROM conversations WHERE (TraceCount >= 2)"),
+    );
+    expect(overMatched.length).toBeGreaterThanOrEqual(2);
+    expect(statements.filter((sql) => sql.includes("FROM traces WHERE (TraceCount"))).toEqual([]);
+  });
+
   /** @scenario "A batch evaluation's period condition is left out of the count" */
   it("counts a batch draft without its period condition", async () => {
     const analytics = analyticsOf();
@@ -975,5 +1182,35 @@ describe("OnlineEvaluationEstimateService", () => {
     const { service } = serviceOf({ analytics, cache: hanging });
     const estimate = validOf(await service.estimate(inputOf(), BY));
     expect(estimate.matched.perDay).toBe(200);
+  });
+});
+
+describe("when an API key asks for the estimate", () => {
+  /** @scenario "An API key's estimate counts what that key may read" */
+  it("reads with the key's protections and resolves no member", async () => {
+    const keyProtections = {
+      canSeeCosts: false,
+      catalogue: { permissions: ["traces:view"] },
+    } as const;
+    const analytics = analyticsOf({ protections: keyProtections });
+    const { service } = serviceOf({ analytics });
+    const credential = {
+      kind: "apiKey",
+      apiKeyId: "key_1",
+      userId: null,
+      organizationId: "organization_1",
+      projectId: "project_1",
+      teamId: "team_1",
+    } as const;
+
+    const estimate = validOf(await service.estimate(inputOf(), { credential }));
+
+    expect(estimate.matched.perDay).toBe(200);
+    expect(analytics.credentials).toEqual([{ projectId: "project_1", credential }]);
+    expect(analytics.members).toEqual([]);
+    expect(analytics.passes.map((pass) => pass.protections)).toEqual(
+      analytics.passes.map(() => keyProtections),
+    );
+    expect(analytics.bounded).toHaveLength(analytics.passes.length);
   });
 });

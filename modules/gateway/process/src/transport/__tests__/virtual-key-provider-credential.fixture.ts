@@ -154,6 +154,7 @@ export async function mounted() {
       authz: createApiFixture<AuthzApi>({
         getStanding: async () => ({ person: true, organization: true }),
         hasApiKeyPermission: async ({ permission }) => !denied.has(permission),
+        passesOwnerOnlyRule: async () => true,
       }),
       projects: createApiFixture<ProjectApi>({
         findOrganizationId: async () => ORGANIZATION_ID,
@@ -196,6 +197,7 @@ export async function mounted() {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories,
     config: {
@@ -213,6 +215,7 @@ export async function mounted() {
       allowedProxyHosts: [],
       configSealingPublicKey: void 0,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets,

@@ -57,6 +57,26 @@ export function instantEvalTextBudget({
 }
 
 /**
+ * The most bytes of a text one classifier send carries once it is cut to the questions' budget:
+ * the text's own when nothing is cut, else the budget at the loosest ratio a text is fitted at.
+ */
+export function instantEvalFittedTextMaxBytes({
+  text,
+  questions,
+  limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
+}: {
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+  limits?: InstantEvalClassifierLimits;
+}): number {
+  const loosest = Math.max(limits.transcriptFitBytesPerInputToken, limits.fitBytesPerInputToken);
+  return Math.min(
+    new TextEncoder().encode(text).length,
+    Math.ceil(instantEvalTextBudget({ questions, limits }) * loosest),
+  );
+}
+
+/**
  * What one classification is expected to cost in input tokens, counting the
  * text as it will be after the cut and the envelope billed on every request.
  */

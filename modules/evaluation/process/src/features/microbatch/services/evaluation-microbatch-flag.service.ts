@@ -6,14 +6,12 @@ import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "../../execution/services/evaluat
 
 const logger = createLogger("langwatch:evaluation:microbatch-flag");
 
-export const ONLINE_EVALUATIONS_MICROBATCH_FLAG = "release_online_evaluations_microbatch" as const;
-
 type EvaluationMicrobatchFlagDeps = Readonly<{
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
-/** Whether a project runs its micro-batch plans: the editor's flag and the micro-batch's. */
+/** Whether a project runs its micro-batch plans: the online evaluation editor's flag. */
 export class EvaluationMicrobatchFlagService {
   static create(deps: EvaluationMicrobatchFlagDeps): EvaluationMicrobatchFlagService {
     return new EvaluationMicrobatchFlagService(deps);
@@ -35,14 +33,15 @@ export class EvaluationMicrobatchFlagService {
   }
 
   /** The flag as stored; a failed read throws, so a caller can tell it apart from off. */
-  async isOnStrictly(projectId: string): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+  async isOnStrictly(
+    projectId: string,
+    organizationOf?: () => Promise<string | undefined>,
+  ): Promise<boolean> {
+    const organizationId = organizationOf
+      ? await organizationOf()
+      : await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return false;
     const target = { kind: "project" as const, projectId, organizationId };
-    const [editor, microbatch] = await Promise.all([
-      this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target),
-      this.deps.flags.isEnabled(ONLINE_EVALUATIONS_MICROBATCH_FLAG, target),
-    ]);
-    return editor && microbatch;
+    return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target);
   }
 }

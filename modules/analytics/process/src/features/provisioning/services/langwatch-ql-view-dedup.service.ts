@@ -4,6 +4,10 @@
  * grouping of the settled form (analytics ADR-005, ADR-006, ADR-007).
  */
 import { LWQL_TRACE_ID_COLUMN } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import {
+  hasWindowedTwin,
+  type LangWatchQLTwinWindow,
+} from "../../../rules/lwql-dedup-window.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
@@ -87,7 +91,8 @@ export class LangWatchQLViewDedupService {
     // A keyed floor cuts only the GROUP BY to the keys with a version from the bound; the outer
     // match on (keys, latest version) then drops every other key (analytics ADR-006, 2026-12-11).
     if (floor !== undefined && view.dedup.floorKind === "keyed") {
-      const keyed = this.keyedFloorCondition({ view, relation, keyColumns: innerKeys, floor });
+      const keyColumns = this.tenantQualifiedGrain({ view, grain: innerKeys });
+      const keyed = this.keyedFloorCondition({ view, relation, keyColumns, floor });
       return (
         `WHERE (${[...outerKeys, sourceColumn(versionColumn)].join(", ")}) IN (\n` +
         `    SELECT ${innerKeys.join(", ")}, max(${version})\n` +
@@ -149,6 +154,50 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
+   * A FINAL or rollup twin's bound, as a PREWHERE before the merge or GROUP BY. Exact while the
+   * floor never falls between versions: for spans its floor is the version, for a rollup the
+   * month its newest state is in (analytics ADR-005, amendment 2026-12-14).
+   */
+  finalFloorClause({
+    view,
+    strategy,
+    engineDedup,
+    floor,
+  }: {
+    view: LangWatchQLViewDefinition;
+    strategy: LangWatchQLDedupStrategy;
+    engineDedup: boolean;
+    /** The floored twin's lower bound; absent, every version is merged. */
+    floor?: string;
+  }): string {
+    // A PREWHERE beside a join is not the same filter on every join kind; no such view floors.
+    if (view.join) return "";
+    const isMerged = strategy === "final" && engineDedup;
+    const isRollup = view.dedup.aggregating === true && strategy !== "settled" && !view.postgres;
+    if (!isMerged && !isRollup) return "";
+    const condition = this.floorCondition({ view, floor, column: sourceColumn });
+    return condition === undefined ? "" : `\nPREWHERE ${condition}`;
+  }
+
+  /**
+   * The in-tuple grain a keyed floor hashes, the tenant first when the source key holds it: a
+   * derived view's grain leaves the tenant out, as the row policy scopes it, but the hash needs it.
+   */
+  private tenantQualifiedGrain({
+    view,
+    grain,
+  }: {
+    view: LangWatchQLViewDefinition;
+    /** The grain columns, quoted. */
+    grain: readonly string[];
+  }): string[] {
+    const tenant = view.tenantColumn ?? TENANT_COLUMN;
+    const sourceKey = view.dedup.keyColumns.map((key) => catalogShapes.physicalColumn(view, key));
+    const lead = sourceKey.includes(tenant) ? [sqlText.quotedColumn(tenant)] : [];
+    return [...new Set([...lead, ...grain])];
+  }
+
+  /**
    * A keyed floored twin's condition (analytics ADR-006, amendment 2026-12-11): every version of
    * each dedup key with any version from the bound, by ADR-005's 16-byte hash. The tenant
    * leads the hash, so one tenant's key never admits another's; a view without it is refused.
@@ -179,6 +228,57 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
+   * A trace-ids twin's cut. By the trace when it is a `LIMIT 1 BY` key; else (`traceIdsCut`) by
+   * the keys with any version on the traces, so every version of a kept key stays.
+   */
+  private traceIdsCondition({
+    view,
+    relation,
+    keyColumns,
+    traceIds,
+  }: {
+    view: LangWatchQLViewDefinition;
+    relation: string;
+    /** The dedup keys (`LIMIT 1 BY`), quoted. */
+    keyColumns: readonly string[];
+    traceIds: string;
+  }): string {
+    const trace = sqlText.quotedColumn(catalogShapes.physicalColumn(view, LWQL_TRACE_ID_COLUMN));
+    if (keyColumns.includes(trace)) return `${trace} IN (${traceIds})`;
+    const keys = `(${keyColumns.join(", ")})`;
+    return `${keys} IN (SELECT ${keyColumns.join(", ")} FROM ${relation} WHERE ${trace} IN (${traceIds}))`;
+  }
+
+  /**
+   * A windowed twin's cut: every version of each trace with any version between its dates, by
+   * the whole dedup key, so one tenant's trace never admits another's (analytics ADR-006,
+   * amendment 2026-12-23).
+   */
+  private windowCondition({
+    view,
+    relation,
+    keyColumns,
+    window,
+  }: {
+    view: LangWatchQLViewDefinition;
+    relation: string;
+    /** The dedup keys (`LIMIT 1 BY`), quoted. */
+    keyColumns: readonly string[];
+    window: LangWatchQLTwinWindow;
+  }): string {
+    const { floorColumn } = view.dedup;
+    if (floorColumn === undefined || !hasWindowedTwin(view)) {
+      throw new Error(`LangWatchQL view ${view.name} has no windowed twin`);
+    }
+    const time = sqlText.quotedColumn(catalogShapes.physicalColumn(view, floorColumn));
+    const keys = keyColumns.join(", ");
+    return (
+      `(${keys}) IN (SELECT ${keys} FROM ${relation} ` +
+      `WHERE ${time} >= ${window.from} AND ${time} <= ${window.to})`
+    );
+  }
+
+  /**
    * The `latest-in-order` relation (analytics ADR-006): sort-key order, newest version first, one
    * row per sort key and stable column via `LIMIT 1 BY` over the read-in-order merge. A floored
    * twin reads only versions from its bound: the caller's `WHERE` can't reach through `LIMIT 1 BY`.
@@ -188,6 +288,7 @@ export class LangWatchQLViewDedupService {
     relation,
     floor,
     traceIds,
+    window,
   }: {
     view: LangWatchQLViewDefinition;
     relation: string;
@@ -195,6 +296,8 @@ export class LangWatchQLViewDedupService {
     floor?: string;
     /** The trace-ids twin's traces; absent, every trace is read. */
     traceIds?: string;
+    /** The windowed twin's dates; absent, every trace is read. */
+    window?: LangWatchQLTwinWindow;
   }): string {
     const { versionColumn, tieBreakColumns = [], stableColumns = [] } = view.dedup;
     if (!versionColumn || view.dedup.aggregating || view.join) {
@@ -215,19 +318,23 @@ export class LangWatchQLViewDedupService {
         ...catalogShapes.viewSourceColumns(view).map((column) => sqlText.quotedColumn(column)),
       ]),
     ];
-    const newestFirst = [versionColumn, ...tieBreakColumns].map(
-      (column) => `${sqlText.quotedColumn(column)} DESC`,
-    );
-    // The trace is a LIMIT 1 BY key, so cutting by it keeps or drops a key's versions together.
+    const newest = [versionColumn, ...tieBreakColumns].map((name) => sqlText.quotedColumn(name));
+    const newestFirst = newest.map((column) => `${column} DESC`);
+    // A keyed twin's kept keys hold their whole history, too many parts to merge in order.
+    if (floor !== undefined && view.dedup.floorKind === "keyed" && traceIds === undefined) {
+      const keyed = this.keyedFloorCondition({ view, relation, keyColumns, floor });
+      return this.newestOfKeyedRelation({ relation, columns, keyColumns, newest, keyed });
+    }
     const traceCondition =
       traceIds === undefined
         ? undefined
-        : `${sqlText.quotedColumn(catalogShapes.physicalColumn(view, LWQL_TRACE_ID_COLUMN))} IN (${traceIds})`;
-    const floorCondition =
-      floor !== undefined && view.dedup.floorKind === "keyed"
-        ? this.keyedFloorCondition({ view, relation, keyColumns, floor })
-        : this.floorCondition({ view, floor });
-    const conditions = [floorCondition, traceCondition].filter(
+        : this.traceIdsCondition({ view, relation, keyColumns, traceIds });
+    const windowCondition =
+      window === undefined
+        ? undefined
+        : this.windowCondition({ view, relation, keyColumns, window });
+    const floorCondition = this.floorCondition({ view, floor });
+    const conditions = [floorCondition, traceCondition, windowCondition].filter(
       (condition) => condition !== undefined,
     );
     const where = conditions.length === 0 ? "" : `  WHERE ${conditions.join(" AND ")}\n`;
@@ -236,6 +343,43 @@ export class LangWatchQLViewDedupService {
       `  FROM ${relation}\n` +
       where +
       `  ORDER BY ${[...keyColumns, ...newestFirst].join(", ")}\n` +
+      `  LIMIT 1 BY ${keyColumns.join(", ")}\n` +
+      `) AS ${LWQL_SOURCE_ALIAS}`
+    );
+  }
+
+  /**
+   * A keyed twin by set, unsorted (readonly = 1 refuses SETTINGS): each kept key's newest version
+   * and tie-break, then its rows at them, one whole row per key. The tuple leads with the keys,
+   * the sort key, so the set prunes granules; memory follows the kept keys, not parts.
+   */
+  private newestOfKeyedRelation({
+    relation,
+    columns,
+    keyColumns,
+    newest,
+    keyed,
+  }: {
+    relation: string;
+    columns: readonly string[];
+    /** The `LIMIT 1 BY` keys, quoted, in sort-key order. */
+    keyColumns: readonly string[];
+    /** The version, then each tie-break column, quoted. */
+    newest: readonly string[];
+    keyed: string;
+  }): string {
+    const [version = "", ...ties] = newest;
+    const order = `(${newest.join(", ")})`;
+    const picked = [`max(${version})`, ...ties.map((tie) => `argMax(${tie}, ${order})`)];
+    return (
+      `(\n  SELECT ${columns.join(", ")}\n` +
+      `  FROM ${relation}\n` +
+      `  WHERE (${[...keyColumns, ...newest].join(", ")}) IN (\n` +
+      `    SELECT ${[...keyColumns, ...picked].join(", ")}\n` +
+      `    FROM ${relation}\n` +
+      `    WHERE ${keyed}\n` +
+      `    GROUP BY ${keyColumns.join(", ")}\n` +
+      `  )\n` +
       `  LIMIT 1 BY ${keyColumns.join(", ")}\n` +
       `) AS ${LWQL_SOURCE_ALIAS}`
     );
@@ -315,6 +459,7 @@ export class LangWatchQLViewDedupService {
     engineDedup,
     floor,
     traceIds,
+    window,
   }: {
     view: LangWatchQLViewDefinition;
     relation: string;
@@ -324,11 +469,14 @@ export class LangWatchQLViewDedupService {
     floor?: string;
     /** The trace-ids twin's traces, read by `latest-in-order` alone. */
     traceIds?: string;
+    /** The windowed twin's dates, read by `latest-in-order` alone. */
+    window?: LangWatchQLTwinWindow;
   }): string {
     const aliased = `${relation} AS ${LWQL_SOURCE_ALIAS}`;
-    if (traceIds !== undefined && (!engineDedup || strategy !== "latest-in-order")) {
+    const isCut = traceIds !== undefined || window !== undefined;
+    if (isCut && (!engineDedup || strategy !== "latest-in-order")) {
       throw new Error(
-        `LangWatchQL view ${view.name} has no trace-ids twin: it is not latest-in-order`,
+        `LangWatchQL view ${view.name} has no trace-ids or windowed twin: it is not latest-in-order`,
       );
     }
     if (!engineDedup) return aliased;
@@ -339,6 +487,7 @@ export class LangWatchQLViewDedupService {
         relation,
         ...(floor === undefined ? {} : { floor }),
         ...(traceIds === undefined ? {} : { traceIds }),
+        ...(window === undefined ? {} : { window }),
       });
     }
     return aliased;

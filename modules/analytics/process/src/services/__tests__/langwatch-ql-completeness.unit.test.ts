@@ -203,7 +203,6 @@ describe("LangWatchQLService completeness", () => {
       const [statement, report] = executor.requests;
       expect(report?.tenantCapability).toBe(statement?.tenantCapability);
       expect(report?.sql).toContain("FROM analytics.traces");
-      expect(report?.sql).not.toContain("__floor");
       expect(report?.sql).toContain("countIf(`UnpricedSpanCount` > 0)");
       expect(report?.parameters).toMatchObject({
         completeness_window_start: "2026-02-01 00:00:00",
@@ -249,15 +248,18 @@ describe("LangWatchQLService completeness", () => {
     });
   });
 
-  describe("given a windowed statement over traces, which has no floored twin", () => {
+  describe("given a windowed statement over traces, whose keyed floor needs no flag", () => {
     /** @scenario "A completeness report on a floored view reads its floored twin" */
-    it("reads the report from traces as written, in one request", async () => {
+    it("reads the report from traces__floor, from the window's start, in one request", async () => {
       const { executor, result } = run({ sql: COST_SQL, answers: [[], [{ n: 0 }]] });
       await result;
 
       expect(executor.requests).toHaveLength(2);
-      expect(executor.requests[1]?.sql).toContain("FROM analytics.traces AS traces WHERE");
-      expect(executor.requests[1]?.sql).not.toContain("__floor");
+      expect(executor.requests[1]?.sql).toContain(
+        "FROM analytics.traces__floor(lwql_floor = " +
+          "toTimeZone(toDateTime64(({completeness_window_start:DateTime}), 3), timezone())) " +
+          "AS traces WHERE",
+      );
     });
   });
 

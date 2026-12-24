@@ -1,11 +1,13 @@
 /**
  * The pure parts of a judge call: usage, price and the media check (ADR-236).
  * @vitest-environment node
+ * @see modules/model-provider/specs/model-provider-judge-structured.feature
  */
 import { getStaticModelCostRates } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { judgeCostOf, judgeUsageOf, unreadableMediaKindsOf } from "../judge-structured.rules.ts";
+import { hourCacheWritesOf } from "../vercel-provider-usage.rules.ts";
 
 const NO_USAGE = {
   inputTokens: 0,
@@ -49,6 +51,36 @@ describe("judgeCostOf", () => {
       }),
     ).toEqual({ priced: true, usd: expect.closeTo(0.12, 10) });
   });
+
+  describe("when the project's rule would price the call below zero (10986)", () => {
+    const usage = { ...NO_USAGE, inputTokens: 200_000, outputTokens: 2_000 };
+    const negativeRule = {
+      model: "openai/gpt-6-luna",
+      regex: "^openai\\/gpt-6-luna$",
+      inputCostPerToken: -0.000003,
+      outputCostPerToken: 0.00001,
+    };
+
+    /** @scenario A project cost rule that would price a call below zero leaves it at the list price */
+    it("prices the call at the list price instead", () => {
+      const listed = judgeCostOf({
+        model: "openai/gpt-6-luna",
+        usage,
+        projectRates: [],
+        catalogueRates: getStaticModelCostRates(),
+      });
+
+      const cost = judgeCostOf({
+        model: "openai/gpt-6-luna",
+        usage,
+        projectRates: [negativeRule],
+        catalogueRates: getStaticModelCostRates(),
+      });
+
+      expect(listed).toEqual({ priced: true, usd: expect.any(Number) });
+      expect(cost).toEqual(listed);
+    });
+  });
 });
 
 describe("judgeUsageOf", () => {
@@ -85,5 +117,17 @@ describe("unreadableMediaKindsOf", () => {
         ],
       }),
     ).toEqual(["audio"]);
+  });
+});
+
+describe("hourCacheWritesOf", () => {
+  /** @scenario "Cache writes are priced at the lifetime the provider reported" */
+  it("reads the provider's hour-long writes, and none without a breakdown", () => {
+    const fiveMinutes = { ephemeral_5m_input_tokens: 1_000, ephemeral_1h_input_tokens: 0 };
+    const hour = { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 800 };
+
+    expect(hourCacheWritesOf({ cache_creation: fiveMinutes })).toBe(0);
+    expect(hourCacheWritesOf({ cache_creation: hour })).toBe(800);
+    expect(hourCacheWritesOf({ input_tokens: 10 })).toBe(0);
   });
 });

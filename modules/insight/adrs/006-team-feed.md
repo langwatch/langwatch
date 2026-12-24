@@ -2,11 +2,15 @@
 
 **Date:** 2026-12-11
 
-**Status:** Proposed. Supersedes [ADR-003](./003-personal-insights.md) once Decided, and amends
+**Status:** Accepted 2026-12-19 (owner request, 19 Dec 2026), with decisions 11 to
+15 added. Decisions marked Assumed or Proposed below still wait for their own sign-off.
+Supersedes [ADR-003](./003-personal-insights.md), and with it the personal-only ruling of
+2026-10-10, for team items only: personal insights and existing insights stay as they are. Amends
 [ADR-005](./005-life-of-an-insight.md).
 
-**Behavioural contract:** [Team feed](../../../specs/langy/team-feed.feature), and the rule
-"A project schedule files to the team feed" in [Insights inbox](../specs/insight-inbox.feature).
+**Behavioural contract:** [Team feed](../../../specs/langy/team-feed.feature),
+[Insights team feed](../specs/insight-team-feed.feature), and the rule "A project schedule files
+to the team feed" in [Insights inbox](../specs/insight-inbox.feature).
 
 ## Context
 
@@ -46,7 +50,13 @@ Its rules about what an insight is hold for a team feed too; who reads it change
 5. **A feed card asks one question and carries Langy's buttons.** A team insight shows one
    summary line, the buttons Langy wrote for it, and Comment, which is always there. Pressing a
    button or sending a comment posts into the schedule's team conversation as the person who
-   pressed it, and Langy carries on there.
+   pressed it, and Langy carries on there (how, and until when the buttons are disabled:
+   decision 13). A team turn files its buttons with the insight, checked as a run's are, but
+   one bad button refuses the whole filing with `validation_error`, naming each bad button and
+   the rule it breaks: the turn is live, so Langy fixes them and files again, where a run, which
+   nobody is waiting on, drops the bad button alone. An insight marked good carries no button.
+   While `release_insight_actions` is off the buttons are still checked but, as in a run, a
+   filing stores none and a renewal keeps the stored ones.
 6. **Only team members press.** A project member who is not a team member of the scope
    (ADR-232, decision 6) sees the card with its buttons and Comment disabled, and a "Read-only
    access" tooltip. That tooltip is the only explaining copy.
@@ -81,6 +91,63 @@ Its rules about what an insight is hold for a team feed too; who reads it change
       gating the feed on team membership, which would hide cards from the readers decision 6
       shows them to, or gating the body on the permissions of the data it was built from
       (question 5).
+11. **A team insight is marked by its audience, not by a missing owner.** `lw.insight.filed`
+    gains an additive `audience: "person" | "team"`, default `"person"`, and `InsightProjection`
+    holds it in a column with the same default. A null `ownerUserId` cannot be the mark: it
+    already means "its filer's" for an event stored before owners (`ownedBy` in
+    `prisma.insight.repository.ts`). A team row's `ownerUserId` is null and is never read. An
+    event without the field, and every personal filing, reads as `"person"`, so nothing filed
+    before moves (decision 3).
+12. **Any team Langy turn may file a team insight.** A turn running as the team (visibility
+    `"team"` on the scope's key, ADR-232 decision 8) files with audience team, whether a
+    schedule's run started it or not. The audience comes from the filing turn, never from the
+    tool's arguments. A person's filing, saved from a chat or sent through the filing route, is
+    unchanged: personal, owned by that person, and taking `analytics:view`.
+13. **A press or a comment posts as the person, and the team turn answers.** Insight posts the
+    press or comment with `LangyApi.postAsMember` as the pressing person into the schedule's team
+    conversation (queued while Langy is busy), and the team turn answers there. Until the
+    team-actor turn lands in Langy, a team card's buttons and Comment are shown disabled. Ask
+    Langy to investigate, like Chat about it, is not a press: it opens a private draft in the
+    clicker's own Langy panel and posts nothing to the team conversation. Who sees and who acts is
+    decisions 1 and 6:
+    one team feed per project for every `analytics:view` holder, buttons only for team members
+    (ADR-232 decision 6), and "Read-only access" on disabled buttons for everyone else.
+14. **Reactions are read per member.** For each member and team insight: opened (`seenAt`),
+    reacted (kept, done or postponed, and when) and acted. Acted is a new event
+    `lw.insight.acted { insightId, userId, actionId | null, kind: "action" | "comment", clickId }`,
+    from a new command `lw.insight.act`, one per press or comment (`actionId` null for a comment).
+    It is keyed by its click, as Langy's receipt of the post is, so a retried click records once.
+    The read is exposed as:
+    - `InsightApi.getReactions`, in-process: the primary read, for the Online Evaluators
+      investigation stopper, which pauses after 10 findings in a row with no reaction;
+    - tRPC `insights.getReactions({ projectId, insightIds })`;
+    - REST `GET /api/insights/:insightId/reactions`, behind `analytics:view`. Unlike the inbox
+      routes (`readerOf` in `insight.rest.ts`) it accepts a project or team key that stands for
+      no person: the caller asks about the team, not for its own inbox;
+    - MCP tool `platform_get_insight_reactions`, answering as the REST read.
+
+    The in-process and tRPC reads take an optional source filter (decision 15); REST and MCP do
+    not. The read covers team insights of the asked project only: a personal insight, or an
+    insight of another project, answers as not found (REST, MCP) or is left out (lists), so no
+    person's own insight is told to the team.
+
+15. **A team insight carries the source of the turn that filed it.** `lw.insight.filed` gains an
+    optional `turnSource: { kind, ref }`, `ref` a string-to-string map (Langy's shape), and
+    `InsightProjection` holds it. It is not called `source`, which already holds the chat answer
+    an insight was saved from. The first kind is `evaluation_investigation`, with ref
+    `{ monitorId, idempotencyKey }`.
+    - **Stamped server-side, never from the model.** Langy's team turn stores its source, echoes it
+      in its completion fact and exposes it in the turn's tool context. Insight stamps it from that
+      context; a source in the tool's arguments is ignored, and a turn with no source files none.
+    - **Read through a stub until Langy lands it.** Insight reads the source through an interface
+      that is a stub until the Langy team-turn work lands; while it is, a filing has no source and
+      still files. `LangyApi.findTurnSource({ projectId, turnId })` comes later, for lookups after
+      the turn.
+    - **Same source, same insight.** Filing again with the same source (kind and ref, exactly)
+      renews the existing insight through `lw.insight.renewed`, the existing renew path, and files
+      no new one. A different ref, such as another `idempotencyKey`, files a new insight.
+    - **Found by source.** `InsightApi.findBySource({ projectId, source })` matches kind and ref
+      exactly, in that project only, and returns nothing for an unknown source.
 
 ### How ADR-005 reads with a team feed
 
@@ -91,8 +158,8 @@ Its rules about what an insight is hold for a team feed too; who reads it change
   readers' states differ is question 4.
 - **D1, one thread per board:** the thread is the schedule's team conversation, owned by the
   project, not "the person's own". Every run continues it; a button press lands in it too.
-- **Acted on** gains a step: pressing a Langy button or commenting, which is recorded as a
-  message in the team conversation.
+- **Acted on** gains a step: pressing a Langy button or commenting, which is posted into the team
+  conversation and recorded per member as `lw.insight.acted` (decision 14).
 - **D4, outcomes:** seen, kept and done are counted across the team's readers of a team insight.
 - D2, D3 and D5 are unchanged.
 
@@ -107,17 +174,21 @@ behind the card is where the team sees who did what.
 
 ## Consequences
 
-- `ownerUserId` on the filed event and `InsightProjection` is null for a team insight, which names
-  its scope instead. The repository's owner `WHERE` applies to personal insights only, and the read
-  limit of 500 is per scope for the team feed and per owner for a personal feed.
-- Filing still takes `analytics:view` for a personal insight. A team insight is filed only by its
-  schedule's run.
+- A team insight is a row with `audience` `"team"` (decision 11). The repository's owner `WHERE`
+  (`ownedBy`) applies to `"person"` rows only; a team row is read by every reader of the project and
+  appears in no one's personal feed. The read limit of 500 is per scope for the team feed and per
+  owner for a personal feed.
+- Filing still takes `analytics:view` for a personal insight. A team insight is filed by a team
+  Langy turn, a schedule's run or not (decision 12).
+- Reactions add one event, `lw.insight.acted`, and one read with four doors (decision 14);
+  `turnSource` adds one optional field and a lookup by it (decision 15).
 - The read hint for a team insight goes to every member's tab in the project, as today.
 - The Insights page in a project shows the team feed, and the reader's own personal insights from
   before project schedules. A personal project shows the personal feed only.
 - While team Langy's release flag is off, team insights are hidden and project schedules skip
   their runs; nothing is deleted (ADR-232, decision 17).
-- ADR-003 is superseded once this record is Decided. ADR-005's D1 is amended as above.
+- ADR-003 is superseded for team items; personal insights and existing insights keep its rules.
+  ADR-005's D1 is amended as above.
 
 ### Open questions
 

@@ -34,8 +34,11 @@ export type {
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  CREDITS_PAYMENT_EVENTS,
+  creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  overseerAccessRequestedNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,

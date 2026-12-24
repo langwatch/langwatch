@@ -56,6 +56,7 @@ const DEPLOYMENT_PROVIDER_NAMES: Readonly<Record<string, string>> = {
   "azure-ad": "Microsoft",
   microsoft: "Microsoft",
   auth0: "Auth0",
+  claude: "Claude",
   cognito: "Amazon Cognito",
   github: "GitHub",
   gitlab: "GitLab",

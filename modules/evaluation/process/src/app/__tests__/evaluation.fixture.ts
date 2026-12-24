@@ -3,6 +3,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type {
   CustomEvaluator,
   EvaluationRunOutcome,
@@ -176,6 +177,8 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     draftTests: {
       test: unreachable("online evaluation test runtime"),
       preview: unreachable("online evaluation test runtime"),
+      backtest: unreachable("online evaluation test runtime"),
+      backtestOnTraces: unreachable("online evaluation test runtime"),
     },
   };
 }
@@ -218,6 +221,7 @@ export function createEvaluationTestApp(
       organizations: OrganizationApi;
       notifications: NotificationService;
       privacy: DataPrivacyApi;
+      plans: EntitlementApi;
     }>;
     clustering?: LangevalsClusteringService;
   }> = {},
@@ -248,6 +252,7 @@ export function createEvaluationTestApp(
       projects: input.dependencies?.projects ?? createApiFixture<ProjectApi>(),
       organizations: input.dependencies?.organizations ?? createApiFixture<OrganizationApi>(),
       notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>(),
+      plans: input.dependencies?.plans ?? createApiFixture<EntitlementApi>(),
       privacy:
         input.dependencies?.privacy ??
         createApiFixture<DataPrivacyApi>({
@@ -299,6 +304,7 @@ export const installableEvaluation: typeof evaluationProcessModule = {
 export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   foldCacheTtlSeconds: 300,
   langevalsEndpoint: undefined,
+  nlpServiceUrl: undefined,
   stagingThresholdBytes: undefined,
   stagingTtlSeconds: 600,
   evaluationMaxPayloadBytes: 16_000_000,
