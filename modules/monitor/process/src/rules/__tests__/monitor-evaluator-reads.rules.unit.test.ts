@@ -150,7 +150,7 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
     );
 
     expect(engine).toMatchObject({ kind: "decision", questions: 6 });
-    expect(onlineEvaluationEstimateEngineSchema.safeParse(engine).success).toBe(true);
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 });
 

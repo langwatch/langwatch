@@ -62,7 +62,7 @@ const plainFields = (options: UpdateMonitorFlags): Record<string, unknown> => ({
     : { evaluatorLabel: readEvaluatorLabel(options.evaluatorLabel) }),
 });
 
-/** The end rule and schedule a new level changes on its own: defaulted, or cleared if it has none. */
+/** The end rule and schedule a new level changes: defaulted, or cleared where it takes none. */
 const levelFields = ({
   level,
   query,
