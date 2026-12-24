@@ -1,4 +1,4 @@
--- A guardrail can name its evaluator, label and variables itself (ADR-281). Every existing row, and
+-- A guardrail can name its evaluator, label and variables itself (ADR-282). Every existing row, and
 -- a row the previous release writes, keeps running what the evaluator's guardrail monitor says.
 ALTER TABLE "GatewayGuardrail"
   ADD COLUMN IF NOT EXISTS "evaluatorLabel" TEXT,

@@ -49,6 +49,10 @@ func TestGuardrailOutcome(t *testing.T) {
 			if !herr.IsCode(err, domain.ErrGuardrailUpstreamUnavailable) {
 				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailUpstreamUnavailable)
 			}
+			var refusal herr.E
+			if !errors.As(err, &refusal) || !refusal.Retryable {
+				t.Fatalf("err = %v, want one the client may retry", err)
+			}
 		})
 
 		t.Run("when the key opted into fail-open, the request proceeds", func(t *testing.T) {

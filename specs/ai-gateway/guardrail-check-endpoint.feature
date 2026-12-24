@@ -143,6 +143,7 @@ Feature: The control plane evaluates guardrails for the gateway
       And the virtual key has not opted into fail-open for the request direction
       When the data plane evaluates request-direction guardrails
       Then the request is blocked
+      And the error says the request may be retried
       # Guardrails that silently stop enforcing when the control plane is down
       # are worse than no guardrails, because the UI still shows them as on.
 

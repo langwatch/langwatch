@@ -2,7 +2,7 @@ Feature: A gateway guardrail runs an evaluator at a label
   With release_online_evaluations_editor on, a new guardrail names an evaluator and a deploy label
   itself, with no monitor in between. Only fast engines run on the gateway: a decision model, a
   specialised model or code. The evaluator reads two variables of the call in flight, input and
-  output, and the guardrail's failure mode decides what a slow or failing evaluator does (ADR-281).
+  output, and the guardrail's failure mode decides what a slow or failing evaluator does (ADR-282).
 
   Rule: Saving a guardrail on an evaluator
 

@@ -159,10 +159,11 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 			zap.String("direction", in.direction), zap.Error(in.err))
 		// The client gets a fixed message. The underlying error names the
 		// control plane host and its failure detail, which belongs in the log
-		// and the span, not in a response body an API caller can read.
+		// and the span, not in a response body an API caller can read. A check
+		// that timed out may answer the next time, so the client may retry.
 		return herr.New(ctx, domain.ErrGuardrailUpstreamUnavailable, herr.M{
 			"message": "guardrail could not be evaluated",
-		}, in.err)
+		}, in.err).WithRetryable(true)
 	}
 	if in.verdict.Action == domain.GuardrailBlock {
 		return herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": in.verdict.Message})

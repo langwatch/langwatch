@@ -1,6 +1,6 @@
 /**
  * Whether an evaluator version may hold a request open: decision models, specialised models and
- * code may, anything that waits on a language model or a query may not (ADR-281).
+ * code may, anything that waits on a language model or a query may not (ADR-282).
  */
 import {
   AVAILABLE_EVALUATORS,

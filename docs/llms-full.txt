@@ -7299,6 +7299,7 @@ The OpenAI, Anthropic and Google SDKs parse this shape and raise their usual typ
 | `trace_id`, `span_id` | no | Correlation handles for the failing request, present when it was traced. Quote them in a support ticket. |
 | `tips` | no | Up to four remediation sentences, in the order to try them. |
 | `docs_url` | no | An absolute link to the page that explains the refusal. |
+| `retryable` | yes | `true` when the same request can work if you send it again. OpenAI and Anthropic SDKs decide by the HTTP status instead. |
 | `fault` | no | Who has to act: `customer`, `provider`, or `platform`. |
 | `reasons` | no | The chain of wrapped errors, each in this same shape. |
 
@@ -12848,6 +12849,8 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 
 - **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, or the check does not answer within the timeout, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
+
+The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
 
 Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause.
 

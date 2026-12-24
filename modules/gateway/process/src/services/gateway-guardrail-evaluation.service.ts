@@ -1,7 +1,7 @@
 /**
  * Runs the guardrails a virtual key references and aggregates them into the single verdict the Go
  * data plane consumes. What a guardrail runs is its evaluator at its label, or, on one made on a
- * monitor, what the evaluator's enabled as-guardrail monitor says (ADR-281).
+ * monitor, what the evaluator's enabled as-guardrail monitor says (ADR-282).
  */
 
 import {
