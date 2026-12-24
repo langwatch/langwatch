@@ -8,6 +8,7 @@
 import { inflateRawSync } from "node:zlib";
 
 import { AuthApi } from "@langwatch/auth-contract";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import { createSigningIdentity, signSamlResponse } from "@langwatch/test-harness/saml-signer";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,6 +32,8 @@ const IDP_SSO_URL = `https://idp-${SUITE}.saml-linking-test.example/sso`;
 
 /** Identity's identifier backfill, as the runner and the arrival both key its per-tenant state. */
 const D01_MIGRATION = "identity-d01-identifier-backfill";
+/** How long the worker is held back from finishing an identity fold; an arrival waits up to 2 s. */
+const WORKER_BEHIND_MS = 1_000;
 /** Unchanged cursor reads, half a second apart, that show a person's projection has settled. */
 const SETTLED_READS = 7;
 const organizationIds: string[] = [];
@@ -261,6 +264,28 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
       { timeout: 30_000, interval: 250 },
     );
 
+  /** Holds back the worker's identity folds for a moment, from when somebody joins on. */
+  const holdFoldsOnceJoined = async ({ organizationId }: { organizationId: string }) => {
+    await vi.waitFor(
+      async () => {
+        if ((await prisma.organizationUser.count({ where: { organizationId } })) === 0)
+          throw new Error("the arrival has not joined yet");
+      },
+      { timeout: 30_000, interval: 5 },
+    );
+    // The cursor is a fold's last write, so a reader still gets through and no fold finishes.
+    await prisma.$transaction(
+      async (transaction) => {
+        await transaction.$executeRaw`${skipTenantCheck({
+          // Locks the table itself; no row is read.
+          SKIP_TENANT_CHECK: true,
+        })} LOCK TABLE "IdentityProjectionCursor" IN SHARE MODE`;
+        await new Promise((resolve) => setTimeout(resolve, WORKER_BEHIND_MS));
+      },
+      { timeout: 30_000 },
+    );
+  };
+
   /** Waits until the person's identity projection has taken no new event for three seconds. */
   const foldsSettled = async ({ userId }: { userId: string }) => {
     const seen: (string | undefined)[] = [];
@@ -348,6 +373,25 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
         where: { userId: user.id, organizationId: connection.organizationId },
       }),
     ).toBe(1);
+  });
+
+  /** @scenario "A fresh SAML callback finalizes the person's identity while the worker is behind" */
+  it("finalizes a fresh person before the sign-in answers when the worker is behind", async () => {
+    const connection = await connect({ label: "behind" });
+    const email = `newcomer@${connection.domain}`;
+
+    const [first] = await Promise.all([
+      signIn({ connection, email }),
+      holdFoldsOnceJoined({ organizationId: connection.organizationId }),
+    ]);
+
+    const user = await prisma.user.findFirstOrThrow({ where: { email } });
+    userIds.push(user.id);
+    expect(first.session?.user.id).toBe(user.id);
+    const adopted = await prisma.systemMigrationTenantState.findUnique({
+      where: { migrationName_tenantId: { migrationName: D01_MIGRATION, tenantId: user.id } },
+    });
+    expect(adopted?.status).toBe("finalized");
   });
 
   /** @scenario "Unprojected session attribution refuses uncertain account evidence" */
