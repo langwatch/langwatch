@@ -20,7 +20,6 @@ import {
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -28,7 +27,10 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
-import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import {
+  executionResultOf,
+  skippedForEmptyField,
+} from "../../../rules/evaluation-execution-result.rules.ts";
 import {
   HIDDEN_CONTENT_SKIP_DETAILS,
   INTERNAL_PROTECTIONS,
@@ -198,18 +200,6 @@ type RunEvaluationParams = {
   /** The statement's variables as selected; the LLM judge reads its stable ones here. */
   variables?: Readonly<Record<string, unknown>> | undefined;
 };
-
-/** A re-score of a trace with no value for a field the evaluator reads answers a skip. */
-function skippedForEmptyField(error: unknown): { kind: "skipped"; details: string } {
-  if (
-    HandledError.isHandled(error) &&
-    error.code === "evaluator_missing_field" &&
-    error.meta.onTrace
-  ) {
-    return { kind: "skipped", details: error.message };
-  }
-  throw error;
-}
 
 export class EvaluationExecutionService {
   static create(deps: EvaluationExecutionDeps): EvaluationExecutionService {
