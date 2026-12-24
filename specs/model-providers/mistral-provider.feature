@@ -108,22 +108,25 @@ Feature: Mistral model provider
   @unit
   Scenario: Every part Mistral can read reaches it in its own shape
     Given a Mistral credential
-    When a chat call sends a file by URL, bare base64, an image as a file, audio, a file uploaded to Mistral, or one of Mistral's own parts
+    When a chat call sends a file by URL, bare base64, an image as a file, audio, a file uploaded to Mistral, Anthropic's document part, or Mistral's own document or file part
     Then Mistral receives the part its API has for it, with nothing it would refuse
 
   @unit
-  Scenario: An attachment Mistral cannot read is refused by name
+  Scenario: An attachment Mistral cannot read is refused with the reason
     Given a Mistral credential
-    When a call sends a file id from another provider, an empty file, a video, or a file in a system message
+    When a call sends a file id from another provider, an empty file, a video or audio as a file, or a file in a system message
     Then the gateway answers 400 and says what to send instead
     And the call never reaches Mistral
+    And the answer quotes no file name, title or id, so none of them is logged
 
   @unit
   Scenario: Earlier turns keep only what Mistral reads
     Given a conversation with a developer turn, a named user, reasoning, a refusal and a file in a tool result
     When the gateway dispatches it to Mistral
     Then the developer turn is a system message, the refusal is text and the file is a document
-    And the name and the reasoning, which Mistral refuses, are left out
+    And the user name, "reasoning_content" and another provider's tool call fields, which Mistral refuses, are left out
+    And a thinking part, a prefix and a tool name, which are Mistral's own, are kept
+    And a turn that held reasoning alone is left out
 
   @unit
   Scenario: A seed reaches Mistral under its own name
@@ -165,6 +168,20 @@ Feature: Mistral model provider
     Given a Mistral credential bound to a private endpoint
     When a streamed /v1/messages call sends a PDF
     Then the endpoint receives it as a document
+
+  @unit
+  Scenario: Mistral's own string forms are kept behind a base URL
+    Given a chat call whose image_url or input_audio is a string, as Mistral's API also takes them
+    When the credential has a base URL
+    Then the server receives the caller's bytes
+    But without a base URL the gateway answers 400, since it reads OpenAI's object there
+
+  @unit
+  Scenario: A converted call keeps its other parameters
+    Given a chat, Responses or /v1/messages call that sends a PDF with tools, limits and sampling parameters
+    When the gateway fits it to Mistral's schema
+    Then Mistral receives every one of those parameters
+    And the output limit is "max_tokens", also behind a base URL
 
   @unit
   Scenario: A request that already fits reaches Mistral unchanged

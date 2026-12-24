@@ -44,9 +44,9 @@ Send files the way OpenAI does, as a `file` part on chat completions or an `inpu
 - Documents (PDF, Word, PowerPoint, Excel, text), as data or as a URL, are sent as `document_url`.
 - Images sent as files are sent as `image_url`.
 - Audio (`input_audio`) is sent as base64.
-- A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, returns a 400 that says what to send instead.
+- A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, such as video, returns a 400 that says what to send instead.
 
-Mistral refuses user names and the reasoning of earlier turns on chat completions, so the gateway leaves both out. A named `tool_choice` reaches Mistral as that tool on every endpoint.
+Mistral refuses user names and `reasoning_content` in earlier turns on chat completions, so the gateway leaves both out. Mistral's own `thinking` parts are kept. A named `tool_choice` reaches Mistral as that tool on every endpoint.
 
 ## Parameters and reasoning
 

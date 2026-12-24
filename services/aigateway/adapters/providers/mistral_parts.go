@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,13 +20,13 @@ import (
 
 // mistralContentPart is a content part as Mistral's chat API spells it.
 type mistralContentPart struct {
-	Type         string                    `json:"type"`
-	Text         *string                   `json:"text,omitempty"`
-	ImageURL     *bfschemas.ChatInputImage `json:"image_url,omitempty"`
-	DocumentURL  string                    `json:"document_url,omitempty"`
-	DocumentName string                    `json:"document_name,omitempty"`
-	FileID       string                    `json:"file_id,omitempty"`
-	InputAudio   string                    `json:"input_audio,omitempty"`
+	Type         string  `json:"type"`
+	Text         *string `json:"text,omitempty"`
+	ImageURL     any     `json:"image_url,omitempty"`
+	DocumentURL  string  `json:"document_url,omitempty"`
+	DocumentName string  `json:"document_name,omitempty"`
+	FileID       string  `json:"file_id,omitempty"`
+	InputAudio   string  `json:"input_audio,omitempty"`
 }
 
 // mistralPart returns one content part in Mistral's schema: sent as it is when
@@ -44,6 +45,8 @@ func mistralPart(ctx context.Context, sent, given gjson.Result) (string, error) 
 		part, err = mistralAudio(given.Get("input_audio"))
 	case "file":
 		part, err = mistralFile(ctx, given)
+	case "document":
+		part, err = mistralAnthropicDocument(ctx, given)
 	case "document_url":
 		part, err = mistralDocument(given.Get("document_url").String(), given.Get("document_name").String())
 	default:
@@ -69,10 +72,10 @@ func mistralText(text string) mistralContentPart {
 // mistralImage keeps the detail levels Mistral knows. OpenAI's "original" is
 // the full resolution, so it becomes the highest one.
 func mistralImage(image gjson.Result) (mistralContentPart, error) {
-	link := image.Get("url").String()
-	if image.Type == gjson.String {
-		link = image.String()
+	if image.Type == gjson.String && image.String() != "" {
+		return mistralContentPart{Type: "image_url", ImageURL: image.String()}, nil
 	}
+	link := image.Get("url").String()
 	if link == "" {
 		return mistralContentPart{}, errors.New("the image has no url")
 	}
@@ -121,24 +124,45 @@ func mistralFile(ctx context.Context, part gjson.Result) (mistralContentPart, er
 			return mistralContentPart{}, fmt.Errorf("the file part could not be read: %w", err)
 		}
 	}
+	return mistralInputFile(ctx, &file)
+}
+
+// mistralAnthropicDocument converts Anthropic's document part, which bifrost
+// takes on chat as a file.
+func mistralAnthropicDocument(ctx context.Context, part gjson.Result) (mistralContentPart, error) {
+	var block bfschemas.ChatContentBlock
+	if err := sonic.UnmarshalString(part.Raw, &block); err != nil || block.File == nil {
+		return mistralContentPart{}, errors.New("the document part could not be read, send its source as base64, text, url or file")
+	}
+	file := *block.File
+	if title := part.Get("title").String(); title != "" {
+		file.Filename = &title
+	}
+	if part.Get("source.type").String() == "text" {
+		file.FileData = aws.String("data:text/plain;base64," + base64.StdEncoding.EncodeToString([]byte(aws.ToString(file.FileData))))
+	}
+	return mistralInputFile(ctx, &file)
+}
+
+func mistralInputFile(ctx context.Context, file *bfschemas.ChatInputFile) (mistralContentPart, error) {
 	name, link := aws.ToString(file.Filename), aws.ToString(file.FileURL)
 	switch {
 	case aws.ToString(file.FileData) != "":
-		return mistralFileData(ctx, &file)
+		return mistralFileData(ctx, file)
 	case strings.HasPrefix(link, "data:"):
 		return mistralFileData(ctx, &bfschemas.ChatInputFile{FileData: &link, Filename: &name, FileType: file.FileType})
 	case link != "":
-		mediaType := documentMediaType(aws.ToString(file.FileType), name, urlFilename(link))
+		mediaType := documentMediaType([]string{aws.ToString(file.FileType)}, name, urlFilename(link))
 		return mistralDocumentOrImage(mediaType, link, name)
 	case aws.ToString(file.FileID) != "":
 		return mistralUploadedFile(*file.FileID)
 	}
-	return mistralContentPart{}, fmt.Errorf("%s has no file_data, file_url or file_id", namedFile(name))
+	return mistralContentPart{}, errors.New("a file has no file_data, file_url or file_id")
 }
 
 func mistralUploadedFile(id string) (mistralContentPart, error) {
 	if !mistralFileID.MatchString(id) {
-		return mistralContentPart{}, fmt.Errorf("the file_id %q is not a file uploaded to Mistral, send the file as file_data or file_url", id)
+		return mistralContentPart{}, errors.New("a file_id does not name a file uploaded to Mistral, send the file as file_data or file_url")
 	}
 	return mistralContentPart{Type: "file", FileID: id}, nil
 }
@@ -149,20 +173,32 @@ func mistralFileData(ctx context.Context, file *bfschemas.ChatInputFile) (mistra
 	given, name := *file.FileData, aws.ToString(file.Filename)
 	header, payload, _ := strings.Cut(given, ",")
 	stated, inBase64 := strings.CutSuffix(strings.TrimPrefix(header, "data:"), ";base64")
-	if strings.HasPrefix(given, "data:") && inBase64 && payload != "" {
-		if mediaType := documentMediaType(stated, name); mediaType != "" {
+	if strings.HasPrefix(given, "data:") && inBase64 && strings.TrimSpace(payload) != "" {
+		if mediaType := documentMediaType([]string{stated}, name); mediaType != "" {
 			return mistralDocumentOrImage(mediaType, "data:"+mediaType+";base64,"+payload, name)
 		}
 	}
 	data, stated, err := fileBytes(ctx, file)
 	if err != nil {
-		return mistralContentPart{}, fmt.Errorf("%s could not be read: %w", namedFile(name), err)
+		return mistralContentPart{}, fmt.Errorf("a file could not be read: %w", err)
 	}
-	mediaType := documentMediaType(stated, aws.ToString(file.FileType), name)
+	mediaType := documentMediaType([]string{stated, aws.ToString(file.FileType)}, name)
+	if strings.HasPrefix(mediaType, "text/") {
+		data = decodedText(given, data)
+	}
 	if mediaType == "" {
 		mediaType = sniffedMediaType(data)
 	}
 	return mistralDocumentOrImage(mediaType, "data:"+mediaType+";base64,"+base64.StdEncoding.EncodeToString(data), name)
+}
+
+// decodedText is the text a short base64 stands for, which fileBytes takes for
+// a word. Data that is not base64 of a text stays as it was read.
+func decodedText(given string, read []byte) []byte {
+	if text, err := base64.StdEncoding.DecodeString(given); err == nil && len(text) > 0 && isReadableText(text) {
+		return text
+	}
+	return read
 }
 
 // mistralDocumentOrImage picks the part by media type. Mistral takes a document
@@ -173,23 +209,18 @@ func mistralDocumentOrImage(mediaType, link, name string) (mistralContentPart, e
 	switch {
 	case family == "image":
 		return mistralContentPart{Type: "image_url", ImageURL: &bfschemas.ChatInputImage{URL: link}}, nil
+	case family == "audio":
+		return mistralContentPart{}, errors.New("a file holds audio, send it to Mistral as an input_audio part")
 	case mediaType == unknownMediaType, !slices.Contains([]string{"", "application", "text"}, family):
-		return mistralContentPart{}, fmt.Errorf("%s of type %s cannot be read by Mistral, send a document or an image", namedFile(name), mediaType)
+		return mistralContentPart{}, fmt.Errorf("a file of type %s cannot be read by Mistral, send a document or an image", mediaType)
 	}
 	return mistralDocument(link, name)
 }
 
-func namedFile(name string) string {
-	if name == "" {
-		return "the file"
-	}
-	return fmt.Sprintf("the file %q", name)
-}
-
 const unknownMediaType = "application/octet-stream"
 
-// mediaTypeOfExtension covers the documents and images Mistral reads. Go's own
-// table depends on the machine.
+// mediaTypeOfExtension covers the documents and images Mistral reads, and the
+// video and audio files it refuses. Go's own table depends on the machine.
 var mediaTypeOfExtension = map[string]string{
 	"pdf": "application/pdf", "txt": "text/plain", "md": "text/markdown", "html": "text/html", "csv": "text/csv",
 	"json": "application/json", "xml": "application/xml", "rtf": "application/rtf", "epub": "application/epub+zip",
@@ -199,17 +230,26 @@ var mediaTypeOfExtension = map[string]string{
 	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	"odt":  "application/vnd.oasis.opendocument.text",
 	"png":  "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
+	"mp4": "video/mp4", "mov": "video/quicktime", "avi": "video/x-msvideo", "mkv": "video/x-matroska", "webm": "video/webm", "mpeg": "video/mpeg", "mpg": "video/mpeg",
+	"mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4", "flac": "audio/flac", "ogg": "audio/ogg", "aac": "audio/aac",
 }
 
-// documentMediaType is the first type the caller states, as a media type, an
-// extension or a filename, or "" when none says what the file is.
-func documentMediaType(stated ...string) string {
+// documentMediaType is the first type the caller states, as a media type or a
+// bare format such as "pdf", else the type of the first filename with a known
+// extension, else "". A filename may hold a slash, so it is never a media type.
+func documentMediaType(stated []string, filenames ...string) string {
 	for _, kind := range stated {
 		bare := bareMediaType(kind)
 		if strings.Contains(bare, "/") && bare != unknownMediaType {
 			return bare
 		}
-		if known, ok := mediaTypeOfExtension[bare[strings.LastIndex(bare, ".")+1:]]; ok {
+		if known, ok := mediaTypeOfExtension[bare]; ok {
+			return known
+		}
+	}
+	for _, filename := range filenames {
+		extension := strings.TrimPrefix(path.Ext(strings.TrimSpace(filename)), ".")
+		if known, ok := mediaTypeOfExtension[strings.ToLower(extension)]; ok {
 			return known
 		}
 	}

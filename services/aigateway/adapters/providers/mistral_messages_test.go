@@ -26,6 +26,15 @@ func TestMistral_MessagesDocumentsAreSentAsDocuments(t *testing.T) {
 			`[{"role":"user","content":[{"type":"document_url","document_url":"https://x.test/a.pdf"}]}]`,
 		},
 		{
+			"a title with a slash", `[{"role":"user","content":[{"type":"document","title":"Invoices 2024/2025","source":{"type":"url","url":"https://x.test/get?id=1"}}]}]`,
+			`[{"role":"user","content":[{"type":"document_url","document_url":"https://x.test/get?id=1","document_name":"Invoices 2024/2025"}]}]`,
+		},
+		{
+			"an uploaded file in a tool result",
+			`[{"role":"assistant","content":[{"type":"tool_use","id":"abc123def","name":"f","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"abc123def","content":[{"type":"document","title":"a.pdf","source":{"type":"file","file_id":"` + mistralUpload + `"}}]}]}]`,
+			`[{"role":"assistant","tool_calls":[{"index":0,"type":"function","id":"abc123def","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","content":[{"type":"file","file_id":"` + mistralUpload + `"}],"tool_call_id":"abc123def"}]`,
+		},
+		{
 			"a text document", `[{"role":"user","content":[{"type":"document","title":"a.txt","source":{"type":"text","media_type":"text/plain","data":"hello there"}}]}]`,
 			`[{"role":"user","content":[{"type":"document_url","document_url":"data:text/plain;base64,aGVsbG8gdGhlcmU=","document_name":"a.txt"}]}]`,
 		},
@@ -50,7 +59,7 @@ func TestMistral_MessagesDocumentsAreSentAsDocuments(t *testing.T) {
 	}
 }
 
-// @scenario "An attachment Mistral cannot read is refused by name"
+// @scenario "An attachment Mistral cannot read is refused with the reason"
 func TestMistral_MessagesRefuseUnreadableAttachments(t *testing.T) {
 	eachMistralRoute(t, func(t *testing.T, stream, baseURL bool) {
 		t.Helper()

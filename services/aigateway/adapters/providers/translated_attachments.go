@@ -73,6 +73,9 @@ func restoreAttachments(blocks []bfschemas.ChatContentBlock, sent []bfschemas.Re
 		blocks[i].CacheControl = sent[0].CacheControl
 		if from, file := sent[0].ResponsesInputMessageContentBlockFile, blocks[i].File; from != nil && file != nil {
 			file.FileURL, file.FileType = from.FileURL, from.FileType
+			if from.FileData == nil && from.FileURL == nil {
+				file.FileID = sent[0].FileID
+			}
 		}
 		if blocks[i].Type == bfschemas.ChatContentBlockTypeFile && blocks[i].File == nil {
 			blocks[i].File = &bfschemas.ChatInputFile{FileID: sent[0].FileID}

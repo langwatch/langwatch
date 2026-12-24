@@ -122,6 +122,15 @@ func TestMistral_PartsAreSentInItsOwnShape(t *testing.T) {
 		{"Mistral's own document part", `{"type":"document_url","document_url":"https://x.test/a.pdf"}`, `{"type":"document_url","document_url":"https://x.test/a.pdf"}`},
 		{"audio", `{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}`, `{"type":"input_audio","input_audio":"AAAA"}`},
 		{"image detail Mistral lacks", `{"type":"image_url","image_url":{"url":"https://x.test/a.png","detail":"original"}}`, `{"type":"image_url","image_url":{"url":"https://x.test/a.png","detail":"high"}}`},
+		{"a filename with a slash, by URL", `{"type":"file","file":{"file_url":"https://x.test/get?id=1","filename":"docs/a.pdf"}}`, `{"type":"document_url","document_url":"https://x.test/get?id=1","document_name":"docs/a.pdf"}`},
+		{"a filename with a slash, with bare base64", `{"type":"file","file":{"file_data":"JVBERi0xLjQK","filename":"reports/a.pdf"}}`, `{"type":"document_url","document_url":"` + pdfDataURL + `","document_name":"reports/a.pdf"}`},
+		{"a filename with a slash, of unknown type", `{"type":"file","file":{"file_data":"data:application/octet-stream;base64,JVBERi0xLjQK","filename":"Invoices 2024/2025"}}`, `{"type":"document_url","document_url":"` + pdfDataURL + `","document_name":"Invoices 2024/2025"}`},
+		{"a data link as the file URL", `{"type":"file","file":{"file_url":"` + pdfDataURL + `","filename":"document.pdf"}}`, mistralPDF},
+		{"short base64 of a text", `{"type":"file","file":{"file_data":"YWJj","filename":"a.txt"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,YWJj","document_name":"a.txt"}`},
+		{"a text that is not base64", `{"type":"file","file":{"file_data":"hello world","filename":"a.txt"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,aGVsbG8gd29ybGQ=","document_name":"a.txt"}`},
+		{"Anthropic's document part", `{"type":"document","title":"document.pdf","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0xLjQK"}}`, mistralPDF},
+		{"Anthropic's document part by URL", `{"type":"document","source":{"type":"url","url":"https://x.test/a.pdf"}}`, `{"type":"document_url","document_url":"https://x.test/a.pdf"}`},
+		{"Anthropic's document part with text", `{"type":"document","title":"a.txt","source":{"type":"text","media_type":"text/plain","data":"abcd"}}`, `{"type":"document_url","document_url":"data:text/plain;base64,YWJjZA==","document_name":"a.txt"}`},
 		{"cache marker", `{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}`, `{"type":"text","text":"hi"}`},
 	}
 	for _, c := range cases {
@@ -139,16 +148,22 @@ func TestMistral_PartsAreSentInItsOwnShape(t *testing.T) {
 	}
 }
 
-// @scenario "An attachment Mistral cannot read is refused by name"
+// @scenario "An attachment Mistral cannot read is refused with the reason"
 func TestMistral_UnreadableAttachmentsAreRefused(t *testing.T) {
 	cases := []struct {
 		name, fields, want string
 		kind               domain.RequestType
 	}{
-		{"an OpenAI file id", `"messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"file-1"}}]}]`, `the file_id "file-1" is not a file uploaded to Mistral, send the file as file_data or file_url`, domain.RequestTypeChat},
-		{"an OpenAI file id in Responses", `"input":[{"role":"user","content":[{"type":"input_file","file_id":"file-1"}]}]`, `the file_id "file-1" is not a file uploaded to Mistral, send the file as file_data or file_url`, domain.RequestTypeResponses},
-		{"an empty file", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.pdf"}}]}]`, `the file "a.pdf" has no file_data, file_url or file_id`, domain.RequestTypeChat},
-		{"a video", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.mp4","file_data":"data:video/mp4;base64,AAAA"}}]}]`, `the file "a.mp4" of type video/mp4 cannot be read by Mistral, send a document or an image`, domain.RequestTypeChat},
+		{"an OpenAI file id", `"messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"file-1"}}]}]`, `a file_id does not name a file uploaded to Mistral, send the file as file_data or file_url`, domain.RequestTypeChat},
+		{"an OpenAI file id in Responses", `"input":[{"role":"user","content":[{"type":"input_file","file_id":"file-1"}]}]`, `a file_id does not name a file uploaded to Mistral, send the file as file_data or file_url`, domain.RequestTypeResponses},
+		{"an empty file", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.pdf"}}]}]`, `a file has no file_data, file_url or file_id`, domain.RequestTypeChat},
+		{"a video", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.mp4","file_data":"data:video/mp4;base64,AAAA"}}]}]`, `a file of type video/mp4 cannot be read by Mistral, send a document or an image`, domain.RequestTypeChat},
+		{"a video by URL", `"messages":[{"role":"user","content":[{"type":"file","file":{"file_url":"https://x.test/a.mp4"}}]}]`, "a file of type video/mp4 cannot be read by Mistral, send a document or an image", domain.RequestTypeChat},
+		{"audio as a file", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.wav","file_data":"data:audio/wav;base64,AAAA"}}]}]`, "a file holds audio, send it to Mistral as an input_audio part", domain.RequestTypeChat},
+		{"a data URL that holds only a line break", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.pdf","file_data":"data:application/pdf;base64,\n"}}]}]`, "a file could not be read: it is empty", domain.RequestTypeChat},
+		{"a data URL with nothing in it", `"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a.pdf","file_data":"data:application/pdf;base64,"}}]}]`, "a file could not be read: it is empty", domain.RequestTypeChat},
+		{"an image without a URL", `"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":""}}]}]`, "the image has no url", domain.RequestTypeChat},
+		{"a document_url part without a URL", `"messages":[{"role":"user","content":[{"type":"document_url","document_url":""}]}]`, "the document_url part has no document_url", domain.RequestTypeChat},
 		{"audio without data", `"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"format":"wav","data":""}}]}]`, "the audio part has no data", domain.RequestTypeChat},
 		{"a file in a system message", `"messages":[{"role":"system","content":[{"type":"file","file":{"file_data":"` + pdfDataURL + `"}}]}]`, "Mistral takes only text in a system message, send images and files in a user message", domain.RequestTypeChat},
 	}

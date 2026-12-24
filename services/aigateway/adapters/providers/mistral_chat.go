@@ -71,6 +71,8 @@ func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err e
 	if err != nil {
 		return nil, false, err
 	}
+	// Bifrost's own conversion for a base URL is not the one made here.
+	renamed = renamed || c.behindURL() && len(c.bfReq.RawRequestBody) == 0
 	sent := gjson.GetBytes(wire, "messages")
 	settled, err := mistralMessages(ctx, sent, gjson.GetBytes(given, "messages"))
 	if err != nil {
@@ -86,6 +88,8 @@ func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err e
 	}
 	return body, changed || renamed, nil
 }
+
+func (c mistralChat) behindURL() bool { return credBaseURL(c.cred) != "" }
 
 // bodies are the request Bifrost would send and the messages as they were
 // given: the same bytes when the caller's body goes out as it came.
@@ -117,14 +121,12 @@ func (c mistralChat) withNamedTool(wire []byte) (body []byte, changed bool, err 
 	return body, err == nil, err
 }
 
-// converted is the body Bifrost would send. A credential with a base URL runs
-// on its generic OpenAI provider, which also merges the extra parameters.
+// converted is the body Bifrost sends to Mistral. A credential with a base URL
+// runs on Bifrost's generic OpenAI provider, which knows none of Mistral's
+// parameter names but merges the extra parameters.
 func (c mistralChat) converted(ctx context.Context) ([]byte, error) {
 	req := *c.bfReq
-	behindURL := credBaseURL(c.cred) != ""
-	if !behindURL {
-		req.Provider = bfschemas.Mistral
-	}
+	req.Provider = bfschemas.Mistral
 	if req.Params != nil && req.Params.ToolChoice != nil {
 		// Bifrost rewrites the choice where it stands.
 		params, choice := *req.Params, *req.Params.ToolChoice
@@ -140,7 +142,7 @@ func (c mistralChat) converted(ctx context.Context) ([]byte, error) {
 		wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
 	}
 	body, err := sonic.Marshal(wire)
-	if err == nil && behindURL && len(wire.ExtraParams) > 0 {
+	if err == nil && c.behindURL() && len(wire.ExtraParams) > 0 {
 		body, err = bfutils.MergeExtraParamsIntoJSON(body, wire.ExtraParams)
 	}
 	if err != nil {
@@ -170,6 +172,9 @@ var mistralMessageFields = map[string][]string{
 	"tool":      {"role", "content", "tool_call_id", "name"},
 }
 
+// mistralToolCallFields are the fields of a tool call; any other is refused.
+var mistralToolCallFields = []string{"id", "type", "function", "index"}
+
 // mistralMessages returns the messages in Mistral's schema, as they were sent
 // when they already fit. The given ones are the same messages before Bifrost.
 func mistralMessages(ctx context.Context, sent, given gjson.Result) (string, error) {
@@ -188,7 +193,9 @@ func mistralMessages(ctx context.Context, sent, given gjson.Result) (string, err
 			return "", err
 		}
 		changed = changed || raw != message.Raw
-		settled = append(settled, raw)
+		if raw != "" {
+			settled = append(settled, raw)
+		}
 	}
 	if !changed {
 		return sent.Raw, nil
@@ -196,6 +203,8 @@ func mistralMessages(ctx context.Context, sent, given gjson.Result) (string, err
 	return "[" + strings.Join(settled, ",") + "]", nil
 }
 
+// mistralMessage is one message in Mistral's schema, or "" for an assistant
+// turn that says nothing once its reasoning is left out.
 func mistralMessage(ctx context.Context, sent, given gjson.Result) (string, error) {
 	role := sent.Get("role").String()
 	if role == "developer" {
@@ -209,11 +218,13 @@ func mistralMessage(ctx context.Context, sent, given gjson.Result) (string, erro
 	if err != nil {
 		return "", err
 	}
-	settled := map[string]string{"role": `"` + role + `"`, "content": content}
-	fields, changed := []string{}, false
-	if content != "" && !sent.Get("content").Exists() {
-		fields, changed = append(fields, `"content":`+content), true
+	calls := mistralToolCalls(sent.Get("tool_calls"))
+	if role == "assistant" && strings.TrimPrefix(content, "null")+calls == "" {
+		return "", nil
 	}
+	settled := map[string]string{"role": `"` + role + `"`, "content": content, "tool_calls": calls}
+	fields := restoredFields(sent, given, content)
+	changed := len(fields) > 0
 	sent.ForEach(func(key, value gjson.Result) bool {
 		raw := cmp.Or(settled[key.String()], value.Raw)
 		keep := slices.Contains(allowed, key.String())
@@ -227,6 +238,49 @@ func mistralMessage(ctx context.Context, sent, given gjson.Result) (string, erro
 		return sent.Raw, nil
 	}
 	return "{" + strings.Join(fields, ",") + "}", nil
+}
+
+// restoredFields are the fields a message gets back: a refusal as its content,
+// and Mistral's own prefix, which Bifrost leaves out.
+func restoredFields(sent, given gjson.Result, content string) []string {
+	fields := []string{}
+	if content != "" && !sent.Get("content").Exists() {
+		fields = append(fields, `"content":`+content)
+	}
+	if prefix := given.Get("prefix"); prefix.IsBool() && !sent.Get("prefix").Exists() && sent.Get("role").String() == "assistant" {
+		fields = append(fields, `"prefix":`+prefix.Raw)
+	}
+	return fields
+}
+
+// mistralToolCalls are the calls with the fields Mistral takes, "" when there
+// are none. A conversation started on another provider may carry more.
+func mistralToolCalls(calls gjson.Result) string {
+	settled := []string{}
+	for _, call := range calls.Array() {
+		fields, all := []string{}, true
+		call.ForEach(func(key, value gjson.Result) bool {
+			keep := slices.Contains(mistralToolCallFields, key.String())
+			all = all && keep
+			if keep {
+				fields = append(fields, key.Raw+":"+value.Raw)
+			}
+			return true
+		})
+		if all {
+			settled = append(settled, call.Raw)
+			continue
+		}
+		settled = append(settled, "{"+strings.Join(fields, ",")+"}")
+	}
+	joined := strings.Join(settled, ",")
+	if joined == "" {
+		return ""
+	}
+	if joined == joinedRaw(calls) {
+		return calls.Raw
+	}
+	return "[" + joined + "]"
 }
 
 // mistralContent is the content of a message. An assistant message that only

@@ -20,8 +20,14 @@ type messagesCall struct {
 	cred  domain.Credential
 }
 
-// mistralChat is the call as the chat completion Mistral reads.
+// mistralChat is the call as the chat completion Mistral reads. The conversion
+// to chat leaves the stop sequences among the extra parameters.
 func (c messagesCall) mistralChat(chat *bfschemas.BifrostChatRequest) mistralChat {
+	if chat.Params != nil {
+		if stop, ok := chat.Params.ExtraParams["stop"].([]string); ok {
+			chat.Params.Stop = stop
+		}
+	}
 	return mistralChat{bfCtx: c.bfCtx, bfReq: chat, cred: c.cred, asked: c.req.Body}
 }
 
