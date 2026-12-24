@@ -27,6 +27,7 @@ const unixSeconds = (ms: number) => Math.floor(ms / 1000);
 function customerIo() {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   let down = false;
+  let replyLost = false;
   const service = NurturingService.create({
     users: peopleWithEmails(),
     channel: HttpCustomerIoChannel.create({
@@ -35,6 +36,7 @@ function customerIo() {
         if (down) return new Response(null, { status: 503 });
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         sent.push({ path: new URL(url instanceof Request ? url.url : url).pathname, body });
+        if (replyLost) throw new DOMException("timed out", "AbortError");
         return new Response(null, { status: 200 });
       },
     }),
@@ -52,6 +54,10 @@ function customerIo() {
     /** While down, Customer.io answers 503 and records nothing. */
     setDown: (value: boolean) => {
       down = value;
+    },
+    /** While lost, Customer.io records the call but its reply times out. */
+    setReplyLost: (value: boolean) => {
+      replyLost = value;
     },
     identifies: () => callsOf("identify"),
     tracks: () => callsOf("track"),
@@ -775,6 +781,22 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       await settle();
 
       expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
+  describe("when Customer.io takes usage_page_viewed but the reply times out", () => {
+    /** @scenario "A resent once-per-person track is the same event to Customer.io" */
+    it("repeats the messageId on the retry, so Customer.io keeps one event", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setReplyLost(true);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow();
+      cio.setReplyLost(false);
+      await deliver(delivery, usagePageViewed(T0));
+      await settle();
+
+      const messageIds = cio.tracks().map((track) => (track as { messageId?: string }).messageId);
+      expect(messageIds).toEqual([expect.any(String), messageIds[0]]);
     });
   });
 });

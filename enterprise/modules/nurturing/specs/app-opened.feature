@@ -103,3 +103,9 @@ Feature: App opens reach Customer.io on the opening user
     Given Customer.io took usage_page_viewed or saw_langy_first_message
     When the same event is processed again, even after its week-long delivery claim lapsed
     Then nothing more is sent
+
+  @unit
+  Scenario: A resent once-per-person track is the same event to Customer.io
+    Given Customer.io took usage_page_viewed but its reply timed out
+    When the queue retries the delivery
+    Then the track carries the same messageId, which Customer.io deduplicates
