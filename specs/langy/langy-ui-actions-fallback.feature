@@ -71,6 +71,14 @@ Feature: Langy UI actions fall back to the backend and the page catches up
     When the backend starts the run
     Then the run covers the same rows and columns the saved workbench shows
 
+  @regression @integration
+  Scenario: A run started with no browser keeps to the columns and rows Langy named
+    Given the saved workbench holds two columns and three rows
+    And no page answered a workbench.run dispatch naming one column and two of the rows
+    When the backend starts the run
+    Then only those two cells run
+    And the answer counts two cells, not the whole workbench
+
   @integration
   Scenario: A run started with no browser fills the cells the workbench shows
     Given no page answered a workbench.run dispatch

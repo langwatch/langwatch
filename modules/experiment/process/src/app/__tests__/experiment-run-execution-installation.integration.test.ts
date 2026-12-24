@@ -340,6 +340,55 @@ describe.skipIf(!connection)("given a saved workbench with one row and one promp
       },
     );
   });
+
+  /** @scenario "A run started with no browser keeps to the columns and rows Langy named" */
+  it("runs only the named column's named rows", async () => {
+    await withPair(
+      { answer: async ({ nodeId }) => succeeds(nodeId, { output: "4" }) },
+      async (pair) => {
+        const questions = ["What is 1 + 3?", "What is 2 + 2?", "What is 3 + 1?"];
+        const created = await pair.api.createEvaluationsV3(
+          {
+            projectId: ids.project,
+            state: {
+              ...savedState,
+              name: "Scoped installation run",
+              datasets: [
+                {
+                  id: "dataset_1",
+                  name: "Inline",
+                  type: "inline",
+                  columns,
+                  inline: { columns, records: { question: questions } },
+                },
+              ],
+              targets: [promptTarget("target_a"), promptTarget("target_b")],
+            },
+          },
+          { kind: "user", id: person.id },
+        );
+
+        const answer = await pair.api.startSavedRun({
+          projectId: ids.project,
+          projectSlug: "installation",
+          slug: created.slug,
+          body: "",
+          scope: { type: "target-rows", targetIds: ["target_b"], rowIndices: [0, 2] },
+          acceptsEvents: false,
+          credential: { kind: "apiKey", userId: person.id },
+        });
+        if (answer.kind !== "started") throw new Error("the saved run did not answer started");
+
+        expect(answer.total).toBe(2);
+        const settled = await settledStatus(pair, answer.runId);
+        expect(settled).toMatchObject({ status: "completed", progress: 2, total: 2 });
+        expect(pair.engine.dispatched.map((dispatch) => dispatch.nodeId)).toEqual([
+          "target_b",
+          "target_b",
+        ]);
+      },
+    );
+  });
 });
 
 describe.skipIf(!connection)("given a committed workflow", () => {

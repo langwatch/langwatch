@@ -114,9 +114,10 @@ export class ExperimentSavedRunPreparationService {
         parameters: runInputs.parameters,
       },
     });
-    const scope: ExecutionScope = runInputs.row_indices
+    const bodyScope: ExecutionScope = runInputs.row_indices
       ? { type: "rows", rowIndices: runInputs.row_indices }
       : { type: "full" };
+    const scope = input.scope ?? bodyScope;
     const data: LoadedExecutionData = {
       datasetRows: prepared.datasetRows,
       datasetColumns: prepared.datasetColumns,
