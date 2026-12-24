@@ -37,15 +37,6 @@ const COMMAND_WRAPPERS = new Set([
   "nohup",
 ]);
 
-/**
- * Shell words a command may follow, as in `if ! lw ...; then` or `for d in 1 2; do lw ...`. Only
- * {@link findLangwatchInvocations} reads through them; a card types a plain call alone.
- */
-const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{"]);
-
-/** A `timeout` duration (`60`, `2m`, `1.5h`): the program after it is still in command position. */
-const DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
-
 /** Shell tokens that end one command and start the next. */
 const COMMAND_SEPARATORS = new Set(["&&", "||", ";", "|", "&", "(", ")", "\n"]);
 
@@ -156,31 +147,6 @@ function isInCommandPosition(tokens: string[], index: number): boolean {
   return true;
 }
 
-/** {@link isInCommandPosition}, also after a shell keyword or `timeout <duration>`. */
-function isInScriptCommandPosition(tokens: string[], index: number): boolean {
-  for (let i = index - 1; i >= 0; i--) {
-    const previous = tokens[i]!;
-    if (COMMAND_SEPARATORS.has(previous)) return true;
-    if (ENV_ASSIGNMENT.test(previous)) continue;
-    if (COMMAND_WRAPPERS.has(previous) || SHELL_KEYWORDS.has(previous)) continue;
-    const timeout = timeoutIndexBefore(tokens, i);
-    if (timeout === -1) return false;
-    i = timeout;
-  }
-  return true;
-}
-
-/** Where `timeout [options] <duration>` ends at `index` starts, or -1 when it is not one. */
-function timeoutIndexBefore(tokens: string[], index: number): number {
-  if (!DURATION.test(tokens[index]!)) return -1;
-  for (let i = index - 1; i >= 0; i--) {
-    const token = tokens[i]!;
-    if (token === "timeout") return i;
-    if (!isFlagToken(token) && !DURATION.test(token)) return -1;
-  }
-  return -1;
-}
-
 /** A flag token (`--query`, `-q`), as opposed to a value or a positional. */
 function isFlagToken(token: string): boolean {
   return token.startsWith("-") && token.length > 1 && !/^-\d/.test(token);
@@ -271,23 +237,6 @@ function skipGlobalFlags(tokens: string[], from: number): number {
   return at;
 }
 
-/**
- * {@link skipGlobalFlags}, where the root `--json <fields>` takes its fields only when a command
- * word follows them: `lw --json rows query "<sql>"` names fields, `lw --json query "<sql>"` none.
- */
-function skipScriptGlobalFlags(tokens: string[], from: number): number {
-  let at = from;
-  while (at < tokens.length && isFlagToken(tokens[at]!)) {
-    const flag = tokens[at]!;
-    const takesValue =
-      flag === "--json"
-        ? IDENTIFIER.test(tokens[at + 2] ?? "")
-        : VALUE_TAKING_GLOBAL_FLAGS.has(flag);
-    at += !flag.includes("=") && takesValue && flagValue(tokens[at + 1]) !== true ? 2 : 1;
-  }
-  return at;
-}
-
 function isLangwatchInvocation(tokens: string[], index: number): boolean {
   return isLangwatchProgram(tokens[index]!) && isInCommandPosition(tokens, index);
 }
@@ -345,23 +294,6 @@ export class LangwatchCommandService {
   }
 
   /**
-   * The words of every `langwatch` invocation in a compound command, in order, past shell
-   * keywords and `timeout`: what follows the program and its root flags, up to the next
-   * separator. Also `langwatch query "<sql>"`, which {@link parseLangwatchCommand} skips.
-   */
-  static findLangwatchInvocations(command: string): string[][] {
-    if (typeof command !== "string") return [];
-
-    const tokens = tokenize(command);
-    return tokens.flatMap((token, i) => {
-      if (!isLangwatchProgram(token) || !isInScriptCommandPosition(tokens, i)) return [];
-      const words = tokens.slice(skipScriptGlobalFlags(tokens, i + 1));
-      const end = words.findIndex((word) => COMMAND_SEPARATORS.has(word));
-      return [end === -1 ? words : words.slice(0, end)];
-    });
-  }
-
-  /**
    * Shell syntax letting a command's stdout carry text the CLI never printed
    * (chaining, redirection, substitution). Not a parser — a false positive
    * only costs an untrusted platform link.
@@ -388,7 +320,5 @@ export const parseLangwatchCommand = (command: string): LangwatchCommand | null 
   LangwatchCommandService.parseLangwatchCommand(command);
 export const parseAllLangwatchCommands = (command: string): LangwatchCommand[] =>
   LangwatchCommandService.parseAllLangwatchCommands(command);
-export const findLangwatchInvocations = (command: string): string[][] =>
-  LangwatchCommandService.findLangwatchInvocations(command);
 export const isSoleLangwatchInvocation = (command: string): boolean =>
   LangwatchCommandService.isSoleLangwatchInvocation(command);

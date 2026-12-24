@@ -99,3 +99,17 @@ Feature: The queries a Langy session key runs are recorded
     Given two keys bound to one turn, one of them recovered and bound again
     Then the turn lists both keys, once each, through the Langy application too
     And another project, conversation or turn lists none of them
+
+  @unit
+  Scenario: A turn's keys' queries are counted by how they ended
+    Given Langy session keys whose queries ended well, failed or never ended
+    When the queries of some of those keys are counted
+    Then the count holds how many of their queries were tried, how many failed and how many never ended
+    And another key's queries are not counted
+
+  @unit
+  Scenario: A later turn's query on the same key is not counted
+    Given a Langy session key whose worker ran a query for a later turn
+    When the queries of the first turn are counted between its start and its settlement
+    Then the later turn's query is not counted
+    And a query whose start is not known is counted

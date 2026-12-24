@@ -1,5 +1,4 @@
 import {
-  findLangwatchInvocations,
   isSoleLangwatchInvocation,
   parseAllLangwatchCommands,
   parseLangwatchCommand,
@@ -258,74 +257,6 @@ describe("parseAllLangwatchCommands", () => {
         { resource: "scenario", verb: "create" },
         { resource: "monitor", verb: "list" },
       ]);
-    });
-  });
-});
-
-describe("findLangwatchInvocations", () => {
-  describe("given commands chained in one shell call", () => {
-    it("reads each one's words, a statement that names no verb included", () => {
-      expect(
-        findLangwatchInvocations(
-          'cd /tmp && lw -o json dashboard widget get d1 w1; langwatch query "SELECT 1; -- (a)" --limit 5 | jq .',
-        ),
-      ).toEqual([
-        ["dashboard", "widget", "get", "d1", "w1"],
-        ["query", "SELECT 1; -- (a)", "--limit", "5"],
-      ]);
-    });
-  });
-
-  describe("given a program a shell keyword or timeout starts", () => {
-    it.each([
-      ["a one-line loop", 'for d in 1 2; do langwatch query "SELECT 1"; done'],
-      ["an if", 'if langwatch query "SELECT 1"; then echo read; fi'],
-      ["a while", 'while langwatch query "SELECT 1"; do sleep 1; done'],
-      ["timeout", 'timeout 60 langwatch query "SELECT 1"'],
-      ["timeout with its options", 'timeout --preserve-status 2m langwatch query "SELECT 1"'],
-    ])("finds it in %s", (_what, command) => {
-      expect(findLangwatchInvocations(command)[0]).toEqual(["query", "SELECT 1"]);
-    });
-
-    it.each([
-      ["a negated if", 'if ! langwatch query "SELECT 1"; then echo failed; fi'],
-      ["a group", '{ langwatch query "SELECT 1"; }'],
-    ])("finds it in %s", (_what, command) => {
-      expect(findLangwatchInvocations(command)[0]).toEqual(["query", "SELECT 1"]);
-    });
-
-    it.each([
-      ["a one-line loop", "for d in 1 2; do langwatch trace search --format json; done"],
-      ["an if", "if langwatch trace search; then echo read; fi"],
-      ["timeout", "timeout 60 langwatch trace search --format json"],
-    ])("leaves the call untyped for a card in %s", (_what, command) => {
-      expect(parseLangwatchCommand(command)).toBeNull();
-      expect(parseAllLangwatchCommands(command)).toEqual([]);
-    });
-
-    it("finds none when the keyword is only another program's argument", () => {
-      expect(findLangwatchInvocations('echo then langwatch query "SELECT 1"')).toEqual([]);
-      expect(findLangwatchInvocations('echo 60 langwatch query "SELECT 1"')).toEqual([]);
-    });
-  });
-
-  describe("given the root --json option with its fields", () => {
-    it("skips the fields to the command", () => {
-      expect(findLangwatchInvocations('langwatch --json rows query "SELECT 1"')).toEqual([
-        ["query", "SELECT 1"],
-      ]);
-    });
-
-    it("reads the command when the root --json option has no fields before it", () => {
-      expect(findLangwatchInvocations('langwatch --json query "SELECT 1"')).toEqual([
-        ["query", "SELECT 1"],
-      ]);
-    });
-  });
-
-  describe("given a command that only mentions the program", () => {
-    it("finds none", () => {
-      expect(findLangwatchInvocations('echo langwatch query "SELECT 1"')).toEqual([]);
     });
   });
 });

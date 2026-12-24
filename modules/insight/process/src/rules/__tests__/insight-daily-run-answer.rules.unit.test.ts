@@ -89,9 +89,10 @@ const prose = (text: string): Answer => ({ text, parts: [{ type: "text", text }]
 const blockAnswer = (findings: readonly unknown[]): Answer =>
   prose([PROSE, "", block(JSON.stringify({ findings }))].join("\n"));
 
-/** The verdict alone; how the queries ended is the reads rules' own. */
+/** The verdict alone, for a run whose one query worked. */
 const check = ({ text, parts }: Answer, maxInsights = 3) => {
-  const answer = checkRunAnswer({ text, parts, maxInsights, widgets: WIDGETS });
+  const queries = { tried: 1, failed: 0, unconfirmed: 0 };
+  const answer = checkRunAnswer({ text, parts, maxInsights, widgets: WIDGETS, queries });
   if (!answer.ok) return answer;
   const { queries: _queries, ...verdict } = answer;
   return verdict;

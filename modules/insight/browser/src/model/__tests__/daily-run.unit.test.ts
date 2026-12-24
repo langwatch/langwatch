@@ -172,18 +172,6 @@ describe("given a board that is on", () => {
       [{ tried: 3, failed: 1, unconfirmed: 0 }, "1 of 3 queries failed"],
       [{ tried: 3, failed: 0, unconfirmed: 1 }, "1 of 3 queries couldn't be confirmed"],
       [{ tried: 2, failed: 0, unconfirmed: 1 }, "1 of 2 queries couldn't be confirmed"],
-      [
-        { tried: 4, failed: 2, unconfirmed: 1, isTriedUnknown: true },
-        "2 queries failed, others couldn't be confirmed",
-      ],
-      [
-        { tried: 3, failed: 1, unconfirmed: 1, isTriedUnknown: true },
-        "1 query failed, others couldn't be confirmed",
-      ],
-      [
-        { tried: 2, failed: 0, unconfirmed: 1, isTriedUnknown: true },
-        "some queries couldn't be confirmed",
-      ],
     ])("counts the queries apart on the line and to the person who asked", (queries, said) => {
       expect(words({ outcome: "nothing", queries })).toBe(`Ran 12:34 · nothing new · ${said}`);
       expect(words({ outcome: "filed", filedCount: 2, queries })).toBe(
@@ -199,7 +187,7 @@ describe("given a board that is on", () => {
       [{ tried: 2, failed: 0, unconfirmed: 2 }, "couldn't confirm that any query worked"],
       [{ tried: 2, failed: 1, unconfirmed: 1 }, "couldn't confirm that any query worked"],
       [
-        { tried: 1, failed: 0, unconfirmed: 1, isTriedUnknown: true },
+        { tried: 0, failed: 0, unconfirmed: 0, isTriedUnknown: true },
         "couldn't confirm that any query worked",
       ],
       [{ tried: 0, failed: 0, unconfirmed: 0 }, "no query was run"],

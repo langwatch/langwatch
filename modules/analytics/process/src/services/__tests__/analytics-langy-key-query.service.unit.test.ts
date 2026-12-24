@@ -168,6 +168,42 @@ describe("AnalyticsLangyKeyQueryService", () => {
     });
   });
 
+  describe("given the queries of a turn's keys", () => {
+    /** @scenario "A turn's keys' queries are counted by how they ended" */
+    it("counts the tried, the failed and the still started of those keys only", async () => {
+      const repository = MemoryAnalyticsLangyKeyQueryRepository.create();
+      const { service } = recorder(repository);
+      const record = async (apiKeyId: string, state: "ok" | "failed" | "started") => {
+        const queryId = `${apiKeyId}-${state}`;
+        await repository.recordStart({ apiKeyId, queryId });
+        if (state !== "started") await repository.recordEnd({ apiKeyId, queryId, state });
+      };
+      await record("key-a", "ok");
+      await record("key-a", "failed");
+      await record("key-b", "started");
+      await record("key-other", "failed");
+
+      const counts = await service.countsFor({
+        apiKeyIds: ["key-a", "key-b", "key-none"],
+        from: 0,
+        until: Number.MAX_SAFE_INTEGER,
+      });
+
+      expect(counts).toEqual({ tried: 3, failed: 1, unconfirmed: 1 });
+    });
+
+    /** @scenario "A turn's keys' queries are counted by how they ended" */
+    it("counts none for no keys", async () => {
+      const { service } = recorder();
+
+      expect(await service.countsFor({ apiKeyIds: [], from: 0, until: 1 })).toEqual({
+        tried: 0,
+        failed: 0,
+        unconfirmed: 0,
+      });
+    });
+  });
+
   describe("given a store that refuses or never answers", () => {
     /** @scenario "A store that fails or is slow never changes the query" */
     it.each(["down", "slow"] as const)(

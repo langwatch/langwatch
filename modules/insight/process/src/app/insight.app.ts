@@ -171,6 +171,7 @@ export class InsightModule implements InsightApiContract {
       langy: dependencies.langy,
       insights: repositories.insights,
       traces: dependencies.analytics,
+      queryRecord: dependencies.analytics,
       queries: InsightRunQueryService.create({ analytics: dependencies.analytics }),
       insightCommands: commands,
       runCommands: dailyRunCommands,

@@ -40,8 +40,13 @@ const RUN = {
 
 type Langy = Pick<
   LangyApi,
-  "startUnattendedTurn" | "awaitTurnSettlement" | "stopTurn" | "findRunConversationIds"
+  | "startUnattendedTurn"
+  | "awaitTurnSettlement"
+  | "stopTurn"
+  | "findRunConversationIds"
+  | "findTurnKeyIds"
 >;
+type QueryRecord = Pick<AnalyticsApi, "countLangyKeyQueries">;
 
 /** A turn that never settles: the wait ends only when the caller's signal does. */
 const neverSettles: Langy["awaitTurnSettlement"] = ({ signal }) =>
@@ -90,11 +95,14 @@ type Filed = Parameters<InsightCommandsService["fileInsight"]>[0];
 function harness({
   stopTurn,
   awaitTurnSettlement = neverSettles,
+  findTurnKeyIds = async ({ projectId }) => [`key-${projectId}`],
+  countLangyKeyQueries = async () => ({ tried: 0, failed: 0, unconfirmed: 0 }),
   findForReader = async () => [],
   checkCardIds = [],
   hasAccess = () => true,
   filingFails = () => false,
-}: Partial<Pick<Langy, "stopTurn" | "awaitTurnSettlement">> &
+}: Partial<Pick<Langy, "stopTurn" | "awaitTurnSettlement" | "findTurnKeyIds">> &
+  Partial<QueryRecord> &
   Partial<Pick<InsightRepository, "findForReader">> & {
     /** What the board check answers this attempt filed. */
     checkCardIds?: string[];
@@ -127,6 +135,7 @@ function harness({
       findRunConversationIds: async () => [],
       startUnattendedTurn: async () => ({ conversationId: "conversation-1", turnId: "turn-1" }),
       awaitTurnSettlement,
+      findTurnKeyIds,
       stopTurn:
         stopTurn ??
         (async (input) => {
@@ -139,6 +148,7 @@ function harness({
     traces: createApiFixture<Pick<AnalyticsApi, "findLastOccurredAt">>({
       findLastOccurredAt: async ({ since }) => [since],
     }),
+    queryRecord: createApiFixture<QueryRecord>({ countLangyKeyQueries }),
     metrics: InsightDailyRunMetricsService.create(),
     rollout: createApiFixture<Pick<InsightRolloutService, "isActionsEnabled">>({
       isActionsEnabled: async () => true,
@@ -224,13 +234,24 @@ describe("given Langy's turn outlasts the run's deadline", () => {
   });
 });
 
-const QUERY_ERROR = '{"ok": false, "error": {"code": "lwql_unparseable", "message": "no"}}';
+/** A record that answers these counts for every turn, and keeps what it was asked. */
+const recordOf = (counts: { tried: number; failed: number; unconfirmed: number }) => {
+  const asked: Parameters<QueryRecord["countLangyKeyQueries"]>[0][] = [];
+  const countLangyKeyQueries: QueryRecord["countLangyKeyQueries"] = async (input) => {
+    asked.push(input);
+    return counts;
+  };
+  return { asked, countLangyKeyQueries };
+};
+const QUERY_RAN = { state: "output-available", output: '{"rows": []}' };
 
 describe("given Langy's turn settled with no finding", () => {
   /** @scenario "A run whose every query failed is recorded as failed, not as nothing" */
-  it("records the run as failed with bad_output when its only query ended in an error", async () => {
-    const query = { state: "output-error", errorText: "Command exited with code 1" };
-    const { service, settled, filed } = harness({ awaitTurnSettlement: settlesEmptyAfter(query) });
+  it("records the run as failed with bad_output when its every recorded query failed", async () => {
+    const { service, settled, filed } = harness({
+      awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN),
+      ...recordOf({ tried: 2, failed: 2, unconfirmed: 0 }),
+    });
 
     await service.run(RUN);
 
@@ -245,63 +266,108 @@ describe("given Langy's turn settled with no finding", () => {
     expect(filed).toEqual([]);
   });
 
-  /** @scenario "A query beside other commands couldn't be confirmed" */
+  /** @scenario "A quiet day whose queries ran is recorded as nothing" */
+  it("records the run as nothing with the record's counts, read for its turn's keys", async () => {
+    const record = recordOf({ tried: 3, failed: 1, unconfirmed: 1 });
+    const before = Date.now();
+    const { service, settled } = harness({
+      awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN),
+      ...record,
+    });
+
+    const since = RUN.slot + 60_000;
+
+    await service.run({ ...RUN, since });
+
+    expect(settled).toEqual([
+      expect.objectContaining({
+        outcome: "nothing",
+        reason: null,
+        queries: { tried: 3, failed: 1, unconfirmed: 1 },
+      }),
+    ]);
+    expect(record.asked).toEqual([
+      { apiKeyIds: ["key-project-1"], from: since, until: expect.any(Number) },
+    ]);
+    expect(record.asked[0]!.until).toBeGreaterThanOrEqual(before);
+  });
+
+  /** @scenario "A quiet day whose queries ran is recorded as nothing" */
+  it("reads the record from the run's slot when the run carries no start", async () => {
+    const record = recordOf({ tried: 1, failed: 0, unconfirmed: 0 });
+    const { service } = harness({ awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN), ...record });
+
+    await service.run(RUN);
+
+    expect(record.asked[0]!.from).toBe(RUN.slot);
+  });
+
+  /** @scenario "A run whose record cannot be read couldn't confirm its queries" */
   it.each([
-    [
-      "printed an error document behind || true",
-      {
-        input: { command: 'langwatch query "SELECT 1" --format json || true' },
-        state: "output-available",
-        output: QUERY_ERROR,
-      },
-      { tried: 1, failed: 0, unconfirmed: 1 },
-    ],
-    [
-      "failed in a chain of two",
-      {
-        input: {
-          command:
-            'langwatch query "SELECT 1" --format json && langwatch query "SELECT 2" --format json',
-        },
-        state: "output-error",
-        errorText: `${QUERY_ERROR}\nCommand exited with code 1`,
-      },
-      { tried: 2, failed: 0, unconfirmed: 2 },
-    ],
-    [
-      "printed failures in a loop over lines",
-      {
-        input: {
-          command:
-            'for day in 1 2; do\nlangwatch query "SELECT 1" --format json --param day=$day\ndone',
-        },
-        state: "output-available",
-        output: `${QUERY_ERROR}\n${QUERY_ERROR}`,
-      },
-      { tried: 1, failed: 0, unconfirmed: 1, isTriedUnknown: true },
-    ],
+    ["its turn's keys", { findTurnKeyIds: async () => Promise.reject(new Error("redis down")) }],
+    ["the record", { countLangyKeyQueries: async () => Promise.reject(new Error("redis down")) }],
   ])(
-    "records the run as nothing, its queries unconfirmed, when its query %s",
-    async (_what, query, queries) => {
-      const { service, settled } = harness({ awaitTurnSettlement: settlesEmptyAfter(query) });
+    "records the run as nothing, its queries unconfirmed, when %s cannot be read",
+    async (_what, fault) => {
+      const { service, settled } = harness({
+        awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN),
+        ...fault,
+      });
 
       await service.run(RUN);
 
       expect(settled).toEqual([
-        expect.objectContaining({ outcome: "nothing", reason: null, queries }),
+        expect.objectContaining({
+          outcome: "nothing",
+          queries: { tried: 0, failed: 0, unconfirmed: 0, isTriedUnknown: true },
+        }),
       ]);
     },
   );
 
-  /** @scenario "A quiet day whose queries ran is recorded as nothing" */
-  it("records the run as nothing when its query ran", async () => {
+  /** @scenario "Two runs at the same time keep their own query counts" */
+  it("counts each project's own turn when two runs settle at once", async () => {
+    const counts: Record<string, { tried: number; failed: number; unconfirmed: number }> = {
+      "key-project-a": { tried: 2, failed: 2, unconfirmed: 0 },
+      "key-project-b": { tried: 1, failed: 0, unconfirmed: 1 },
+    };
     const { service, settled } = harness({
-      awaitTurnSettlement: settlesEmptyAfter({ state: "output-available", output: '{"rows": []}' }),
+      awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN),
+      countLangyKeyQueries: async ({ apiKeyIds }) => counts[apiKeyIds[0]!]!,
+    });
+
+    await Promise.all([
+      service.run({ ...RUN, projectId: "project-a", runId: "run-a" }),
+      service.run({ ...RUN, projectId: "project-b", runId: "run-b" }),
+    ]);
+
+    expect(settled).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ runId: "run-a", outcome: "failed", reason: "bad_output" }),
+        expect.objectContaining({
+          runId: "run-b",
+          outcome: "nothing",
+          queries: { tried: 1, failed: 0, unconfirmed: 1 },
+        }),
+      ]),
+    );
+  });
+
+  /** @scenario "A retried run counts its queries once" */
+  it("records the same counts when a retry settles the same turn", async () => {
+    const { service, settled } = harness({
+      awaitTurnSettlement: settlesEmptyAfter(QUERY_RAN),
+      ...recordOf({ tried: 2, failed: 1, unconfirmed: 0 }),
     });
 
     await service.run(RUN);
+    await service.run(RUN);
 
-    expect(settled).toEqual([expect.objectContaining({ outcome: "nothing", reason: null })]);
+    const queries = { tried: 2, failed: 1, unconfirmed: 0 };
+    expect(settled).toEqual([
+      expect.objectContaining({ queries }),
+      expect.objectContaining({ queries }),
+    ]);
   });
 });
 

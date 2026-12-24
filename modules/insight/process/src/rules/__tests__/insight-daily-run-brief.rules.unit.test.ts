@@ -68,6 +68,8 @@ function dataLinesOf(brief: string): string[] {
 const widgetsNamed = (count: number, name = (at: number) => `Widget ${at}`) =>
   Array.from({ length: count }, (_, at) => ({ id: `widget-${at}`, name: name(at) }));
 
+const NO_QUERY = { tried: 0, failed: 0, unconfirmed: 0 };
+
 describe("buildDailyRunBrief", () => {
   describe("given one run's board, dates, maximum and open insights", () => {
     /** @scenario "The brief is the same for the same run" */
@@ -623,7 +625,9 @@ describe("given writing notes that ask for a link to every trace", () => {
     ].join("\n");
 
     expect(brief).toContain("and cannot add links.");
-    expect(checkRunAnswer({ text, parts: [], maxInsights: 3, widgets: [] })).toEqual({
+    expect(
+      checkRunAnswer({ text, parts: [], maxInsights: 3, widgets: [], queries: NO_QUERY }),
+    ).toEqual({
       ok: false,
       reason: "finding_has_url",
     });

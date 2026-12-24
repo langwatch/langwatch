@@ -34,6 +34,7 @@ import {
 import type { InsightRepository } from "../repositories/insight.repository.ts";
 import { checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
 import { buildDailyRunBrief } from "../rules/insight-daily-run-brief.rules.ts";
+import { queriesOfRun, type RecordedQueries } from "../rules/insight-daily-run-reads.rules.ts";
 import {
   type DailyRunWindows,
   dailyRunConversationTitle,
@@ -139,11 +140,17 @@ type InsightDailyRunMembers = Readonly<{
   boardCheck: Pick<InsightBoardCheckService, "check">;
   langy: Pick<
     LangyApi,
-    "startUnattendedTurn" | "awaitTurnSettlement" | "stopTurn" | "findRunConversationIds"
+    | "startUnattendedTurn"
+    | "awaitTurnSettlement"
+    | "stopTurn"
+    | "findRunConversationIds"
+    | "findTurnKeyIds"
   >;
   insights: Pick<InsightRepository, "findForReader">;
   /** The one cheap read before Langy is asked: whether the project took any trace. */
   traces: Pick<AnalyticsApi, "findLastOccurredAt">;
+  /** The server's record of the queries the turn's Langy keys ran. */
+  queryRecord: Pick<AnalyticsApi, "countLangyKeyQueries">;
   queries: Pick<InsightRunQueryService, "keepValid">;
   insightCommands: Pick<InsightCommandsService, "fileInsight" | "renewInsight">;
   runCommands: Pick<
@@ -332,6 +339,32 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     }
   }
 
+  /** The queries the turn's keys started since the run began; a fault is logged by name only. */
+  private async recordedQueries({
+    projectId,
+    from,
+    turn,
+  }: {
+    projectId: string;
+    from: number;
+    turn: StartedTurn;
+  }): Promise<RecordedQueries> {
+    try {
+      const apiKeyIds = await this.members.langy.findTurnKeyIds({ projectId, ...turn });
+      const until = nowInstant().epochMilliseconds;
+      const counts = await this.members.queryRecord.countLangyKeyQueries({
+        apiKeyIds,
+        from,
+        until,
+      });
+      return { kind: "read", counts };
+    } catch (error) {
+      const fault = error instanceof Error ? error.name : "unknown";
+      logger.warn({ projectId, error: fault }, "daily run query record not read");
+      return { kind: "unreadable" };
+    }
+  }
+
   private async finish(input: RunInput, ready: ReadyRun, turn: StartedTurn): Promise<RunEnd> {
     const { projectId, userId, maxInsights, slot } = input;
     const { conversationId } = turn;
@@ -351,9 +384,12 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     if (!settlement.succeeded) return failed("turn_failed", conversationId);
     if (settlement.outcome === "stopped") return failed("turn_stopped", conversationId);
 
+    // Read as the turn settles: the key's worker may go on to serve a later turn.
+    const recorded = await this.recordedQueries({ projectId, from: input.since ?? slot, turn });
     const answer = checkRunAnswer({
       text: settlement.text,
       parts: settlement.parts,
+      queries: queriesOfRun({ recorded, parts: settlement.parts }),
       maxInsights,
       widgets: ready.gate.widgets.map(({ queries, ...widget }) => ({
         ...widget,

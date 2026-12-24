@@ -10,6 +10,8 @@ import {
   type AnalyticsFilterOption,
   type AnalyticsMetricSource,
   type AnalyticsReadInput,
+  type LangyKeyQueryCounts,
+  type LangyKeyQueryCountsInput,
   type CostReadOptions,
   type AnalyticsTimeseriesInput,
   type AnalyticsTimeseriesReadOptions,
@@ -1027,6 +1029,10 @@ export class AnalyticsModule
   /** Whether the project's key-map row is there, written first when missing; never throws. */
   ensureLwqlKeyMapRow(input: Readonly<{ projectId: string }>): Promise<boolean> {
     return this.#dependencies.lwqlKeyMap.ensureProject(input);
+  }
+
+  countLangyKeyQueries(input: LangyKeyQueryCountsInput): Promise<LangyKeyQueryCounts> {
+    return this.#dependencies.langyKeyQueries.countsFor(input);
   }
 
   /**

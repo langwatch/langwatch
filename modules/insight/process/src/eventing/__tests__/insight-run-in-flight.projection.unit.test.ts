@@ -156,6 +156,17 @@ describe("given a run was requested for a board", () => {
       expect(setting.lastRun?.queries).toEqual(queries);
     });
 
+    /** @scenario "A retried run counts its queries once" */
+    it("holds the same counts when the outcome is folded twice", () => {
+      const queries = { tried: 2, failed: 1, unconfirmed: 0 };
+      const counted = settled(T0 + 60_000, { outcome: "nothing", filedCount: 0, queries });
+      const { row } = foldAll([started(T0 + 1_000), counted, counted]);
+      const once = applyInsightDailyRunEvent(SCHEDULE_PROJECTION.init(), counted);
+
+      expect(row.lastRunQueries).toEqual(queries);
+      expect(applyInsightDailyRunEvent(once, counted).lastRunQueries).toEqual(queries);
+    });
+
     /** @scenario "A run's query counts reach its last run, and one stored without them reads as before" */
     it("reads an outcome stored without counts as before", () => {
       const { row, setting } = foldAll([started(T0 + 1_000), settled(T0 + 60_000)]);

@@ -1,9 +1,14 @@
-import type { LangWatchQLKeyReach } from "@langwatch/analytics-contract";
+import type {
+  LangWatchQLKeyReach,
+  LangyKeyQueryCounts,
+  LangyKeyQueryCountsInput,
+} from "@langwatch/analytics-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { AnalyticsLangyKeyQueryRepository } from "../repositories/analytics-langy-key-query.repository.ts";
+import { countQueriesWithin } from "../rules/analytics-langy-key-query.rules.ts";
 
 const STORE_WAIT_MS = 500;
 const defaultLogger = createLogger("langwatch:analytics:langy-key-queries");
@@ -73,6 +78,17 @@ export class AnalyticsLangyKeyQueryService {
         else end.catch((error: unknown) => fault(faultName(error)));
       }
     }
+  }
+
+  /** The queries these keys started in the window; a store fault is the caller's to handle. */
+  async countsFor({
+    apiKeyIds,
+    from,
+    until,
+  }: LangyKeyQueryCountsInput): Promise<LangyKeyQueryCounts> {
+    const states = await this.repository.statesOf({ apiKeyIds });
+    const entries = [...states.values()].flat().map((state) => ({ state }));
+    return countQueriesWithin({ entries, from, until });
   }
 
   async #within({

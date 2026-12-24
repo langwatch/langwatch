@@ -356,6 +356,7 @@ function scriptedLangy(world: RunWorld) {
   /** Langy's own idempotency: one turn per key, and a key reused for other words is refused. */
   const turns = new Map<string, { text: string; conversationId: string; turnId: string }>();
   const api = createApiFixture<LangyApi>({
+    findTurnKeyIds: async () => [],
     findRunConversationIds: async ({ projectId, since }) => {
       runConversationAsks.push({ projectId, since: since.epochMilliseconds });
       const { runConversations } = world.langy;
@@ -484,6 +485,7 @@ function scriptedAnalytics(world: RunWorld) {
     excludeConversationIds: readonly string[];
   }[] = [];
   const analytics = createApiFixture<AnalyticsApi>({
+    countLangyKeyQueries: async () => ({ tried: 0, failed: 0, unconfirmed: 0 }),
     findLastOccurredAt: async ({
       projectId,
       source,

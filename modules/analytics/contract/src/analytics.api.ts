@@ -77,6 +77,14 @@ export interface DashboardWidgetDefinitionInput {
 /** The proof a cost-gated read runs under (ADR-177 v4.15). */
 export type CostReadOptions = { readonly authorization: Authorization };
 
+/** A set of Langy session keys' queries by how each ended: `unconfirmed` ones never ended. */
+export type LangyKeyQueryCounts = Readonly<{ tried: number; failed: number; unconfirmed: number }>;
+export type LangyKeyQueryCountsInput = Readonly<{
+  apiKeyIds: readonly string[];
+  from: number;
+  until: number;
+}>;
+
 /** The callable analytics capability shared by process peers. */
 export interface AnalyticsApi {
   getTimeseries(
@@ -304,6 +312,11 @@ export interface AnalyticsApi {
    * when it cannot be, so a caller refuses instead of reading zero rows; never throws.
    */
   ensureLwqlKeyMapRow(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /**
+   * The recorded queries of these Langy session keys that started between `from` and `until`
+   * (epoch ms), or whose start is not known; throws when the record cannot be read.
+   */
+  countLangyKeyQueries(input: LangyKeyQueryCountsInput): Promise<LangyKeyQueryCounts>;
 }
 
 export const AnalyticsApi = moduleApi<AnalyticsApi>()("analytics");
