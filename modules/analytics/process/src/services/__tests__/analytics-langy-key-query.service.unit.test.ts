@@ -106,11 +106,45 @@ describe("AnalyticsLangyKeyQueryService", () => {
       expect(await states()).toEqual(["started"]);
     });
 
+    /** @scenario "A query that never ends stays started" */
     it("keeps a query that never ends as started", async () => {
       const { service, states } = recorder();
 
       void service.track({ reach: LANGY_KEY, run: () => new Promise(() => {}) });
       await vi.waitFor(async () => expect(await states()).toEqual(["started"]));
+    });
+  });
+
+  describe("given two Langy keys of different projects", () => {
+    /** @scenario "Two runs at the same time keep their own queries" */
+    it("records each key's queries apart while both run", async () => {
+      const repository = MemoryAnalyticsLangyKeyQueryRepository.create();
+      const { service } = recorder(repository);
+      const other = { ...LANGY_KEY, apiKeyId: "key-other", organizationId: "organization-2" };
+      const both = Promise.withResolvers<void>();
+
+      const first = service.track({ reach: LANGY_KEY, run: () => both.promise });
+      const second = service.track({
+        reach: other,
+        run: async () => {
+          await both.promise;
+          throw new Error("statement refused");
+        },
+      });
+      const settled = Promise.allSettled([first, second]);
+      const states = () => repository.statesOf({ apiKeyIds: ["key-langy", "key-other"] });
+      await vi.waitFor(async () =>
+        expect([...(await states()).values()]).toEqual([["started"], ["started"]]),
+      );
+      both.resolve();
+      await settled;
+
+      expect(await states()).toEqual(
+        new Map([
+          ["key-langy", ["ok"]],
+          ["key-other", ["failed"]],
+        ]),
+      );
     });
   });
 
@@ -126,11 +160,10 @@ describe("AnalyticsLangyKeyQueryService", () => {
 
         expect(repository.calls).toBe(2);
         expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0]?.[0]).toMatchObject({ apiKeyId: "key-langy" });
-        expect(Object.keys(warn.mock.calls[0]?.[0] ?? {}).toSorted()).toEqual([
-          "apiKeyId",
-          "error",
-        ]);
+        expect(warn.mock.calls[0]?.[0]).toEqual({
+          apiKeyId: "key-langy",
+          error: mode === "down" ? "Error" : "timeout",
+        });
       },
     );
 

@@ -45,10 +45,10 @@ export class AnalyticsLangyKeyQueryService {
     if (!apiKeyId) return run();
     const queryId = generate("analytics").toString();
     let isLogged = false;
-    const fault = (error: unknown) => {
+    const fault = (error: string) => {
       if (isLogged) return;
       isLogged = true;
-      this.logger.warn({ apiKeyId, error: String(error) }, "Langy key query record not written");
+      this.logger.warn({ apiKeyId, error }, "Langy key query record not written");
     };
     await this.#within({ write: this.repository.recordStart({ apiKeyId, queryId }), fault });
     let state: "ok" | "failed" = "failed";
@@ -71,7 +71,7 @@ export class AnalyticsLangyKeyQueryService {
     fault,
   }: {
     write: Promise<void>;
-    fault: (error: unknown) => void;
+    fault: (error: string) => void;
   }): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
@@ -79,9 +79,10 @@ export class AnalyticsLangyKeyQueryService {
     });
     try {
       const outcome = await Promise.race([write.then(() => "written" as const), late]);
-      if (outcome === "late") fault(`no answer within ${this.waitMs} ms`);
+      if (outcome === "late") fault("timeout");
     } catch (error) {
-      fault(error);
+      // Only its name: a store's message may quote what was sent to it.
+      fault(error instanceof Error ? error.name : "unknown");
     } finally {
       clearTimeout(timer);
     }

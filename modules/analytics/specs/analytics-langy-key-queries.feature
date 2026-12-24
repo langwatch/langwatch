@@ -22,6 +22,18 @@ Feature: The queries a Langy session key runs are recorded
     Then the record still holds the query as started
 
   @unit
+  Scenario: A query that never ends stays started
+    Given a Langy session key
+    When its query never settles
+    Then the record holds the query as started
+
+  @unit
+  Scenario: Two runs at the same time keep their own queries
+    Given two Langy session keys of different projects, each with a query running
+    When one query answers and the other throws
+    Then one key's record holds ok and the other's holds failed
+
+  @unit
   Scenario: A start that arrives after its end leaves the end standing
     Given a query already recorded as ok
     When its start is written late
@@ -32,7 +44,7 @@ Feature: The queries a Langy session key runs are recorded
     Given the record's store refuses every write, or answers too late
     When a Langy session key runs a query
     Then the caller gets the same answer or error as without the record
-    And one warning names the key id and nothing else
+    And one warning holds the key id and the kind of fault, and nothing from the query
 
   @unit
   Scenario: Any other key's query is not recorded
