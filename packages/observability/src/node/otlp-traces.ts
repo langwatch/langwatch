@@ -25,6 +25,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace";
 
+import { AiErrorSpanProcessor } from "./ai-error-spans.ts";
 import { createAuthoritativeOtlpConfiguration } from "./otlp-configuration.ts";
 
 export type OtlpTraceExportOptions = Readonly<{
@@ -55,7 +56,7 @@ export function otlpSpanProcessors({ endpoint, headers }: OtlpTraceExportOptions
     ),
   );
 
-  return [new BatchSpanProcessor({ exporter })];
+  return [new AiErrorSpanProcessor(), new BatchSpanProcessor({ exporter })];
 }
 
 /**

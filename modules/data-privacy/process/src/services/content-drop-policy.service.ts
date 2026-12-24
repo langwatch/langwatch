@@ -12,13 +12,11 @@ import {
 } from "@langwatch/data-privacy-contract";
 
 /**
- * Roles in chat messages must be stripped because canonicalization re-derives
+ * System turns in chat messages must be stripped because canonicalization re-derives
  * system_instructions from the conversation after the drop.
  */
-const ROLE_BASED_CATEGORY_ROLES: Partial<Record<ContentCategory, readonly string[]>> = {
-  system: ["system"],
-  tools: ["tool", "function"],
-};
+const SYSTEM_ROLES: ReadonlySet<string> = new Set(["system"]);
+const NO_ROLES: ReadonlySet<string> = new Set();
 
 /**
  * Policy decisions independent of payload shape; decisions apply uniformly and
@@ -32,43 +30,20 @@ export class ContentDropPolicyService {
   private constructor() {}
 
   /**
-   * For a resolved policy, the message roles to remove from conversation arrays
-   * and whether assistant `tool_calls` should be stripped, derived from which
-   * role-based categories (`system`, `tools`) are set to `drop`.
+   * The message roles the role strip removes from conversation arrays. Tool turns are
+   * not among them: the drop of the tools category has a strip of its own.
    */
-  rolesDroppedFromChatArrays(policy: ResolvedDataPrivacy): {
-    roles: Set<string>;
-    stripToolCalls: boolean;
-  } {
-    const roles = new Set<string>();
-    let stripToolCalls = false;
-    for (const category of CONTENT_CATEGORIES) {
-      const categoryRoles = ROLE_BASED_CATEGORY_ROLES[category];
-      if (categoryRoles && policy.categories[category].disposition === "drop") {
-        for (const role of categoryRoles) {
-          roles.add(role);
-        }
-
-        if (category === "tools") {
-          stripToolCalls = true;
-        }
-      }
-    }
-
-    return { roles, stripToolCalls };
+  rolesDroppedFromChatArrays(policy: ResolvedDataPrivacy): ReadonlySet<string> {
+    return policy.categories.system.disposition === "drop" ? SYSTEM_ROLES : NO_ROLES;
   }
 
   /**
-   * Removes given message roles (and optional assistant `tool_calls`) from
-   * a serialized conversation (LangWatch wrapper or bare array). `unchanged`
-   * when the value isn't a conversation or keeps every turn — never thrown.
+   * Removes given message roles from a serialized conversation (LangWatch wrapper
+   * or bare array). `unchanged` when the value isn't a conversation or keeps every
+   * turn — never thrown.
    */
-  deriveRoleStrippedChatArrayJson(
-    json: string,
-    roles: ReadonlySet<string>,
-    stripToolCalls: boolean,
-  ): ChatArrayRoleStrip {
-    return stripRolesFromChatArrayJson(json, roles, stripToolCalls);
+  deriveRoleStrippedChatArrayJson(json: string, roles: ReadonlySet<string>): ChatArrayRoleStrip {
+    return stripRolesFromChatArrayJson(json, roles, false);
   }
 
   /**
@@ -104,14 +79,7 @@ export class ContentDropPolicyService {
   // project whose policy is about to discard it, or the platform writes bytes
   // the customer asked it not to keep.
   dropsAnyContent(policy: ResolvedDataPrivacy): boolean {
-    const { roles, stripToolCalls } = this.rolesDroppedFromChatArrays(policy);
-
-    return (
-      this.droppedKeys(policy).size > 0 ||
-      this.dropMatchers(policy).length > 0 ||
-      roles.size > 0 ||
-      stripToolCalls
-    );
+    return this.droppedKeys(policy).size > 0 || this.dropMatchers(policy).length > 0;
   }
 
   /** The categories currently set to `drop`, for the span marker / observability. */
