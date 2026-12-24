@@ -118,7 +118,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And the reason says it uses shell syntax outside the plain forms that run without asking
       And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, an output copy such as 2>&1, brackets or letters outside ASCII inside a path, and printf with a leading dash still run
       And 2>&1 is read as one redirect, so a session grant never covers a word after it
-      And a line over 50,000 characters asks at once, in every mode and under any grant
+      And after the refusals, a line over 4,000 characters, 50 parts or 50 wildcards asks at once, in every mode and under any grant, and its card shows the whole line
 
     # Git runs without a card by subcommand and by option: each subcommand names
     # the options it runs with, so an option git adds later asks until it is named.
@@ -172,7 +172,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
 
     @unit
     Scenario: Reading whole folders or ignored files through git or diff asks
-      When Langy runs diff on anything but two written paths that are plain files, runs git diff outside a git repository, compares two folders with git or gives git diff a wildcard the shell expands in any word, adds or stashes ignored files, or shows a secret file kept in git
+      When Langy runs diff on anything but two written paths that are plain files, runs git diff where git finds no work tree or after a step that changes the folder, gives git diff two existing paths of which one is a folder or a wildcard the shell expands in any word, adds or stashes ignored files, or shows a secret file kept in git
       Then the command asks for permission
       And diff of two files, stashing untracked files and showing any other file in git run at once
 

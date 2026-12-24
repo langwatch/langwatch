@@ -12,6 +12,7 @@ import type {
   LocalCallErrorCode,
   LocalToolCall,
 } from "../../../agent/local-control-protocol";
+import { gitFindsWorkTree } from "./executor";
 import { folderAnswers, type FolderAnswers } from "./folder-programs";
 import { isPlainCommand, outputCopyAt } from "./plain-command";
 
@@ -29,6 +30,8 @@ export type PolicyDecision =
       reason: string;
       /** Set for a command: every segment of the chain, in the order it runs. */
       segments?: CommandSegment[];
+      /** Asks even when permission checks are skipped. */
+      always?: true;
     }
   | { kind: "refuse"; code: LocalCallErrorCode; message: string };
 
@@ -884,7 +887,7 @@ function gitLineEffects({
     isUnquotedWildcard(word) || namesALocalRepository({ word, isDirectory });
   // A wildcard in any word up to the repository can expand into one.
   const last = repositories.at(-1);
-  const upTo = last === undefined ? rest.length : rest.indexOf(last) + 1;
+  const upTo = last === undefined ? rest.length : rest.lastIndexOf(last) + 1;
   const leading = GIT_REPOSITORY_SUBCOMMANDS.has(subcommand) ? rest.slice(0, upTo) : [];
   if (repositories.some(local) || leading.some(isUnquotedWildcard)) {
     effects.push("reaches_local_repository");
@@ -1578,6 +1581,8 @@ export interface CommandPart {
   redirectTarget: boolean[];
   /** True at the index of a token that starts with an unquoted wildcard. */
   globbed?: boolean[];
+  /** True at the index of a token with a wildcard outside its quotes, which the shell expands. */
+  expands?: boolean[];
   /** The part sends output to a file or reads one in. */
   hasRedirect: boolean;
 }
@@ -1742,11 +1747,13 @@ class CommandScanner {
   private quoted: boolean[] = [];
   private redirectTarget: boolean[] = [];
   private globbed: boolean[] = [];
+  private expands: boolean[] = [];
   private token = "";
   private tokenOpen = false;
   private tokenQuoted = false;
   private tokenBare = false;
   private tokenGlobbed = false;
+  private tokenExpands = false;
   private redirectPending = false;
   private hasRedirect = false;
   private index = 0;
@@ -1831,7 +1838,9 @@ class CommandScanner {
     if (char === "{" && startsBraceList(this.command.slice(this.index))) this.hasExpansion = true;
     // A wildcard can make an option when nothing but a dash, or nothing at all, comes before it.
     const optionShaped = this.token === "" || this.token.startsWith("-");
-    if ((char === "*" || char === "?" || char === "[") && optionShaped) this.tokenGlobbed = true;
+    const wildcard = char === "*" || char === "?" || char === "[";
+    if (wildcard) this.tokenExpands = true;
+    if (wildcard && optionShaped) this.tokenGlobbed = true;
     if (this.tokenOpen) return;
     if (char === "~" && TILDE_PREFIX.test(this.command.slice(this.index))) this.hasExpansion = true;
   }
@@ -1959,11 +1968,13 @@ class CommandScanner {
     this.quoted.push(this.tokenQuoted && !this.tokenBare);
     this.redirectTarget.push(this.redirectPending);
     this.globbed.push(this.tokenGlobbed);
+    this.expands.push(this.tokenExpands);
     this.token = "";
     this.tokenOpen = false;
     this.tokenQuoted = false;
     this.tokenBare = false;
     this.tokenGlobbed = false;
+    this.tokenExpands = false;
     this.redirectPending = false;
   }
 
@@ -1971,13 +1982,14 @@ class CommandScanner {
     this.endToken();
     const text = this.command.slice(this.partStart, end).trim();
     if (this.tokens.length > 0 || text !== "") {
-      const { tokens, quoted, redirectTarget, globbed, hasRedirect } = this;
-      this.parts.push({ text, tokens, quoted, redirectTarget, globbed, hasRedirect });
+      const { tokens, quoted, redirectTarget, globbed, expands, hasRedirect } = this;
+      this.parts.push({ text, tokens, quoted, redirectTarget, globbed, expands, hasRedirect });
     }
     this.tokens = [];
     this.quoted = [];
     this.redirectTarget = [];
     this.globbed = [];
+    this.expands = [];
     this.redirectPending = false;
     this.hasRedirect = false;
   }
@@ -2342,6 +2354,7 @@ export function isReadOnlyEnv(part: CommandPart): boolean {
       quoted: part.quoted.slice(start),
       redirectTarget: part.redirectTarget.slice(start),
       globbed: part.globbed?.slice(start),
+      expands: part.expands?.slice(start),
     },
   });
 }
@@ -2400,6 +2413,7 @@ export type CommandEffect =
   | "wildcard_option"
   | "unnamed_option"
   | "compares_folders"
+  | "compares_plain_files"
   | "follows_outside_link"
   | "reads_secret_match"
   | "reads_changed_file"
@@ -2427,6 +2441,8 @@ const EFFECT_CLAUSES: Record<CommandEffect, string> = {
   unnamed_option: "uses an option that is not on the list that runs without asking",
   compares_folders:
     "compares something other than two files, such as whole folders, which may hold secrets",
+  compares_plain_files:
+    "runs git diff where git finds no repository, so it compares plain files, which may hold secrets",
   follows_outside_link: "uses a wildcard that can lead outside this folder",
   reads_secret_match: "uses a wildcard that matches a file that may hold secrets",
   reads_changed_file: "reads a file that a git command on the same line may replace",
@@ -2452,6 +2468,7 @@ const EFFECT_ORDER: readonly CommandEffect[] = [
   "reaches_network",
   "reads_environment",
   "compares_folders",
+  "compares_plain_files",
   "follows_outside_link",
   "reads_secret_match",
   "reads_changed_file",
@@ -2867,83 +2884,16 @@ const defaultIsGitDirectory = (directory: string): boolean =>
   defaultIsDirectory(path.join(directory, "objects")) &&
   defaultIsDirectory(path.join(directory, "refs"));
 
-/** The git directory a `.git` entry stands for: itself, or the one a worktree's file names. */
-function gitDirectoryOf(dotGit: string): string | null {
-  const stat = fs.statSync(dotGit);
-  if (stat.isDirectory()) return dotGit;
-  const named = /^gitdir: (.+)$/m.exec(fs.readFileSync(dotGit, "utf8"))?.[1]?.trim();
-  return named === undefined ? null : path.resolve(path.dirname(dotGit), named);
-}
-
-/** True when a worktree's git directory points at a git directory through its commondir. */
-function isWorktreeGitDirectory({
-  directory,
-  isGitDirectory,
-}: {
-  directory: string;
-  isGitDirectory: (directory: string) => boolean;
-}): boolean {
-  const commondir = path.join(directory, "commondir");
-  const hasHead = fs.existsSync(path.join(directory, "HEAD"));
-  if (!hasHead) return false;
-  if (!fs.existsSync(commondir)) return false;
-  return isGitDirectory(path.resolve(directory, fs.readFileSync(commondir, "utf8").trim()));
-}
-
-const isRepositoryDirectory = ({
-  directory,
-  isGitDirectory,
-}: {
-  directory: string;
-  isGitDirectory: (directory: string) => boolean;
-}): boolean => isGitDirectory(directory) || isWorktreeGitDirectory({ directory, isGitDirectory });
-
-/**
- * Whether git finds a repository from this folder as its discovery does: a `.git`
- * here or in a parent on the same file system, a worktree's file included; an
- * empty `.git` folder is passed over. Null when it cannot be told.
- */
-function holdsGitRepository({
-  start,
-  isGitDirectory,
-}: {
-  start: string;
-  isGitDirectory: (directory: string) => boolean;
-}): boolean | null {
-  const environment = ["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"];
-  if (environment.some((name) => process.env[name] !== undefined)) return null;
-  try {
-    const device = fs.statSync(start).dev;
-    for (let directory = start; ; directory = path.dirname(directory)) {
-      if (fs.statSync(directory).dev !== device) return false;
-      const dotGit = path.join(directory, ".git");
-      const found = fs.existsSync(dotGit) ? gitDirectoryOf(dotGit) : null;
-      if (found !== null && isRepositoryDirectory({ directory: found, isGitDirectory })) {
-        return true;
-      }
-      if (directory === path.dirname(directory)) return false;
-    }
-  } catch {
-    return null;
-  }
-}
-
-/** Whether the folder is in a git repository, read once per decision; false when unclear. */
+/** Whether git finds a work tree in the folder, asked once per decision; false when unclear. */
 function repositoryAnswer({
   rootReal,
   isGitRepository,
-  isGitDirectory,
 }: {
   rootReal: string;
-  isGitRepository: ((folder: string) => boolean | null) | undefined;
-  isGitDirectory: (directory: string) => boolean;
+  isGitRepository: (folder: string) => boolean | null;
 }): () => boolean {
   let answer: boolean | null | undefined;
-  const read = () =>
-    isGitRepository === undefined
-      ? holdsGitRepository({ start: rootReal, isGitDirectory })
-      : isGitRepository(rootReal);
-  return () => (answer ??= read()) === true;
+  return () => (answer ??= isGitRepository(rootReal)) === true;
 }
 
 /** The decision for a file tool: the boundary, the secret-file rule, then the git directory. */
@@ -3073,47 +3023,73 @@ function changesTheTree(part: CommandPart): boolean {
 }
 
 /**
- * True when a comparison may print more than two files the line names: `diff`
- * runs only on exactly two written paths that are plain files, and `git diff`
- * asks when both of its paths are folders or one is a wildcard the shell expands.
+ * What a comparison does beyond two files the line names: `diff` runs on two
+ * plain files only; `git diff` asks where git finds no work tree, for a wildcard
+ * the shell expands, or when its first two operands exist and one is a folder.
  */
-function comparesFolders({
+function comparisonEffect({
   words: [name, ...args],
   isDirectory,
   isFile,
   isUnquotedWildcard,
   isInRepository,
+  runsElsewhere,
 }: {
   words: string[];
   isDirectory: (relative: string) => boolean;
   isFile: (relative: string) => boolean;
   isUnquotedWildcard: (word: string) => boolean;
-  /** Whether the command runs in a git repository; false when it cannot be told. */
+  /** Whether git finds a work tree in the folder; false when it cannot be told. */
   isInRepository: () => boolean;
-}): boolean {
-  if (name === "diff") {
-    const rule = READ_ONLY_COMMAND_RULES.get("diff");
-    if (rule === undefined) return true;
-    const { operands } = readGitOptions({
-      rest: args,
-      options: rule.options,
-      readOnlyCommand: true,
-    });
-    const isPlainFile = (word: string) => word !== "-" && !isWildcard(word) && isFile(word);
-    return !(operands.length === 2 && operands.every(isPlainFile));
-  }
-  if (name !== "git") return false;
+  /** A step of the line changes the folder the rest runs in. */
+  runsElsewhere: boolean;
+}): CommandEffect | null {
+  if (name === "diff") return plainDiffEffect({ args, isFile });
+  if (name !== "git") return null;
   const { globals, subcommand, rest } = readGitCommandLine(args);
-  if (subcommand !== "diff") return false;
-  // Outside a repository git diff only compares files, as diff does, so it asks there.
-  if (!isInRepository()) return true;
+  if (subcommand !== "diff") return null;
   const elsewhere = (word: string) => DIRECTORY_FLAGS.has(word.split("=")[0] ?? word);
-  if (globals.some(elsewhere)) return true;
+  if (runsElsewhere || globals.some(elsewhere)) return "compares_folders";
+  if (!isInRepository()) return "compares_plain_files";
   const read = gitOptionsFor({ subcommand, rest });
-  if (read === undefined) return true;
-  const { operands } = readGitOptions(read);
-  if (rest.some(isUnquotedWildcard)) return true;
-  return operands.length === 2 && operands.every(isDirectory);
+  if (read === undefined) return "compares_folders";
+  if (rest.some(isUnquotedWildcard)) return "compares_folders";
+  const [first, second] = readGitOptions(read).operands;
+  return namesAFolderPair({ first, second, isDirectory, isFile }) ? "compares_folders" : null;
+}
+
+/** `diff` runs only on exactly two written paths that are plain files. */
+function plainDiffEffect({
+  args,
+  isFile,
+}: {
+  args: string[];
+  isFile: (relative: string) => boolean;
+}): CommandEffect | null {
+  const rule = READ_ONLY_COMMAND_RULES.get("diff");
+  if (rule === undefined) return "compares_folders";
+  const { operands } = readGitOptions({ rest: args, options: rule.options, readOnlyCommand: true });
+  const isPlainFile = (word: string) => word !== "-" && !isWildcard(word) && isFile(word);
+  const twoFiles = operands.length === 2 && operands.every(isPlainFile);
+  return twoFiles ? null : "compares_folders";
+}
+
+/** True when both words name an existing path and at least one is a folder. */
+function namesAFolderPair({
+  first,
+  second,
+  isDirectory,
+  isFile,
+}: {
+  first: string | undefined;
+  second: string | undefined;
+  isDirectory: (relative: string) => boolean;
+  isFile: (relative: string) => boolean;
+}): boolean {
+  if (first === undefined || second === undefined) return false;
+  const exists = (word: string) => isDirectory(word) || isFile(word);
+  if (!exists(first) || !exists(second)) return false;
+  return isDirectory(first) || isDirectory(second);
 }
 
 /**
@@ -3140,24 +3116,21 @@ function folderEffectOf({
 }): (part: CommandPart) => CommandEffect | null {
   // A pipe runs its sides at once, so a read anywhere on the line beside such a git step counts.
   const changes = parts.filter(changesTheTree);
+  // A step that changes the folder makes where git runs unknown.
+  const runsElsewhere = parts.some((other) => CHANGES_DIRECTORY.has(commandWords(other)[0] ?? ""));
   return (part) => {
     const words = commandWords(part);
     const [name = "", ...args] = words;
     if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
-    // A step that changes the folder makes where git runs unknown.
-    const movesFirst = parts.some((other) => CHANGES_DIRECTORY.has(commandWords(other)[0] ?? ""));
-    const inRepository = () => !movesFirst && isInRepository();
-    if (
-      comparesFolders({
-        words,
-        isDirectory,
-        isFile,
-        isUnquotedWildcard,
-        isInRepository: inRepository,
-      })
-    ) {
-      return "compares_folders";
-    }
+    const comparison = comparisonEffect({
+      words,
+      isDirectory,
+      isFile,
+      isUnquotedWildcard,
+      isInRepository,
+      runsElsewhere,
+    });
+    if (comparison !== null) return comparison;
     if (runsAFolderProgram({ part, name, args, folder })) return "runs_program";
     // A git operand that is a wildcard is followed like a path a read names.
     const gitEffect = effectOfWildcards({ wildcards: gitWildcardsOf(words), folder });
@@ -3270,10 +3243,54 @@ function gitPathCheck({
     const { resolved } = resolvePathInsideRoot({ target, root, realpath, homedir });
     return isUnderGitDirectory({ target, resolved, rootReal, isGitDirectory });
   };
-  return (word) => {
+  const answers = new Map<string, boolean>();
+  const answer = (word: string): boolean => {
     if (!unquotedWildcards.has(word)) return isGitTarget(word);
     if (folder.wildcardLeaves(word)) return true;
     return [word, ...folder.wildcardMatches(word)].some(isGitTarget);
+  };
+  return (word) => {
+    const known = answers.get(word);
+    if (known !== undefined) return known;
+    const found = answer(word);
+    answers.set(word, found);
+    return found;
+  };
+}
+
+/**
+ * The most a line may hold for the rules to read it: reading takes time the
+ * session spends doing nothing else, and it grows with the parts and the
+ * wildcards. A bigger line asks at once, in every mode and under any grant.
+ */
+export const LINE_LIMITS = { characters: 4_000, parts: 50, wildcards: 50 } as const;
+
+/** The card for a line past `LINE_LIMITS`, null for one within them. */
+function tooLongToRead({
+  command,
+  parts,
+}: {
+  command: string;
+  parts: CommandPart[];
+}): PolicyDecision | null {
+  const wildcards = parts.reduce(
+    (count, part) => count + part.tokens.filter((token) => isWildcard(token)).length,
+    0,
+  );
+  const within =
+    command.length <= LINE_LIMITS.characters &&
+    parts.length <= LINE_LIMITS.parts &&
+    wildcards <= LINE_LIMITS.wildcards;
+  if (within) return null;
+  const { characters, parts: most, wildcards: wild } = LINE_LIMITS;
+  return {
+    kind: "ask",
+    summary: command,
+    pattern: "* *",
+    patterns: ["* *"],
+    reason: `This line is longer than the rules read before it runs (over ${characters} characters, ${most} parts or ${wild} wildcards), so it is not run without an answer.`,
+    segments: [],
+    always: true,
   };
 }
 
@@ -3286,7 +3303,7 @@ function decideBash({
   isDirectory = defaultIsDirectory,
   isGitDirectory = defaultIsGitDirectory,
   isFile = defaultIsFile,
-  isGitRepository,
+  isGitRepository = gitFindsWorkTree,
   folder = folderAnswers(root),
   homedir,
 }: {
@@ -3305,7 +3322,7 @@ function decideBash({
   const rootReal = realpath(root);
   const unquotedWildcards = new Set(
     parsed.parts.flatMap((part) =>
-      part.tokens.filter((token, index) => part.quoted[index] !== true && isWildcard(token)),
+      part.tokens.filter((_, index) => part.expands?.[index] === true),
     ),
   );
   const isFolderDirectory = (relative: string): boolean =>
@@ -3316,7 +3333,7 @@ function decideBash({
     isDirectory: isFolderDirectory,
     isFile: (relative) => isFile(path.resolve(root, relative)),
     isUnquotedWildcard: (word) => unquotedWildcards.has(word),
-    isInRepository: repositoryAnswer({ rootReal, isGitRepository, isGitDirectory }),
+    isInRepository: repositoryAnswer({ rootReal, isGitRepository }),
     topIsGitDirectory: isGitDirectory(rootReal),
   });
   const context: CommandContext = {
@@ -3338,6 +3355,8 @@ function decideBash({
   // Refusals hold in every mode, so they are decided before anything else.
   const refusal = refusalOf({ parts: parsed.parts, root, realpath, homedir });
   if (refusal !== null) return refusal;
+  const tooLong = tooLongToRead({ command, parts: parsed.parts });
+  if (tooLong !== null) return tooLong;
 
   if (parsed.parts.length === 0) {
     return {
@@ -3830,13 +3849,6 @@ function boundaryEscape({
 }
 
 /**
- * The longest line the rules read. A longer one asks at once, in every mode and
- * under any grant: reading it takes time the session spends doing nothing else,
- * and no ordinary command is that long.
- */
-export const MAX_COMMAND_LENGTH = 50_000;
-
-/**
  * What the CLI does with one call: run it, ask the user, or refuse with a
  * pushback the model can act on. Skipping permission checks turns every ask
  * into a run, but never a refusal: the boundary and privilege rule hold always.
@@ -3854,16 +3866,6 @@ export function decide({
   folder,
   homedir,
 }: PolicyInput): PolicyDecision {
-  if (call.tool === "local_bash" && call.params.command.length > MAX_COMMAND_LENGTH) {
-    return {
-      kind: "ask",
-      summary: call.params.command.slice(0, 200),
-      pattern: "* *",
-      patterns: ["* *"],
-      reason: `This line is too long to read before it runs (over ${MAX_COMMAND_LENGTH} characters), so it is not run without an answer.`,
-      segments: [],
-    };
-  }
   const decision =
     call.tool === "local_bash"
       ? decideBash({
@@ -3880,6 +3882,9 @@ export function decide({
         })
       : decideFileTool({ call, root, realpath, isGitDirectory, homedir });
 
-  if (skipPermissions && decision.kind !== "refuse") return { kind: "run", answered: true };
+  if (decision.kind === "refuse" || (decision.kind === "ask" && decision.always === true)) {
+    return decision;
+  }
+  if (skipPermissions) return { kind: "run", answered: true };
   return decision;
 }

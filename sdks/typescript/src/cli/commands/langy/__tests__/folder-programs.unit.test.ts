@@ -10,7 +10,7 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { startCommand } from "../executor";
+import { gitFindsWorkTree, startCommand } from "../executor";
 import { folderAnswers, pathOutsideFolder } from "../folder-programs";
 import { decide, type PolicyDecision } from "../policy";
 
@@ -238,7 +238,7 @@ describe("given a shared folder on disk", () => {
       expectAsk(wildcards);
       execFileSync("git", ["init", "-q"], { cwd: root });
       expectAsk(wildcards);
-      expectRun(["git diff -- '*.ts'"]);
+      expectRun(["git diff -- '*.ts'", "git diff -G'd*'"]);
     });
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
@@ -258,6 +258,176 @@ describe("given a shared folder on disk", () => {
       const inside = ["git diff", "git diff --stat", "git diff -- src"];
       expectRun(inside);
       expectAsk(["cd src && git diff", "git -C src diff"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("asks for git diff when its first two paths exist and one is a folder", () => {
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      layOut({
+        root,
+        folders: ["d1", "d2", "sub", ".aws", ".ssh"],
+        files: ["x", "credentials", "config", "a.ts", "b.ts"],
+      });
+      fs.symlinkSync("d1", path.join(root, "dl"));
+      const folders = [
+        "git diff d1 d2 .",
+        "git diff d1 d2 -- .",
+        "git diff -- d1 d2 .",
+        "git diff d1 d2 x",
+        "git diff d1 d2 sub/..",
+        "git diff dl d2 .",
+        "git diff credentials .aws",
+        "git diff config .ssh",
+      ];
+      expectAsk(
+        folders,
+        "This compares something other than two files, such as whole folders, which may hold secrets.",
+      );
+      expectRun([
+        "git diff main -- src",
+        "git diff HEAD~1 src",
+        "git diff -- src",
+        "git diff -- a.ts b.ts",
+      ]);
+      expectRun(["git diff -G'a*'", 'git diff -G"x?" -- src']);
+    });
+
+    describe("when git does not take the folder as a work tree", () => {
+      const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+      /** Puts a git first on the PATH that runs the real one with these lines before it. */
+      const wrapGit = (lines: string): void => {
+        const bin = path.join(top, "bin");
+        fs.mkdirSync(bin, { recursive: true });
+        fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\n${lines}\n`, { mode: 0o755 });
+        vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+      };
+      const initialise = (folder = root): void => {
+        execFileSync("git", ["init", "-q"], { cwd: folder });
+      };
+      const config = (): string => path.join(root, ".git", "config");
+      const lines = ["git diff", "git diff README.md other.md", "git diff -I x README.md other.md"];
+      const refused =
+        "This runs git diff where git finds no repository, so it compares plain files, which may hold secrets.";
+      beforeEach(() => {
+        fs.writeFileSync(path.join(root, "README.md"), "x\n");
+        fs.writeFileSync(path.join(root, "other.md"), "y\n");
+      });
+
+      /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+      it("asks when git refuses the layout it finds", () => {
+        initialise();
+        const good = fs.readFileSync(config(), "utf8");
+        fs.writeFileSync(
+          config(),
+          good.replace(/repositoryformatversion = \d+/, "repositoryformatversion = 99"),
+        );
+        expectAsk(lines, refused);
+        fs.writeFileSync(
+          config(),
+          `${good.replace(/repositoryformatversion = \d+/, "repositoryformatversion = 1")}[extensions]\n\tacmeunknown = yes\n`,
+        );
+        expectAsk(lines, refused);
+        fs.writeFileSync(config(), `${good}[core\n`);
+        expectAsk(lines, refused);
+        fs.writeFileSync(config(), good);
+        expectRun(lines.slice(0, 1));
+        wrapGit(`GIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec ${realGit} "$@"`);
+        expectAsk(lines, refused);
+      });
+
+      /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+      it("asks when HEAD, objects or refs is missing or cannot be read, or .git names a folder that is gone", () => {
+        for (const name of ["HEAD", "objects", "refs"]) {
+          initialise();
+          fs.rmSync(path.join(root, ".git", name), { recursive: true });
+          expectAsk(lines, refused);
+          fs.rmSync(path.join(root, ".git"), { recursive: true });
+        }
+        initialise();
+        fs.chmodSync(path.join(root, ".git", "HEAD"), 0o000);
+        expectAsk(lines, refused);
+        fs.chmodSync(path.join(root, ".git", "HEAD"), 0o644);
+        fs.rmSync(path.join(root, ".git"), { recursive: true });
+        fs.writeFileSync(
+          path.join(root, ".git"),
+          `gitdir: ${path.join(top, "gone", ".git", "worktrees", "acme")}\n`,
+        );
+        expectAsk(lines, refused);
+      });
+
+      /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+      it("asks inside a .git folder, in a bare repository and above a ceiling", () => {
+        const repository = path.join(top, "repo");
+        fs.mkdirSync(repository);
+        initialise(repository);
+        const inside = path.join(repository, ".git", "acme");
+        fs.mkdirSync(inside);
+        const bare = path.join(top, "bare.git");
+        execFileSync("git", ["init", "-q", "--bare", bare]);
+        const below = path.join(repository, "sub");
+        fs.mkdirSync(below);
+        const decideAt = (folder: string) =>
+          decide({
+            call: { tool: "local_bash", params: { command: "git diff" } },
+            root: folder,
+            grants: new Set(),
+            skipPermissions: false,
+          });
+        expect(gitFindsWorkTree(inside)).toBe(false);
+        expect(gitFindsWorkTree(bare)).not.toBe(true);
+        expect(decideAt(inside)).toMatchObject({ kind: "ask", reason: refused });
+        expect(decideAt(bare).kind).toBe("ask");
+        expect(decideAt(below)).toEqual({ kind: "run" });
+        wrapGit(`GIT_CEILING_DIRECTORIES=${repository} exec ${realGit} "$@"`);
+        expect(decideAt(below)).toMatchObject({ kind: "ask", reason: refused });
+      });
+
+      /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+      it("asks when git is missing, fails or takes too long", () => {
+        initialise();
+        wrapGit("exit 1");
+        expectAsk(lines, refused);
+        wrapGit("sleep 5; echo true");
+        expectAsk(lines.slice(0, 1), refused);
+        const empty = path.join(top, "empty");
+        fs.mkdirSync(empty);
+        vi.stubEnv("PATH", empty);
+        expectAsk(lines.slice(0, 1), refused);
+      });
+
+      /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+      it("asks in a good repository for --no-index, git variables, a folder change and git -C", () => {
+        initialise();
+        expectAsk([
+          "git diff --no-index README.md other.md",
+          "GIT_DIR=.git git diff",
+          "GIT_WORK_TREE=.. git diff",
+          "env GIT_DIR=.git git diff",
+          "cd src && git diff",
+          "git -C src diff",
+        ]);
+        const granted = decide({
+          call: { tool: "local_bash", params: { command: "cd src && git diff" } },
+          root,
+          grants: new Set([patternOf(bash("cd src"))]),
+          skipPermissions: false,
+        });
+        expect(granted).toMatchObject({
+          kind: "ask",
+          reason: expect.stringContaining("compares something other than two files"),
+        });
+        expect(bash("git -C src diff")).toMatchObject({
+          reason: expect.stringContaining("compares something other than two files"),
+        });
+        const unknown = decide({
+          call: { tool: "local_bash", params: { command: "git diff" } },
+          root,
+          grants: new Set(),
+          skipPermissions: false,
+          isGitRepository: () => null,
+        });
+        expect(unknown).toMatchObject({ kind: "ask", reason: refused });
+      });
     });
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
@@ -446,7 +616,14 @@ describe("given a shared folder on disk", () => {
         kind: "ask",
         pattern: expect.stringContaining("to a folder"),
       });
+      expect(bash("git ls-remote origin --sort backu* origin")).toMatchObject({
+        kind: "ask",
+        pattern: expect.stringContaining("to a folder"),
+      });
       expect(bash("git add .git/hooks/pre-c*")).toMatchObject({
+        pattern: expect.stringContaining("into the git directory"),
+      });
+      expect(bash("git add .git/hooks/acme-none*")).toMatchObject({
         pattern: expect.stringContaining("into the git directory"),
       });
       for (const command of ["git remote add x backu*", "git remote -v add x backu*"]) {
@@ -569,3 +746,23 @@ describe("given a shared folder on disk", () => {
     });
   });
 });
+
+/** Makes these folders and files, each file holding one line. */
+function layOut({
+  root,
+  folders,
+  files,
+}: {
+  root: string;
+  folders: string[];
+  files: string[];
+}): void {
+  folders.forEach((name) => fs.mkdirSync(path.join(root, name)));
+  files.forEach((name) => fs.writeFileSync(path.join(root, name), "x\n"));
+}
+
+/** The pattern an asking decision would grant; fails the test for any other decision. */
+function patternOf(decision: PolicyDecision): string {
+  if (decision.kind !== "ask") throw new Error(`expected an ask, got ${decision.kind}`);
+  return decision.pattern;
+}

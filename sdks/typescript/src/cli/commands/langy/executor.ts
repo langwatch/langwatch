@@ -4,7 +4,7 @@
  * background command's output goes straight to the log file, not a pipe.
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -160,6 +160,28 @@ export function environmentFor({
   });
   return environment;
 }
+/** How long git has to answer whether the folder is in a work tree before it counts as no. */
+const GIT_ANSWER_TIMEOUT_MS = 2_000;
+
+/**
+ * Whether git, run as an unasked command would run it, finds a work tree in
+ * `folder`: only the word `true` counts. Null when git fails or is too slow.
+ */
+export function gitFindsWorkTree(folder: string): boolean | null {
+  try {
+    const answer = execFileSync("git", ["rev-parse", "--is-inside-work-tree"], {
+      cwd: folder,
+      env: environmentFor({ answered: false, root: folder }),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ANSWER_TIMEOUT_MS,
+    });
+    return answer.trim() === "true";
+  } catch {
+    return null;
+  }
+}
+
 export interface RunningCommand {
   /** The process group leader, undefined when the spawn failed. */
   pid: number | undefined;
