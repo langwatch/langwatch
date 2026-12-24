@@ -76,8 +76,10 @@ describe("LangyInternalService.ingestTurnResult", () => {
         turnId: "turn_health",
       });
 
-      await internalOver(admission).internal.ingestTurnResult({ ...turn, status: "completed" });
+      const { internal, ingested } = internalOver(admission);
+      await internal.ingestTurnResult({ ...turn, status: "completed" });
 
+      expect(ingested).toEqual([turn.turnId]);
       expect(
         meter.valueOf("langwatch_langy_turn_results_total", {
           outcome: "completed",
@@ -99,8 +101,10 @@ describe("LangyInternalService.ingestTurnResult", () => {
         turnId: "turn_person",
       });
 
-      await internalOver(admission).internal.ingestTurnResult({ ...turn, status: "failed" });
+      const { internal, ingested } = internalOver(admission);
+      await internal.ingestTurnResult({ ...turn, status: "failed" });
 
+      expect(ingested).toEqual([turn.turnId]);
       expect(
         meter.valueOf("langwatch_langy_turn_results_total", {
           outcome: "failed",
