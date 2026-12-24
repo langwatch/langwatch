@@ -36,11 +36,13 @@
 3. **A pass may carry a window.** `LangWatchQLPassInput.window = { fromMs }` cuts every view the
    statement reads at its time column, with the same rewrite an aggregate's member windows use
    (`scopeLangWatchQL`). A windowed pass is bounded, so the required time range does not refuse
-   it. The test reads the last 7 days.
+   it. The test reads the last 7 days unless the member picks another range, of up to 90 days.
 4. **Keys, then page.** A `keys` pass asks for limit + 1 trace ids (the extra row says whether
    more matched); a `page` pass over those ids, hydrated with the statement's app-function calls,
    gives each trace its variables by the names the query selects. Keys are ordered by trace id,
-   so the traces are a spread of the window, not the newest. A statement may return several rows
+   so the traces are a spread of the window, not the newest. A backtest compares with stored
+   verdicts, so its pass names `newestSinceMs`: newest first by each trace's own time, over the
+   last day and then the whole window when the day held too few. A statement may return several rows
    for one trace (an `arrayJoin`); the test keeps distinct ids and reads on after the last key,
    for up to 3 pages, then answers with what it has and says more matched.
 5. **The online run path, minus reporting.** Each trace runs through
@@ -49,7 +51,7 @@
    while the flag is on, failing answers are applied, and no Instant Evals verdict is kept. The
    data is shaped with `getEvaluatorDataForParams`, as the evaluate API shapes it. An inline code
    draft runs the code of its saved evaluator version; unsaved code is not tested.
-6. **Bounded.** At most 10 traces, 5 calls at once, 60 seconds in all, counted from the request
+6. **Bounded.** At most 50 traces, 10 calls at once, 60 seconds in all, counted from the request
    so the reads use the same budget: a read still running at the deadline refuses the test as
    `query_timeout`. A trace not started by then is skipped as out of time; a
    call still running answers as out of time at once and is handed the aborted signal. The LLM
@@ -75,9 +77,21 @@
    permissions, takes the query and a limit and makes the test's reads alone (flag, refusals,
    window, deadline, keys and page passes as the member), answering each matched trace's
    variables; it calls no judge and writes no cost, so the editor lists the traces before any
-   spend. A test may then pass `traceIds` (1 to 10): it skips the keys pass and reads those ids
+   spend. A test may then pass `traceIds` (1 to 50): it skips the keys pass and reads those ids
    through the statement with the page pass, so only the ones the query still matches in the
    window are judged.
+10. **Backtest, and topics.** Two more mutations judge a draft with nothing reported, both under
+    `evaluations:manage`, the 60 second deadline and 10 calls at once. Each runs on 20 items by
+    default and at most 50.
+    - `evaluations.backtestOnlineEvaluationOnTraces` also asks `traces:view`. It reads the newest
+      matches of a window of up to 90 days. For a saved evaluation it sets each verdict beside the
+      one its current evaluator version stored since the evaluation runs that evaluator
+      (`Monitor.evaluatorSince`).
+    - `evaluations.backtestOnlineEvaluation` also asks `datasets:view`. It reads each variable from
+      a dataset column and compares the verdict with an optional expected column. Its `Cost` rows
+      name the dataset and the row in place of a trace.
+    - A test of a topic clustering draft groups up to 100 traces of the window at once and writes
+      one `Cost` row. Such a draft cannot be backtested.
 
 ## Rationale / Trade-offs
 
@@ -102,11 +116,11 @@ deadline.
 
 - The editor writes `SELECT TraceId, ...` so a query can be tested and paged.
 - `Cost` sums by organization count test spend as spend, under its own type.
-- A conversation-level test, backtests and backfill (plan rows 7.1 and later) build on the same
-  pieces.
+- A conversation-level test and backfill (plan rows 7.1 and later) build on the same pieces.
 
 ## References
 
-- Spec: `modules/evaluation/specs/online-evaluation-test-it.feature`
+- Specs: `modules/evaluation/specs/online-evaluation-test-it.feature` and
+  `modules/evaluation/specs/online-evaluation-backtest.feature`
 - ADR-235 (the query), ADR-238 (LLM judge), ADR-240 (decision questions), ADR-241 (daily cap),
   ADR-242 (code engine)
