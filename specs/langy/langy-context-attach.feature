@@ -42,6 +42,13 @@ Feature: Attaching context to Langy and showing what it holds
     When the store resets for a new project
     Then no attached context remains
 
+  @integration
+  Scenario: A context chip stays with the chat it was sent in
+    Given a page's context chip is attached in a chat
+    When the person sends there, then moves to another chat (Recent chats, New chat or a page's own)
+    Then the message already sent carries the chip
+    And the chat they moved to shows none of it, and nothing they send there carries it
+
   @unit
   Scenario: Attached context reaches the agent as page context
     Given a "trace" context item is attached

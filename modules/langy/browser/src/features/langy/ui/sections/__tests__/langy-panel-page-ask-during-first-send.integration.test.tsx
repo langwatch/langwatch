@@ -423,6 +423,9 @@ const queued = () => {
 /** The words set aside with chats the panel left, which no chat on screen shows or sends. */
 const setAside = () => useLangyMessageQueue.getState().behindLeftFirstSend.map(({ text }) => text);
 
+/** The words of a chat left behind, shown once as not sent wherever the person is. */
+const unsent = () => useLangyMessageQueue.getState().unsent.map(({ text }) => text);
+
 const queueHeldFor = (conversationId: string | null) =>
   isQueueHeld({ held: useLangyMessageQueue.getState().held, conversationId });
 
@@ -852,7 +855,7 @@ beforeEach(() => {
   engine.setMessages([]);
   engine.setError(undefined);
   window.localStorage.clear();
-  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });
+  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [], unsent: [] });
   // A person arriving in the project with nothing chosen yet, as on a first open.
   useLangyStore.setState({
     isOpen: true,
@@ -1665,7 +1668,7 @@ describe("given a team member's first message in a new team chat is still sendin
 
   describe("when a page writes a draft, they open a running chat, and the first send fails", () => {
     /** @scenario "A failed first send a page left leaves another open chat's running answer alone" */
-    it("keeps that chat's answer running with its Stop, and no left words in it or a new chat", async () => {
+    it("keeps that chat's answer running, shows the first message there as not sent, and none in a new chat", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
       const fail = failNextCreate();
@@ -1686,11 +1689,20 @@ describe("given a team member's first message in a new team chat is still sendin
       expect(useLangyStore.getState().turnPhase).toBe("active");
       expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
       expect(queued()).toEqual([]);
+      // What they typed is not lost: it shows here once, to copy, and is never sent here.
+      expect(unsent()).toEqual([OWN]);
+      expect(screen.getByText(/This wasn't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent message" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit queued message" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+      expect(requestsCarrying(OWN)).toHaveLength(1);
 
-      // A new chat is not the page's chat: none of the words left behind wait in it.
+      // A new chat is not the page's chat: none of the words left behind show or wait in it.
       await user.click(screen.getByRole("button", { name: "New chat" }));
       await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
       expect(queued()).toEqual([]);
+      expect(unsent()).toEqual([]);
+      expect(screen.queryByText(/wasn't sent/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
     });
   });
@@ -1903,8 +1915,8 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page leaves it, a new chat replaces the page's, and the first send fails", () => {
-    /** @scenario "A failed first send's words go once a new chat replaced the page's" */
-    it("drops its words, never putting them in the new chat on screen", async () => {
+    /** @scenario "A failed first send's words show as not sent once a new chat replaced the page's" */
+    it("shows its words once as not sent, never queueing or sending them in the new chat", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
       const fail = failNextCreate();
@@ -1926,6 +1938,76 @@ describe("given a team member's first message in a new team chat is still sendin
         expect.objectContaining({ conversationId: firstSendKey(firstSendId) }),
       );
       expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+      expect(unsent()).toEqual([OWN]);
+      expect(await screen.findByText(/This wasn't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent message" })).toBeInTheDocument();
+      expect(requestsCarrying(OWN)).toHaveLength(1);
+    });
+  });
+
+  describe("when they press New chat, a page then writes a draft, and the first send fails", () => {
+    /** @scenario "A failed first send left by New chat keeps its words out of a page's private chat" */
+    it("queues and sends none of the team chat's words or queue in the page's private chat", async () => {
+      const user = userEvent.setup();
+      await openNewTeamChat();
+      const fail = failNextCreate();
+      await typeAndSend({ user, text: OWN });
+      await waitFor(() => expect(server.log).toHaveLength(1));
+      await queueBehindFirstSend({ user });
+
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /New team conversation/ }));
+      seedPageDraft(createLangyAsk());
+      await waitFor(() =>
+        expect(useLangyStore.getState().awaitingFirstSend?.leftForPage).toBe(true),
+      );
+      await act(async () => fail());
+      await waitFor(() => expect(useLangyStore.getState().awaitingFirstSend).toBeNull());
+
+      expect(useLangyStore.getState().draft).toBe(PAGE_DRAFT);
+      expect(queued()).toEqual([]);
+      expect(queueHeldFor(null)).toBe(false);
+      expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+      // Shown once as not sent, to copy, never as the private chat's own queue.
+      expect(unsent()).toEqual([OWN, QUEUED]);
+      expect(await screen.findByText(/These weren't sent/)).toBeInTheDocument();
+
+      await typeAndSend({ user, text: "" });
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      expect(server.log[1]).toMatchObject({
+        path: "createConversation",
+        input: { visibility: "private" },
+      });
+      expect(requestsCarrying(OWN)).toHaveLength(1);
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+    });
+  });
+
+  describe("when words wait in the new chat, they open another chat, and the first send fails", () => {
+    /** @scenario "A failed first send's words show once as not sent in the chat the person opened" */
+    it("shows the first message and the queued words there as not sent, sends none, and drops them on New chat", async () => {
+      const user = userEvent.setup();
+      const fail = await sendOwnFirstMessageAndHold({ user, holdFirstCreate: failNextCreate });
+      await queueBehindFirstSend({ user });
+      await openIdleOtherChat({ user });
+      expect(setAside()).toEqual([QUEUED]);
+      await act(async () => fail());
+
+      await waitFor(() => expect(unsent()).toEqual([OWN, QUEUED]));
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+      expect(screen.getByText(/These weren't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent messages" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+      expect(setAside()).toEqual([]);
+      expect(queued()).toEqual([]);
+      expect(useLangyStore.getState().draft).toBe("");
+
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      expect(unsent()).toEqual([]);
+      expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+      expect(requestsCarrying(OWN)).toHaveLength(1);
     });
   });
 

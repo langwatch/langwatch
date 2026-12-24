@@ -30,6 +30,8 @@ interface LangyMessageQueueState {
    * that send's `firstSendKey`: they belong to it alone, never to the chat on screen (ADR-232).
    */
   behindLeftFirstSend: readonly LangyQueuedMessage[];
+  /** Words of a chat left before its first send failed: shown once as not sent, never sent. */
+  unsent: readonly LangyQueuedMessage[];
   enqueue: (message: LangyQueuedMessage) => void;
   /** Takes one message out of the queue, as Edit and Remove do. */
   takeOne: (id: string) => LangyQueuedMessage | undefined;
@@ -43,12 +45,14 @@ interface LangyMessageQueueState {
   setAsideNewChat: (firstSendId: number) => void;
   /** The panel left a new chat no send will ever name: its words can reach no chat, so go. */
   dropNewChat: () => void;
-  /** A left first send failed off screen: the words set aside with it can reach no chat, so go. */
-  dropLeftFirstSend: (firstSendId: number) => void;
   /** A left first send got its ids: its own words go with it, held for Send now. */
   adoptLeftFirstSend: (args: { firstSendId: number; conversationId: string }) => void;
   /** A left first send failed while its page's chat is on screen: its words come back there. */
   returnLeftFirstSend: (firstSendId: number) => void;
+  /** A first send failed after its chat was left: it and its set-aside words show as not sent. */
+  showUnsent: (args: { firstSendId: number; text: string | null }) => void;
+  /** The not-sent words were seen, or their chat was left: they go. */
+  dismissUnsent: () => void;
   /** Everything queued belonged to the scope being left: drop it and its holds. */
   clear: () => void;
 }
@@ -108,25 +112,6 @@ function withNewChatDropped(state: LangyMessageQueueState): Partial<LangyMessage
   return { messages: state.messages.filter((queued) => queued.conversationId !== null), held };
 }
 
-/** One left first send's set-aside words dropped on purpose with their image previews. */
-function withLeftFirstSendDropped({
-  state,
-  firstSendId,
-}: {
-  state: LangyMessageQueueState;
-  firstSendId: number;
-}): Partial<LangyMessageQueueState> {
-  const key = firstSendKey(firstSendId);
-  const own = state.behindLeftFirstSend.filter((queued) => queued.conversationId === key);
-  if (own.length === 0) return {};
-  for (const message of own) discardQueuedMessage(message);
-  return {
-    behindLeftFirstSend: state.behindLeftFirstSend.filter(
-      (queued) => queued.conversationId !== key,
-    ),
-  };
-}
-
 /** One first send's set-aside words join `conversationId`'s queue, held: never sent alone. */
 function withSetAsideMovedTo({
   state,
@@ -149,6 +134,34 @@ function withSetAsideMovedTo({
   };
 }
 
+/** A failed first send's words, and those set aside with it, out of the queue as not sent. */
+function withUnsentShown({
+  state,
+  firstSendId,
+  text,
+}: {
+  state: LangyMessageQueueState;
+  firstSendId: number;
+  text: string | null;
+}): Partial<LangyMessageQueueState> {
+  const key = firstSendKey(firstSendId);
+  const setAside = state.behindLeftFirstSend.filter((queued) => queued.conversationId === key);
+  const sent = text ? [{ id: `${key}:sent`, conversationId: key, text, images: [] }] : [];
+  if (sent.length === 0 && setAside.length === 0) return {};
+  return {
+    unsent: [...state.unsent, ...sent, ...setAside],
+    behindLeftFirstSend: state.behindLeftFirstSend.filter(
+      (queued) => queued.conversationId !== key,
+    ),
+  };
+}
+
+function withUnsentDismissed(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  if (state.unsent.length === 0) return {};
+  for (const message of state.unsent) discardQueuedMessage(message);
+  return { unsent: [] };
+}
+
 function clearQueue({
   state,
   set,
@@ -156,10 +169,10 @@ function clearQueue({
   state: LangyMessageQueueState;
   set: (patch: Partial<LangyMessageQueueState>) => void;
 }) {
-  const all = [...state.messages, ...state.behindLeftFirstSend];
+  const all = [...state.messages, ...state.behindLeftFirstSend, ...state.unsent];
   if (all.length === 0 && Object.keys(state.held).length === 0) return;
   for (const message of all) revoke(message.images);
-  set({ messages: [], held: {}, behindLeftFirstSend: [] });
+  set({ messages: [], held: {}, behindLeftFirstSend: [], unsent: [] });
 }
 
 export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
@@ -168,6 +181,7 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
     messages: [],
     held: {},
     behindLeftFirstSend: [],
+    unsent: [],
     enqueue: (message) => set((s) => ({ messages: [...s.messages, message] })),
     takeOne: (id) => {
       const message = get().messages.find((queued) => queued.id === id);
@@ -193,29 +207,32 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
     adopt: (conversationId) => set((s) => withAdopted({ state: s, conversationId })),
     setAsideNewChat: (firstSendId) => set((s) => withSetAside({ state: s, firstSendId })),
     dropNewChat: () => set(withNewChatDropped),
-    dropLeftFirstSend: (firstSendId) =>
-      set((s) => withLeftFirstSendDropped({ state: s, firstSendId })),
     adoptLeftFirstSend: ({ firstSendId, conversationId }) =>
       set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId })),
     returnLeftFirstSend: (firstSendId) =>
       set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId: null })),
+    showUnsent: ({ firstSendId, text }) =>
+      set((s) => withUnsentShown({ state: s, firstSendId, text })),
+    dismissUnsent: () => set(withUnsentDismissed),
     clear: () => clearQueue({ state: get(), set }),
   }),
 });
 
 /**
- * The queue belongs to the panel's scope and each chat. A left new chat's words, under null, would
- * go into the next chat: they wait with its first send while that may still name it, else nothing
- * can reach them and they are dropped. Spec: specs/langy/team-conversation.feature
+ * The queue belongs to the panel's scope and each chat. A left new chat's words wait with its first
+ * send while that may name it, else go; words shown as not sent go once their chat is left.
+ * Spec: specs/langy/team-conversation.feature
  */
 useLangyStore.subscribe((state, previous) => {
   if (state.activeConversationScope !== previous.activeConversationScope) {
     useLangyMessageQueue.getState().clear();
     return;
   }
-  if (previous.activeConversationId !== null || !hasLeftChat({ state, previous })) return;
-  const waiting = previous.awaitingFirstSend;
+  if (!hasLeftChat({ state, previous })) return;
   const queue = useLangyMessageQueue.getState();
+  queue.dismissUnsent();
+  if (previous.activeConversationId !== null) return;
+  const waiting = previous.awaitingFirstSend;
   if (waiting && isFirstSendShown(previous)) queue.setAsideNewChat(waiting.id);
   else queue.dropNewChat();
 });
@@ -230,6 +247,11 @@ export function selectHasQueuedForNewChat(
   state: Pick<LangyMessageQueueState, "messages">,
 ): boolean {
   return state.messages.some(({ conversationId }) => conversationId === null);
+}
+
+/** Whether words of a chat left behind wait on screen, marked as not sent. */
+export function selectHasUnsent(state: Pick<LangyMessageQueueState, "unsent">): boolean {
+  return state.unsent.length > 0;
 }
 
 /** Whether the conversation's queue waits for Send now. */

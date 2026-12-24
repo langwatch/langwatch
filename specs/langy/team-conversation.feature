@@ -516,8 +516,10 @@ Feature: Team and private Langy conversations
       And they have opened another conversation whose answer is still running
       When that first message fails to send
       Then that conversation's answer still shows as running, with its Stop
-      And neither the first message's words nor the page's wait in that conversation
-      And neither waits in a new chat they start next
+      And the first message shows there once, marked as not sent, with a way to copy it
+      And it is not sent there, and cannot be edited into its composer
+      And neither the first message's words nor the page's wait in that conversation's queue
+      And none of them shows or waits in a new chat they start next
 
     @integration
     Scenario: Words waiting in a new chat stay there when another chat is opened
@@ -560,12 +562,29 @@ Feature: Team and private Langy conversations
       And the private chat's words wait with that chat
 
     @integration
-    Scenario: A failed first send's words go once a new chat replaced the page's
+    Scenario: A failed first send's words show as not sent once a new chat replaced the page's
       Given a team member's first message in a new team conversation is still waiting for its id
       And a page has started its own private chat
       When they start a new team chat, and the first message then fails to send
-      Then none of its words waits in the new team chat, or is sent there
-      And nothing of it is kept, since no chat on screen can take it
+      Then its words show once in the new team chat, marked as not sent, with a way to copy them
+      And none of them waits in the new team chat's queue, or is sent there
+
+    @integration
+    Scenario: A failed first send left by New chat keeps its words out of a page's private chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When they start a new chat, a page then writes a draft for them, and the first message fails
+      Then neither the first message nor the queued message waits in the page's private chat
+      And both show once there, marked as not sent, with a way to copy them
+      And neither is sent when they send the page's draft
+
+    @integration
+    Scenario: A failed first send's words show once as not sent in the chat the person opened
+      Given a team member's words wait in a new chat's queue behind its first message
+      When they open another conversation, and the first message then fails to send
+      Then the first message and the queued words show there once, marked as not sent
+      And there is a way to copy them, and no Send now
+      And none of them is sent, and none shows in a new chat they start next
 
     @integration
     Scenario: A first message's late ids never open its chat over the one on screen

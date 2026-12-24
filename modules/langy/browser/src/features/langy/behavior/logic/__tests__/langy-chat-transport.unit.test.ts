@@ -332,6 +332,30 @@ describe("createLangyChatTransport", () => {
       );
       expect(onIds).not.toHaveBeenCalled();
     });
+
+    it("still hands its words back as not sent when the panel throws taking its late ids", async () => {
+      let answer!: (ids: { conversationId: string; turnId: string }) => void;
+      mutation.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const onHandOverFailed = vi.fn();
+      const throwingOnIds = vi.fn((): boolean => {
+        throw new Error("panel callback failed");
+      });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { transport } = makeTransport(
+        { conversationId: null },
+        { onIds: throwingOnIds, onHandOverFailed },
+      );
+      const controller = new AbortController();
+
+      const sent = transport.sendMessages(options({ abortSignal: controller.signal }));
+      controller.abort();
+      await expect(sent).rejects.toMatchObject({ name: "AbortError" });
+
+      answer({ conversationId: "conv-1", turnId: "turn-1" });
+      await vi.waitFor(() => expect(onHandOverFailed).toHaveBeenCalledWith(1));
+      expect(throwingOnIds).toHaveBeenCalledTimes(1);
+      logged.mockRestore();
+    });
   });
 
   describe("when per-send context (model override + composer chips)", () => {

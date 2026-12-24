@@ -28,37 +28,59 @@ function removeQueued(id: string): void {
   if (message) discardQueuedMessage(message);
 }
 
-function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
+/** Edit and Remove for a message still queued in the chat on screen. */
+function QueuedActions({ id }: { id: string }) {
+  return (
+    <>
+      <Text textStyle="2xs" color="fg.subtle" fontWeight="medium" marginRight={1}>
+        Queued
+      </Text>
+      <IconButton
+        aria-label="Edit queued message"
+        size="2xs"
+        variant="ghost"
+        color="fg.muted"
+        onClick={() => editQueued(id)}
+      >
+        <Pencil size={12} />
+      </IconButton>
+      <IconButton
+        aria-label="Remove queued message"
+        size="2xs"
+        variant="ghost"
+        color="fg.muted"
+        onClick={() => removeQueued(id)}
+      >
+        <X size={13} />
+      </IconButton>
+    </>
+  );
+}
+
+/** A queued message; one from a chat left behind has no Edit, so it never becomes a draft here. */
+function QueuedBubble({
+  message,
+  fromLeftChat = false,
+}: {
+  message: LangyQueuedMessage;
+  fromLeftChat?: boolean;
+}) {
   return (
     <VStack
       align="flex-end"
       gap={1}
       alignSelf="flex-end"
       maxWidth="85%"
-      data-testid="langy-queued-message"
+      data-testid={fromLeftChat ? "langy-unsent-message" : "langy-queued-message"}
     >
       <HStack gap={0.5}>
-        <Text textStyle="2xs" color="fg.subtle" fontWeight="medium" marginRight={1}>
-          Queued
-        </Text>
-        <IconButton
-          aria-label="Edit queued message"
-          size="2xs"
-          variant="ghost"
-          color="fg.muted"
-          onClick={() => editQueued(message.id)}
-        >
-          <Pencil size={12} />
-        </IconButton>
-        <IconButton
-          aria-label="Remove queued message"
-          size="2xs"
-          variant="ghost"
-          color="fg.muted"
-          onClick={() => removeQueued(message.id)}
-        >
-          <X size={13} />
-        </IconButton>
+        {fromLeftChat ? (
+          <Text textStyle="2xs" color="fg.subtle" fontWeight="medium">
+            Not sent
+          </Text>
+        ) : (
+          <QueuedActions id={message.id} />
+        )}
       </HStack>
       {message.images.length > 0 ? (
         <HStack gap={2} flexWrap="wrap" justify="flex-end">
@@ -93,6 +115,43 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
 }
 
 /**
+ * Words of a chat left before its first message failed: shown once wherever the person is, to copy
+ * out, never sent or edited into this chat. Spec: specs/langy/team-conversation.feature
+ */
+function LangyUnsentFromLeftChat() {
+  const unsent = useLangyMessageQueue((s) => s.unsent);
+  if (unsent.length === 0) return null;
+  const one = unsent.length === 1;
+  return (
+    <VStack align="stretch" gap={2.5}>
+      {unsent.map((message) => (
+        <QueuedBubble key={message.id} message={message} fromLeftChat />
+      ))}
+      <HStack alignSelf="flex-end" gap={2}>
+        <Text textStyle="xs" color="fg.muted">
+          {one
+            ? "This wasn't sent: you left its chat before it went out."
+            : "These weren't sent: you left their chat before they went out."}
+        </Text>
+        <LangyCopyButton
+          value={unsent.map((message) => withImageChipsAsNames(message.text)).join("\n\n")}
+          label={one ? "The unsent message" : "The unsent messages"}
+        />
+        <IconButton
+          aria-label={one ? "Dismiss the unsent message" : "Dismiss the unsent messages"}
+          size="xs"
+          variant="ghost"
+          color="fg.muted"
+          onClick={() => useLangyMessageQueue.getState().dismissUnsent()}
+        >
+          <X size={13} />
+        </IconButton>
+      </HStack>
+    </VStack>
+  );
+}
+
+/**
  * The messages sent while Langy works, at the end of the thread until the turn ends. After a
  * failed or stopped turn they wait for Send now, and can be copied out as they read.
  * Spec: specs/langy-queue-while-busy.feature
@@ -113,9 +172,11 @@ export function LangyQueuedMessages({
   const conversationId = useLangyStore((s) => s.activeConversationId);
   const all = useLangyMessageQueue((s) => s.messages);
   const queued = all.filter((message) => message.conversationId === conversationId);
-  if (!live || queued.length === 0) return null;
+  if (!live) return null;
+  if (queued.length === 0) return <LangyUnsentFromLeftChat />;
   return (
     <VStack align="stretch" gap={2.5}>
+      <LangyUnsentFromLeftChat />
       {queued.map((message) => (
         <QueuedBubble key={message.id} message={message} />
       ))}

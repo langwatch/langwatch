@@ -88,7 +88,6 @@ beforeEach(() => {
     historyLoadConversationId: null,
     draftVisibility: "private",
     awaitingFirstSend: null,
-    leftChatReplaced: false,
   });
   useLangyComposerImages.setState({ images: [], lastSent: [] });
   useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });

@@ -109,6 +109,8 @@ export interface LangyChatTransportDeps {
     firstSendId: number | null;
     aborted: boolean;
   }) => boolean;
+  /** A panel callback threw handing over a stopped first send: its words must still come back. */
+  onHandOverFailed?: (firstSendId: number) => void;
   /** Push a status/progress/milestone signal (drives StreamingStatusLine via the store). */
   onSignal: (signal: LangyTurnSignalEntry) => void;
   /**
@@ -236,18 +238,16 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Pro
     const onAbort = () => reject(abortError());
     const stopListening = () => signal.removeEventListener("abort", onAbort);
     signal.addEventListener("abort", onAbort, { once: true });
-    work
-      .then(
-        (value) => {
-          stopListening();
-          resolve(value);
-        },
-        (error: unknown) => {
-          stopListening();
-          reject(error);
-        },
-      )
-      .catch(reject);
+    void work.then(
+      (value) => {
+        stopListening();
+        resolve(value);
+      },
+      (error: unknown) => {
+        stopListening();
+        reject(error);
+      },
+    );
   });
 }
 
@@ -298,7 +298,10 @@ function handOverStoppedSend({
       () => void deps.onSendFailed?.({ conversationId, firstSendId, aborted: true }),
     )
     // Only a panel callback throwing lands here; the send's own failure went to onSendFailed.
-    .catch((error: unknown) => console.error("[Langy] stopped send hand-over failed", error));
+    .catch((error: unknown) => {
+      if (firstSendId !== null) deps.onHandOverFailed?.(firstSendId);
+      console.error("[Langy] stopped send hand-over failed", error);
+    });
 }
 
 /** Admits the turn: continues the open conversation, or creates one carrying only this send. */

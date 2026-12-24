@@ -465,11 +465,6 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   /** A new chat's first send whose ids have not arrived yet (ADR-232, decision 10). */
   awaitingFirstSend: LangyAwaitingFirstSend | null;
   /**
-   * A new chat replaced the page chat a first send left: its failed words belong to no chat on
-   * screen, so they must not land under it.
-   */
-  leftChatReplaced: boolean;
-  /**
    * A send starts; one from a new chat is kept with the visibility it asks for and its words.
    * Returns that first send's id, or null: while a left one waits, a new chat's send is not one.
    */
@@ -541,6 +536,10 @@ const emptyConversationState = () => ({
   applyingProposalIds: new Set<string>(),
   dismissedFeedbackMessageIds: new Set<string>(),
   pinnedFeedbackMessageId: null as string | null,
+  // A context chip goes with the message it was sent with, never into the next chat.
+  chosenChipIds: new Set<string>(),
+  dismissedChipIds: new Set<string>(),
+  attachedContext: [] as LangyAttachedContext[],
   ...initialTurnPhaseState,
   turnProjection: initialLangyTurnProjection,
   turnStatus: null as string | null,
@@ -736,7 +735,6 @@ function leftFirstSendAbandoned(s: LangyState): Partial<LangyState> {
   return {
     ...(runsOnLeftSendPhase(s) ? sendAbandoned(s) : {}),
     awaitingFirstSend: null,
-    leftChatReplaced: false,
   };
 }
 
@@ -761,7 +759,6 @@ function withFirstSendLeft({
       ? { ...state.startedVisibility, [conversationId]: visibility }
       : state.startedVisibility,
     awaitingFirstSend: null,
-    leftChatReplaced: false,
   };
 }
 
@@ -811,11 +808,6 @@ function failedLeftTurnStop({
 }): LangyLeftTurnStop | null {
   const owner = state.activeConversationScope?.projectId;
   return owner && owner !== projectId ? null : { conversationId, turnId, projectId, failed: true };
-}
-
-/** Starting over replaces the page chat a first send left, and keeps one already replaced. */
-function isLeftChatReplaced(state: LangyState): boolean {
-  return isFirstSendLeft(state) || state.leftChatReplaced;
 }
 
 /** A question asked from `askedFrom`: a follow-up there goes on in the open conversation. */
@@ -1350,7 +1342,6 @@ export const useLangyStore = defineSlice<LangyState>({
     scopeAnnounced: false,
     conversationEpoch: 0,
     awaitingFirstSend: null,
-    leftChatReplaced: false,
     recordSend: ({ visibility, text = null }) => {
       const isFirstSend = isFirstSendStarting(get());
       set((s) => sendRecorded({ state: s, visibility, text }));
@@ -1412,15 +1403,10 @@ export const useLangyStore = defineSlice<LangyState>({
         modelOverride: "",
         isModelPickedByUser: false,
         modelSeededForConversationId: null,
-        chosenChipIds: new Set<string>(),
-        dismissedChipIds: new Set<string>(),
-        // What a surface attached was for the last question too.
-        attachedContext: [],
         // The targets the user pointed at were gathered for the conversation
         // being left behind; the epoch is what tells the target store to let
         // them go (see its subscription).
         conversationEpoch: state.conversationEpoch + 1,
-        leftChatReplaced: isLeftChatReplaced(state),
         ...emptyConversationState(),
         // A new chat exists to be written in, so it opens with the cursor
         // already in the composer.

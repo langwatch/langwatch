@@ -422,6 +422,7 @@ afterEach(() => {
 
 describe("given a page's context chip is attached in chat A", () => {
   describe("when the person sends there, then opens chat B before the send settles", () => {
+    /** @scenario "A context chip stays with the chat it was sent in" */
     it("sends the chip with chat A's message, and chat B shows and sends none of it", async () => {
       const user = userEvent.setup();
       renderPanel();

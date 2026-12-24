@@ -364,7 +364,8 @@ function noteUnshownFirstSend({
 
 /**
  * The left first send failed: no failure shows here. Its words wait held in the page's chat while
- * that is on screen; once another chat replaced it, no chat can take them, so they are dropped.
+ * that is on screen; once another chat took its place (New chat bumps the epoch), they show once
+ * as not sent wherever the person is, and are never sent there.
  */
 function handBackLeftFirstSend({
   lastSentTextRef,
@@ -374,12 +375,13 @@ function handBackLeftFirstSend({
   const store = useLangyStore.getState();
   const waiting = store.awaitingFirstSend;
   forgetLeftFirstSendText({ store, lastSentTextRef });
-  const pageChatShown = store.activeConversationId === null && !store.leftChatReplaced;
+  const pageChatShown =
+    store.activeConversationId === null && waiting?.epoch === store.conversationEpoch;
   if (waiting && pageChatShown) {
     if (waiting.text) holdUnsent({ text: waiting.text, conversationId: null });
     useLangyMessageQueue.getState().returnLeftFirstSend(waiting.id);
   } else if (waiting) {
-    useLangyMessageQueue.getState().dropLeftFirstSend(waiting.id);
+    useLangyMessageQueue.getState().showUnsent({ firstSendId: waiting.id, text: waiting.text });
   }
   store.abandonLeftFirstSend();
 }
@@ -397,12 +399,17 @@ function holdInOwnChat({
   if (text) holdUnsent({ text, conversationId });
 }
 
-/** Takes a send's failure: true when no failure shows on the chat on screen. */
+/**
+ * Takes a send's failure: true when no failure shows on the chat on screen. `sentText` is what a
+ * first send carried, which a later send may since have replaced everywhere else.
+ */
 function takeSendFailure({
   sent,
+  sentText,
   lastSentTextRef,
 }: {
   sent: { conversationId: string | null; firstSendId: number | null; aborted: boolean };
+  sentText: string | null;
   lastSentTextRef: RefObject<string | null>;
 }): boolean {
   const store = useLangyStore.getState();
@@ -410,9 +417,9 @@ function takeSendFailure({
   const destination = failureDestination({ store, firstSendId, sentTo: conversationId });
   const ownFirstSend = firstSendId !== null && store.awaitingFirstSend?.id === firstSendId;
   if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
-  // Its chat is off screen and will never be named: the words set aside with it can go nowhere.
+  // Its chat is off screen and will never be named: it and its set-aside words show as not sent.
   if (destination === "nowhere" && firstSendId !== null) {
-    useLangyMessageQueue.getState().dropLeftFirstSend(firstSendId);
+    useLangyMessageQueue.getState().showUnsent({ firstSendId, text: sentText });
   }
   // A first send that failed, stopped here first or not, is no longer waiting for its ids.
   if (destination !== "left first send" && ownFirstSend) store.abandonLeftFirstSend();
@@ -422,6 +429,20 @@ function takeSendFailure({
   }
   if (destination === "left first send") return true;
   return (destination === "nowhere" || destination === "own chat") && !aborted;
+}
+
+/** A failed first send's words, taken out of the kept ones. */
+function takeFirstSendText({
+  texts,
+  sent,
+}: {
+  texts: Map<number, string | null>;
+  sent: { firstSendId: number | null };
+}): string | null {
+  if (sent.firstSendId === null) return null;
+  const text = texts.get(sent.firstSendId) ?? null;
+  texts.delete(sent.firstSendId);
+  return text;
 }
 
 /**
@@ -525,6 +546,8 @@ export function useLangyPanelTransport({
   const lastSentTextRef = useRef<string | null>(null);
   const sentScopeRef = useRef<LangyScope | null>(null);
   const sendStrandedRef = useRef<(() => void) | null>(null);
+  // Each first send's words until it settles: its failure may come after a later send's.
+  const firstSendTextsRef = useRef(new Map<number, string | null>());
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
   // replay after a reconnect could hand the same instruction twice.
   const navigatedInstructionsRef = useRef<Set<string>>(new Set());
@@ -568,6 +591,9 @@ export function useLangyPanelTransport({
             visibility: turnContextRef.current?.visibility,
             text: lastSentTextRef.current,
           });
+          if (firstSendId !== null) {
+            firstSendTextsRef.current.set(firstSendId, lastSentTextRef.current);
+          }
           return { firstSendId, onConversationNamed };
         },
         onIds: ({
@@ -579,6 +605,7 @@ export function useLangyPanelTransport({
           firstSendId,
           stopped,
         }) => {
+          if (firstSendId !== null) firstSendTextsRef.current.delete(firstSendId);
           const opens = opensInOpenChat({
             ids: { conversationId, turnId },
             sent: {
@@ -603,7 +630,16 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
-        onSendFailed: (sent) => takeSendFailure({ sent, lastSentTextRef }),
+        onSendFailed: (sent) =>
+          takeSendFailure({
+            sent,
+            sentText: takeFirstSendText({ texts: firstSendTextsRef.current, sent }),
+            lastSentTextRef,
+          }),
+        onHandOverFailed: (firstSendId) => {
+          firstSendTextsRef.current.delete(firstSendId);
+          useLangyMessageQueue.getState().showUnsent({ firstSendId, text: null });
+        },
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
         onNavigate: (entry) =>
           followNavigateInstruction({

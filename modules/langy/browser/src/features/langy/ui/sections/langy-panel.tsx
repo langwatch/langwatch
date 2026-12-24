@@ -21,6 +21,7 @@ import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-u
 import { LangyContextTargetLayer } from "../../../../ui/sections/langy-context-target-layer.tsx";
 import {
   selectHasQueuedForNewChat,
+  selectHasUnsent,
   useLangyMessageQueue,
 } from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyImageUpload } from "../../../composer/behavior/use-langy-image-attach.ts";
@@ -387,9 +388,11 @@ function LangyPanel({
   // One SSE subscription keeps the recents list and the open conversation fresh.
   useLangyFreshness(activeConversationId);
 
-  // A first message held for the team answer shows in the thread, not behind the empty state.
-  const hasQueuedFirstMessage =
-    useLangyMessageQueue(selectHasQueuedForNewChat) && !activeConversationId;
+  // A first message held for the team answer, or words not sent, show in the thread, not behind
+  // the empty state.
+  const hasQueuedForNewChat = useLangyMessageQueue(selectHasQueuedForNewChat);
+  const hasUnsent = useLangyMessageQueue(selectHasUnsent);
+  const hasQueuedFirstMessage = (hasQueuedForNewChat && !activeConversationId) || hasUnsent;
   const flags = langyColumnFlags({
     hasActiveConversation: !!activeConversationId,
     messageCount: engine.messages.length,
