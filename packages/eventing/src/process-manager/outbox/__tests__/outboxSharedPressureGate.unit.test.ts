@@ -43,7 +43,7 @@ function backlog({
 }
 
 /** Outboxes over one in-memory store and one gate whose probe always answers at once. */
-function sharedGate({ maxLimit }: { maxLimit: number }) {
+function sharedGate({ maxLimit, now }: { maxLimit: number; now?: () => number }) {
   const { logger } = createTestLogger();
   const store = InMemoryProcessStore.createForTesting();
   const gate = new DatabasePressureGate({
@@ -51,6 +51,7 @@ function sharedGate({ maxLimit }: { maxLimit: number }) {
     mode: "enforce",
     logger,
     maxLimit,
+    ...(now === undefined ? {} : { now }),
   });
   const workers: ProcessOutboxWorker[] = [];
   const outbox = async ({
@@ -118,6 +119,43 @@ describe("outboxes sharing one calm database pressure gate", () => {
       });
 
       await vi.waitFor(() => expect(delivered).toBe(30), waitOptions);
+    });
+  });
+
+  describe("given an outbox whose hung deliveries fill the whole bound", () => {
+    /** @scenario "A bound full of hung deliveries still lets one intent start each maximum pause" */
+    it("starts one intent of the outbox beside it every thirty seconds", async () => {
+      let skippedMs = 0;
+      const { gate, outbox, workers } = sharedGate({
+        maxLimit: 1,
+        now: () => performance.now() + skippedMs,
+      });
+      let unblock: () => void = () => {};
+      const blocked = new Promise<void>((resolve) => {
+        unblock = resolve;
+      });
+      let delivered = 0;
+      stops.push(async () => {
+        unblock();
+        for (const worker of workers) await worker.stop();
+      });
+      await outbox({ processName: "hung", messages: 1, handler: () => blocked });
+      await vi.waitFor(() => expect(gate.snapshot().inFlight).toBe(1), waitOptions);
+
+      await outbox({
+        processName: "healthy",
+        messages: 3,
+        handler: async () => {
+          delivered += 1;
+        },
+      });
+
+      for (const expected of [0, 1, 2]) {
+        await sleep(100);
+        expect(delivered).toBe(expected);
+        skippedMs += 30_000;
+        await vi.waitFor(() => expect(delivered).toBe(expected + 1), waitOptions);
+      }
     });
   });
 

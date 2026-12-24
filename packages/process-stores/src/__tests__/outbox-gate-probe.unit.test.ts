@@ -3,32 +3,43 @@
  * The outbox gate's probe gets a connection of its own, and only where a gate runs (ADR-279).
  * Spec: packages/eventing/specs/outbox-database-pressure.feature
  */
+import { ClickHouseQueryClient, TenantGuard } from "@langwatch/clickhouse-client";
+import { defineAggregate, definePipeline, EventSchema } from "@langwatch/eventing";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createTestLogger } from "@langwatch/test-harness";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import type * as datastoreMembers from "../datastore-members.ts";
-import { outboxGateProbe } from "../eventing-members.ts";
+import { buildEventing, outboxGateProbe } from "../eventing-members.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
 
-const { opened } = vi.hoisted(() => ({
-  opened: [] as { url: string; statements: number; closed: boolean }[],
+const { opened, database } = vi.hoisted(() => ({
+  opened: [] as { url: string; statements: number; closed: boolean; endClose: () => void }[],
+  /** Whether a statement answers, and whether a close waits for `endClose`. */
+  database: { answers: true, holdsCloses: false },
 }));
 vi.mock("../datastore-members.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof datastoreMembers>()),
   buildPrisma: ({ config }: { config: { url: string } }) => {
-    const connection = { url: config.url, statements: 0, closed: false };
+    const connection = {
+      url: config.url,
+      statements: 0,
+      closed: false,
+      endClose: (): void => undefined,
+    };
     opened.push(connection);
     const client = new PrismaClient({ accelerateUrl: "prisma://localhost/test" });
     vi.spyOn(client, "$queryRaw").mockImplementation((() => {
       connection.statements += 1;
-      return Promise.resolve([]);
+      return database.answers ? Promise.resolve([]) : new Promise(() => undefined);
     }) as never);
     return {
       value: client,
       close: () => {
         connection.closed = true;
-        return Promise.resolve();
+        if (!database.holdsCloses) return Promise.resolve();
+        return new Promise<void>((resolve) => (connection.endClose = resolve));
       },
     };
   },
@@ -43,8 +54,49 @@ const settings = (mode: "off" | "observe" | "enforce") => ({
   outboxDatabasePressure: { mode, floorMs: 2 },
 });
 
+const happened = z.object({
+  ...EventSchema.shape,
+  type: z.literal("test.probe.happened"),
+  data: z.object({}),
+});
+
+/** The consuming runtime with one process manager, whose first drain takes the gate's reading. */
+function runtimeWithOneOutbox() {
+  const refuse = () => Promise.reject(new Error("no event log runs here"));
+  const built = buildEventing({
+    config: PipelineParticipation.consumer().configure(settings("observe")),
+    processName: "langwatch-worker",
+    prisma: new PrismaClient({ accelerateUrl: "prisma://localhost/test" }),
+    eventLog: {
+      clickhouse: new ClickHouseQueryClient({
+        tenantGuard: new TenantGuard(),
+        driver: { execute: refuse, command: refuse, insert: refuse },
+      }),
+    },
+    probeDatabase,
+  });
+  built.value.register(
+    definePipeline({ name: "probe-pipeline", aggregate: defineAggregate({ type: "trace" }) })
+      .withEvents([happened])
+      .withProcessManager("probeProcess", (process) =>
+        process
+          .state(z.object({}), {})
+          .keyBy(() => "one")
+          .on(happened, (state) => ({ state })),
+      )
+      .build(),
+  );
+  return built;
+}
+
 beforeEach(() => {
   opened.length = 0;
+  database.answers = true;
+  database.holdsCloses = false;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("outboxGateProbe", () => {
@@ -77,8 +129,50 @@ describe("outboxGateProbe", () => {
       expect(opened[0]?.closed).toBe(true);
     });
 
+    /** @scenario "A probe that never answered is replaced only once its connection has closed" */
+    it("rejects without opening another connection until the dropped one has closed", async () => {
+      vi.useFakeTimers();
+      const own = outboxGateProbe({ config, probeDatabase });
+      database.answers = false;
+      database.holdsCloses = true;
+      const unanswered = own?.probe().catch((error: unknown) => String(error));
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(await unanswered).toContain("no answer within 1500 ms");
+      database.answers = true;
+
+      for (let reading = 0; reading < 5; reading += 1) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        await expect(own?.probe()).rejects.toThrow("still closing");
+      }
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toMatchObject({ closed: true, statements: 1 });
+
+      opened[0]?.endClose();
+      await vi.advanceTimersByTimeAsync(0);
+      await own?.probe();
+      expect(opened).toHaveLength(2);
+    });
+
     it("has no probe of its own when no database is stated", () => {
       expect(outboxGateProbe({ config, probeDatabase: undefined })).toBeUndefined();
+    });
+  });
+
+  describe("given a runtime whose own close fails", () => {
+    /** @scenario "The gate's probe connection closes even when the runtime fails to close" */
+    it("closes the probe's connection and passes the runtime's error on", async () => {
+      const built = runtimeWithOneOutbox();
+      await vi.waitFor(() => expect(opened[0]?.statements).toBe(1));
+      const failure = new Error("the queue did not drain");
+      const closeRuntime = built.value.close.bind(built.value);
+      vi.spyOn(built.value, "close").mockImplementation(async () => {
+        await closeRuntime();
+        throw failure;
+      });
+
+      await expect(built.close?.()).rejects.toBe(failure);
+
+      expect(opened[0]?.closed).toBe(true);
     });
   });
 

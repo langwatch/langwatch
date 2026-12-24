@@ -72,13 +72,13 @@ function probedStore() {
 
 describe("ProcessRuntime database pressure gate", () => {
   describe("given enforce mode and a store that can be probed", () => {
-    it("probes the store once and leases what a gate one calm reading old admits: two", async () => {
+    it("probes the store once and leases the one intent a new gate admits", async () => {
       const { store, probe } = probedStore();
 
       const limit = await firstDrainLimit({ store, databasePressure: { mode: "enforce" } });
 
       expect(probe).toHaveBeenCalledTimes(1);
-      expect(limit).toBe(2);
+      expect(limit).toBe(1);
     });
   });
 
@@ -95,7 +95,7 @@ describe("ProcessRuntime database pressure gate", () => {
 
       expect(ownProbe).toHaveBeenCalledTimes(1);
       expect(probe).not.toHaveBeenCalled();
-      expect(limit).toBe(2);
+      expect(limit).toBe(1);
     });
   });
 

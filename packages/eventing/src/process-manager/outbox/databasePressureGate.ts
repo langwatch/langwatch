@@ -8,7 +8,7 @@ import {
   setEsProcessOutboxPressureLimit,
 } from "../../metrics.ts";
 
-/** `observe` measures, logs and counts what `enforce` would hold, and admits everything. */
+/** `observe` measures, logs and estimates what `enforce` would hold, and admits everything. */
 export type DatabasePressureMode = (typeof DATABASE_PRESSURE_MODES)[number];
 
 /** What a composition states about the gate; absent or `off` leaves outbox work unbounded. */
@@ -40,6 +40,7 @@ const QUIETEST_BUCKET_MS = 60 * 1000;
 const PROBE_DEADLINE_MS = 2_000;
 /** A probe after this long idle may pay for a new connection, so it is not a reading. */
 const COLD_PROBE_GAP_MS = 5_000;
+/** The longest work stands still for want of room, paused or full, before one intent starts. */
 const MAX_PAUSE_MS = 30_000;
 
 export interface DatabasePressureGateOptions {
@@ -80,8 +81,8 @@ export class DatabasePressureGate {
   private limit = 1;
   private inFlight = 0;
   private paused = false;
-  /** When the pause began or last let one intent start: the maximum pause runs from here. */
-  private pauseMarkAt = 0;
+  /** The maximum pause runs from the last start, or from the reading that took the last room. */
+  private noRoomMarkAt = 0;
   /** Up to where paused time has been counted. */
   private pauseCountedAt = 0;
   private nextReadingAt = Number.NEGATIVE_INFINITY;
@@ -118,12 +119,13 @@ export class DatabasePressureGate {
 
   /** Takes a slot for one intent; a refusal means hand the message back un-attempted. */
   tryAcquire(): boolean {
-    if (this.room() <= 0) {
+    if (this.room() > 0) {
+      this.noRoomMarkAt = this.now();
+    } else {
+      // Observing starts it all the same, and leaves the mark where enforcing would have.
       incrementEsProcessOutboxPressureHeld({ mode: this.mode, held: "intent" });
       if (this.mode !== "observe") return false;
     }
-    // The maximum pause runs again from the intent it let through.
-    if (this.paused) this.pauseMarkAt = this.now();
     this.inFlight += 1;
     return true;
   }
@@ -149,10 +151,15 @@ export class DatabasePressureGate {
     await this.reading;
   }
 
-  /** While paused, one intent starts each maximum pause, so work never starves silently. */
+  /** Without a free slot one intent starts each maximum pause, so hung work starves nobody. */
   private room(): number {
-    if (this.paused) return this.now() - this.pauseMarkAt >= MAX_PAUSE_MS ? 1 : 0;
-    return Math.max(0, this.limit - this.inFlight);
+    const free = this.freeSlots();
+    if (free > 0) return free;
+    return this.now() - this.noRoomMarkAt >= MAX_PAUSE_MS ? 1 : 0;
+  }
+
+  private freeSlots(): number {
+    return this.paused ? 0 : Math.max(0, this.limit - this.inFlight);
   }
 
   private async read(): Promise<void> {
@@ -174,12 +181,14 @@ export class DatabasePressureGate {
 
   private tighten(at: number): void {
     if (this.paused) return;
-    if (this.limit > 1) {
-      this.limit = Math.floor(this.limit / 2);
-      return;
-    }
+    const hadRoom = this.freeSlots() > 0;
+    if (this.limit > 1) this.limit = Math.floor(this.limit / 2);
+    else this.pause(at);
+    if (hadRoom && this.freeSlots() === 0) this.noRoomMarkAt = at;
+  }
+
+  private pause(at: number): void {
     this.paused = true;
-    this.pauseMarkAt = at;
     this.pauseCountedAt = at;
     this.logger.info(this.fields(), "Outbox work paused: the database probe reads as busy");
   }
@@ -209,9 +218,8 @@ export class DatabasePressureGate {
     this.lastProbeAt = at;
     if (!this.warmed) {
       this.warmed = true;
-      return false;
+      return null;
     }
-    // No reading either way: the bound stays where it was.
     if (idleFor > COLD_PROBE_GAP_MS) return null;
     this.smoothedProbeMs =
       this.smoothedProbeMs === null

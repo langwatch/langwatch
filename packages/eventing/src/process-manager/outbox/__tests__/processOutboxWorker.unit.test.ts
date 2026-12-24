@@ -99,6 +99,68 @@ describe("ProcessOutboxWorker", () => {
     });
   });
 
+  describe("given a drain that had a message handed back while another drain was asked for", () => {
+    /** @scenario "A drain asked for while a message goes back waits for the next poll" */
+    it("leaves the request to the next poll", async () => {
+      vi.useFakeTimers();
+      let settle: (settled: DispatchReport) => void = () => {};
+      const runOnce = vi
+        .fn()
+        .mockImplementationOnce(() => new Promise<DispatchReport>((resolve) => (settle = resolve)))
+        .mockResolvedValue(report());
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 100,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(10);
+      worker.notify();
+      settle({ ...report(), released: ["message-1"] });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(runOnce).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(runOnce).toHaveBeenCalledTimes(2);
+      await worker.stop();
+    });
+  });
+
+  describe("given an abandoned drain that settles while its successor is running", () => {
+    /** @scenario "An abandoned drain settling late changes nothing for the drain after it" */
+    it("still drains again at once after the successor leased all it could", async () => {
+      vi.useFakeTimers();
+      const settles: ((settled: DispatchReport) => void)[] = [];
+      const runOnce = vi
+        .fn()
+        .mockImplementation(() => new Promise<DispatchReport>((resolve) => settles.push(resolve)));
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 700,
+        stuckDrainTimeoutMs: 1_000,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(runOnce).toHaveBeenCalledTimes(2);
+
+      settles[0]?.({ ...report(), released: ["message-1"] });
+      await vi.advanceTimersByTimeAsync(0);
+      settles[1]?.({ ...report(), dispatched: ["message-2", "message-3"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runOnce).toHaveBeenCalledTimes(3);
+
+      settles[2]?.(report());
+      await worker.stop();
+    });
+  });
+
   describe("given a worker stopped while the gate's reading is still out", () => {
     /** @scenario "A worker stopped during a reading leases nothing" */
     it("runs no drain when the reading comes back with room", async () => {

@@ -530,7 +530,7 @@ export const addEsProcessOutboxPressurePausedSeconds = ({
   mode: "observe" | "enforce";
   seconds: number;
 }) => processOutboxPressurePausedSeconds.labels(mode).inc(seconds);
-/** In observe mode this counts what enforce would have held; nothing was held back. */
+/** In observe mode an estimate of what enforce would hold. A held drain may have had no message. */
 export const incrementEsProcessOutboxPressureHeld = ({
   mode,
   held,

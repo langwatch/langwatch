@@ -174,8 +174,11 @@ export function buildEventing(options: {
   return {
     value,
     close: async () => {
-      await eventing.close();
-      await ownProbe?.close();
+      try {
+        await eventing.close();
+      } finally {
+        await ownProbe?.close();
+      }
     },
   };
 }
@@ -236,33 +239,38 @@ function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: L
 } {
   type Opened = { member: ReturnType<typeof buildPrisma>; store: PrismaProcessStore };
   let opened: Opened | undefined;
+  /** The last connection given up, until it has closed: two at the most are ever held. */
+  let closing: Promise<void> | undefined;
   const open = (): Opened => {
     const url = new URL(config.url.trim());
     url.searchParams.set("connection_limit", "1");
     const member = buildPrisma({ config: { ...config, url: url.toString() }, logger });
     return { member, store: PrismaProcessStore.create({ database: member.value }) };
   };
-  // Bounded, so a session stuck behind an unanswered probe never holds up a close.
-  const drop = async (stale: Opened): Promise<void> => {
-    await within({ ms: PROBE_CLOSE_MS, work: stale.member.close?.() }).catch(() => undefined);
+  const drop = (stale: Opened): void => {
+    opened = undefined;
+    closing = Promise.resolve(stale.member.close?.())
+      .catch(() => undefined)
+      .finally(() => (closing = undefined));
   };
   return {
     probe: async () => {
+      // Rejects, which reads as busy, rather than open one more connection beside a stuck one.
+      if (closing !== undefined) throw new Error("the last probe's connection is still closing");
       opened ??= open();
       const using = opened;
       try {
         await within({ ms: PROBE_ANSWER_MS, work: using.store.probe() });
       } catch (error) {
-        // A probe that did not answer still holds its session: the next one takes a new one.
-        if (opened === using) opened = undefined;
-        void drop(using);
+        // A probe that did not answer still holds its session: a later one takes a new one.
+        if (opened === using) drop(using);
         throw error;
       }
     },
     close: async () => {
-      const last = opened;
-      opened = undefined;
-      if (last) await drop(last);
+      if (opened) drop(opened);
+      // Bounded, so a session stuck behind an unanswered probe never holds up a shutdown.
+      await within({ ms: PROBE_CLOSE_MS, work: closing }).catch(() => undefined);
     },
   };
 }

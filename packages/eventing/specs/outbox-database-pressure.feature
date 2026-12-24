@@ -4,8 +4,10 @@ Feature: Background outbox work gives way when the database is busy
   on. Each worker process times a trivial probe query on a connection of its own and bounds how
   many outbox intents it runs at once: the bound halves while the probe is slow, pauses at
   nothing, and grows by one for each calm reading. A message held back spends no delivery
-  attempt, and no outbox's trouble holds back another's work. A deployment that states no mode
-  observes only: it measures and counts, and holds nothing back (ADR-279).
+  attempt, and no outbox's trouble stops another's work for good: without room, one intent still
+  starts every thirty seconds, the maximum pause. A deployment that states no mode observes only:
+  it measures, estimates what would be held, and holds nothing back (ADR-279). The outboxes the
+  runtime hosts for its own hand-offs are not gated.
 
   Background:
     Given a worker process whose outboxes share one database pressure gate
@@ -17,7 +19,7 @@ Feature: Background outbox work gives way when the database is busy
 
   @unit
   Scenario: A calm probe grows the bound by one
-    Given the probe answers quickly
+    Given the probe answers quickly and the gate has taken its first probe
     When the gate takes three readings
     Then it admits four intents at once
 
@@ -25,7 +27,7 @@ Feature: Background outbox work gives way when the database is busy
   Scenario: A cold first probe is not a reading
     Given the gate's first probe is slow because its connection is new
     When the gate takes that reading
-    Then the bound does not fall
+    Then the bound stays at one
     And that probe is not taken for the quietest one
 
   @unit
@@ -94,6 +96,13 @@ Feature: Background outbox work gives way when the database is busy
     Then one more intent is admitted each time
 
   @unit
+  Scenario: A bound full of hung deliveries still lets one intent start each maximum pause
+    Given a calm probe and deliveries that never settle filling the whole bound
+    When no intent has started for the maximum pause
+    Then one intent of another outbox starts
+    And the next waits for another maximum pause while the bound stays full
+
+  @unit
   Scenario: A deployment that states no mode observes only
     Given neither the gate mode nor its floor is set, or both are blank
     When the worker reads its configuration
@@ -113,6 +122,12 @@ Feature: Background outbox work gives way when the database is busy
     Then two held intents are counted and no held drain
 
   @unit
+  Scenario: Observe mode counts a pause as enforce would run it
+    Given the gate is in observe mode and paused, with an intent starting every second
+    When a minute passes
+    Then every intent is counted as held but the one enforce would start each maximum pause
+
+  @unit
   Scenario: Worker processes do not take their readings in step
     When two gates draw different jitter
     Then they wait different times before their next reading
@@ -126,7 +141,7 @@ Feature: Background outbox work gives way when the database is busy
 
   @unit
   Scenario: A drain that never settles holds nothing back from the other outboxes
-    Given an outbox whose handler never settles, behind a calm gate
+    Given an outbox whose handler never settles, behind a calm gate with room left
     When a healthy outbox beside it has a backlog
     Then every message of the healthy outbox is delivered
 
@@ -187,6 +202,20 @@ Feature: Background outbox work gives way when the database is busy
     Then that connection is closed
 
   @unit
+  Scenario: The gate's probe connection closes even when the runtime fails to close
+    Given the gate's probe has opened its connection
+    When the runtime's own close fails
+    Then that connection is closed
+    And the caller gets the runtime's error
+
+  @unit
+  Scenario: A probe that never answered is replaced only once its connection has closed
+    Given a probe that did not answer in time and whose connection is still closing
+    When the gate takes more readings
+    Then each reads as busy and no other connection is opened
+    And the first reading after that connection has closed opens a new one
+
+  @unit
   Scenario: A role with no gate opens no probe connection
     Given a producing role, or the gate mode off
     When the eventing runtime is built
@@ -212,9 +241,10 @@ Feature: Background outbox work gives way when the database is busy
 
   @integration
   Scenario: Background work drops while the database is slow and no message is lost
-    Given an outbox with a backlog and a database whose probe slows as handlers run
-    When the worker drains the backlog
-    Then the handlers running at once stay within the gate's bound
+    Given two outboxes draining a backlog at the bound a quiet database grew
+    When the probe turns slow while messages are still waiting
+    Then no more than two handlers run at once where eight did
+    And once the probe calms the rest of the backlog drains
     And every message is delivered, none retired as dead, each on its first attempt
 
   @unit
@@ -235,3 +265,16 @@ Feature: Background outbox work gives way when the database is busy
     When the drain settles
     Then the outbox does not lease again at once
     And it asks again at its base interval
+
+  @unit
+  Scenario: A drain asked for while a message goes back waits for the next poll
+    Given a drain still running when a producer asks for another
+    When the drain settles with a message handed back
+    Then the outbox does not lease again at once
+    And the next poll answers the request
+
+  @unit
+  Scenario: An abandoned drain settling late changes nothing for the drain after it
+    Given a drain the watchdog abandoned and its successor, which leased all it was allowed
+    When the abandoned drain settles with a message handed back, and then the successor settles
+    Then the outbox drains again at once

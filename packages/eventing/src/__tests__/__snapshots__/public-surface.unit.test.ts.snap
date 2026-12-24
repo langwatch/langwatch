@@ -24,7 +24,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "DIAGNOSTIC_SAFE: string",
   "DONE_KEY_PREFIX: string",
   "DONE_MARKER_TTL_SECONDS: number",
-  "DatabasePressureGate: class [busyOverMs, fields, isBusy, leaseBudget, loosen, noteQuietest, probeWithinDeadline, read, refresh, release, room, snapshot, tighten, tryAcquire]",
+  "DatabasePressureGate: class [busyOverMs, fields, freeSlots, isBusy, leaseBudget, loosen, noteQuietest, pause, probeWithinDeadline, read, refresh, release, room, snapshot, tighten, tryAcquire]",
   "Deferred: class [isResolved, resolve]",
   "DisabledPipeline: class []",
   "DispatchError: class []",
