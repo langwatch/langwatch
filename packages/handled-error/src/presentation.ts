@@ -896,7 +896,11 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
