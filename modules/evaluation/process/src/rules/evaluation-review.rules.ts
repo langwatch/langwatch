@@ -87,12 +87,19 @@ export function correctionOfResult({
   return { [field]: corrected };
 }
 
-/** Whether the judge has room for another example. */
-export function exampleRoomOf(judge: ReviewedJudge): ReviewExampleRoom {
+/** Whether the judge has room for the correction's example; one it already holds is replaced. */
+export function exampleRoomOf({
+  judge,
+  annotationId,
+}: {
+  judge: ReviewedJudge;
+  annotationId: string | undefined;
+}): ReviewExampleRoom {
   if (judge.kind === "no_judge") return { kind: "unavailable" };
-  const held = judgeExamplesOf(judge.engine).length;
-  const max = JUDGE_EXAMPLES_MAX;
-  return held < max ? { kind: "available", held, max } : { kind: "full", max };
+  const examples = judgeExamplesOf(judge.engine);
+  const holdsIt = examples.some((example) => example.annotationId === annotationId);
+  const [held, max] = [examples.length, JUDGE_EXAMPLES_MAX];
+  return holdsIt || held < max ? { kind: "available", held, max } : { kind: "full", max };
 }
 
 /** What was judged as an example keeps it: each variable with text, as text. */

@@ -23,6 +23,16 @@ export const annotationCorrectionSchema: AnnotationCorrectionSchema =
   annotationCorrectionSchemaDefinition;
 export type AnnotationCorrection = z.infer<typeof annotationCorrectionSchema>;
 
+/** A correction in the words a result reads in: Pass, Fail, the label or the score. */
+export function describeAnnotationCorrection({
+  passed,
+  label,
+  score,
+}: AnnotationCorrection): string {
+  if (passed !== undefined) return passed ? "Pass" : "Fail";
+  return label ?? String(score);
+}
+
 /** Only a comment on an evaluation result corrects one. */
 export function refineAnnotationCorrection(
   value: {

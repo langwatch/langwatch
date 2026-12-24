@@ -36,6 +36,23 @@ export const OnlineEvaluationDeleteNoteToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
 
+/** The form a person corrects one evaluation result with, lent to the trace drawer (ADR-281). */
+export type EvaluationCorrectionFormProps = {
+  projectId: string;
+  evaluationId: string;
+  /** Whether the person may change the judge (`evaluations:update`), and so teach it. */
+  canTeach: boolean;
+  onClose: () => void;
+  /** The correction is kept; its example may still be on its way. */
+  onCorrected: () => void;
+  /** Everything asked for is kept, said in words. */
+  onSaved: (words: string) => void;
+};
+
+export const EvaluationCorrectionFormToken = uiTokens(
+  "monitor",
+).component<EvaluationCorrectionFormProps>("evaluationCorrectionForm");
+
 /** A line in the replicate prompt, drawn once another project is picked, saying what stays. */
 export type OnlineEvaluationReplicateNoteProps = { projectId: string; monitorId: string };
 

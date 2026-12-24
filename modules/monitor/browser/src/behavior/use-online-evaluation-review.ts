@@ -1,0 +1,65 @@
+/** The Review tab's data: its batches and examples, and what a person does with them (ADR-281). */
+import { useMonitorHost } from "../model/monitor-host.ts";
+import { monitorApi } from "./monitor-api.ts";
+
+export function useOnlineEvaluationReview({
+  projectId,
+  monitorId,
+}: {
+  projectId: string;
+  monitorId: string;
+}) {
+  const host = useMonitorHost();
+  const utils = monitorApi.useUtils();
+  const evaluation = { projectId, monitorId };
+  const settled = (fallbackTitle: string) => ({
+    onError: (error: unknown) => host.failed({ error, fallbackTitle }),
+    onSettled: () => utils.evaluationReviews.getReviews.invalidate(evaluation),
+  });
+  const reviews = monitorApi.evaluationReviews.getReviews.useQuery(evaluation);
+  const start = monitorApi.evaluationReviews.startBatch.useMutation(
+    settled("Couldn't start a review batch"),
+  );
+  const agree = monitorApi.evaluationReviews.agree.useMutation(
+    settled("Couldn't keep your review"),
+  );
+  const finish = monitorApi.evaluationReviews.finishBatch.useMutation(
+    settled("Couldn't finish the review batch"),
+  );
+  const remove = monitorApi.evaluationReviews.removeExample.useMutation(
+    settled("Couldn't remove the example"),
+  );
+  return {
+    reviews,
+    startBatch: () => start.mutate(evaluation),
+    isStarting: start.isPending,
+    agree: ({
+      batchId,
+      evaluationId,
+      onDone,
+    }: {
+      batchId: string;
+      evaluationId: string;
+      onDone: () => void;
+    }) => agree.mutate({ projectId, batchId, evaluationId }, { onSuccess: onDone }),
+    isAgreeing: agree.isPending,
+    finishBatch: (batchId: string) => finish.mutate({ projectId, batchId }),
+    isFinishing: finish.isPending,
+    removeExample: (annotationId: string) => remove.mutate({ ...evaluation, annotationId }),
+    isRemoving: remove.isPending,
+  };
+}
+
+/** What one result judged and why it answered so, read when a person opens it to review. */
+export function useReviewedResult({
+  projectId,
+  evaluationId,
+}: {
+  projectId: string;
+  evaluationId: string;
+}) {
+  const input = { projectId, evaluationId };
+  const result = monitorApi.evaluationReviews.getResult.useQuery(input);
+  const inputs = monitorApi.evaluations.getEvaluationInputs.useQuery(input);
+  return { result, inputs };
+}

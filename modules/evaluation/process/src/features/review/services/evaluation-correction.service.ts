@@ -83,7 +83,7 @@ export class EvaluationCorrectionService {
       kind: correctableKindOf({ run, judge }),
       labels: judge.kind === "judge" ? judge.labels : [],
       reasoning: canReadCapturedContent(protections) ? run.details : null,
-      example: exampleRoomOf(judge),
+      example: exampleRoomOf({ judge, annotationId: own?.id }),
       correction: own?.correction
         ? { annotationId: own.id, correction: own.correction, note: own.comment ?? "" }
         : null,
