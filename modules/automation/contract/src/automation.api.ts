@@ -165,7 +165,10 @@ export interface AutomationApi {
     input: AutomationApiDeactivateProjectTriggersInput,
   ): Promise<{ deactivated: number }>;
   /** Replaces one automation's condition, keeping it from matching everything. */
-  replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger>;
+  replaceAutomationFilters(
+    input: AutomationApiUpdateTriggerFiltersInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger>;
   update(input: UpdateTriggerCommand): Promise<Trigger>;
   /** Main's public-API read: one live automation, redacted; `trigger_not_found` on a miss. */
   getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<PublicTrigger>;
@@ -218,7 +221,7 @@ export interface AutomationApi {
     triggerId: string;
     active: boolean;
   }): Promise<void>;
-  /** An operator's run-now: one extra send, the cadence unchanged. */
+  /** An operator's run-now: one extra send. Throws `ReportHeldForOwnerError` for a held report. */
   requestReportRun(input: { projectId: string; triggerId: string }): Promise<void>;
   /** An operator's release of a run held past staleness; only the run it names is released. */
   clearReportRun(input: { projectId: string; triggerId: string; requestId: string }): Promise<void>;

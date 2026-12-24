@@ -78,6 +78,10 @@ export function queryMonitor(input: {
   dailyCapUsd?: number;
   /** The evaluator version the monitor runs; absent, none. */
   evaluator?: Record<string, unknown>;
+  /** Absent, the empty list every editor save writes. */
+  preconditions?: unknown;
+  /** Whether a match answers to the preconditions; absent, as the move and the editor write. */
+  preconditionsAfterQuery?: boolean;
 }) {
   return buildMonitor({
     ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
@@ -86,7 +90,8 @@ export function queryMonitor(input: {
     level: input.level ?? "trace",
     ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
     sample: input.sample ?? 1,
-    preconditions: REFUSING_PRECONDITIONS,
+    preconditions: input.preconditions ?? [],
+    preconditionsAfterQuery: input.preconditionsAfterQuery ?? true,
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
 }
@@ -194,7 +199,7 @@ export async function prepare(input: {
   attempt?: number;
   traceId?: string;
   overrides?: Partial<ExecuteEvaluationCommandData>;
-  dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
+  budgets?: ExecuteEvaluationCommandDeps["budgets"];
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
   evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
   monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
@@ -206,7 +211,7 @@ export async function prepare(input: {
       ...(input.evaluatorVersions ? { evaluatorVersions: input.evaluatorVersions } : {}),
     }),
     queryMatch: input.harness.queryMatch,
-    ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
+    ...(input.budgets ? { budgets: input.budgets } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
     ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
     ...(input.evaluators ? { evaluators: input.evaluators } : {}),

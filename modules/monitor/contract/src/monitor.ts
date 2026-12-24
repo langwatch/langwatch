@@ -1,6 +1,9 @@
+import { findPreconditionProblems } from "@langwatch/analytics-contract";
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
+  evaluatorModelsOf,
   evaluatorSchema,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
@@ -62,6 +65,25 @@ export interface StructuredMonitorPreconditionsSchema extends Named<
 > {}
 export const structuredMonitorPreconditionsSchema: StructuredMonitorPreconditionsSchema =
   structuredMonitorPreconditionsSchemaDefinition;
+
+/** Refuses, by element, a precondition no run can apply, so it never silently judges nothing. */
+export function refusePreconditionsNoRunCanApply(
+  preconditions: unknown,
+  ctx: z.RefinementCtx,
+): void {
+  for (const problem of findPreconditionProblems(preconditions)) {
+    ctx.addIssue({ code: "custom", path: [...problem.path], message: problem.message });
+  }
+}
+
+/** The preconditions a monitor editor writes, each element one a run can apply. */
+const writtenMonitorPreconditionsSchemaDefinition =
+  structuredMonitorPreconditionsSchemaDefinition.superRefine(refusePreconditionsNoRunCanApply);
+export interface WrittenMonitorPreconditionsSchema extends Named<
+  typeof writtenMonitorPreconditionsSchemaDefinition
+> {}
+export const writtenMonitorPreconditionsSchema: WrittenMonitorPreconditionsSchema =
+  writtenMonitorPreconditionsSchemaDefinition;
 
 /**
  * What a monitor stores: any JSON list, as main's `/api/monitors` accepted, or
@@ -126,7 +148,7 @@ const monitorSchemaDefinition = z
     endRule: monitorEndRuleSchema.nullish(),
     schedule: monitorScheduleSchema.nullish(),
     dailyCapUsd: monitorDailyCapUsdSchema.nullish(),
-    /** When it runs again after reaching its daily cap (ADR-241); capped while in the future. */
+    /** When it runs again after a cap or budget stop (ADR-275); stopped while in the future. */
     cappedUntil: z.date().nullish(),
     /** Derived from the query on every write; never written by a caller. */
     matchPlan: monitorMatchPlanSchema.nullish(),
@@ -134,6 +156,11 @@ const monitorSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
     batchStartsAt: z.date().nullish(),
+    /**
+     * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
+     * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
+     */
+    preconditionsAfterQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -415,3 +442,31 @@ export interface MonitorRunnableCheckInputSchema extends Named<
 export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
   monitorRunnableCheckInputSchemaDefinition;
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
+
+const settingsRecordSchema = z.record(z.string(), z.unknown());
+
+/** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
+export type MonitorModelSettings = {
+  evaluator?: { type?: string; config?: unknown } | null | undefined;
+  parameters?: unknown;
+};
+
+/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
+export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings): {
+  models: string[];
+  isOwn: boolean;
+} {
+  const type = evaluator?.type ?? "evaluator";
+  const { settings, source } = resolveEvaluatorEffectiveSettings({
+    config: settingsRecordSchema.safeParse(evaluator?.config).data,
+    parameters: settingsRecordSchema.safeParse(parameters).data,
+    evaluatorRecordType: type,
+  });
+  const models = evaluatorModelsOf({ type, config: settings });
+  return { models, isOwn: source === "monitor-parameters" };
+}
+
+/** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
+export function savedModelOfMonitor(monitor: MonitorModelSettings): string {
+  return monitorModelsOf(monitor).models[0] ?? "";
+}

@@ -110,6 +110,8 @@ describe("given the Stripe callback with credits composed", () => {
   /** What the webhook asked of auto top-up; `failReversal` fails the next turn-off once. */
   let autoTopUpAsked: { agreementPaid: string[]; reversed: { keys: string[]; reason: string }[] };
   let failReversal: boolean;
+  /** Fails the next refund write once, through the twin the webhook is given. */
+  let failRefund: boolean;
   /** Runs while the agreement is written, as a refund delivered at that moment would. */
   let duringAgreement: (() => Promise<unknown>) | null;
   /** The real auto top-up service, when a test needs the agreement it writes. */
@@ -159,9 +161,20 @@ describe("given the Stripe callback with credits composed", () => {
     });
   };
 
+  const purchasesWithFaults = () => {
+    const purchases = MemoryCreditPurchaseRepository.create(store);
+    const markRefunded = purchases.markRefunded.bind(purchases);
+    purchases.markRefunded = async (input) => {
+      if (!failRefund) return markRefunded(input);
+      failRefund = false;
+      throw new Error("refund write failed");
+    };
+    return purchases;
+  };
+
   const credits = () =>
     CreditPurchaseWebhookService.create({
-      purchases: MemoryCreditPurchaseRepository.create(store),
+      purchases: purchasesWithFaults(),
       payments,
       alerts: host,
       failedPayments: {
@@ -181,6 +194,7 @@ describe("given the Stripe callback with credits composed", () => {
   beforeEach(() => {
     autoTopUpAsked = { agreementPaid: [], reversed: [] };
     failReversal = false;
+    failRefund = false;
     duringAgreement = null;
     autoTopUpService = null;
     store = MemoryBillingStore.create();
@@ -281,7 +295,7 @@ describe("given the Stripe callback with credits composed", () => {
     it("stamps the purchase refunded at our clock when the refund came first", async () => {
       payments.standing({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: true, disputeStatuses: [] },
+        standing: { refunded: true, disputes: [] },
       });
       const early = await webhook().handleEvent(
         chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" }),
@@ -298,7 +312,7 @@ describe("given the Stripe callback with credits composed", () => {
     it("stores the purchase refunded in the same write, before ops hear of it", async () => {
       payments.standing({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: true, disputeStatuses: ["needs_response"] },
+        standing: { refunded: true, disputes: [{ id: "dp_1", status: "needs_response" }] },
       });
       const statesWhenTold: string[] = [];
       host.sendSlackCreditsPayment = async (alert) => {
@@ -331,7 +345,10 @@ describe("given the Stripe callback with credits composed", () => {
       async ({ statuses, state }) => {
         payments.standing({
           paymentIntentId: "pi_credits_1",
-          standing: { refunded: false, disputeStatuses: statuses },
+          standing: {
+            refunded: false,
+            disputes: statuses.map((status, index) => ({ id: `dp_${index + 1}`, status })),
+          },
         });
 
         await webhook().handleEvent(checkoutEvent());
@@ -486,6 +503,531 @@ describe("given the Stripe callback with credits composed", () => {
       expect(store.creditPurchases).toEqual([]);
     });
   });
+
+  describe("when the same payment is disputed again after a won dispute", () => {
+    const disputeOf = (id: string, status: string) => ({
+      id,
+      payment_intent: "pi_credits_1",
+      status,
+      reason: "fraudulent",
+    });
+    const opened = (id: string, status = "needs_response") =>
+      chargeEvent("charge.dispute.created", disputeOf(id, status));
+    const closed = (id: string, status: string) =>
+      chargeEvent("charge.dispute.closed", disputeOf(id, status));
+    const at = (days: number) => RECORDED_AT.add({ hours: days * 24 });
+    const stored = async () =>
+      (
+        await MemoryCreditPurchaseRepository.create(store).findByOrganization({
+          organizationId: ORGANIZATION,
+        })
+      )[0];
+    const timesOf = (purchase: Awaited<ReturnType<typeof stored>>) =>
+      purchase?.disputes.map(({ stripeDisputeId, disputedAt, keptAt }) => ({
+        stripeDisputeId,
+        disputedAt: disputedAt.toString(),
+        keptAt: keptAt?.toString() ?? null,
+      }));
+
+    async function firstDisputeWon() {
+      await webhook().handleEvent(checkoutEvent());
+      clock = at(5);
+      await webhook().handleEvent(opened("dp_1"));
+      clock = at(9);
+      await webhook().handleEvent(closed("dp_1", "won"));
+    }
+
+    /** @scenario "A second chargeback after a won dispute stops the purchase again" */
+    it("stops the purchase from when the second chargeback is recorded", async () => {
+      await firstDisputeWon();
+      clock = at(20);
+
+      await webhook().handleEvent(opened("dp_2"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(timesOf(purchase)).toEqual([
+        {
+          stripeDisputeId: "dp_1",
+          disputedAt: "2026-12-19T10:05:00Z",
+          keptAt: "2026-12-23T10:05:00Z",
+        },
+        { stripeDisputeId: "dp_2", disputedAt: "2027-01-03T10:05:00Z", keptAt: null },
+      ]);
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "dispute_opened",
+        "dispute_won",
+        "dispute_opened",
+      ]);
+      expect(autoTopUpAsked.reversed.map(({ reason }) => reason)).toContain("disputed");
+    });
+
+    /** @scenario "A second dispute we win restores the credit from its win" */
+    it("restores the purchase from the second win", async () => {
+      await firstDisputeWon();
+      clock = at(20);
+      await webhook().handleEvent(opened("dp_2"));
+      clock = at(25);
+
+      await webhook().handleEvent(closed("dp_2", "won"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("kept");
+      expect(timesOf(purchase)?.[1]).toEqual({
+        stripeDisputeId: "dp_2",
+        disputedAt: "2027-01-03T10:05:00Z",
+        keptAt: "2027-01-08T10:05:00Z",
+      });
+    });
+
+    /** @scenario "Each dispute is stamped once, whatever Stripe sends again" */
+    it("moves no time and tells ops nothing new when either dispute is delivered again", async () => {
+      await firstDisputeWon();
+      clock = at(20);
+      await webhook().handleEvent(opened("dp_2"));
+      const before = timesOf(await stored());
+      const alerts = host.creditsAlerts.length;
+      clock = at(22);
+
+      await webhook().handleEvent(opened("dp_1"));
+      await webhook().handleEvent(closed("dp_1", "won"));
+      await webhook().handleEvent(opened("dp_2"));
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.updated", disputeOf("dp_2", "under_review")),
+      );
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.funds_withdrawn", disputeOf("dp_2", "needs_response")),
+      );
+
+      expect(timesOf(await stored())).toEqual(before);
+      expect((await stored())?.state).toBe("disputed");
+      expect(host.creditsAlerts).toHaveLength(alerts);
+    });
+
+    /** @scenario "Each dispute is stamped once, whatever Stripe sends again" */
+    it("keeps a lost second dispute open from its first opening, posting the loss on each delivery", async () => {
+      await firstDisputeWon();
+      clock = at(20);
+      await webhook().handleEvent(opened("dp_2"));
+      clock = at(30);
+
+      await webhook().handleEvent(closed("dp_2", "lost"));
+      await webhook().handleEvent(closed("dp_2", "lost"));
+
+      expect(timesOf(await stored())?.[1]).toEqual({
+        stripeDisputeId: "dp_2",
+        disputedAt: "2027-01-03T10:05:00Z",
+        keptAt: null,
+      });
+      expect(host.creditsAlerts.filter((alert) => alert.event === "dispute_lost")).toHaveLength(2);
+    });
+
+    /** @scenario "A second dispute won before its opening is seen stops nothing" */
+    it("stamps a second win seen before its opening as a dispute of no length", async () => {
+      await firstDisputeWon();
+      clock = at(20);
+      await webhook().handleEvent(closed("dp_2", "won"));
+      clock = at(21);
+
+      await webhook().handleEvent(opened("dp_2"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("kept");
+      expect(timesOf(purchase)?.[1]).toEqual({
+        stripeDisputeId: "dp_2",
+        disputedAt: "2027-01-03T10:05:00Z",
+        keptAt: "2027-01-03T10:05:00Z",
+      });
+    });
+
+    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
+    it("reads Stripe's disputes for a purchase stamped before, stamping each at our clock now", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const [legacy] = store.creditPurchases;
+      store.creditPurchases[0] = {
+        ...legacy!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+      const readsBefore = payments.standingReads.length;
+      const alertsBefore = host.creditsAlerts.length;
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.updated", disputeOf("dp_2", "under_review")),
+      );
+      clock = at(22);
+      await webhook().handleEvent(opened("dp_1"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(purchase?.disputedAt?.toString()).toBe("2026-12-19T10:05:00Z");
+      expect(purchase?.keptAt?.toString()).toBe("2026-12-23T10:05:00Z");
+      expect(timesOf(purchase)).toEqual(
+        expect.arrayContaining([
+          {
+            stripeDisputeId: "dp_1",
+            disputedAt: "2027-01-03T10:05:00Z",
+            keptAt: "2027-01-03T10:05:00Z",
+          },
+          { stripeDisputeId: "dp_2", disputedAt: "2027-01-03T10:05:00Z", keptAt: null },
+        ]),
+      );
+      expect(purchase?.disputes).toHaveLength(2);
+      expect(payments.standingReads.slice(readsBefore)).toEqual(["pi_credits_1", "pi_credits_1"]);
+      // Ops hear of the chargeback found, not again of the win the previous release announced.
+      expect(host.creditsAlerts.slice(alertsBefore).map((alert) => alert.event)).toEqual([
+        "dispute_opened",
+      ]);
+    });
+
+    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
+    it("keeps paying when the chargeback Stripe holds for an older purchase was already won", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "won" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(opened("dp_2"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("kept");
+      expect(timesOf(purchase)).toEqual(
+        expect.arrayContaining([
+          {
+            stripeDisputeId: "dp_1",
+            disputedAt: "2027-01-03T10:05:00Z",
+            keptAt: "2027-01-03T10:05:00Z",
+          },
+          {
+            stripeDisputeId: "dp_2",
+            disputedAt: "2027-01-03T10:05:00Z",
+            keptAt: "2027-01-03T10:05:00Z",
+          },
+        ]),
+      );
+      expect(purchase?.disputes).toHaveLength(2);
+    });
+
+    /** A purchase the previous release disputed and won: first-dispute stamps, no dispute rows. */
+    async function disputedBeforeRows() {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+    }
+    const alertsAfter = async (event: () => Stripe.Event) => {
+      const before = host.creditsAlerts.length;
+      await webhook().handleEvent(event());
+      return host.creditsAlerts.slice(before).map((alert) => alert.event);
+    };
+
+    /** @scenario "A won event sent again for a purchase disputed before disputes were kept apart is not announced again" */
+    it("records the re-sent win of an older dispute without announcing it again", async () => {
+      await disputedBeforeRows();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
+      });
+      clock = at(20);
+
+      const alerts = await alertsAfter(() => closed("dp_1", "won"));
+
+      expect(alerts).toEqual([]);
+      expect(timesOf(await stored())).toEqual([
+        {
+          stripeDisputeId: "dp_1",
+          disputedAt: "2027-01-03T10:05:00Z",
+          keptAt: "2027-01-03T10:05:00Z",
+        },
+      ]);
+    });
+
+    /** @scenario "A win whose opening was never seen is announced once on a purchase whose disputes are kept apart" */
+    it("announces once a win whose opening was never seen on a purchase with dispute rows", async () => {
+      await firstDisputeWon();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "won" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      expect(await alertsAfter(() => closed("dp_2", "won"))).toEqual(["dispute_won"]);
+    });
+
+    /** @scenario "The win of a dispute the previous release left open is announced" */
+    it("announces the win of a dispute the previous release left open", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "disputed",
+        disputedAt: at(5),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
+      });
+      clock = at(20);
+
+      expect(await alertsAfter(() => closed("dp_1", "won"))).toEqual(["dispute_won"]);
+    });
+
+    /** @scenario "A chargeback the previous release dropped is announced once when a won event is sent again" */
+    it("announces once a dropped chargeback found by a re-sent win, and not the win", async () => {
+      await disputedBeforeRows();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      expect(await alertsAfter(() => closed("dp_1", "won"))).toEqual(["dispute_opened"]);
+    });
+
+    /** @scenario "A win the previous release recorded during the rollout is read again from Stripe" */
+    it("keeps the win the previous release recorded, so spend it paid from then stays paid", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = at(5);
+      await webhook().handleEvent(opened("dp_1"));
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
+      });
+      clock = at(12);
+
+      await webhook().handleEvent(opened("dp_1"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("kept");
+      expect(timesOf(purchase)).toEqual([
+        {
+          stripeDisputeId: "dp_1",
+          disputedAt: "2026-12-19T10:05:00Z",
+          keptAt: "2026-12-23T10:05:00Z",
+        },
+      ]);
+    });
+
+    /** @scenario "A chargeback the previous release dropped after our win is read from Stripe" */
+    it.each([
+      ["a replayed win", () => closed("dp_1", "won")],
+      ["an inquiry", () => opened("dp_3", "warning_needs_response")],
+      ["a closed inquiry", () => closed("dp_3", "warning_closed")],
+    ])("stops the purchase from now when %s finds a dropped chargeback", async (_, event) => {
+      await firstDisputeWon();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(event());
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(timesOf(purchase)?.find(({ stripeDisputeId }) => stripeDisputeId === "dp_2")).toEqual({
+        stripeDisputeId: "dp_2",
+        disputedAt: "2027-01-03T10:05:00Z",
+        keptAt: null,
+      });
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId)).not.toContain(
+        "dp_3",
+      );
+    });
+
+    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
+    it("reads Stripe for an older purchase on an inquiry, stamping nothing for the inquiry", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(opened("dp_3", "warning_needs_response"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId).toSorted()).toEqual([
+        "dp_1",
+        "dp_2",
+      ]);
+    });
+
+    /** @scenario "Ops hear of every credits payment event in Slack" */
+    it("tells ops of a chargeback found on a replayed checkout even when the refund write fails", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputes: [{ id: "dp_1", status: "needs_response" }] },
+      });
+      failRefund = true;
+      clock = at(3);
+
+      const result = await webhook().handleEvent(checkoutEvent());
+
+      expect(result).toMatchObject({ status: "error" });
+      expect(host.creditsAlerts.map((alert) => alert.event)).toContain("dispute_opened");
+    });
+
+    /** @scenario "A purchase whose disputes only Stripe can say waits for Stripe" */
+    it("answers an error and changes nothing when Stripe cannot be read for an older purchase", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      const before = await stored();
+      payments.refuseStanding({ error: new Error("Stripe is unreachable") });
+      clock = at(20);
+
+      const result = await webhook().handleEvent(opened("dp_2"));
+
+      expect(result).toMatchObject({ status: "error" });
+
+      expect(await stored()).toEqual(before);
+    });
+
+    /** @scenario "A replayed win that finds another chargeback at Stripe still ends auto top-up" */
+    it("ends auto top-up when a replayed old win finds a later chargeback at Stripe", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(closed("dp_1", "won"));
+
+      expect((await stored())?.state).toBe("disputed");
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "disputed" }]);
+    });
+
+    /** @scenario "A second dispute that opens as an inquiry stops nothing" */
+    it("keeps paying through a second dispute that opens as an inquiry", async () => {
+      await firstDisputeWon();
+      clock = at(20);
+
+      await webhook().handleEvent(opened("dp_2", "warning_needs_response"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("kept");
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId)).toEqual(["dp_1"]);
+    });
+
+    /** @scenario "A checkout recorded after a won dispute and a second chargeback stamps both" */
+    it("records the purchase with both disputes when Stripe had both before the checkout landed", async () => {
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(timesOf(purchase)).toEqual(
+        expect.arrayContaining([
+          {
+            stripeDisputeId: "dp_1",
+            disputedAt: "2026-12-14T10:05:00Z",
+            keptAt: "2026-12-14T10:05:00Z",
+          },
+          { stripeDisputeId: "dp_2", disputedAt: "2026-12-14T10:05:00Z", keptAt: null },
+        ]),
+      );
+      expect(host.creditsAlerts.map((alert) => alert.event).toSorted()).toEqual([
+        "dispute_opened",
+        "dispute_won",
+        "purchase_recorded",
+      ]);
+    });
+  });
+
   describe("when ops are told in Slack", () => {
     const dispute = (status: string) => ({
       id: "dp_1",
@@ -680,7 +1222,7 @@ describe("given the Stripe callback with credits composed", () => {
       await webhook().handleEvent(chargeEvent("charge.dispute.closed", won));
       payments.standing({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: false, disputeStatuses: ["won"] },
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
       });
       await webhook().handleEvent(checkoutEvent());
       await webhook().handleEvent(checkoutEvent());
@@ -703,7 +1245,7 @@ describe("given the Stripe callback with credits composed", () => {
     /** @scenario "A dispute won before the purchase is recorded keeps the credit when the opening comes late" */
     it("writes a win read before the purchase with it, so an opening during the write stops nothing", async () => {
       const won = { id: "dp_1", payment_intent: "pi_credits_1", status: "won" };
-      const wonStanding = { refunded: false, disputeStatuses: ["won"] };
+      const wonStanding = { refunded: false, disputes: [{ id: "dp_1", status: "won" }] };
       payments.standing({ paymentIntentId: "pi_credits_1", standing: wonStanding });
       payments.changeAfterNextRead({
         paymentIntentId: "pi_credits_1",
@@ -740,7 +1282,7 @@ describe("given the Stripe callback with credits composed", () => {
       {
         type: "charge.refunded" as const,
         object: { id: "ch_1", payment_intent: "pi_credits_1" },
-        standing: { refunded: true, disputeStatuses: [] },
+        standing: { refunded: true, disputes: [] },
         state: "refunded_by_stripe",
         stamp: "refundedAt" as const,
         alert: "refunded",
@@ -748,7 +1290,7 @@ describe("given the Stripe callback with credits composed", () => {
       {
         type: "charge.dispute.created" as const,
         object: { id: "dp_1", payment_intent: "pi_credits_1", status: "needs_response" },
-        standing: { refunded: false, disputeStatuses: ["needs_response"] },
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "needs_response" }] },
         state: "disputed",
         stamp: "disputedAt" as const,
         alert: "dispute_opened",
@@ -787,7 +1329,7 @@ describe("given the Stripe callback with credits composed", () => {
       const readsOnFirstDelivery = payments.standingReads.length;
       payments.standing({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: true, disputeStatuses: [] },
+        standing: { refunded: true, disputes: [] },
       });
       clock = RECORDED_AT.add({ hours: 1 });
 
@@ -807,11 +1349,11 @@ describe("given the Stripe callback with credits composed", () => {
     it("keeps a purchase whose dispute is won while it is written", async () => {
       payments.standing({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: false, disputeStatuses: ["needs_response"] },
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "needs_response" }] },
       });
       payments.changeAfterNextRead({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: false, disputeStatuses: ["won"] },
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
         land: () =>
           webhook().handleEvent(
             chargeEvent("charge.dispute.closed", {
@@ -865,7 +1407,7 @@ describe("given the Stripe callback with credits composed", () => {
     it("never turns auto top-up on from a checkout Stripe had already refunded", async () => {
       payments.standing({
         paymentIntentId: "pi_credits_1",
-        standing: { refunded: true, disputeStatuses: [] },
+        standing: { refunded: true, disputes: [] },
       });
 
       await webhook().handleEvent(checkoutEvent());
@@ -972,6 +1514,41 @@ describe("given the Stripe callback with credits composed", () => {
       );
 
       expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    /** @scenario "A chargeback after a refund is still recorded and told to ops" */
+    it("still records and tells ops of a chargeback after a refund, and the purchase stays refunded", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(
+        chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" }),
+      );
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
+      );
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.closed", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "won",
+        }),
+      );
+
+      const [purchase] = await MemoryCreditPurchaseRepository.create(store).findByOrganization({
+        organizationId: ORGANIZATION,
+      });
+      expect(purchase?.state).toBe("refunded_by_stripe");
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId)).toEqual(["dp_1"]);
+      expect(purchase?.disputes[0]?.keptAt).toBeNull();
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "refunded",
+        "dispute_opened",
+      ]);
     });
   });
 });

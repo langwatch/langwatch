@@ -442,3 +442,78 @@ or every run (104 MB), growing with the project.
    which the private render reads from the same image that writes the grants. The blocking step
    `analytics:reprovision-lwql-evaluations-ids-twin` has the reconciler create it on upgrade. Until
    it exists, the pass reads the statement as written.
+
+## Amendment 2026-12-22: the twin is read inside a pass's time window
+
+A pass with a start time (ADR-244) reads each view as `(SELECT * FROM <view> WHERE <window>) AS
+<name>`. The 2026-11-24 rewrite looked for a plain table in FROM, so it left such a pass as
+written, and its page read merged the text of every trace the project had.
+
+1. **The rewrite looks inside the window.** When FROM is exactly that subquery (a plain `*`, one
+   plain table, a WHERE and nothing else), the twin replaces the table inside it. The window stays
+   above the twin, so a trace id outside it still returns nothing. Trace subqueries whose view is
+   inside a window are cut the same way. Any other FROM subquery is left as written.
+2. **Rows do not change.** The twin keeps every version of a trace or none, and the window applies
+   after the dedup, as before.
+3. **Measured on ClickHouse 26.8** (26,000 traces over 26 weeks, 16 KB of text each, 78 parts,
+   1 GB cap): a 10-trace page with a 7-day window failed at 973 MB as written, and takes 5.7 MB
+   through the twin. ClickHouse 26.9 moves the filter below `LIMIT 1 BY` by itself, so the two
+   cost the same there.
+
+## Amendment 2026-12-23: a windowed twin for counting and listing a period
+
+A batch-level online evaluation and the cost estimate count and list the traces of a period before
+any trace id is known, so no trace-ids twin can serve them. The view picks each trace's newest
+version before the statement's dates apply, so one day read the whole project.
+
+1. **`traces` gets a windowed twin**, `traces__window(lwql_window_from, lwql_window_to)`. Its dedup
+   keeps `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_summaries WHERE OccurredAt
+BETWEEN from AND to)`: every version of each trace that has any version between the dates.
+2. **Exact.** Dates put straight on the read would drop a newer version that moved out of the
+   period and count the older one. The set only names traces; the newest version is picked from
+   all their versions, and the statement's own WHERE decides on it. A trace whose newest version is
+   inside is always named, by that version. Both dates are inclusive, so the set is never smaller
+   than the statement's own period.
+3. **Which reads.** A read of `traces` in a SELECT whose WHERE bounds `OccurredAt` below and above
+   with values that hold for the whole query. With one bound the statement is sent as written: an
+   open-ended set names most of a project.
+4. **Measured on ClickHouse 26.8** (3 million traces over 60 days, 4 threads, a condition on an
+   attribute, the slower of repeated runs):
+
+   | Read           | As written      | Windowed twin  |
+   | -------------- | --------------- | -------------- |
+   | keys, 1 day    | 9.4 s, 590 MiB  | 1.2 s, 52 MiB  |
+   | count, 1 day   | 7.7 s, 572 MiB  | 0.7 s, 49 MiB  |
+   | keys, 7 days   | 8.5 s, 573 MiB  | 2.8 s, 260 MiB |
+   | count, 7 days  | 13.0 s, 572 MiB | 2.3 s, 270 MiB |
+   | keys, 30 days  | 12.1 s, 566 MiB | 6.2 s, 640 MiB |
+   | count, 30 days | 8.8 s, 601 MiB  | 6.5 s, 644 MiB |
+
+   Thirty days name half this project, so that read is faster but not smaller.
+
+5. **Rejected.** A date bound on the read itself, by decision 2. The two-stage set of the keyed
+   floor used slightly less memory and was slower at every period. Reading the ids from
+   `trace_analytics`, ordered by time, cost about the same.
+6. **Too many traces for the memory limit.** The set of trace ids is held in memory. Measured with 5
+   million traces, 32-character ids, and the shipped 1 GB and 4 threads:
+
+   | Traces in the period     | As written       | Windowed twin    |
+   | ------------------------ | ---------------- | ---------------- |
+   | count, 1.67 million of 5 | refused, 953 MiB | answers, 696 MiB |
+   | count, 3.06 million of 5 | refused, 953 MiB | refused, 953 MiB |
+   | keys, 5 million of 5     | answers, 570 MiB | refused, 948 MiB |
+
+   What the read as written needs follows the table's unmerged parts (14 in the first two rows, 5 in
+   the last), so neither read is always the smaller. A count, key or sample refused for memory is
+   sent as written, and that period skips the twin for ten minutes, since each refusal takes
+   seconds. A period's length is no limit to choose by: it does not tell how many traces it holds.
+
+7. **Instants are UTC.** Both parameters are `DateTime64(3, 'UTC')` and the arguments are cast to
+   it. ClickHouse passes a view's argument as text, and local text names two instants in the hour a
+   clock change repeats.
+8. **Read as written.** A probe returns no row, and the twin would build its set to plan it. Traces
+   on the right of an ASOF JOIN are the candidates for the nearest match, which is picked before
+   the WHERE applies; the floor twins leave that read alone too.
+9. **Rollout.** The twin is a new granted view, listed in `lwql-unfiltered-views.txt`. The blocking
+   step `analytics:reprovision-lwql-traces-window-twin` has the reconciler create it on upgrade.
+   Until it exists, a pass reads the statement as written.

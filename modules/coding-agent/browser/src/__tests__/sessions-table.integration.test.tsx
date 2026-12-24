@@ -110,6 +110,8 @@ function sessionRow(over: Record<string, unknown> = {}) {
         number: 4218,
         url: "https://github.com/acme/widgets/pull/4218",
         title: "Link sessions to pull requests",
+        repositoryHost: "github.com",
+        repositoryFullName: "acme/widgets",
       },
     ],
     ...over,
@@ -366,6 +368,75 @@ describe("the personal Sessions table", () => {
       expect(writtenQueries()).toEqual([{ pullRequest: "github.com|acme/widgets|4218" }]);
     });
 
+    /** @scenario "Pull requests with one number in two repositories are told apart" */
+    it("names each same-numbered pull request by its repository", () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const linked = (repositoryFullName: string) => ({
+        number: 7,
+        url: `https://github.com/${repositoryFullName}/pull/7`,
+        title: "Same number",
+        repositoryHost: "github.com",
+        repositoryFullName,
+      });
+      pinSessions([
+        sessionRow({ pullRequests: [linked("acme/widgets"), linked("alice/widgets")] }),
+      ]);
+      renderTable();
+
+      expect(
+        screen.getByRole("button", { name: "Open pull request acme/widgets#7" }),
+      ).toHaveTextContent("acme/widgets#7");
+      expect(
+        screen.getByRole("button", { name: "Open pull request alice/widgets#7" }),
+      ).toHaveTextContent("alice/widgets#7");
+      expect(consoleError.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+      consoleError.mockRestore();
+    });
+
+    /** @scenario "Pull requests with one number in two repositories are told apart" */
+    it("names the host when the same repository and number come from two hosts", () => {
+      const linked = (repositoryHost: string) => ({
+        number: 7,
+        url: `https://${repositoryHost}/acme/widgets/pull/7`,
+        title: "Same repository name",
+        repositoryHost,
+        repositoryFullName: "acme/widgets",
+      });
+      pinSessions([
+        sessionRow({ pullRequests: [linked("github.com"), linked("github.example.com")] }),
+      ]);
+      renderTable();
+
+      expect(
+        screen.getByRole("button", {
+          name: "Open pull request github.example.com/acme/widgets#7",
+        }),
+      ).toHaveTextContent("github.example.com/acme/widgets#7");
+    });
+
+    /** @scenario "A pull request from another repository opens in that repository" */
+    it("opens a subagent's pull request in the repository it was opened in", async () => {
+      pinSessions([
+        sessionRow({
+          pullRequests: [
+            {
+              number: 7,
+              url: "https://github.com/acme/gadgets/pull/7",
+              title: "Subagent work",
+              repositoryHost: "github.com",
+              repositoryFullName: "acme/gadgets",
+            },
+          ],
+        }),
+      ]);
+      const user = userEvent.setup();
+      renderTable();
+
+      await user.click(screen.getByText("#7"));
+
+      expect(writtenQueries()).toEqual([{ pullRequest: "github.com|acme/gadgets|7" }]);
+    });
+
     /** @scenario "A pull request number is drawn as something to choose" */
     it("underlines the number", () => {
       pinSessions([sessionRow()]);
@@ -385,6 +456,8 @@ describe("the personal Sessions table", () => {
             number,
             url: `https://github.com/acme/widgets/pull/${number}`,
             title: `Pull request ${number}`,
+            repositoryHost: "github.com",
+            repositoryFullName: "acme/widgets",
           })),
         }),
       ]);
@@ -417,6 +490,8 @@ describe("the personal Sessions table", () => {
               number: 7001,
               url: "https://github.com/acme/gateway/pull/7001",
               title: "Retry the ingestion queue",
+              repositoryHost: "github.com",
+              repositoryFullName: "acme/gateway",
             },
           ],
         }),

@@ -188,7 +188,9 @@ describe("AuthzService and the api-key owner ceiling (ADR-092 §9)", () => {
       const beginPass = vi.fn(() => heads[Math.min(passes++, 1)]!);
       const root = makeReader({
         findApiKeyOwner: vi.fn().mockResolvedValue({ userId: "dave" }),
-        findProjectLineage: vi.fn().mockResolvedValue({ teamId: TEAM, organizationId: ORG }),
+        findProjectLineage: vi
+          .fn()
+          .mockResolvedValue({ teamId: TEAM, organizationId: ORG, isPersonal: false }),
       });
       return { reader: Object.assign(root, { beginPass }), beginPass };
     }

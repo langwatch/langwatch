@@ -14,6 +14,7 @@ import {
   type AuthApi,
   type SocialProviderBases,
 } from "@langwatch/auth-contract";
+import { CLAUDE_PROVIDER_ID } from "@langwatch/enterprise-sso-contract/sign-in-providers";
 import { HandledError } from "@langwatch/handled-error";
 import {
   type AdoptionRetirement,
@@ -39,6 +40,7 @@ import type { BetterAuthHooksRepository } from "../../repositories/better-auth-h
 import { findRegisteredRefusals } from "../../rules/better-auth-error-code.rules.ts";
 import { isClaudeCallbackWithoutIssuer } from "../../rules/claude-callback-issuer.rules.ts";
 import { isClaudeIdTokenRequest } from "../../rules/claude-id-token-route.rules.ts";
+import { isClaudeSignInStart } from "../../rules/claude-sign-in-start.rules.ts";
 import { getAccountIssuer } from "../../rules/provider-account-issuer.rules.ts";
 import {
   ID_TOKEN_MAX_AGE_SECONDS,
@@ -65,6 +67,7 @@ import {
   afterAccountUpdate,
   afterSessionCreate,
   afterUserCreate,
+  createAfterSessionUpdateHook,
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
@@ -447,11 +450,31 @@ export function refuseClaudeIdTokenRequest({
   });
 }
 
+/** A Claude start goes no further while the deployment does not offer Claude (ADR-268 v4). */
+export async function refuseUnofferedClaudeStart({
+  pathname,
+  body,
+  offeredSocialMethodIds,
+}: {
+  pathname: string;
+  body: unknown;
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
+}): Promise<void> {
+  if (!isClaudeSignInStart({ pathname, body })) return;
+  if ((await offeredSocialMethodIds()).includes(CLAUDE_PROVIDER_ID)) return;
+  logger.info({ path: pathname }, "Refused a Claude start while Claude is not offered");
+  throw APIError.from("FORBIDDEN", {
+    code: "CLAUDE_SIGN_IN_UNAVAILABLE",
+    message: "Sign in with Claude is not available here. Sign in another way.",
+  });
+}
+
 function createBeforeRequestHook({
   federation,
   shadow,
   signInLockout,
   addressRoutesToConnection,
+  offeredSocialMethodIds,
   repo,
   errorPageUrl,
 }: {
@@ -460,6 +483,7 @@ function createBeforeRequestHook({
   shadow: SignInRouterShadow;
   signInLockout: SignInAttemptCounter;
   addressRoutesToConnection: AddressRoutesToConnection;
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
   repo: BetterAuthHooksRepository;
 }): NonNullable<BetterAuthOptions["hooks"]>["before"] {
   return createAuthMiddleware(async (ctx) => {
@@ -474,6 +498,7 @@ function createBeforeRequestHook({
       errorPageUrl,
     });
     refuseClaudeIdTokenRequest({ pathname, body: ctx.body });
+    await refuseUnofferedClaudeStart({ pathname, body: ctx.body, offeredSocialMethodIds });
     await refuseLockedOutAddress({ pathname, body: ctx.body, signInLockout });
     refuseDirectEmailSignUp(pathname);
     refuseDirectTwoStepDisable(pathname);
@@ -596,6 +621,7 @@ export const createAuthOptions = ({
   credentialGuard,
   signInLockout,
   findGoverningConnections,
+  offeredSocialMethodIds,
   signUpPolicy,
   signUpRequest = NO_SIGN_UP_REQUEST_SCOPE,
   passwordResetSession,
@@ -613,6 +639,8 @@ export const createAuthOptions = ({
   credentialGuard: CredentialSessionGuard;
   signInLockout: SignInAttemptCounter;
   findGoverningConnections: FindGoverningConnections;
+  /** The social methods offered now; a start for a mounted one held back is refused. */
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
   /** Who the installation lets create an account; asked before every user row is written. */
   signUpPolicy: SignUpPolicy;
   /** This request's provider facts and screening, for the sign-up screening. */
@@ -959,6 +987,12 @@ export const createAuthOptions = ({
           });
         },
       },
+      update: {
+        after: createAfterSessionUpdateHook({
+          organizations: hooks.organizations,
+          announcements: hooks.announcements,
+        }),
+      },
     },
   },
 
@@ -990,6 +1024,7 @@ export const createAuthOptions = ({
       signInLockout,
       addressRoutesToConnection: async ({ email }) =>
         (await findGoverningConnections({ email })).length > 0,
+      offeredSocialMethodIds,
       repo,
     }),
     /** `createAuthMiddleware` is load-bearing, not ceremony: the after-hook
@@ -1318,6 +1353,8 @@ type BetterAuthTransportOptions = Readonly<{
   signInLockout: SignInAttemptCounter;
   /** The organization connections that govern an address (D04). */
   findGoverningConnections: FindGoverningConnections;
+  /** The social methods offered now: mounted, and out of any release flag (ADR-268 v4). */
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
   /** Who the installation lets create an account. */
   signUpPolicy: SignUpPolicy;
   /** This request's provider facts and screening, for the sign-up screening. */
@@ -1360,6 +1397,7 @@ const transportOptions = ({
   ssoIssuers,
   signInLockout,
   findGoverningConnections,
+  offeredSocialMethodIds,
   signUpPolicy,
   signUpRequest,
   passkeySignUpEligibility,
@@ -1385,6 +1423,7 @@ const transportOptions = ({
     credentialGuard,
     signInLockout,
     findGoverningConnections,
+    offeredSocialMethodIds,
     signUpPolicy,
     signUpRequest,
     passwordResetSession,

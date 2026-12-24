@@ -93,6 +93,12 @@ type BifrostRouter struct {
 	// above, with the gateway-wide provider timeout because synthesis and
 	// transcription are real work rather than a mint.
 	elevenLabsClient *http.Client
+	// mistralClient serves the Mistral chat stream lane (mistral_stream.go).
+	mistralClient *http.Client
+	// mistralBaseURL replaces mistralEUBaseURL for that lane (tests only).
+	mistralBaseURL string
+	// mistralIdleTimeout ends that lane's stream after a silence this long.
+	mistralIdleTimeout time.Duration
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
@@ -126,6 +132,9 @@ type BifrostOptions struct {
 	// provider, so tests can drive the real Responses stream pipeline against
 	// a local server.
 	OpenAIBackendURL string
+	// MistralBackendURL overrides the EU endpoint of bifrost's native Mistral
+	// provider (tests only), the same seam as OpenAIBackendURL.
+	MistralBackendURL string
 	// AllowAmbientBedrockCredentials lets a Bedrock credential with no access key
 	// pair sign with this process's own AWS identity (instance role, IRSA, env).
 	// Only for an install that serves one organization.
@@ -170,6 +179,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		Account: &account{
 			anthropicCompat:          compatEndpoints,
 			openAIBaseURL:            opts.OpenAIBackendURL,
+			mistralBaseURL:           opts.MistralBackendURL,
 			logger:                   opts.Logger,
 			egressProxy:              egressProxy,
 			privateProxy:             privateProxy,
@@ -216,9 +226,12 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		typeSafeClient:  newTypeSafeClient(endpointPolicy),
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
-		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
-		openAIBaseURL:    opts.OpenAIBackendURL,
-		ambientAWS:       opts.AllowAmbientBedrockCredentials,
+		elevenLabsClient:   newHostedProviderClient(endpointPolicy),
+		mistralClient:      newMistralStreamClient(endpointPolicy),
+		mistralIdleTimeout: ProviderRequestTimeoutSeconds * time.Second,
+		mistralBaseURL:     opts.MistralBackendURL,
+		openAIBaseURL:      opts.OpenAIBackendURL,
+		ambientAWS:         opts.AllowAmbientBedrockCredentials,
 
 		allowedBedrockRegions: opts.BedrockAllowedRegions,
 		privateProxy:          privateProxy,
@@ -280,6 +293,9 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 // forwarding an Anthropic body verbatim hands the provider JSON it
 // cannot parse.
 func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred domain.Credential) (*domain.Response, error) {
+	if isFirstBedrockTry(ctx, cred) {
+		return withToolAttachments(ctx, func(ctx context.Context) (*domain.Response, error) { return r.Dispatch(ctx, req, cred) })
+	}
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -367,6 +383,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	if req.Type == domain.RequestTypeResponses {
+		if responsesNeedTranslation(cred) {
+			return r.dispatchResponsesTranslated(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
+		}
 		return r.dispatchResponses(ctx, req, r.responsesProvider(cred, provider), model, cred)
 	}
 
@@ -428,6 +447,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
+	}
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
 	}
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
@@ -724,6 +746,9 @@ func (r *BifrostRouter) dispatchVoyageDirect(
 //   - RequestTypePassthrough: dedicated dispatchPassthroughStream (Gemini
 //     /v1beta/...:streamGenerateContent).
 func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request, cred domain.Credential) (domain.StreamIterator, error) {
+	if isFirstBedrockTry(ctx, cred) {
+		return withToolAttachments(ctx, func(ctx context.Context) (domain.StreamIterator, error) { return r.DispatchStream(ctx, req, cred) })
+	}
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -753,7 +778,14 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return r.dispatchElevenLabsSpeechStream(ctx, req, cred)
 	}
 
-	// The OpenAI-wire audio routes. See audio_dispatch.go.
+	// The OpenAI-wire audio routes. See audio_dispatch.go. An Azure credential
+	// with no key is reported as such here, as on every other streamed route.
+	if (req.Type == domain.RequestTypeSpeech || req.Type == domain.RequestTypeTranscription) &&
+		cred.ProviderID == domain.ProviderAzure {
+		if err := credentialGap(ctx, credentialTarget{cred: cred, provider: r.mapProviderForDispatch(cred), model: model}); err != nil {
+			return nil, err
+		}
+	}
 	if req.Type == domain.RequestTypeSpeech {
 		return r.dispatchSpeechStream(ctx, audioCall{req: req, model: model, cred: cred})
 	}
@@ -793,6 +825,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	}
 
 	if req.Type == domain.RequestTypeResponses {
+		if responsesNeedTranslation(cred) {
+			return r.dispatchResponsesTranslatedStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
+		}
 		return r.dispatchResponsesStream(ctx, req, r.responsesProvider(cred, provider), model, cred)
 	}
 
@@ -834,12 +869,18 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
+	}
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	if usesMistralStreamLane(cred, bfReq.Provider) {
+		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped})
+	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
@@ -1416,6 +1457,8 @@ type account struct {
 	// openAIBaseURL redirects bifrost's native OpenAI provider to a local
 	// server in tests. Empty in production. See BifrostOptions.OpenAIBackendURL.
 	openAIBaseURL string
+	// mistralBaseURL replaces mistralEUBaseURL in tests. Empty in production.
+	mistralBaseURL string
 	// logger is passed to credentialToBifrostKey for the dropped
 	// api_version warning. May be nil.
 	logger *zap.Logger
@@ -1544,6 +1587,12 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	if provider == bfschemas.OpenAI && a.openAIBaseURL != "" {
 		cfg.NetworkConfig.BaseURL = a.openAIBaseURL
 	}
+	if provider == bfschemas.Mistral {
+		cfg.NetworkConfig.BaseURL = mistralEUBaseURL
+		if a.mistralBaseURL != "" {
+			cfg.NetworkConfig.BaseURL = a.mistralBaseURL
+		}
+	}
 	cfg.ProxyConfig = a.egressProxyConfig()
 	if isPrivateEndpointProvider(provider) {
 		// Every connection of a pinned provider goes through the private
@@ -1558,7 +1607,7 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 			ca := envVar(a.privateEndpointCACertPEM)
 			cfg.NetworkConfig.CACertPEM = &ca
 		}
-	} else if proxyURL := os.Getenv("LW_GATEWAY_OUTBOUND_PROXY"); proxyURL != "" {
+	} else if proxyURL := outboundDebugProxy(); proxyURL != "" {
 		// Debug-only: route outbound provider traffic through an HTTP proxy
 		// (e.g. `http://localhost:8888` for mitmproxy). Lets operators
 		// capture the exact request Bifrost sends to provider APIs —
@@ -1574,6 +1623,13 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	}
 	cfg.CheckAndSetDefaults()
 	return cfg, nil
+}
+
+// outboundDebugProxy is LW_GATEWAY_OUTBOUND_PROXY, the debug-only proxy every
+// provider call goes through when set (see GetConfigForProvider). Never set
+// in production.
+func outboundDebugProxy() string {
+	return os.Getenv("LW_GATEWAY_OUTBOUND_PROXY")
 }
 
 // egressProxyConfig points Bifrost at the in-process egress proxy; nil (bare
@@ -1621,7 +1677,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// only "endpoint" left every Azure scenario/playground call dispatching
 		// with an empty endpoint → Bifrost "endpoint not set" (#5760). Mirrors the
 		// dual-name tolerance credBaseURL already applies to vLLM.
-		endpoint := credExtra(cred, "endpoint", "api_base")
+		endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
 		// bifrost v1.5 dropped the per-key api-version field; the Azure
 		// provider now injects its own and a caller-supplied override is
 		// no longer forwarded (see the warning below).
@@ -1774,7 +1830,8 @@ type credentialTarget struct {
 
 // credentialProblem names what a credential is missing. A Bedrock credential with
 // no key pair is refused unless ambientAWS is set: bifrost would sign it with the
-// AWS identity this process runs as.
+// AWS identity this process runs as. An Azure credential needs its own key, as a
+// Bedrock one needs its key pair.
 func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider, ambientAWS bool) domain.ConfigProblem {
 	base := provider
 	if isURLDerivedProvider(provider) {
@@ -1789,6 +1846,9 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider,
 		return domain.ConfigProblemEndpointMissing
 	}
 	if base == bfschemas.Bedrock && !ambientAWS && !bedrockKeyPairSet(key) {
+		return domain.ConfigProblemAPIKeyMissing
+	}
+	if base == bfschemas.Azure && strings.TrimSpace(key.Value.GetValue()) == "" {
 		return domain.ConfigProblemAPIKeyMissing
 	}
 	if strings.TrimSpace(key.Value.GetValue()) == "" && !bifrost.CanProviderKeyValueBeEmpty(base) {
@@ -1853,6 +1913,14 @@ func mapProvider(cred domain.Credential) bfschemas.ModelProvider {
 			return anthropicCompatProviderKey(cred)
 		}
 		return bfschemas.Anthropic
+	case domain.ProviderMistral:
+		// The stock provider dials mistralEUBaseURL (GetConfigForProvider).
+		// Bifrost refuses Mistral as a custom provider's base type, so a
+		// base-URL override takes the OpenAI-compatible vLLM route instead.
+		if credBaseURL(cred) != "" {
+			return bfschemas.VLLM
+		}
+		return bfschemas.Mistral
 	case domain.ProviderDeepSeek, domain.ProviderDoubleword:
 		// DeepSeek and Doubleword are not in Bifrost's ModelProvider enum;
 		// their APIs are OpenAI-compatible, so route them through the vLLM
@@ -2229,6 +2297,11 @@ func openAIResponsesEndpointForCred(cred domain.Credential) (anthropicCompatEndp
 	return endpoint, bfschemas.ModelProvider(openAICompatPrefix + hex.EncodeToString(sum[:8]))
 }
 
+// mistralEUBaseURL is Mistral's EU endpoint. Bifrost's Mistral provider
+// defaults to the global api.mistral.ai; the gateway sends Mistral traffic to
+// the EU endpoint instead so processing stays in the EU.
+const mistralEUBaseURL = "https://api.eu.mistral.ai"
+
 // isURLDerivedProvider reports whether a provider key was derived from a
 // credential's endpoint rather than taken from bifrost's provider list. Such a
 // key resolves its config through the endpoint registry.
@@ -2384,6 +2457,8 @@ type bifrostStreamIterator struct {
 	// carry the same extra_fields.params_dropped signal as sync ones.
 	// Never set on raw-framing passthrough streams.
 	paramsDropped []string
+	// cancel stops a stream the gateway reads itself (mistral_stream.go).
+	cancel context.CancelFunc
 	// usageTail carries the unterminated remainder of the previous
 	// passthrough chunk. Bifrost's passthrough adapter forwards raw
 	// socket reads, not whole SSE events, so a usage-bearing frame can
@@ -2695,7 +2770,15 @@ func (it *bifrostStreamIterator) RawFraming() bool { return it.rawFraming }
 func (it *bifrostStreamIterator) Chunk() []byte       { return it.current }
 func (it *bifrostStreamIterator) Usage() domain.Usage { return it.usage }
 func (it *bifrostStreamIterator) Err() error          { return it.err }
-func (it *bifrostStreamIterator) Close() error        { return nil }
+
+// Close cancels a lane that owns its stream (the Mistral lane), so its
+// reader stops; Bifrost's own streams end with the request context.
+func (it *bifrostStreamIterator) Close() error {
+	if it.cancel != nil {
+		it.cancel()
+	}
+	return nil
+}
 
 // --- Bifrost logger adapter ---
 

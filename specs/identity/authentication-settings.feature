@@ -88,6 +88,29 @@ Feature: Authentication settings - every way in, in one place, with the guards v
     Then no "Connect GitHub" button sits beside "Add email address"
     And "Add email address" stays at the foot of the list
 
+  # The same mark the Connect menu shows; a provider with no mark keeps the key,
+  # because a guessed logo is worse than none.
+  @integration
+  Scenario: Each linked account shows its identity provider's mark, and the key when it has none
+    Given "sam" has Google, GitHub, GitLab, Microsoft (directly and through Auth0), Claude and a password linked
+    When the authentication settings are shown
+    Then each linked provider's row shows that provider's own mark
+    And the password's row shows the key
+
+  @integration
+  Scenario: Linked accounts are named the way each provider names itself
+    Given "sam" has GitHub, GitLab and Microsoft linked
+    When the authentication settings are shown
+    Then the rows read "GitHub", "GitLab" and "Microsoft"
+
+  # Auth0 strategies and Microsoft's stored id name the same providers the rail offers.
+  @unit
+  Scenario: A provider linked through Auth0 or under another id is not offered again
+    Given the deployment offers Google, Microsoft and GitHub
+    When the Connect menu's providers are worked out
+    Then an account with Google and Microsoft linked through Auth0 is offered only GitHub
+    And an account with Microsoft linked directly is offered Google and GitHub
+
   @integration
   Scenario: A deployment with no federated providers offers no connect buttons
     Given the deployment offers no federated provider

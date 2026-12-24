@@ -224,6 +224,7 @@ export class AutomationPublicApiService {
     const command: UpdateTriggerCommand = {
       id: triggerId,
       projectId,
+      savedById: actorId,
       ...templateColumns(input.templates),
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.active !== undefined ? { active: input.active } : {}),

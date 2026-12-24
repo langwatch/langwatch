@@ -4,6 +4,7 @@
  * bound runs as a bounded read even while the required time range is on (ADR-244).
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
+import type { LangWatchQLPass } from "@langwatch/analytics-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
 
@@ -39,7 +40,9 @@ class RecordingExecutor extends LangWatchQLExecutorRepository {
   }
 }
 
-function keysPass({ window }: { window?: { fromMs: number } }) {
+const KEYS: LangWatchQLPass = { kind: "keys", keyColumns: [], limit: 6 };
+
+function runPass({ window, pass = KEYS }: { window?: { fromMs: number }; pass?: LangWatchQLPass }) {
   const executor = new RecordingExecutor();
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
@@ -56,7 +59,7 @@ function keysPass({ window }: { window?: { fromMs: number } }) {
       canSeeCapturedOutput: true,
     },
     sql: UNBOUNDED,
-    pass: { kind: "keys", keyColumns: [], limit: 6 },
+    pass,
     ...(window ? { window } : {}),
     isInstantEvalsEnabled: false,
   });
@@ -67,7 +70,7 @@ describe("LangWatchQLService.executePass with a window", () => {
   describe("given a statement with no time bound and the required time range on", () => {
     /** @scenario "A windowed pass cuts every view at its time column" */
     it("runs the pass with every view cut at the window's start", async () => {
-      const { run, executor } = keysPass({ window: { fromMs: FROM_MS } });
+      const { run, executor } = runPass({ window: { fromMs: FROM_MS } });
 
       const result = await run;
 
@@ -76,8 +79,23 @@ describe("LangWatchQLService.executePass with a window", () => {
       expect(executor.sent[0]).toContain(`fromUnixTimestamp64Milli(toInt64(${FROM_MS}))`);
     });
 
+    /** @scenario "A windowed pass reads the trace-ids twin inside its window" */
+    it("reads a page through the trace-ids twin, still cut at the window's start", async () => {
+      const { run, executor } = runPass({
+        window: { fromMs: FROM_MS },
+        pass: { kind: "page", traceIds: ["trace-1"] },
+      });
+
+      await run;
+
+      expect(executor.sent).toHaveLength(1);
+      expect(executor.sent[0]).toMatch(
+        /FROM \(SELECT \* FROM traces__ids\(lwql_trace_ids = .+?\) AS traces WHERE .*toInt64\(1\d+\)/s,
+      );
+    });
+
     it("refuses the same pass without a window, sending nothing", async () => {
-      const { run, executor } = keysPass({});
+      const { run, executor } = runPass({});
 
       const error = await run.then(
         () => undefined,
@@ -92,7 +110,7 @@ describe("LangWatchQLService.executePass with a window", () => {
     it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
       "treats a window starting at %s as no window and refuses the pass",
       async (fromMs) => {
-        const { run, executor } = keysPass({ window: { fromMs } });
+        const { run, executor } = runPass({ window: { fromMs } });
 
         const error = await run.then(
           () => undefined,

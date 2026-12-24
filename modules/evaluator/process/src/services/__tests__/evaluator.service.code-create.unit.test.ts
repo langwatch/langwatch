@@ -32,6 +32,8 @@ function unusedRepository(): EvaluatorRepository {
     findByIdOrSlug: notUsedHere,
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
+    countByModel: notUsedHere,
+    findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
     update: notUsedHere,
@@ -45,9 +47,10 @@ function unusedRepository(): EvaluatorRepository {
     removeLabel: notUsedHere,
     findUnversioned: notUsedHere,
     backfillFirstVersion: notUsedHere,
-    findUnpinnedVersionWorkflows: notUsedHere,
+    findWithWorkflowPins: notUsedHere,
     findVersionsRunning: notUsedHere,
-    pinWorkflowVersion: notUsedHere,
+    clearWorkflowPins: notUsedHere,
+    appendEngineMove: notUsedHere,
   };
 }
 

@@ -80,6 +80,22 @@ The social providers this deployment mounted, by the id the sign-in rail dials.
 findMountedSocialMethodIds(): string[];
 ```
 
+#### `findOfferedSocialMethodIds`
+
+The mounted ones offered now: out of any release flag, read per call (ADR-268 v4).
+
+```typescript
+findOfferedSocialMethodIds(): Promise<string[]>;
+```
+
+#### `findHeldBackSocialMethodIds`
+
+The mounted ones a release flag still holds back, read per call (ADR-268 v4).
+
+```typescript
+findHeldBackSocialMethodIds(): Promise<string[]>;
+```
+
 #### `getImpersonation`
 
 The impersonation this session carries: a lapsed, half-written or self-naming claim, one whose actor is not the session's user, or a session that is gone, reads as none.
@@ -971,15 +987,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `auth_lifecycle` (aggregate `user`)
 
-Declared at `src/eventing/auth-lifecycle.pipeline.ts:36`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`, `signUpBlockedEventSchema`.
+Declared at `src/eventing/auth-lifecycle.pipeline.ts:38`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`, `signUpBlockedEventSchema`, `sessionRenewedEventSchema`.
 
 | Kind    | Name                   | Handles | Declared at                                  |
 | ------- | ---------------------- | ------- | -------------------------------------------- |
-| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:47` |
-| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:48` |
-| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:49` |
-| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:50` |
-| command | `recordSignUpBlocked`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:51` |
+| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:50` |
+| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:51` |
+| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:52` |
+| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:53` |
+| command | `recordSignUpBlocked`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:54` |
+| command | `recordSessionRenewed` | –       | `src/eventing/auth-lifecycle.pipeline.ts:55` |
 
 ### Pipeline `sign_in_lock_maintenance` (aggregate `global`)
 
@@ -1010,7 +1027,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                      | Declared at                                           |
 | ------ | --------------------------- | ----------------------------------------- | ----------------------------------------------------- |
-| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:302`                             |
+| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:303`                             |
 | secret | `googleClientSecret`        | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:92`  |
 | secret | `githubClientSecret`        | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:93`  |
 | secret | `gitlabClientSecret`        | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:94`  |
@@ -1021,7 +1038,7 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:99`  |
 | secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:100` |
 | secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:101` |
-| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:305`                             |
+| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:306`                             |
 | config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:49`                   |
 | config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:51`                   |
 | config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:52`                   |

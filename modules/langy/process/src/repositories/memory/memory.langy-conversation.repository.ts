@@ -1,5 +1,6 @@
 import type { StoredProjection } from "@langwatch/eventing";
 import {
+  LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   type LangyConversationStateData,
@@ -310,6 +311,22 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
     return this.titledInProject(params)
       .filter((projection) => isTeam(projection))
       .toSorted(byRecentActivity)
+      .slice(0, params.limit)
+      .map((projection) => projection.state.ConversationId);
+  }
+
+  async findRunConversationIds(params: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<string[]> {
+    return this.inProject(params.projectId)
+      .filter(
+        (projection) =>
+          projection.state.Origin === LANGY_CONVERSATION_ORIGIN.RUN &&
+          projection.createdAt >= params.sinceMs,
+      )
+      .toSorted(byCreation)
       .slice(0, params.limit)
       .map((projection) => projection.state.ConversationId);
   }

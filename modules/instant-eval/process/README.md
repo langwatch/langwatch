@@ -6,13 +6,13 @@ The server half of [instant-eval](../README.md). Instant evaluations: the opt-in
 
 ## Installation
 
-`defineProcessModule("instant-eval").withRepositories(instantEvalRepositories).withChannels(instantEvalChannels).withApi(InstantEvalModule).withTransports(instantEvalRest, instantEvalTrpcTransport).provideMiddlewareContext(…).withEventing(instantEvalEventing).withEventing(instantEvalTraceErasureEventing).withMigrations(…)`, `src/instant-eval.module.ts:19`.
+`defineProcessModule("instant-eval").withRepositories(instantEvalRepositories).withChannels(instantEvalChannels).withApi(InstantEvalModule).withTransports(instantEvalRest, instantEvalTrpcTransport).provideMiddlewareContext(…).withEventing(instantEvalEventing).withEventing(instantEvalTraceErasureEventing).withMigrations(…)`, `src/instant-eval.module.ts:20`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:150`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:156`; nothing else in this package is public.
 
 #### `isEnabled`
 

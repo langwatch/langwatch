@@ -5,6 +5,7 @@ import { CREDITS_PAYMENT_EVENTS, creditsPaymentNotice } from "./credits-payment-
 import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscriptions-notice.ts";
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
+import { overseerAccessRequestedNotice } from "./overseer-access-requested-notice.ts";
 import {
   scimSyncSummaryNotice,
   type ScimSyncSummaryNoticeProps,
@@ -32,6 +33,7 @@ export const slackNotices: readonly RegisteredNotice[] = [
   signUpCardNotice,
   signUpRefusalDigestNotice,
   scimSyncSummaryNotice,
+  overseerAccessRequestedNotice,
   subscriptionProspectiveNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -56,6 +58,7 @@ export {
   creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  overseerAccessRequestedNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,

@@ -85,3 +85,19 @@ func TestSplitModelSpellingKeepsTheDoublewordVendorSlash(t *testing.T) {
 		t.Errorf("model = %q, want deepseek-ai/DeepSeek-V4.1-Flash", model)
 	}
 }
+
+// @scenario "A mistral/ model spelling routes to the Mistral provider"
+func TestSplitModelSpellingReadsTheMistralPrefix(t *testing.T) {
+	t.Parallel()
+
+	providerID, model, ok := SplitModelSpelling("mistral/mistral-5-nano")
+	if !ok {
+		t.Fatal("a mistral spelling must split")
+	}
+	if providerID != ProviderMistral {
+		t.Errorf("provider = %q, want %q", providerID, ProviderMistral)
+	}
+	if model != "mistral-5-nano" {
+		t.Errorf("model = %q, want mistral-5-nano", model)
+	}
+}

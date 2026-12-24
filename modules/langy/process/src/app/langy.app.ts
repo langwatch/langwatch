@@ -41,7 +41,6 @@ import {
   type LangyMessageRow,
   type LangyLocalRecord,
   type LangyMessagePart,
-  type LangyMessageRole,
   LangyApi,
   type LangyApi as LangyApiContract,
   type LangyGetPageInput,
@@ -120,6 +119,7 @@ import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
+import type { Instant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import type { z } from "zod";
@@ -521,6 +521,7 @@ export class LangyModule implements LangyApiContract {
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
         conversations: persistence.langyConversationState,
+        events: conversationEvents,
         projects: setup.dependencies.projects,
         users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
@@ -558,6 +559,7 @@ export class LangyModule implements LangyApiContract {
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
         ...(built.teamGate ? { teamGate: built.teamGate } : {}),
         teamAccess,
+        users: setup.dependencies.users,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -846,7 +848,7 @@ export class LangyModule implements LangyApiContract {
   }
 
   approveLocalControlRequest(
-    input: langyContractModule.LangyControlRequestInput,
+    input: langyContractModule.LangyControlApproveInput,
   ): Promise<langyContractModule.ApproveControlRequestResponse> {
     return this.dependencies.localControlTerminal.approveRequest(input);
   }
@@ -950,6 +952,10 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.getTurnFacts(input);
   }
 
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.dependencies.langy.findRunConversationIds(input);
+  }
+
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }> {
     return this.#setupSkills.getPrompt(input);
   }
@@ -1050,15 +1056,16 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.recordPlanUpdated(input);
   }
 
-  /** Writes one line into the transcript without starting a turn (ADR-129). */
-  recordUserMessage(input: {
+  /** Writes one system line into the transcript without starting a turn (ADR-129). */
+  recordSystemNotice(input: {
     projectId: string;
     conversationId: string;
     userId: string;
     parts: LangyMessagePart[];
-    role?: LangyMessageRole;
+    title?: string | null;
+    messageId?: string;
   }): Promise<{ messageId: string }> {
-    return this.dependencies.langy.recordUserMessage(input);
+    return this.dependencies.langy.recordSystemNotice(input);
   }
 
   /** Every card and connection state for one conversation, off the durable record (ADR-129). */

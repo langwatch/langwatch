@@ -11,6 +11,10 @@ import type { z } from "zod";
 
 export const API_KEY_PERMISSION_MODES = ["all", "readonly", "restricted"] as const;
 
+/** Looking inside personal projects is given to a person by name, never to a key (ADR-272). */
+export const isPersonalProjectsPermission = (permission: string): boolean =>
+  permission.startsWith("personalProjects:");
+
 export function refineRestrictedPermissions(
   data: {
     permissionMode?: string;
@@ -19,6 +23,14 @@ export function refineRestrictedPermissions(
   },
   ctx: z.RefinementCtx,
 ): void {
+  for (const permission of data.permissions ?? []) {
+    if (!isPersonalProjectsPermission(permission)) continue;
+    ctx.addIssue({
+      code: "custom",
+      message: `${permission} cannot be put on an API key`,
+      path: ["permissions"],
+    });
+  }
   const isRestricted = data.permissionMode === "restricted";
   const hasCustomBinding = data.bindings?.some((b) => b.role === "CUSTOM") ?? false;
   const hasPermissions = Boolean(data.permissions?.length);
@@ -310,8 +322,14 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
   },
 ] as const;
 
-/** Never on a key in release 1: braiding is a person's decision in the screen (ADR-201 §2). */
-const RESOURCES_NEVER_ON_A_KEY: ReadonlySet<string> = new Set<AuthzResource>(["braids"]);
+/**
+ * Never on a key: braiding is a person's decision in the screen (ADR-201 §2), and looking
+ * inside personal projects is given to a person by name (ADR-272).
+ */
+const RESOURCES_NEVER_ON_A_KEY: ReadonlySet<string> = new Set<AuthzResource>([
+  "braids",
+  "personalProjects",
+]);
 
 /** Never on a key either: only the signed-in screens archive or erase a trace (ADR-217). */
 const PERMISSIONS_NEVER_ON_A_KEY: ReadonlySet<string> = new Set<AuthzPermission>(["traces:delete"]);
@@ -354,6 +372,7 @@ export const CLI_KEY_NEVER_DEFAULT_PERMISSIONS: readonly AuthzPermission[] = [
 
 /** Whether a CLI login key may never carry this permission, whatever the approval picked. */
 export const isNeverOnCliKey = (permission: string): boolean =>
+  isPersonalProjectsPermission(permission) ||
   (CLI_KEY_NEVER_DEFAULT_PERMISSIONS as readonly string[]).includes(permission);
 
 export type CliKeyManagementPermission = keyof typeof CLI_KEY_MANAGEMENT_PERMISSIONS;

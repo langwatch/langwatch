@@ -72,6 +72,7 @@ import {
   type WorkflowWithVersion,
   workflowConfig,
   type WorkflowServerConfig,
+  type WorkflowModelCount,
   type WorkflowUsageCount,
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -754,6 +755,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent> {
     return this.#infrastructure.workflows.enrichStudioEvent(input);
   }
@@ -1212,7 +1214,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     principal: WorkflowRunPrincipal;
   }): Promise<StudioClientEvent> {
     try {
-      return await this.prepareStudioEvent(input);
+      // The studio resends a run whose key is still pending, so the server answers at once.
+      return await this.#infrastructure.workflows.prepareStudioEvent({
+        ...input,
+        waitForPendingGrant: false,
+      });
     } catch (error) {
       if (isCallerFixable(error)) throw error;
       logger.error({ error, projectId: input.projectId }, "error");
@@ -1473,6 +1479,13 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.workflowRows.countUsage(input);
   }
 
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]> {
+    return this.#infrastructure.workflowRows.countByModel(input);
+  }
+
   platformUrl(input: { projectSlug: string; path: string }): string {
     if (this.#infrastructure.publicBaseUrl === undefined) {
       throw new Error(
@@ -1497,6 +1510,9 @@ export type WorkflowExecutionInput = {
   parentTrace?: { traceId: string; parentSpanId: string };
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal | undefined;
+  /** False where the caller retries a pending run key itself, so the waits never stack. */
+  waitForPendingGrant?: boolean;
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */
@@ -1520,6 +1536,8 @@ export type WorkflowNlpDispatchInput = {
    * Only the private endpoints wrapper sets them; it replaces whatever a caller put here.
    */
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
+  /** The online evaluation the run's spend rows name (ADR-275); never sent to the engine. */
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 export type WorkflowNlpDispatchResponse = {

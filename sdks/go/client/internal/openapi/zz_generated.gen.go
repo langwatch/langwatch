@@ -13419,6 +13419,150 @@ func (e PostApiCheckupRun200JSONResponseBodyRowsVerdict2Outcome) Valid() bool {
 	}
 }
 
+// Defines values for GetApiCredits200JSONResponseBodyAutoTopUpStatus.
+const (
+	Never  GetApiCredits200JSONResponseBodyAutoTopUpStatus = "never"
+	Off    GetApiCredits200JSONResponseBodyAutoTopUpStatus = "off"
+	On     GetApiCredits200JSONResponseBodyAutoTopUpStatus = "on"
+	Paused GetApiCredits200JSONResponseBodyAutoTopUpStatus = "paused"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits200JSONResponseBodyAutoTopUpStatus enum.
+func (e GetApiCredits200JSONResponseBodyAutoTopUpStatus) Valid() bool {
+	switch e {
+	case Never:
+		return true
+	case Off:
+		return true
+	case On:
+		return true
+	case Paused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits200JSONResponseBodyPayer.
+const (
+	GetApiCredits200JSONResponseBodyPayerCredits     GetApiCredits200JSONResponseBodyPayer = "credits"
+	GetApiCredits200JSONResponseBodyPayerMonthlyBill GetApiCredits200JSONResponseBodyPayer = "monthly_bill"
+	GetApiCredits200JSONResponseBodyPayerNone        GetApiCredits200JSONResponseBodyPayer = "none"
+	GetApiCredits200JSONResponseBodyPayerUnknown     GetApiCredits200JSONResponseBodyPayer = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits200JSONResponseBodyPayer enum.
+func (e GetApiCredits200JSONResponseBodyPayer) Valid() bool {
+	switch e {
+	case GetApiCredits200JSONResponseBodyPayerCredits:
+		return true
+	case GetApiCredits200JSONResponseBodyPayerMonthlyBill:
+		return true
+	case GetApiCredits200JSONResponseBodyPayerNone:
+		return true
+	case GetApiCredits200JSONResponseBodyPayerUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits400JSONResponseBodyFault.
+const (
+	GetApiCredits400JSONResponseBodyFaultCustomer         GetApiCredits400JSONResponseBodyFault = "customer"
+	GetApiCredits400JSONResponseBodyFaultPlatform         GetApiCredits400JSONResponseBodyFault = "platform"
+	GetApiCredits400JSONResponseBodyFaultPresumedPlatform GetApiCredits400JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits400JSONResponseBodyFaultProvider         GetApiCredits400JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits400JSONResponseBodyFault enum.
+func (e GetApiCredits400JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits400JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits400JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits400JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits400JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits401JSONResponseBodyFault.
+const (
+	GetApiCredits401JSONResponseBodyFaultCustomer         GetApiCredits401JSONResponseBodyFault = "customer"
+	GetApiCredits401JSONResponseBodyFaultPlatform         GetApiCredits401JSONResponseBodyFault = "platform"
+	GetApiCredits401JSONResponseBodyFaultPresumedPlatform GetApiCredits401JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits401JSONResponseBodyFaultProvider         GetApiCredits401JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits401JSONResponseBodyFault enum.
+func (e GetApiCredits401JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits401JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits401JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits401JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits401JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits403JSONResponseBodyFault.
+const (
+	GetApiCredits403JSONResponseBodyFaultCustomer         GetApiCredits403JSONResponseBodyFault = "customer"
+	GetApiCredits403JSONResponseBodyFaultPlatform         GetApiCredits403JSONResponseBodyFault = "platform"
+	GetApiCredits403JSONResponseBodyFaultPresumedPlatform GetApiCredits403JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits403JSONResponseBodyFaultProvider         GetApiCredits403JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits403JSONResponseBodyFault enum.
+func (e GetApiCredits403JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits403JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits403JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits403JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits403JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits500JSONResponseBodyFault.
+const (
+	GetApiCredits500JSONResponseBodyFaultCustomer         GetApiCredits500JSONResponseBodyFault = "customer"
+	GetApiCredits500JSONResponseBodyFaultPlatform         GetApiCredits500JSONResponseBodyFault = "platform"
+	GetApiCredits500JSONResponseBodyFaultPresumedPlatform GetApiCredits500JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits500JSONResponseBodyFaultProvider         GetApiCredits500JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits500JSONResponseBodyFault enum.
+func (e GetApiCredits500JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits500JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits500JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits500JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiDashboards200JSONResponseBodyDataScope.
 const (
 	GetApiDashboards200JSONResponseBodyDataScopeORGANIZATION GetApiDashboards200JSONResponseBodyDataScope = "ORGANIZATION"
@@ -17352,6 +17496,30 @@ func (e PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status) Valid()
 	}
 }
 
+// Defines values for PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault.
+const (
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer         PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "customer"
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform         PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "platform"
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultProvider         PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault enum.
+func (e PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
 const (
 	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
@@ -17436,6 +17604,30 @@ const (
 func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status) Valid() bool {
 	switch e {
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2StatusError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault.
+const (
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultCustomer         PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "customer"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPlatform         PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "platform"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider         PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault enum.
+func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
 		return true
 	default:
 		return false
@@ -24588,6 +24780,213 @@ const (
 func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status) Valid() bool {
 	switch e {
 	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2StatusError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault.
+const (
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer         PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "customer"
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform         PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "platform"
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultProvider         PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault enum.
+func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsights200JSONResponseBodyAudience.
+const (
+	GetApiInsights200JSONResponseBodyAudiencePerson GetApiInsights200JSONResponseBodyAudience = "person"
+	GetApiInsights200JSONResponseBodyAudienceTeam   GetApiInsights200JSONResponseBodyAudience = "team"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyAudience enum.
+func (e GetApiInsights200JSONResponseBodyAudience) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyAudiencePerson:
+		return true
+	case GetApiInsights200JSONResponseBodyAudienceTeam:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsights200JSONResponseBodyFiledVia.
+const (
+	GetApiInsights200JSONResponseBodyFiledViaChat GetApiInsights200JSONResponseBodyFiledVia = "chat"
+	GetApiInsights200JSONResponseBodyFiledViaRun  GetApiInsights200JSONResponseBodyFiledVia = "run"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyFiledVia enum.
+func (e GetApiInsights200JSONResponseBodyFiledVia) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyFiledViaChat:
+		return true
+	case GetApiInsights200JSONResponseBodyFiledViaRun:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsights200JSONResponseBodyTone.
+const (
+	GetApiInsights200JSONResponseBodyToneBad   GetApiInsights200JSONResponseBodyTone = "bad"
+	GetApiInsights200JSONResponseBodyToneGood  GetApiInsights200JSONResponseBodyTone = "good"
+	GetApiInsights200JSONResponseBodyToneWatch GetApiInsights200JSONResponseBodyTone = "watch"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyTone enum.
+func (e GetApiInsights200JSONResponseBodyTone) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyToneBad:
+		return true
+	case GetApiInsights200JSONResponseBodyToneGood:
+		return true
+	case GetApiInsights200JSONResponseBodyToneWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsights200JSONResponseBodyTurnSource0Kind.
+const (
+	GetApiInsights200JSONResponseBodyTurnSource0KindEvaluationInvestigation GetApiInsights200JSONResponseBodyTurnSource0Kind = "evaluation_investigation"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyTurnSource0Kind enum.
+func (e GetApiInsights200JSONResponseBodyTurnSource0Kind) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyTurnSource0KindEvaluationInvestigation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyAudience.
+const (
+	GetApiInsightsById200JSONResponseBodyAudiencePerson GetApiInsightsById200JSONResponseBodyAudience = "person"
+	GetApiInsightsById200JSONResponseBodyAudienceTeam   GetApiInsightsById200JSONResponseBodyAudience = "team"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyAudience enum.
+func (e GetApiInsightsById200JSONResponseBodyAudience) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyAudiencePerson:
+		return true
+	case GetApiInsightsById200JSONResponseBodyAudienceTeam:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyFiledVia.
+const (
+	GetApiInsightsById200JSONResponseBodyFiledViaChat GetApiInsightsById200JSONResponseBodyFiledVia = "chat"
+	GetApiInsightsById200JSONResponseBodyFiledViaRun  GetApiInsightsById200JSONResponseBodyFiledVia = "run"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyFiledVia enum.
+func (e GetApiInsightsById200JSONResponseBodyFiledVia) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyFiledViaChat:
+		return true
+	case GetApiInsightsById200JSONResponseBodyFiledViaRun:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyTone.
+const (
+	GetApiInsightsById200JSONResponseBodyToneBad   GetApiInsightsById200JSONResponseBodyTone = "bad"
+	GetApiInsightsById200JSONResponseBodyToneGood  GetApiInsightsById200JSONResponseBodyTone = "good"
+	GetApiInsightsById200JSONResponseBodyToneWatch GetApiInsightsById200JSONResponseBodyTone = "watch"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyTone enum.
+func (e GetApiInsightsById200JSONResponseBodyTone) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyToneBad:
+		return true
+	case GetApiInsightsById200JSONResponseBodyToneGood:
+		return true
+	case GetApiInsightsById200JSONResponseBodyToneWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyTurnSource0Kind.
+const (
+	GetApiInsightsById200JSONResponseBodyTurnSource0KindEvaluationInvestigation GetApiInsightsById200JSONResponseBodyTurnSource0Kind = "evaluation_investigation"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyTurnSource0Kind enum.
+func (e GetApiInsightsById200JSONResponseBodyTurnSource0Kind) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyTurnSource0KindEvaluationInvestigation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind.
+const (
+	Action  GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind = "action"
+	Comment GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind = "comment"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind enum.
+func (e GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind) Valid() bool {
+	switch e {
+	case Action:
+		return true
+	case Comment:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction.
+const (
+	GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionDone      GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction = "done"
+	GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionKept      GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction = "kept"
+	GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionPostponed GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction = "postponed"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction enum.
+func (e GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction) Valid() bool {
+	switch e {
+	case GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionDone:
+		return true
+	case GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionKept:
+		return true
+	case GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionPostponed:
 		return true
 	default:
 		return false
@@ -34914,6 +35313,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationView              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:view"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PersonalProjectsView          GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "personalProjects:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundCreate              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "playground:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundDelete              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "playground:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundManage              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "playground:manage"
@@ -35160,6 +35560,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PersonalProjectsView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundCreate:
 		return true
@@ -35418,6 +35820,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationView              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PersonalProjectsView          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "personalProjects:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "playground:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundDelete              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "playground:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundManage              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "playground:manage"
@@ -35664,6 +36067,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundCreate:
 		return true
@@ -35922,6 +36327,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationView              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PersonalProjectsView          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "personalProjects:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "playground:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundDelete              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "playground:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundManage              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "playground:manage"
@@ -36168,6 +36574,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundCreate:
 		return true
@@ -36546,6 +36954,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationView              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:view"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PersonalProjectsView          GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "personalProjects:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundCreate              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "playground:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundDelete              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "playground:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundManage              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "playground:manage"
@@ -36792,6 +37201,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundCreate:
 		return true
@@ -37050,6 +37461,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationView              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:view"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PersonalProjectsView          GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "personalProjects:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundCreate              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "playground:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundDelete              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "playground:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundManage              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "playground:manage"
@@ -37296,6 +37708,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundCreate:
 		return true
@@ -39401,13 +39815,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Role5) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Role6.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Role6Unknown PostApiScenarioEventsJSONBody2Messages2Role6 = "unknown"
+	Unknown PostApiScenarioEventsJSONBody2Messages2Role6 = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Role6 enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Role6) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Role6Unknown:
+	case Unknown:
 		return true
 	default:
 		return false
@@ -40130,19 +40544,19 @@ func (e GetApiSlackConnections200JSONResponseBodyScopeType) Valid() bool {
 
 // Defines values for ListStaffAccessFunctions200JSONResponseBodyItemsScope.
 const (
-	Lookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
-	Org      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
-	Platform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
+	ListStaffAccessFunctions200JSONResponseBodyItemsScopeLookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
+	ListStaffAccessFunctions200JSONResponseBodyItemsScopeOrg      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
+	ListStaffAccessFunctions200JSONResponseBodyItemsScopePlatform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
 )
 
 // Valid indicates whether the value is a known member of the ListStaffAccessFunctions200JSONResponseBodyItemsScope enum.
 func (e ListStaffAccessFunctions200JSONResponseBodyItemsScope) Valid() bool {
 	switch e {
-	case Lookup:
+	case ListStaffAccessFunctions200JSONResponseBodyItemsScopeLookup:
 		return true
-	case Org:
+	case ListStaffAccessFunctions200JSONResponseBodyItemsScopeOrg:
 		return true
-	case Platform:
+	case ListStaffAccessFunctions200JSONResponseBodyItemsScopePlatform:
 		return true
 	default:
 		return false
@@ -40632,6 +41046,7 @@ const (
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsReadView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "opsRead:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsView               ConfirmStoredObjectUpload200JSONResponseBodyAudience = "ops:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOrganizationView      ConfirmStoredObjectUpload200JSONResponseBodyAudience = "organization:view"
+	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePersonalProjectsView  ConfirmStoredObjectUpload200JSONResponseBodyAudience = "personalProjects:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePlaygroundView        ConfirmStoredObjectUpload200JSONResponseBodyAudience = "playground:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceProjectView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "project:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePromptsView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "prompts:view"
@@ -40707,6 +41122,8 @@ func (e ConfirmStoredObjectUpload200JSONResponseBodyAudience) Valid() bool {
 		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceOrganizationView:
 		return true
+	case ConfirmStoredObjectUpload200JSONResponseBodyAudiencePersonalProjectsView:
+		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudiencePlaygroundView:
 		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceProjectView:
@@ -40770,6 +41187,7 @@ const (
 	GetStoredObjectParamsAudienceOpsReadView           GetStoredObjectParamsAudience = "opsRead:view"
 	GetStoredObjectParamsAudienceOpsView               GetStoredObjectParamsAudience = "ops:view"
 	GetStoredObjectParamsAudienceOrganizationView      GetStoredObjectParamsAudience = "organization:view"
+	GetStoredObjectParamsAudiencePersonalProjectsView  GetStoredObjectParamsAudience = "personalProjects:view"
 	GetStoredObjectParamsAudiencePlaygroundView        GetStoredObjectParamsAudience = "playground:view"
 	GetStoredObjectParamsAudienceProjectView           GetStoredObjectParamsAudience = "project:view"
 	GetStoredObjectParamsAudiencePromptsView           GetStoredObjectParamsAudience = "prompts:view"
@@ -40845,6 +41263,8 @@ func (e GetStoredObjectParamsAudience) Valid() bool {
 		return true
 	case GetStoredObjectParamsAudienceOrganizationView:
 		return true
+	case GetStoredObjectParamsAudiencePersonalProjectsView:
+		return true
 	case GetStoredObjectParamsAudiencePlaygroundView:
 		return true
 	case GetStoredObjectParamsAudienceProjectView:
@@ -40908,6 +41328,7 @@ const (
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOpsReadView           GetStoredObject200JSONResponseBodyCapabilityAudience = "opsRead:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOpsView               GetStoredObject200JSONResponseBodyCapabilityAudience = "ops:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOrganizationView      GetStoredObject200JSONResponseBodyCapabilityAudience = "organization:view"
+	GetStoredObject200JSONResponseBodyCapabilityAudiencePersonalProjectsView  GetStoredObject200JSONResponseBodyCapabilityAudience = "personalProjects:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudiencePlaygroundView        GetStoredObject200JSONResponseBodyCapabilityAudience = "playground:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceProjectView           GetStoredObject200JSONResponseBodyCapabilityAudience = "project:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudiencePromptsView           GetStoredObject200JSONResponseBodyCapabilityAudience = "prompts:view"
@@ -40982,6 +41403,8 @@ func (e GetStoredObject200JSONResponseBodyCapabilityAudience) Valid() bool {
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceOpsView:
 		return true
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceOrganizationView:
+		return true
+	case GetStoredObject200JSONResponseBodyCapabilityAudiencePersonalProjectsView:
 		return true
 	case GetStoredObject200JSONResponseBodyCapabilityAudiencePlaygroundView:
 		return true
@@ -41064,6 +41487,7 @@ const (
 	OpsReadView           GetStoredObject200JSONResponseBodyMetadataAudiences = "opsRead:view"
 	OpsView               GetStoredObject200JSONResponseBodyMetadataAudiences = "ops:view"
 	OrganizationView      GetStoredObject200JSONResponseBodyMetadataAudiences = "organization:view"
+	PersonalProjectsView  GetStoredObject200JSONResponseBodyMetadataAudiences = "personalProjects:view"
 	PlaygroundView        GetStoredObject200JSONResponseBodyMetadataAudiences = "playground:view"
 	ProjectView           GetStoredObject200JSONResponseBodyMetadataAudiences = "project:view"
 	PromptsView           GetStoredObject200JSONResponseBodyMetadataAudiences = "prompts:view"
@@ -41138,6 +41562,8 @@ func (e GetStoredObject200JSONResponseBodyMetadataAudiences) Valid() bool {
 	case OpsView:
 		return true
 	case OrganizationView:
+		return true
+	case PersonalProjectsView:
 		return true
 	case PlaygroundView:
 		return true
@@ -47624,22 +48050,22 @@ func (e PatchApiWebhooksV1EndpointsById200JSONResponseBodyData1Status) Valid() b
 
 // Defines values for GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome.
 const (
-	Pending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
-	Retryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
-	Success   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
-	Terminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
 )
 
 // Valid indicates whether the value is a known member of the GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome enum.
 func (e GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome) Valid() bool {
 	switch e {
-	case Pending:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending:
 		return true
-	case Retryable:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable:
 		return true
-	case Success:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess:
 		return true
-	case Terminal:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal:
 		return true
 	default:
 		return false
@@ -51308,7 +51734,8 @@ type PostApiGatewayV1VirtualKeysJSONBody struct {
 			Direction    PostApiGatewayV1VirtualKeysJSONBodyConfigGuardrailAttachmentsDirection `json:"direction"`
 			GuardrailIds *[]string                                                              `json:"guardrailIds,omitempty"`
 		} `json:"guardrailAttachments,omitempty"`
-		Metadata *struct {
+		LangwatchModels *bool `json:"langwatchModels,omitempty"`
+		Metadata        *struct {
 			Label *string   `json:"label,omitempty"`
 			Tags  *[]string `json:"tags,omitempty"`
 		} `json:"metadata,omitempty"`
@@ -51619,7 +52046,8 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBody struct {
 			Direction    PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigGuardrailAttachmentsDirection `json:"direction"`
 			GuardrailIds *[]string                                                                   `json:"guardrailIds,omitempty"`
 		} `json:"guardrailAttachments,omitempty"`
-		Metadata *struct {
+		LangwatchModels *bool `json:"langwatchModels,omitempty"`
+		Metadata        *struct {
 			Label *string   `json:"label,omitempty"`
 			Tags  *[]string `json:"tags,omitempty"`
 		} `json:"metadata,omitempty"`
@@ -54871,8 +55299,9 @@ type PostConnectedAgentFramesJSONBodyFrames0Type string
 
 // PostConnectedAgentFramesJSONBodyFrames1 defines parameters for PostConnectedAgentFrames.
 type PostConnectedAgentFramesJSONBodyFrames1 struct {
-	CallId string `json:"callId"`
-	Error  *struct {
+	CallId  string    `json:"callId"`
+	Changes *[]string `json:"changes,omitempty"`
+	Error   *struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
@@ -57999,6 +58428,24 @@ type GetApiCodingAgentSessionsBySessionIdEventsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// GetApiCredits200JSONResponseBodyAutoTopUpStatus defines parameters for GetApiCredits.
+type GetApiCredits200JSONResponseBodyAutoTopUpStatus string
+
+// GetApiCredits200JSONResponseBodyPayer defines parameters for GetApiCredits.
+type GetApiCredits200JSONResponseBodyPayer string
+
+// GetApiCredits400JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits400JSONResponseBodyFault string
+
+// GetApiCredits401JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits401JSONResponseBodyFault string
+
+// GetApiCredits403JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits403JSONResponseBodyFault string
+
+// GetApiCredits500JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits500JSONResponseBodyFault string
+
 // GetApiDashboards200JSONResponseBodyDataScope defines parameters for GetApiDashboards.
 type GetApiDashboards200JSONResponseBodyDataScope string
 
@@ -58901,7 +59348,7 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiDatasetEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -59234,7 +59681,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type struct {
 
 // PostApiEvaluationsByEvaluatorEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -59315,7 +59762,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -59334,9 +59781,12 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
+type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault string
+
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -59417,7 +59867,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -59435,6 +59885,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status st
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
+
+// PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
+type PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
 
 // GetApiEvaluators200JSONResponseBodyCreatedBy0 defines parameters for GetApiEvaluators.
 type GetApiEvaluators200JSONResponseBodyCreatedBy0 struct {
@@ -61463,7 +61916,7 @@ type PostApiGroupsByIdMembersJSONBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -61544,7 +61997,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -61562,6 +62015,95 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status string
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
+
+// PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
+type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
+
+// GetApiInsights200JSONResponseBodyAudience defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyAudience string
+
+// GetApiInsights200JSONResponseBodyFiledVia defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyFiledVia string
+
+// GetApiInsights200JSONResponseBodyReplayParameters0 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyReplayParameters0 = string
+
+// GetApiInsights200JSONResponseBodyReplayParameters1 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyReplayParameters1 = float64
+
+// GetApiInsights200JSONResponseBodyReplayParameters2 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyReplayParameters2 = bool
+
+// GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// GetApiInsights200JSONResponseBodyTone defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyTone string
+
+// GetApiInsights200JSONResponseBodyTurnSource0 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyTurnSource0 struct {
+	Kind GetApiInsights200JSONResponseBodyTurnSource0Kind `json:"kind"`
+	Ref  struct {
+		IdempotencyKey string `json:"idempotencyKey"`
+		MonitorId      string `json:"monitorId"`
+	} `json:"ref"`
+}
+
+// GetApiInsights200JSONResponseBodyTurnSource0Kind defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyTurnSource0Kind string
+
+// GetApiInsights200JSONResponseBody_TurnSource defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBody_TurnSource struct {
+	union json.RawMessage
+}
+
+// GetApiInsightsById200JSONResponseBodyAudience defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyAudience string
+
+// GetApiInsightsById200JSONResponseBodyFiledVia defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyFiledVia string
+
+// GetApiInsightsById200JSONResponseBodyReplayParameters0 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyReplayParameters0 = string
+
+// GetApiInsightsById200JSONResponseBodyReplayParameters1 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyReplayParameters1 = float64
+
+// GetApiInsightsById200JSONResponseBodyReplayParameters2 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyReplayParameters2 = bool
+
+// GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// GetApiInsightsById200JSONResponseBodyTone defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyTone string
+
+// GetApiInsightsById200JSONResponseBodyTurnSource0 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyTurnSource0 struct {
+	Kind GetApiInsightsById200JSONResponseBodyTurnSource0Kind `json:"kind"`
+	Ref  struct {
+		IdempotencyKey string `json:"idempotencyKey"`
+		MonitorId      string `json:"monitorId"`
+	} `json:"ref"`
+}
+
+// GetApiInsightsById200JSONResponseBodyTurnSource0Kind defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyTurnSource0Kind string
+
+// GetApiInsightsById200JSONResponseBody_TurnSource defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBody_TurnSource struct {
+	union json.RawMessage
+}
+
+// GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind defines parameters for GetApiInsightsByIdReactions.
+type GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind string
+
+// GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction defines parameters for GetApiInsightsByIdReactions.
+type GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction string
 
 // ListInstantEvalRunsParams defines parameters for ListInstantEvalRuns.
 type ListInstantEvalRunsParams struct {
@@ -66576,7 +67118,15 @@ type PostApiScenarioEventsJSONBody8Type string
 type PostApiScenarioEventsJSONBody9 struct {
 	BatchRunId string `json:"batchRunId"`
 	Hooks      struct {
-		Setup *struct {
+		Calls *[]struct {
+			Changes         []string `json:"changes"`
+			ChangesTooLarge *bool    `json:"changesTooLarge,omitempty"`
+			Turn            int      `json:"turn"`
+		} `json:"calls,omitempty"`
+		CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
+		Setup         *struct {
+			Changes          *[]string                                      `json:"changes,omitempty"`
+			ChangesTooLarge  *bool                                          `json:"changesTooLarge,omitempty"`
 			DurationMs       float32                                        `json:"durationMs"`
 			Error            *string                                        `json:"error,omitempty"`
 			Refused          *bool                                          `json:"refused,omitempty"`
@@ -66588,6 +67138,8 @@ type PostApiScenarioEventsJSONBody9 struct {
 			TraceId          *string                                        `json:"traceId,omitempty"`
 		} `json:"setup,omitempty"`
 		Teardown *struct {
+			Changes          *[]string                                         `json:"changes,omitempty"`
+			ChangesTooLarge  *bool                                             `json:"changesTooLarge,omitempty"`
 			DurationMs       float32                                           `json:"durationMs"`
 			Error            *string                                           `json:"error,omitempty"`
 			Refused          *bool                                             `json:"refused,omitempty"`
@@ -66598,6 +67150,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 			Status           PostApiScenarioEventsJSONBody9HooksTeardownStatus `json:"status"`
 			TraceId          *string                                           `json:"traceId,omitempty"`
 		} `json:"teardown,omitempty"`
+		TurnsRollBack *bool `json:"turnsRollBack,omitempty"`
 	} `json:"hooks"`
 	RawEvent      interface{}                        `json:"rawEvent,omitempty"`
 	ScenarioId    string                             `json:"scenarioId"`
@@ -123965,6 +124518,254 @@ func (t *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody) UnmarshalJSON(
 	return err
 }
 
+// AsGetApiInsights200JSONResponseBodyReplayParameters0 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters0
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters0() (GetApiInsights200JSONResponseBodyReplayParameters0, error) {
+	var body GetApiInsights200JSONResponseBodyReplayParameters0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyReplayParameters0 overwrites any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsights200JSONResponseBodyReplayParameters0
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsights200JSONResponseBodyReplayParameters0(v GetApiInsights200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyReplayParameters0 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsights200JSONResponseBodyReplayParameters0
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsights200JSONResponseBodyReplayParameters0(v GetApiInsights200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsights200JSONResponseBodyReplayParameters1 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters1
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters1() (GetApiInsights200JSONResponseBodyReplayParameters1, error) {
+	var body GetApiInsights200JSONResponseBodyReplayParameters1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyReplayParameters1 overwrites any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsights200JSONResponseBodyReplayParameters1
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsights200JSONResponseBodyReplayParameters1(v GetApiInsights200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyReplayParameters1 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsights200JSONResponseBodyReplayParameters1
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsights200JSONResponseBodyReplayParameters1(v GetApiInsights200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsights200JSONResponseBodyReplayParameters2 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters2
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters2() (GetApiInsights200JSONResponseBodyReplayParameters2, error) {
+	var body GetApiInsights200JSONResponseBodyReplayParameters2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyReplayParameters2 overwrites any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsights200JSONResponseBodyReplayParameters2
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsights200JSONResponseBodyReplayParameters2(v GetApiInsights200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyReplayParameters2 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsights200JSONResponseBodyReplayParameters2
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsights200JSONResponseBodyReplayParameters2(v GetApiInsights200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiInsights200JSONResponseBodyTurnSource0 returns the union data inside the GetApiInsights200JSONResponseBody_TurnSource as a GetApiInsights200JSONResponseBodyTurnSource0
+func (t GetApiInsights200JSONResponseBody_TurnSource) AsGetApiInsights200JSONResponseBodyTurnSource0() (GetApiInsights200JSONResponseBodyTurnSource0, error) {
+	var body GetApiInsights200JSONResponseBodyTurnSource0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyTurnSource0 overwrites any union data inside the GetApiInsights200JSONResponseBody_TurnSource as the provided GetApiInsights200JSONResponseBodyTurnSource0
+func (t *GetApiInsights200JSONResponseBody_TurnSource) FromGetApiInsights200JSONResponseBodyTurnSource0(v GetApiInsights200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyTurnSource0 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_TurnSource, using the provided GetApiInsights200JSONResponseBodyTurnSource0
+func (t *GetApiInsights200JSONResponseBody_TurnSource) MergeGetApiInsights200JSONResponseBodyTurnSource0(v GetApiInsights200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsights200JSONResponseBody_TurnSource) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsights200JSONResponseBody_TurnSource) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyReplayParameters0 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters0
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters0() (GetApiInsightsById200JSONResponseBodyReplayParameters0, error) {
+	var body GetApiInsightsById200JSONResponseBodyReplayParameters0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyReplayParameters0 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsightsById200JSONResponseBodyReplayParameters0
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsightsById200JSONResponseBodyReplayParameters0(v GetApiInsightsById200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyReplayParameters0 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsightsById200JSONResponseBodyReplayParameters0
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsightsById200JSONResponseBodyReplayParameters0(v GetApiInsightsById200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyReplayParameters1 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters1
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters1() (GetApiInsightsById200JSONResponseBodyReplayParameters1, error) {
+	var body GetApiInsightsById200JSONResponseBodyReplayParameters1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyReplayParameters1 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsightsById200JSONResponseBodyReplayParameters1
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsightsById200JSONResponseBodyReplayParameters1(v GetApiInsightsById200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyReplayParameters1 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsightsById200JSONResponseBodyReplayParameters1
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsightsById200JSONResponseBodyReplayParameters1(v GetApiInsightsById200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyReplayParameters2 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters2
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters2() (GetApiInsightsById200JSONResponseBodyReplayParameters2, error) {
+	var body GetApiInsightsById200JSONResponseBodyReplayParameters2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyReplayParameters2 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsightsById200JSONResponseBodyReplayParameters2
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsightsById200JSONResponseBodyReplayParameters2(v GetApiInsightsById200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyReplayParameters2 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsightsById200JSONResponseBodyReplayParameters2
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsightsById200JSONResponseBodyReplayParameters2(v GetApiInsightsById200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyTurnSource0 returns the union data inside the GetApiInsightsById200JSONResponseBody_TurnSource as a GetApiInsightsById200JSONResponseBodyTurnSource0
+func (t GetApiInsightsById200JSONResponseBody_TurnSource) AsGetApiInsightsById200JSONResponseBodyTurnSource0() (GetApiInsightsById200JSONResponseBodyTurnSource0, error) {
+	var body GetApiInsightsById200JSONResponseBodyTurnSource0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyTurnSource0 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_TurnSource as the provided GetApiInsightsById200JSONResponseBodyTurnSource0
+func (t *GetApiInsightsById200JSONResponseBody_TurnSource) FromGetApiInsightsById200JSONResponseBodyTurnSource0(v GetApiInsightsById200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyTurnSource0 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_TurnSource, using the provided GetApiInsightsById200JSONResponseBodyTurnSource0
+func (t *GetApiInsightsById200JSONResponseBody_TurnSource) MergeGetApiInsightsById200JSONResponseBodyTurnSource0(v GetApiInsightsById200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsightsById200JSONResponseBody_TurnSource) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsightsById200JSONResponseBody_TurnSource) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsListInstantEvalRuns200JSONResponseBodyRunsMatched0 returns the union data inside the ListInstantEvalRuns200JSONResponseBody_Runs_Matched as a ListInstantEvalRuns200JSONResponseBodyRunsMatched0
 func (t ListInstantEvalRuns200JSONResponseBody_Runs_Matched) AsListInstantEvalRuns200JSONResponseBodyRunsMatched0() (ListInstantEvalRuns200JSONResponseBodyRunsMatched0, error) {
 	var body ListInstantEvalRuns200JSONResponseBodyRunsMatched0
@@ -155156,6 +155957,9 @@ type ClientInterface interface {
 	// GetApiCodingAgentSessionsBySessionIdEvents request
 	GetApiCodingAgentSessionsBySessionIdEvents(ctx context.Context, sessionId string, params *GetApiCodingAgentSessionsBySessionIdEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiCredits request
+	GetApiCredits(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiDashboards request
 	GetApiDashboards(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -155634,6 +156438,15 @@ type ClientInterface interface {
 	PostApiGuardrailsByEvaluatorEvaluateWithBody(ctx context.Context, evaluator string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostApiGuardrailsByEvaluatorEvaluate(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiInsights request
+	GetApiInsights(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiInsightsById request
+	GetApiInsightsById(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiInsightsByIdReactions request
+	GetApiInsightsByIdReactions(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListInstantEvalRuns request
 	ListInstantEvalRuns(ctx context.Context, params *ListInstantEvalRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -158625,6 +159438,18 @@ func (c *Client) GetApiCodingAgentSessionsBySessionIdEvents(ctx context.Context,
 	return c.Client.Do(req)
 }
 
+func (c *Client) GetApiCredits(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiCreditsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetApiDashboards(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiDashboardsRequest(c.Server)
 	if err != nil {
@@ -160739,6 +161564,42 @@ func (c *Client) PostApiGuardrailsByEvaluatorEvaluateWithBody(ctx context.Contex
 
 func (c *Client) PostApiGuardrailsByEvaluatorEvaluate(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiGuardrailsByEvaluatorEvaluateRequest(c.Server, evaluator, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiInsights(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiInsightsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiInsightsById(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiInsightsByIdRequest(c.Server, insightId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiInsightsByIdReactions(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiInsightsByIdReactionsRequest(c.Server, insightId)
 	if err != nil {
 		return nil, err
 	}
@@ -170382,6 +171243,33 @@ func NewGetApiCodingAgentSessionsBySessionIdEventsRequest(server string, session
 	return req, nil
 }
 
+// NewGetApiCreditsRequest generates requests for GetApiCredits
+func NewGetApiCreditsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/credits")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetApiDashboardsRequest generates requests for GetApiDashboards
 func NewGetApiDashboardsRequest(server string) (*http.Request, error) {
 	var err error
@@ -176181,6 +177069,101 @@ func NewPostApiGuardrailsByEvaluatorEvaluateRequestWithBody(server string, evalu
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetApiInsightsRequest generates requests for GetApiInsights
+func NewGetApiInsightsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/insights")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiInsightsByIdRequest generates requests for GetApiInsightsById
+func NewGetApiInsightsByIdRequest(server string, insightId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "insightId", insightId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/insights/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiInsightsByIdReactionsRequest generates requests for GetApiInsightsByIdReactions
+func NewGetApiInsightsByIdReactionsRequest(server string, insightId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "insightId", insightId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/insights/%s/reactions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -186208,6 +187191,9 @@ type ClientWithResponsesInterface interface {
 	// GetApiCodingAgentSessionsBySessionIdEventsWithResponse request
 	GetApiCodingAgentSessionsBySessionIdEventsWithResponse(ctx context.Context, sessionId string, params *GetApiCodingAgentSessionsBySessionIdEventsParams, reqEditors ...RequestEditorFn) (*GetApiCodingAgentSessionsBySessionIdEventsResponse, error)
 
+	// GetApiCreditsWithResponse request
+	GetApiCreditsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiCreditsResponse, error)
+
 	// GetApiDashboardsWithResponse request
 	GetApiDashboardsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiDashboardsResponse, error)
 
@@ -186686,6 +187672,15 @@ type ClientWithResponsesInterface interface {
 	PostApiGuardrailsByEvaluatorEvaluateWithBodyWithResponse(ctx context.Context, evaluator string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorEvaluateResponse, error)
 
 	PostApiGuardrailsByEvaluatorEvaluateWithResponse(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorEvaluateResponse, error)
+
+	// GetApiInsightsWithResponse request
+	GetApiInsightsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiInsightsResponse, error)
+
+	// GetApiInsightsByIdWithResponse request
+	GetApiInsightsByIdWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdResponse, error)
+
+	// GetApiInsightsByIdReactionsWithResponse request
+	GetApiInsightsByIdReactionsWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdReactionsResponse, error)
 
 	// ListInstantEvalRunsWithResponse request
 	ListInstantEvalRunsWithResponse(ctx context.Context, params *ListInstantEvalRunsParams, reqEditors ...RequestEditorFn) (*ListInstantEvalRunsResponse, error)
@@ -194200,7 +195195,9 @@ type CallConnectedAgentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		DurationMs float32 `json:"durationMs"`
+		// Changes What a setup or teardown hook said it changed, one plain sentence per line.
+		Changes    *[]string `json:"changes,omitempty"`
+		DurationMs float32   `json:"durationMs"`
 		Instance   struct {
 			Hostname string  `json:"hostname"`
 			Label    *string `json:"label"`
@@ -196787,6 +197784,126 @@ func (r GetApiCodingAgentSessionsBySessionIdEventsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiCodingAgentSessionsBySessionIdEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiCreditsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		AutoTopUp struct {
+			AmountUsd           *float32                                        `json:"amountUsd"`
+			ChargedThisMonthUsd float32                                         `json:"chargedThisMonthUsd"`
+			LimitReached        bool                                            `json:"limitReached"`
+			MonthlyLimitUsd     *float32                                        `json:"monthlyLimitUsd"`
+			Status              GetApiCredits200JSONResponseBodyAutoTopUpStatus `json:"status"`
+			ThresholdUsd        *float32                                        `json:"thresholdUsd"`
+		} `json:"autoTopUp"`
+		Available                    bool                                  `json:"available"`
+		BalanceUsd                   float32                               `json:"balanceUsd"`
+		Payer                        GetApiCredits200JSONResponseBodyPayer `json:"payer"`
+		RunningLow                   bool                                  `json:"runningLow"`
+		SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
+	}
+	JSON400 *struct {
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits400JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON401 *struct {
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits401JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON403 *struct {
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits403JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON500 *struct {
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits500JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiCreditsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiCreditsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiCreditsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -199795,6 +200912,25 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
+	JSON504 *struct {
+		Code      string                                                         `json:"code"`
+		DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                         `json:"message"`
+		Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+		Retryable bool                                                           `json:"retryable"`
+		SpanId    *string                                                        `json:"span_id,omitempty"`
+		Tips      *[]string                                                      `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -199889,6 +201025,25 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON504 *struct {
+		Code      string                                                                  `json:"code"`
+		DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                  `json:"message"`
+		Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+		Retryable bool                                                                    `json:"retryable"`
+		SpanId    *string                                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                                               `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
 }
 
@@ -206912,6 +208067,25 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
+	JSON504 *struct {
+		Code      string                                                        `json:"code"`
+		DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                        `json:"message"`
+		Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+		Retryable bool                                                          `json:"retryable"`
+		SpanId    *string                                                       `json:"span_id,omitempty"`
+		Tips      *[]string                                                     `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -206932,6 +208106,208 @@ func (r PostApiGuardrailsByEvaluatorEvaluateResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiGuardrailsByEvaluatorEvaluateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiInsightsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]struct {
+		Actions []struct {
+			Id     string `json:"id"`
+			Label  string `json:"label"`
+			Prompt string `json:"prompt"`
+		} `json:"actions"`
+		ArchivedAt *int64                                    `json:"archivedAt"`
+		Audience   GetApiInsights200JSONResponseBodyAudience `json:"audience"`
+		Board      *struct {
+			Id     string `json:"id"`
+			Name   string `json:"name"`
+			Widget *struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"widget"`
+		} `json:"board"`
+		Body  string `json:"body"`
+		Draft *struct {
+			Body   string  `json:"body"`
+			Header *string `json:"header"`
+		} `json:"draft"`
+		FiledAt        int64                                     `json:"filedAt"`
+		FiledByUserId  *string                                   `json:"filedByUserId"`
+		FiledVia       GetApiInsights200JSONResponseBodyFiledVia `json:"filedVia"`
+		FindingKey     *string                                   `json:"findingKey"`
+		Id             string                                    `json:"id"`
+		KeptAt         *int64                                    `json:"keptAt"`
+		Lwql           *string                                   `json:"lwql"`
+		OwnerUserId    *string                                   `json:"ownerUserId"`
+		PostponedUntil *int64                                    `json:"postponedUntil"`
+		RenewedAt      *int64                                    `json:"renewedAt"`
+		Replay         *struct {
+			End                int64                                                                               `json:"end"`
+			GranularitySeconds int                                                                                 `json:"granularitySeconds"`
+			Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+			Period             *string                                                                             `json:"period"`
+			Start              int64                                                                               `json:"start"`
+			XLabel             *string                                                                             `json:"xLabel,omitempty"`
+			YLabel             *string                                                                             `json:"yLabel,omitempty"`
+		} `json:"replay"`
+		SeenAt *int64 `json:"seenAt"`
+		Source *struct {
+			ConversationId string `json:"conversationId"`
+			MessageId      string `json:"messageId"`
+		} `json:"source"`
+		Title      string                                        `json:"title"`
+		Tone       GetApiInsights200JSONResponseBodyTone         `json:"tone"`
+		Topic      *string                                       `json:"topic"`
+		TurnSource *GetApiInsights200JSONResponseBody_TurnSource `json:"turnSource"`
+		ValidDays  int                                           `json:"validDays"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiInsightsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiInsightsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiInsightsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiInsightsByIdResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Actions []struct {
+			Id     string `json:"id"`
+			Label  string `json:"label"`
+			Prompt string `json:"prompt"`
+		} `json:"actions"`
+		ArchivedAt *int64                                        `json:"archivedAt"`
+		Audience   GetApiInsightsById200JSONResponseBodyAudience `json:"audience"`
+		Board      *struct {
+			Id     string `json:"id"`
+			Name   string `json:"name"`
+			Widget *struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"widget"`
+		} `json:"board"`
+		Body  string `json:"body"`
+		Draft *struct {
+			Body   string  `json:"body"`
+			Header *string `json:"header"`
+		} `json:"draft"`
+		FiledAt        int64                                         `json:"filedAt"`
+		FiledByUserId  *string                                       `json:"filedByUserId"`
+		FiledVia       GetApiInsightsById200JSONResponseBodyFiledVia `json:"filedVia"`
+		FindingKey     *string                                       `json:"findingKey"`
+		Id             string                                        `json:"id"`
+		KeptAt         *int64                                        `json:"keptAt"`
+		Lwql           *string                                       `json:"lwql"`
+		OwnerUserId    *string                                       `json:"ownerUserId"`
+		PostponedUntil *int64                                        `json:"postponedUntil"`
+		RenewedAt      *int64                                        `json:"renewedAt"`
+		Replay         *struct {
+			End                int64                                                                                   `json:"end"`
+			GranularitySeconds int                                                                                     `json:"granularitySeconds"`
+			Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+			Period             *string                                                                                 `json:"period"`
+			Start              int64                                                                                   `json:"start"`
+			XLabel             *string                                                                                 `json:"xLabel,omitempty"`
+			YLabel             *string                                                                                 `json:"yLabel,omitempty"`
+		} `json:"replay"`
+		SeenAt *int64 `json:"seenAt"`
+		Source *struct {
+			ConversationId string `json:"conversationId"`
+			MessageId      string `json:"messageId"`
+		} `json:"source"`
+		Title      string                                            `json:"title"`
+		Tone       GetApiInsightsById200JSONResponseBodyTone         `json:"tone"`
+		Topic      *string                                           `json:"topic"`
+		TurnSource *GetApiInsightsById200JSONResponseBody_TurnSource `json:"turnSource"`
+		ValidDays  int                                               `json:"validDays"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiInsightsByIdResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiInsightsByIdResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiInsightsByIdResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiInsightsByIdReactionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		InsightId string `json:"insightId"`
+		Members   []struct {
+			ActedAt        *int64                                                           `json:"actedAt"`
+			ActionId       *string                                                          `json:"actionId"`
+			ActionKind     *GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind `json:"actionKind"`
+			OpenedAt       *int64                                                           `json:"openedAt"`
+			PostponedUntil *int64                                                           `json:"postponedUntil"`
+			ReactedAt      *int64                                                           `json:"reactedAt"`
+			Reaction       *GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction   `json:"reaction"`
+			UserId         string                                                           `json:"userId"`
+		} `json:"members"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiInsightsByIdReactionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiInsightsByIdReactionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiInsightsByIdReactionsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -208875,7 +210251,7 @@ type GetApiMonitorsResponse struct {
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -208956,7 +210332,7 @@ type PostApiMonitorsResponse struct {
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -209146,7 +210522,7 @@ type GetApiMonitorsByIdResponse struct {
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -209231,7 +210607,7 @@ type PatchApiMonitorsByIdResponse struct {
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -216164,9 +217540,17 @@ type GetApiSimulationRunsResponse struct {
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
 
-			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 			Hooks *struct {
-				Setup *struct {
+				Calls *[]struct {
+					Changes         []string `json:"changes"`
+					ChangesTooLarge *bool    `json:"changesTooLarge,omitempty"`
+					Turn            int      `json:"turn"`
+				} `json:"calls,omitempty"`
+				CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
+				Setup         *struct {
+					Changes          *[]string                                                   `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                       `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                     `json:"durationMs"`
 					Error            *string                                                     `json:"error,omitempty"`
 					Refused          *bool                                                       `json:"refused,omitempty"`
@@ -216178,6 +217562,8 @@ type GetApiSimulationRunsResponse struct {
 					TraceId          *string                                                     `json:"traceId,omitempty"`
 				} `json:"setup,omitempty"`
 				Teardown *struct {
+					Changes          *[]string                                                      `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                          `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                        `json:"durationMs"`
 					Error            *string                                                        `json:"error,omitempty"`
 					Refused          *bool                                                          `json:"refused,omitempty"`
@@ -216188,6 +217574,7 @@ type GetApiSimulationRunsResponse struct {
 					Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus `json:"status"`
 					TraceId          *string                                                        `json:"traceId,omitempty"`
 				} `json:"teardown,omitempty"`
+				TurnsRollBack *bool `json:"turnsRollBack,omitempty"`
 			} `json:"hooks,omitempty"`
 			Messages []struct {
 				Content string `json:"content"`
@@ -216390,9 +217777,17 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 		Description  *string `json:"description"`
 		DurationInMs float32 `json:"durationInMs"`
 
-		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 		Hooks *struct {
-			Setup *struct {
+			Calls *[]struct {
+				Changes         []string `json:"changes"`
+				ChangesTooLarge *bool    `json:"changesTooLarge,omitempty"`
+				Turn            int      `json:"turn"`
+			} `json:"calls,omitempty"`
+			CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
+			Setup         *struct {
+				Changes          *[]string                                                              `json:"changes,omitempty"`
+				ChangesTooLarge  *bool                                                                  `json:"changesTooLarge,omitempty"`
 				DurationMs       float32                                                                `json:"durationMs"`
 				Error            *string                                                                `json:"error,omitempty"`
 				Refused          *bool                                                                  `json:"refused,omitempty"`
@@ -216404,6 +217799,8 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 				TraceId          *string                                                                `json:"traceId,omitempty"`
 			} `json:"setup,omitempty"`
 			Teardown *struct {
+				Changes          *[]string                                                                 `json:"changes,omitempty"`
+				ChangesTooLarge  *bool                                                                     `json:"changesTooLarge,omitempty"`
 				DurationMs       float32                                                                   `json:"durationMs"`
 				Error            *string                                                                   `json:"error,omitempty"`
 				Refused          *bool                                                                     `json:"refused,omitempty"`
@@ -216414,6 +217811,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 				Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus `json:"status"`
 				TraceId          *string                                                                   `json:"traceId,omitempty"`
 			} `json:"teardown,omitempty"`
+			TurnsRollBack *bool `json:"turnsRollBack,omitempty"`
 		} `json:"hooks,omitempty"`
 		Messages []struct {
 			Content string `json:"content"`
@@ -221963,6 +223361,15 @@ func (c *ClientWithResponses) GetApiCodingAgentSessionsBySessionIdEventsWithResp
 	return ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp)
 }
 
+// GetApiCreditsWithResponse request returning *GetApiCreditsResponse
+func (c *ClientWithResponses) GetApiCreditsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiCreditsResponse, error) {
+	rsp, err := c.GetApiCredits(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiCreditsResponse(rsp)
+}
+
 // GetApiDashboardsWithResponse request returning *GetApiDashboardsResponse
 func (c *ClientWithResponses) GetApiDashboardsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiDashboardsResponse, error) {
 	rsp, err := c.GetApiDashboards(ctx, reqEditors...)
@@ -223502,6 +224909,33 @@ func (c *ClientWithResponses) PostApiGuardrailsByEvaluatorEvaluateWithResponse(c
 		return nil, err
 	}
 	return ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp)
+}
+
+// GetApiInsightsWithResponse request returning *GetApiInsightsResponse
+func (c *ClientWithResponses) GetApiInsightsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiInsightsResponse, error) {
+	rsp, err := c.GetApiInsights(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiInsightsResponse(rsp)
+}
+
+// GetApiInsightsByIdWithResponse request returning *GetApiInsightsByIdResponse
+func (c *ClientWithResponses) GetApiInsightsByIdWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdResponse, error) {
+	rsp, err := c.GetApiInsightsById(ctx, insightId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiInsightsByIdResponse(rsp)
+}
+
+// GetApiInsightsByIdReactionsWithResponse request returning *GetApiInsightsByIdReactionsResponse
+func (c *ClientWithResponses) GetApiInsightsByIdReactionsWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdReactionsResponse, error) {
+	rsp, err := c.GetApiInsightsByIdReactions(ctx, insightId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiInsightsByIdReactionsResponse(rsp)
 }
 
 // ListInstantEvalRunsWithResponse request returning *ListInstantEvalRunsResponse
@@ -233610,7 +235044,9 @@ func ParseCallConnectedAgentResponse(rsp *http.Response) (*CallConnectedAgentRes
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			DurationMs float32 `json:"durationMs"`
+			// Changes What a setup or teardown hook said it changed, one plain sentence per line.
+			Changes    *[]string `json:"changes,omitempty"`
+			DurationMs float32   `json:"durationMs"`
 			Instance   struct {
 				Hostname string  `json:"hostname"`
 				Label    *string `json:"label"`
@@ -236661,6 +238097,146 @@ func ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp *http.Response)
 		var dest struct {
 			Error   string  `json:"error"`
 			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiCreditsResponse parses an HTTP response from a GetApiCreditsWithResponse call
+func ParseGetApiCreditsResponse(rsp *http.Response) (*GetApiCreditsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiCreditsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			AutoTopUp struct {
+				AmountUsd           *float32                                        `json:"amountUsd"`
+				ChargedThisMonthUsd float32                                         `json:"chargedThisMonthUsd"`
+				LimitReached        bool                                            `json:"limitReached"`
+				MonthlyLimitUsd     *float32                                        `json:"monthlyLimitUsd"`
+				Status              GetApiCredits200JSONResponseBodyAutoTopUpStatus `json:"status"`
+				ThresholdUsd        *float32                                        `json:"thresholdUsd"`
+			} `json:"autoTopUp"`
+			Available                    bool                                  `json:"available"`
+			BalanceUsd                   float32                               `json:"balanceUsd"`
+			Payer                        GetApiCredits200JSONResponseBodyPayer `json:"payer"`
+			RunningLow                   bool                                  `json:"runningLow"`
+			SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits400JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits401JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits403JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits500JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239884,6 +241460,31 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 		}
 		response.JSON499 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                         `json:"code"`
+			DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                         `json:"message"`
+			Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+			Retryable bool                                                           `json:"retryable"`
+			SpanId    *string                                                        `json:"span_id,omitempty"`
+			Tips      *[]string                                                      `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
+
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
 
@@ -240007,6 +241608,31 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 			return nil, err
 		}
 		response.JSON499 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                                  `json:"code"`
+			DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                  `json:"message"`
+			Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+			Retryable bool                                                                    `json:"retryable"`
+			SpanId    *string                                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                                               `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -247827,8 +249453,223 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 		}
 		response.JSON499 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                        `json:"code"`
+			DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                        `json:"message"`
+			Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+			Retryable bool                                                          `json:"retryable"`
+			SpanId    *string                                                       `json:"span_id,omitempty"`
+			Tips      *[]string                                                     `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
+
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiInsightsResponse parses an HTTP response from a GetApiInsightsWithResponse call
+func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiInsightsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []struct {
+			Actions []struct {
+				Id     string `json:"id"`
+				Label  string `json:"label"`
+				Prompt string `json:"prompt"`
+			} `json:"actions"`
+			ArchivedAt *int64                                    `json:"archivedAt"`
+			Audience   GetApiInsights200JSONResponseBodyAudience `json:"audience"`
+			Board      *struct {
+				Id     string `json:"id"`
+				Name   string `json:"name"`
+				Widget *struct {
+					Id   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"widget"`
+			} `json:"board"`
+			Body  string `json:"body"`
+			Draft *struct {
+				Body   string  `json:"body"`
+				Header *string `json:"header"`
+			} `json:"draft"`
+			FiledAt        int64                                     `json:"filedAt"`
+			FiledByUserId  *string                                   `json:"filedByUserId"`
+			FiledVia       GetApiInsights200JSONResponseBodyFiledVia `json:"filedVia"`
+			FindingKey     *string                                   `json:"findingKey"`
+			Id             string                                    `json:"id"`
+			KeptAt         *int64                                    `json:"keptAt"`
+			Lwql           *string                                   `json:"lwql"`
+			OwnerUserId    *string                                   `json:"ownerUserId"`
+			PostponedUntil *int64                                    `json:"postponedUntil"`
+			RenewedAt      *int64                                    `json:"renewedAt"`
+			Replay         *struct {
+				End                int64                                                                               `json:"end"`
+				GranularitySeconds int                                                                                 `json:"granularitySeconds"`
+				Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+				Period             *string                                                                             `json:"period"`
+				Start              int64                                                                               `json:"start"`
+				XLabel             *string                                                                             `json:"xLabel,omitempty"`
+				YLabel             *string                                                                             `json:"yLabel,omitempty"`
+			} `json:"replay"`
+			SeenAt *int64 `json:"seenAt"`
+			Source *struct {
+				ConversationId string `json:"conversationId"`
+				MessageId      string `json:"messageId"`
+			} `json:"source"`
+			Title      string                                        `json:"title"`
+			Tone       GetApiInsights200JSONResponseBodyTone         `json:"tone"`
+			Topic      *string                                       `json:"topic"`
+			TurnSource *GetApiInsights200JSONResponseBody_TurnSource `json:"turnSource"`
+			ValidDays  int                                           `json:"validDays"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiInsightsByIdResponse parses an HTTP response from a GetApiInsightsByIdWithResponse call
+func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiInsightsByIdResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Actions []struct {
+				Id     string `json:"id"`
+				Label  string `json:"label"`
+				Prompt string `json:"prompt"`
+			} `json:"actions"`
+			ArchivedAt *int64                                        `json:"archivedAt"`
+			Audience   GetApiInsightsById200JSONResponseBodyAudience `json:"audience"`
+			Board      *struct {
+				Id     string `json:"id"`
+				Name   string `json:"name"`
+				Widget *struct {
+					Id   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"widget"`
+			} `json:"board"`
+			Body  string `json:"body"`
+			Draft *struct {
+				Body   string  `json:"body"`
+				Header *string `json:"header"`
+			} `json:"draft"`
+			FiledAt        int64                                         `json:"filedAt"`
+			FiledByUserId  *string                                       `json:"filedByUserId"`
+			FiledVia       GetApiInsightsById200JSONResponseBodyFiledVia `json:"filedVia"`
+			FindingKey     *string                                       `json:"findingKey"`
+			Id             string                                        `json:"id"`
+			KeptAt         *int64                                        `json:"keptAt"`
+			Lwql           *string                                       `json:"lwql"`
+			OwnerUserId    *string                                       `json:"ownerUserId"`
+			PostponedUntil *int64                                        `json:"postponedUntil"`
+			RenewedAt      *int64                                        `json:"renewedAt"`
+			Replay         *struct {
+				End                int64                                                                                   `json:"end"`
+				GranularitySeconds int                                                                                     `json:"granularitySeconds"`
+				Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+				Period             *string                                                                                 `json:"period"`
+				Start              int64                                                                                   `json:"start"`
+				XLabel             *string                                                                                 `json:"xLabel,omitempty"`
+				YLabel             *string                                                                                 `json:"yLabel,omitempty"`
+			} `json:"replay"`
+			SeenAt *int64 `json:"seenAt"`
+			Source *struct {
+				ConversationId string `json:"conversationId"`
+				MessageId      string `json:"messageId"`
+			} `json:"source"`
+			Title      string                                            `json:"title"`
+			Tone       GetApiInsightsById200JSONResponseBodyTone         `json:"tone"`
+			Topic      *string                                           `json:"topic"`
+			TurnSource *GetApiInsightsById200JSONResponseBody_TurnSource `json:"turnSource"`
+			ValidDays  int                                               `json:"validDays"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiInsightsByIdReactionsResponse parses an HTTP response from a GetApiInsightsByIdReactionsWithResponse call
+func ParseGetApiInsightsByIdReactionsResponse(rsp *http.Response) (*GetApiInsightsByIdReactionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiInsightsByIdReactionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			InsightId string `json:"insightId"`
+			Members   []struct {
+				ActedAt        *int64                                                           `json:"actedAt"`
+				ActionId       *string                                                          `json:"actionId"`
+				ActionKind     *GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind `json:"actionKind"`
+				OpenedAt       *int64                                                           `json:"openedAt"`
+				PostponedUntil *int64                                                           `json:"postponedUntil"`
+				ReactedAt      *int64                                                           `json:"reactedAt"`
+				Reaction       *GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction   `json:"reaction"`
+				UserId         string                                                           `json:"userId"`
+			} `json:"members"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 
@@ -249870,7 +251711,7 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -249947,7 +251788,7 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -250127,7 +251968,7 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -250214,7 +252055,7 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -257840,9 +259681,17 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 				Description  *string `json:"description"`
 				DurationInMs float32 `json:"durationInMs"`
 
-				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 				Hooks *struct {
-					Setup *struct {
+					Calls *[]struct {
+						Changes         []string `json:"changes"`
+						ChangesTooLarge *bool    `json:"changesTooLarge,omitempty"`
+						Turn            int      `json:"turn"`
+					} `json:"calls,omitempty"`
+					CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
+					Setup         *struct {
+						Changes          *[]string                                                   `json:"changes,omitempty"`
+						ChangesTooLarge  *bool                                                       `json:"changesTooLarge,omitempty"`
 						DurationMs       float32                                                     `json:"durationMs"`
 						Error            *string                                                     `json:"error,omitempty"`
 						Refused          *bool                                                       `json:"refused,omitempty"`
@@ -257854,6 +259703,8 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 						TraceId          *string                                                     `json:"traceId,omitempty"`
 					} `json:"setup,omitempty"`
 					Teardown *struct {
+						Changes          *[]string                                                      `json:"changes,omitempty"`
+						ChangesTooLarge  *bool                                                          `json:"changesTooLarge,omitempty"`
 						DurationMs       float32                                                        `json:"durationMs"`
 						Error            *string                                                        `json:"error,omitempty"`
 						Refused          *bool                                                          `json:"refused,omitempty"`
@@ -257864,6 +259715,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 						Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus `json:"status"`
 						TraceId          *string                                                        `json:"traceId,omitempty"`
 					} `json:"teardown,omitempty"`
+					TurnsRollBack *bool `json:"turnsRollBack,omitempty"`
 				} `json:"hooks,omitempty"`
 				Messages []struct {
 					Content string `json:"content"`
@@ -258060,9 +259912,17 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
 
-			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 			Hooks *struct {
-				Setup *struct {
+				Calls *[]struct {
+					Changes         []string `json:"changes"`
+					ChangesTooLarge *bool    `json:"changesTooLarge,omitempty"`
+					Turn            int      `json:"turn"`
+				} `json:"calls,omitempty"`
+				CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
+				Setup         *struct {
+					Changes          *[]string                                                              `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                                  `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                                `json:"durationMs"`
 					Error            *string                                                                `json:"error,omitempty"`
 					Refused          *bool                                                                  `json:"refused,omitempty"`
@@ -258074,6 +259934,8 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 					TraceId          *string                                                                `json:"traceId,omitempty"`
 				} `json:"setup,omitempty"`
 				Teardown *struct {
+					Changes          *[]string                                                                 `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                                     `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                                   `json:"durationMs"`
 					Error            *string                                                                   `json:"error,omitempty"`
 					Refused          *bool                                                                     `json:"refused,omitempty"`
@@ -258084,6 +259946,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 					Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus `json:"status"`
 					TraceId          *string                                                                   `json:"traceId,omitempty"`
 				} `json:"teardown,omitempty"`
+				TurnsRollBack *bool `json:"turnsRollBack,omitempty"`
 			} `json:"hooks,omitempty"`
 			Messages []struct {
 				Content string `json:"content"`

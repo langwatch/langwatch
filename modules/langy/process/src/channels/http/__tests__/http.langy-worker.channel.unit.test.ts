@@ -190,6 +190,7 @@ describe("HttpLangyWorkerChannel", () => {
       harness: "opencode",
       llmVirtualKeyHash: "vk-hash",
       langwatchKeyRole: "team",
+      startedByApiKeyId: "starting-key",
     });
 
     const expectedBody = {
@@ -204,6 +205,7 @@ describe("HttpLangyWorkerChannel", () => {
       harness: "opencode",
       llmVirtualKeyHash: "vk-hash",
       langwatchKeyRole: "team",
+      startedByApiKeyId: "starting-key",
     };
     expect(fetchMock).toHaveBeenCalledWith(
       "http://agent/worker/probe",

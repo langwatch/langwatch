@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { answerDnsFrom } from "../../__tests__/support/fake-dns.fixture.ts";
 import { memoryBudgetSeed } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import {
@@ -213,8 +214,10 @@ async function bundleInReachingProject(
     budgets: unknown[];
     a2a_targets: unknown[];
   };
-  return { wire, getGatewayCustomKeys };
+  return { wire, getGatewayCustomKeys, materialiser };
 }
+
+answerDnsFrom();
 
 describe("the configuration of a project's managed model key", () => {
   describe("when the project has its own provider, a budget and an agent", () => {
@@ -233,7 +236,7 @@ describe("the configuration of a project's managed model key", () => {
         keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
       );
 
-      expect(wire.hosted_models).toHaveLength(3);
+      expect(wire.hosted_models).toHaveLength(4);
       expect(wire.providers).toEqual([]);
       expect(wire.fallback.chain).toEqual([]);
       expect(wire.a2a_targets).toEqual([]);
@@ -289,6 +292,24 @@ describe("the configuration of a project's managed model key", () => {
           },
         },
         {
+          id: "langwatch/judge-preview",
+          aliases: [],
+          owned_by: "langwatch",
+          pricing: {
+            input_per_1m_tokens_usd: 0.24,
+            output_per_1m_tokens_usd: 0,
+            is_average: true,
+            tiers: [
+              {
+                below_input_tokens: 8000,
+                input_per_1m_tokens_usd: 0.24,
+                pricing_version: "2026-11-27.prod-1",
+              },
+              { input_per_1m_tokens_usd: 1.57, charged_from: "2027-01-01" },
+            ],
+          },
+        },
+        {
           id: "langwatch/pii-redaction-1",
           aliases: [],
           owned_by: "langwatch",
@@ -319,6 +340,139 @@ describe("the configuration of a project's managed model key", () => {
   describe("when the key is a customer's own key", () => {
     it("carries no hosted_models", async () => {
       const wire = await bundleFor(keyOf({ id: "vk-customer", purpose: "USER" }));
+
+      expect(wire).not.toHaveProperty("hosted_models");
+    });
+  });
+});
+
+/** A customer's key in project-1 with LangWatch models switched on and a trace project. */
+function optedInKey({ traceProjectId }: { traceProjectId: string | null }): VirtualKeyWithScopes {
+  return {
+    ...keyOf({ id: "vk-customer", purpose: "USER" }),
+    traceProjectId,
+    config: { langwatchModels: true },
+  };
+}
+
+describe("the configuration of a customer's key with LangWatch models switched on", () => {
+  describe("when its scopes reach its trace project", () => {
+    /** @scenario "Switching LangWatch models on keeps the key's providers and adds the LangWatch models" */
+    it("lists the LangWatch models except PII beside its own provider, for that project", async () => {
+      const { wire } = await bundleInReachingProject(optedInKey({ traceProjectId: "project-1" }));
+      const served = (wire.hosted_models ?? []) as { id: string }[];
+
+      expect(served.map((model) => model.id)).toEqual([
+        "langwatch/instant-preview",
+        "langwatch/evals-preview",
+      ]);
+      expect(wire.providers).toHaveLength(1);
+      expect((wire as { project_id?: unknown }).project_id).toBe("project-1");
+    });
+
+    /** @scenario "A changed LangWatch model price moves a switched-on key's config version" */
+    it("folds the served LangWatch models into its config version", async () => {
+      const key = optedInKey({ traceProjectId: "project-1" });
+      const { wire, materialiser } = await bundleInReachingProject(key);
+      const served = { hosted_models: wire.hosted_models };
+      const digest = createHash("sha256").update(JSON.stringify(served)).digest("hex").slice(0, 16);
+
+      const token = await materialiser.versionToken(key);
+
+      expect(token.endsWith(`.${digest}`)).toBe(true);
+    });
+  });
+
+  describe("when its scopes do not reach its trace project", () => {
+    /** @scenario "A key whose scopes do not reach its trace project is offered no LangWatch models" */
+    it("lists no LangWatch model", async () => {
+      const { wire } = await bundleInReachingProject(optedInKey({ traceProjectId: "project-2" }));
+
+      expect(wire).not.toHaveProperty("hosted_models");
+    });
+  });
+
+  describe("when it has no trace project", () => {
+    // supports: "A key whose scopes do not reach its trace project is offered no LangWatch models"
+    it("lists no LangWatch model", async () => {
+      const { wire } = await bundleInReachingProject(optedInKey({ traceProjectId: null }));
+
+      expect(wire).not.toHaveProperty("hosted_models");
+    });
+  });
+});
+
+/** A licence organisation's hidden home, whose managed key's stored services are given. */
+async function licenceKeyBundle({ services }: { services: string[] }) {
+  class LicensedOrganization extends ProjectWithoutProviders {
+    async findManagedKeyConnectServices(): Promise<string[]> {
+      return services;
+    }
+  }
+  const projects = createApiFixture<ProjectApi>({
+    listNamesByIds: async () => [],
+    findTraceDestination: async (projectId) => ({
+      id: projectId,
+      teamId: "team-home",
+      archivedAt: null,
+      kind: "internal_governance",
+    }),
+  });
+  const platformProviders = createApiFixture<ModelProviderApi>({
+    platformProviderChain: async () => [],
+  });
+  const repository = new LicensedOrganization();
+  const materialiser = GatewayConfigMaterialiserService.create({
+    scopeResolution: GatewayScopeResolutionService.create({
+      repository,
+      platformProviders,
+      projects,
+    }),
+    projects,
+    chRepo: null,
+    budgetDecisions: memoryGatewayService({ store: MemoryGatewayStore.create({}), projects })
+      .service,
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getGatewayKeysEpoch: () => "",
+      privateEndpointBindingsForOrganization: async () => [],
+    }),
+    assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
+  });
+  const key: VirtualKeyWithScopes = {
+    ...keyOf({ id: "vk-connect-licence-1", purpose: "CONNECT" }),
+    traceProjectId: "home-project",
+    scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
+  };
+  const wire = JSON.parse(JSON.stringify(await materialiser.materialise(key))) as {
+    hosted_models?: { id: string }[];
+  };
+  return { wire, versionToken: () => materialiser.versionToken(key) };
+}
+
+describe("the configuration of a licence's managed key (ADR-271)", () => {
+  describe("when its licence is entitled to managed models", () => {
+    /** @scenario "An entitled licence key serves Instant, Evals and Judge" */
+    it("lists Instant, Evals and Judge, and no PII Redaction model", async () => {
+      const { wire } = await licenceKeyBundle({ services: ["managed_models"] });
+
+      expect(wire.hosted_models?.map((model) => model.id)).toEqual([
+        "langwatch/instant-preview",
+        "langwatch/evals-preview",
+        "langwatch/judge-preview",
+      ]);
+    });
+
+    it("moves the config version when the entitlement goes", async () => {
+      const entitled = await licenceKeyBundle({ services: ["managed_models"] });
+      const lapsed = await licenceKeyBundle({ services: ["instant_evals"] });
+
+      expect(await entitled.versionToken()).not.toEqual(await lapsed.versionToken());
+    });
+  });
+
+  describe("when its licence lacks the entitlement", () => {
+    it("lists no LangWatch model", async () => {
+      const { wire } = await licenceKeyBundle({ services: ["instant_evals"] });
 
       expect(wire).not.toHaveProperty("hosted_models");
     });

@@ -270,6 +270,58 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
+  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+
+    The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
+    judge outage does not block the caller's traffic. A PII check that did not run has not read the
+    text, so letting it through would leak exactly what the guardrail is there to stop.
+
+    @integration
+    Scenario: A PII guardrail on a deployment without the model does not pass
+      Given a self-hosted deployment that names no PII model
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say the deployment has no PII model configured
+
+    @integration
+    Scenario: A PII guardrail refused for its plan does not pass
+      Given a self-hosted organization without an Enterprise licence
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say PII detection needs an Enterprise licence
+
+    @integration
+    Scenario: Another evaluator's guardrail that errors still passes
+      Given an exact match guardrail whose evaluator errors
+      When the guardrails API runs it
+      Then the answer has the error status and passed is true
+
+    @unit
+    Scenario: A PII guardrail whose request fails does not pass in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs presidio/pii_detection as a guardrail
+      Then the result has the error status and passed is false
+
+    @unit
+    Scenario: Another guardrail whose request fails still passes in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs another evaluator as a guardrail
+      Then the result has the error status and passed is true
+
+    @unit
+    Scenario: A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the TypeScript SDK runs presidio/pii_detection as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed false
+
+    @unit
+    Scenario: Another guardrail whose request fails is still recorded as passed by the TypeScript SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the TypeScript SDK runs another evaluator as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed true
+
   Rule: A check over 1,000 characters is cut into pieces that run at the same time
 
     The model's time grows with the length of a call, so a check is sent in pieces of at most 1,000
@@ -564,6 +616,30 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
       When the API or a guardrail runs it and its settings are parsed with their defaults
       Then Aadhaar numbers, CPFs and the national ID numbers are all asked for
+
+    @integration
+    Scenario: The evaluator editor opens a check saved before the CPF switch as it runs
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened in the evaluator editor
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
+
+    @integration
+    Scenario: Saving a check saved before the CPF switch stores the switches the editor showed
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is saved again from the evaluator editor
+      Then the saved settings turn Aadhaar numbers and CPFs on
+
+    @integration
+    Scenario: The legacy check edit page opens a check saved before the CPF switch as it runs
+      Given a saved PII check whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened on the legacy check edit page
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
+
+    @integration
+    Scenario: The workflow studio opens a check saved before the CPF switch as it runs
+      Given a saved PII evaluator, or an unsaved studio draft of one, whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened in the workflow studio and saved
+      Then the editor gets and the saved settings hold Aadhaar numbers and CPFs on
 
     @unit
     Scenario: A check saved with the CPF switch keeps its own Aadhaar choice

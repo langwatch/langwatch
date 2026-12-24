@@ -7,6 +7,7 @@ import {
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
   evaluatorFailureOf,
+  providerErrorTextOf,
   scrubbedErrorText,
 } from "../evaluator-failure.ts";
 
@@ -61,8 +62,25 @@ const CASES = [
     "evaluator_no_verdict",
   ],
   ['500 {"detail":"Internal Server Error"}', "evaluator_internal_error"],
+  [
+    "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. To keep judging, pick another model for this judge or contact us.",
+    "evaluator_free_evals_used_up",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
+  ["The security token included in the request is invalid.", "evaluator_credential_invalid"],
+  [
+    "User: arn:aws:iam::1:user/x is not authorized to perform: bedrock:InvokeModel",
+    "evaluator_credential_invalid",
+  ],
+  ["The provided model identifier is invalid.", "evaluator_model_retired"],
+  ["model: claude-no-such-model", "evaluator_model_retired"],
+  ["Invalid model: mistral-no-such-model", "evaluator_model_retired"],
+  ['No provider on this key serves the model "no-such-model".', "evaluator_model_disabled"],
+  [
+    "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+    "evaluator_content_filtered",
+  ],
 ] as const;
 
 describe("evaluatorFailureOf", () => {
@@ -80,6 +98,45 @@ describe("evaluatorFailureOf", () => {
   it.each(CASES)("reads the stored text of %j back as %s", (raw, cause) => {
     const stored = evaluatorErrorTextOf(raw);
 
+    expect(evaluatorFailureOf(stored).cause).toBe(cause);
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+  });
+
+  /** @scenario "The native judge's failure names the provider and what to do" */
+  it.each(evaluatorFailureCauseSchema.options)("keeps the provider named before %s", (cause) => {
+    const line = "The judge model call failed. Run it again, or pick another model.";
+    const text = cause === "evaluator_error" ? line : evaluatorFailureHintOf(cause);
+    const stored = providerErrorTextOf({ provider: "Azure OpenAI", text });
+
+    expect(stored).toBe(`Azure OpenAI: ${text}`);
+    expect(evaluatorFailureOf(stored).cause).toBe(cause);
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    const secret = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+    expect(evaluatorErrorTextOf(`${secret}: ${text}`)).not.toContain(secret);
+    expect(evaluatorErrorTextOf("ValueError: rate limit")).toBe(
+      evaluatorFailureHintOf("evaluator_rate_limited"),
+    );
+  });
+
+  /** @scenario "A decision model's failure names its provider" */
+  it.each([
+    [
+      "classifier_rate_limited. The decision model is rate limited.",
+      "evaluator_rate_limited",
+      "or raise the provider's limits.",
+    ],
+    [
+      "classifier_failed. The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
+      "evaluator_error",
+      "in Settings > Model Providers.",
+    ],
+  ])("keeps the provider of a decision model named before %s", (text, cause, nextStep) => {
+    const stored = evaluatorErrorTextOf(
+      `OpenAI: Instant Evals could not judge this trace: ${text}`,
+    );
+
+    expect(stored).toMatch(/^OpenAI: /);
+    expect(stored.endsWith(nextStep)).toBe(true);
     expect(evaluatorFailureOf(stored).cause).toBe(cause);
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
   });

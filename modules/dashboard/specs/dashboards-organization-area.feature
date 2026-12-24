@@ -397,6 +397,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: the run's params with the flag on and off, and a screenshot of each header
 
   # Next PR: "All projects" at the organization level (ADR-002, decision 9; D1).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @unit @integration @q1-all-projects @unimplemented
   Scenario: "All projects" leaves out what I may not read
     Given "Acme" also has an archived project "Old", a project "Secret" I cannot read,
@@ -404,9 +405,10 @@ Feature: Organization-wide Dashboards area
     When an org-level board's widget that stores no projects runs
     Then {dashboard_context_projects:Array(String)} is bound to exactly "Lab", "Ops" and "Shop"
     And no row comes from "Old", "Secret" or the governance project
-    And my own personal project is included, and no other member's personal project is, even when an organization admin runs it
-    And the board's project chip does not offer another member's personal project to the organization admin
+    And my own personal project is included, and no other member's personal project is
+    And while overseer access is off for "Acme" the same holds for an organization admin, and the board's project chip offers them no other member's personal project
     And a LangWatchQL REST run with projects "all" by the same admin binds the same list
+    And with overseer access on that admin's run and chip include them, and each look is recorded (ADR-272)
     # Evidence: the run's params and a row count per project, for a member and for an organization admin
     # "Lab" is in: "all" is a data read under analytics:view; release_dashboards gates the area.
 
@@ -641,12 +643,33 @@ Feature: Organization-wide Dashboards area
     Then both boards are back where they were, with their widgets
     # Evidence: screenshots of the library and the Gateway sidebar before, during and after, and the quoted list answers
 
+  # The server never crosses organizations: the page asks each of mine on its own.
   @integration
   Scenario: A board of another organization is not found by id
     Given a board of another organization
-    When I open "/dashboards/<id>" or "/shop/dashboards/<id>" in "Acme", or resolve its id
-    Then the answer and the page are the same as for a board that does not exist
-    # Evidence: the quoted resolve answer, and a screenshot
+    When I resolve its id in "Acme"
+    Then the answer is the same as for a board that does not exist
+    # Evidence: the quoted resolve answer
+
+  @integration
+  Scenario: A board of an organization I am not a member of reads as not available
+    Given a board of an organization I am not a member of
+    When I open "/dashboards/<id>" in "Acme"
+    Then I see "This dashboard was deleted or isn't shared with you." and a "Back to Dashboards" button
+    And the page names no organization and offers no switch
+    And the same holds when a board of an organization I belong to cannot be opened there, or asking it fails
+    And the same holds when asking it again fails after it had answered, or reading my organizations fails
+    # Evidence: a screenshot, and the resolve reads: one per organization I belong to
+
+  @integration
+  Scenario: A board of another organization I belong to offers to switch and open it
+    Given I am a member of "Acme" and "Beta", and a board of "Beta" I may open there
+    When I open "/dashboards/<id>" in "Acme"
+    Then I see "This dashboard is in Beta." and a "Switch to Beta and open" button
+    When I click "Switch to Beta and open"
+    Then "Beta" becomes my organization and "/dashboards/<id>" opens again, its query kept
+    And a link opened at "/gateway/dashboards/<id>" opens again at that address, in Gateway
+    # Evidence: screenshots before and after the switch
 
   # The board runs in the project it opens in (`InProject`): that project's grants and events.
   @integration
@@ -1034,13 +1057,14 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots and the flag evaluation's target in the network panel
 
   # Next PR: home products (ADR-002, decision 8).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @integration @unimplemented
   Scenario: The public dashboards API is unchanged
     Given a Gateway-homed Organization board of "Shop" and my personal board
     Then "/api/v1/dashboards" (`board.rest.ts`) lists and reads the Gateway board for a "Shop" key exactly as before this change, before and after a move
     And "langwatch dashboards" (`sdks/typescript/src/cli/commands/dashboards/`) and the MCP dashboard tools answer as before
     And the personal board is in no API, CLI or MCP answer
-    And the one change is that "all" leaves out other members' personal projects, as in ""All projects" leaves out what I may not read"
+    And the one change is that "all" leaves out other members' personal projects, for an organization admin too while overseer access is off for "Acme", as in ""All projects" leaves out what I may not read"
     # Evidence: the quoted REST answers before and after a move, and the CLI output
 
   # ---- No project switcher on a board (owner, 2026-11-23; D1, D2) ----

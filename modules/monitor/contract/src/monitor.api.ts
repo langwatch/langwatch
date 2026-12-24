@@ -1,5 +1,6 @@
 import { moduleApi } from "@langwatch/module";
 
+import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
 import type {
   MonitorBatchSchedule,
   MonitorDescribeQueryInput,
@@ -28,6 +29,13 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
 } from "./monitor.ts";
+
+/** How many monitors of one project name one model in their own settings. */
+export type MonitorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  monitors: number;
+}>;
 
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
@@ -111,6 +119,13 @@ export interface MonitorApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
+  /**
+   * The upgrade's move of an organization's online evaluations onto queries and engines; system
+   * only, no route. A dry run writes nothing and reports what it would do.
+   */
+  moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
+  /** Monitors with no saved evaluator whose own settings name a model, in every project. */
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

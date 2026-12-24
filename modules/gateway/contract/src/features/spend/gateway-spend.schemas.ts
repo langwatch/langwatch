@@ -7,6 +7,8 @@ import type { Instant } from "@langwatch/time";
  */
 import { z } from "zod";
 
+import type { OnlineEvaluationSpendReference } from "../budget/online-evaluation-budget.ts";
+
 export type SpendEventStatus = "admitted" | "confirmed" | "failed" | "settled";
 
 /**
@@ -176,6 +178,8 @@ export interface GatewayPricedSpend {
   readonly teamId: string;
   /** The key the spend is billed to, so its budgets are debited. Absent for a project's own. */
   readonly virtualKeyId?: string;
+  /** The key's owner, so their personal and group budgets are debited too. */
+  readonly principalUserId?: string;
   /** How the ledger, the budgets and the meters group this spend. */
   readonly requestType: string;
   readonly model: string;
@@ -190,6 +194,8 @@ export interface GatewayPricedSpend {
   readonly costNanoUsd: number;
   /** JSON the row carries beside the price. Empty when there is none. */
   readonly metadata?: string;
+  /** The online evaluation the call judged for, named on its row (ADR-275). */
+  readonly onlineEvaluation?: OnlineEvaluationSpendReference;
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }
@@ -211,6 +217,14 @@ const gatewayProviderUsageSchemaDefinition = z.object({
   requestType: z.string().min(1),
   usage: spendUsageSchema,
   durationMs: z.number().min(0).optional(),
+  /** The online evaluation the call judged for, named on its row (ADR-275). */
+  onlineEvaluation: z
+    .object({
+      id: z.string().min(1),
+      name: z.string(),
+      backfillId: z.string().min(1).optional(),
+    })
+    .optional(),
   /** Epoch milliseconds. */
   occurredAt: z.number().int(),
 });

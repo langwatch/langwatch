@@ -743,6 +743,22 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when a gateway virtual key's call is priced", () => {
+    // supports: "The spend row of a virtual key's call names the key"
+    it.each([
+      { kind: "paid model call", billing: { billedAs: "model_call" as const } },
+      { kind: "call held under the free allowance", billing: {} },
+    ])("names the key on the $kind's fact, so its budgets are charged", async ({ billing }) => {
+      const { service, recorded, seed } = harness({ spentNanoUsd: 0n });
+      await seed();
+
+      await service.judge({ ...call, ...billing, virtualKeyId: "vk-customer" });
+
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.virtualKeyId).toBe("vk-customer");
+    });
+  });
+
   describe("when an in-platform judge call is priced", () => {
     it("leaves its fact unmarked", async () => {
       const { service, recorded, seed } = harness();
@@ -1023,6 +1039,21 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
       expect(placement).not.toHaveBeenCalled();
       expect(total).not.toHaveBeenCalled();
       expect(classifier.classify).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when its judgements reported output tokens", () => {
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("keeps them on the priced fact at the price the same run without them is charged", async () => {
+      const { service, recorded, seed } = harness();
+      await seed();
+
+      await service.recordSpend(record);
+      await service.recordSpend({ ...record, outputTokens: 300 });
+
+      const [without, withTokens] = recorded;
+      expect(withTokens).toEqual({ ...without, outputTokens: 300 });
+      expect(withTokens?.priceNanoUsd).toBe(without?.priceNanoUsd);
     });
   });
 
