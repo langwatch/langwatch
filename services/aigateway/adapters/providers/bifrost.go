@@ -458,6 +458,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
+	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
@@ -886,6 +887,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
+	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {

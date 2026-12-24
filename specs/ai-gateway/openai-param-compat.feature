@@ -231,6 +231,26 @@ Feature: AI Gateway — OpenAI client-param compatibility translation
       Then additionalModelRequestFields carries the same thinking and output_config shapes bifrost's bedrock translator emits
       And no output cap the caller never sent is force-set
 
+    @unit
+    Scenario: Claude 5 models take a thinking level in the form they accept
+      Given a Claude 5 model on Anthropic, Bedrock with or without a private endpoint, Vertex AI or Azure
+      When a chat, Responses or Messages request asks for a reasoning effort or a thinking budget
+      Then the model gets adaptive thinking with that effort, beside any JSON schema and tools
+      And a budget is left out, because these models refuse one
+      And a Claude 4 model gets the same request as before
+
+    @unit
+    Scenario: Thinking cannot be turned off on a Claude model that always thinks
+      When a client sends reasoning_effort none toward Opus 5.5
+      Then the gateway responds 400 unsupported_parameter and names "low" as the least thinking
+      And a model that can go without thinking is told not to think
+
+    @unit
+    Scenario: A remark beside the schema does not lose the answer of an older Claude that thinks
+      Given a Claude 4 model that thinks, on Bedrock without a private endpoint
+      When it writes a sentence beside the JSON the caller's schema asks for
+      Then the JSON is the answer, and the request is not changed for it
+
     @live
     Scenario Outline: client cap verifiably bounds output on the anthropic and bedrock lanes
       When a client POSTs /v1/chat/completions toward <provider> with <cap_field> 16 asking for a long answer, <mode>

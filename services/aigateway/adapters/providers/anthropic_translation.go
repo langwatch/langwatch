@@ -100,6 +100,7 @@ func buildMessagesResponsesRequest(
 	normalizeReasoningBudget(bfReq)
 	restoreReasoningItemIDs(bfReq)
 	dropAnthropicOnlyParams(bfReq)
+	settleResponsesThinking(bfCtx, bfReq, bedrockModelID(model, credentialFromContext(bfCtx)))
 
 	return bfReq, nil
 }

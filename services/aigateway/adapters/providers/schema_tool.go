@@ -71,6 +71,18 @@ func (c schemaToolCase) unforcedOnVertex() bool {
 	return c.provider == bfschemas.Vertex && (c.thinking || claudemodel.RefusesForcedTools(c.model))
 }
 
+// readBack reports a schema tool the gateway sends and reads itself. Bifrost
+// loses the JSON of Claude thinking on Bedrock when words stand beside it.
+func (c schemaToolCase) readBack() bool {
+	return c.onlyAsked() || (c.thinking && c.provider == bfschemas.Bedrock && bfschemas.IsAnthropicModel(c.model))
+}
+
+// told reports a model that is also told to answer with the tool. An older
+// Claude that thinks gets the request bifrost always made for it.
+func (c schemaToolCase) told() bool {
+	return c.onlyAsked() || claudemodel.IsClaude5(c.model)
+}
+
 // settleChatSchema applies the rule to a chat request for the model the
 // provider runs, which a deployment name may stand for. It returns the schema
 // tool the model was asked to call, to be read back out of the answer.
@@ -99,10 +111,10 @@ func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) (askedToo
 		return "", nil
 	default:
 	}
-	if !c.onlyAsked() {
+	if !c.readBack() {
 		return "", nil
 	}
-	return askForChatSchema(req)
+	return askForChatSchema(req, c.told())
 }
 
 // settleResponsesSchema applies the rule to a Responses request.
@@ -128,10 +140,10 @@ func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string)
 		return "", nil
 	default:
 	}
-	if !c.onlyAsked() {
+	if !c.readBack() {
 		return "", nil
 	}
-	return askForResponsesSchema(req)
+	return askForResponsesSchema(req, c.told())
 }
 
 func asksForSchema(p *bfschemas.ResponsesParameters) bool {

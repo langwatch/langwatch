@@ -247,9 +247,17 @@ func clearTopP(p *bfschemas.ChatParameters) { p.TopP = nil }
 // families map it faithfully.
 func refineBedrockReasoning(rc ruleCtx) (disposition, string) {
 	if bedrockModelSupportsReasoning(rc.model) {
-		return dispMapped, ""
+		return refineReasoning(rc)
 	}
 	return dispRefused, "this Bedrock model family has no reasoning mapping and the requested reasoning depth would be silently ignored"
+}
+
+// refineReasoning refuses "none" for a Claude model that cannot stop thinking.
+func refineReasoning(rc ruleCtx) (disposition, string) {
+	if rc.value.String() == "none" && claudemodel.AlwaysThinks(rc.deployedModel()) {
+		return dispRefused, "this model always thinks; \"low\" makes it think least"
+	}
+	return dispMapped, ""
 }
 
 // refineToolChoice polices the shapes the translators mistranslate:
@@ -300,6 +308,8 @@ func toolListContains(body []byte, name string) bool {
 	})
 	return found
 }
+
+const alwaysThinksNote = "none refused for Claude models that always think, such as Opus 5.5"
 
 // paramPolicyTable is the per-parameter, per-lane disposition table. Keys
 // are the OpenAI wire names. A parameter absent here falls to
@@ -360,8 +370,8 @@ var paramPolicyTable = map[string]map[policyLane]paramRule{
 	},
 	"response_format": {
 		laneAnthropic: {disp: dispMapped, refine: refineResponseFormat, note: "json_schema enforced; json_object refused (no parseable-JSON guarantee)"},
-		laneBedrock:   {disp: dispMapped, refine: refineResponseFormat, note: "json_schema enforced, but only asked for on Opus 5.5, Sonnet 5.5 and later without a customer VPC endpoint; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss"},
-		laneGemini:    {disp: dispMapped, refine: refineResponseFormat, note: "json_object and json_schema both enforced; on Vertex AI, json_schema is only asked for on Claude Opus 5.5, Sonnet 5.5 and later"},
+		laneBedrock:   {disp: dispMapped, refine: refineResponseFormat, note: "json_schema enforced, but only asked for on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5, without a customer VPC endpoint; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss"},
+		laneGemini:    {disp: dispMapped, refine: refineResponseFormat, note: "json_object and json_schema both enforced; on Vertex AI, json_schema is only asked for on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5"},
 	},
 	"tools": {
 		laneAnthropic: mapped(), laneBedrock: mapped(), laneGemini: mapped(),
@@ -382,9 +392,9 @@ var paramPolicyTable = map[string]map[policyLane]paramRule{
 		laneAnthropic: mapped(), laneBedrock: mapped(), laneGemini: mapped(),
 	},
 	"reasoning_effort": {
-		laneAnthropic: mapped(),
-		laneBedrock:   {disp: dispMapped, refine: refineBedrockReasoning, note: "mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only"},
-		laneGemini:    mapped(),
+		laneAnthropic: {disp: dispMapped, refine: refineReasoning, note: alwaysThinksNote},
+		laneBedrock:   {disp: dispMapped, refine: refineBedrockReasoning, note: "mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only; " + alwaysThinksNote},
+		laneGemini:    {disp: dispMapped, refine: refineReasoning, note: alwaysThinksNote},
 	},
 	"verbosity": {
 		laneAnthropic: dropped("not mapped on this lane"),

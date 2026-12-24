@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
@@ -29,6 +30,8 @@ type schemaToolSpec struct {
 	name        askedTool
 	description *string
 	parameters  *bfschemas.ToolFunctionParameters
+	// whole is false when bifrost's tool type has no field for part of the schema.
+	whole bool
 }
 
 func newSchemaToolSpec(name string, schema any) (schemaToolSpec, error) {
@@ -44,15 +47,31 @@ func newSchemaToolSpec(name string, schema any) (schemaToolSpec, error) {
 	if parameters.Description != nil && *parameters.Description != "" {
 		description = parameters.Description
 	}
-	return schemaToolSpec{name: askedTool("bf_so_" + cmp.Or(name, "json_response")), description: description, parameters: parameters}, nil
+	sent, err := json.Marshal(parameters)
+	if err != nil {
+		return schemaToolSpec{}, fmt.Errorf("write the JSON schema: %w", err)
+	}
+	return schemaToolSpec{
+		name: askedTool("bf_so_" + cmp.Or(name, "json_response")), description: description, parameters: parameters,
+		whole: sameJSON(raw, sent),
+	}, nil
 }
 
-// askForChatSchema swaps a chat request's schema for a tool the model is asked
-// to call.
-func askForChatSchema(req *bfschemas.BifrostChatRequest) (askedTool, error) {
+func sameJSON(a, b []byte) bool {
+	var one, other any
+	return json.Unmarshal(a, &one) == nil && json.Unmarshal(b, &other) == nil && reflect.DeepEqual(one, other)
+}
+
+// askForChatSchema swaps a chat request's schema for a tool the model may call,
+// and tells it to when asked. An untold model keeps the request bifrost makes,
+// so its schema goes to bifrost when the tool cannot carry all of it.
+func askForChatSchema(req *bfschemas.BifrostChatRequest, tell bool) (askedTool, error) {
 	p := req.Params
 	schema, name, _ := jsonSchemaFromResponseFormat(p.ResponseFormat)
 	spec, err := newSchemaToolSpec(name, schema)
+	if !tell && !spec.whole {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -62,6 +81,9 @@ func askForChatSchema(req *bfschemas.BifrostChatRequest) (askedTool, error) {
 		Function: &bfschemas.ChatToolFunction{Name: string(spec.name), Description: spec.description, Parameters: spec.parameters},
 	}}, p.Tools...)
 	p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeAuto))}
+	if !tell {
+		return spec.name, nil
+	}
 
 	req.Input = instructed(req.Input, bfschemas.ChatMessage{
 		Role:    bfschemas.ChatMessageRoleSystem,
@@ -71,7 +93,7 @@ func askForChatSchema(req *bfschemas.BifrostChatRequest) (askedTool, error) {
 }
 
 // askForResponsesSchema is askForChatSchema for a Responses request.
-func askForResponsesSchema(req *bfschemas.BifrostResponsesRequest) (askedTool, error) {
+func askForResponsesSchema(req *bfschemas.BifrostResponsesRequest, tell bool) (askedTool, error) {
 	p := req.Params
 	format := p.Text.Format
 	var schema any = format.JSONSchema
@@ -80,14 +102,23 @@ func askForResponsesSchema(req *bfschemas.BifrostResponsesRequest) (askedTool, e
 		schema, name = *own.Schema, cmp.Or(name, stringOf(own.Name))
 	}
 	spec, err := newSchemaToolSpec(name, schema)
+	if !tell && !spec.whole {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
+	}
+	if !tell { // bifrost has the description on the tool alone, and no title
+		spec.parameters.Title, spec.parameters.Description = nil, nil
 	}
 	p.Text = nil
 	p.Tools = append([]bfschemas.ResponsesTool{{
 		Type: bfschemas.ResponsesToolTypeFunction, Name: bfschemas.Ptr(string(spec.name)), Description: spec.description,
-		ResponsesToolFunction: &bfschemas.ResponsesToolFunction{Parameters: spec.parameters},
+		ResponsesToolFunction: &bfschemas.ResponsesToolFunction{Parameters: spec.parameters.Normalized()},
 	}}, p.Tools...)
+	if !tell {
+		return spec.name, nil
+	}
 	p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeAuto))}
 
 	req.Input = instructed(req.Input, bfschemas.ResponsesMessage{
