@@ -1,11 +1,11 @@
 /**
- * Whether a cell is an incomplete copy of a stored one: a placeholder where a text was, its costs
- * left out, or both.
+ * Whether a cell is an incomplete copy of a stored one: a placeholder where a text was, no costs,
+ * or both.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
 import type { TargetRowMetadata } from "@langwatch/experiment-contract";
 
-/** What stands in for a text that was left out. */
+/** What an incomplete copy holds where a text was. */
 const PLACEHOLDER_TEXT = "[REDACTED]";
 
 /** A cell as it was sent, beside a stored one. */
@@ -49,7 +49,7 @@ function isCopy({
   return Object.keys(sent).every((name) => Object.hasOwn(stored, name) || !isPresent(sent[name]));
 }
 
-/** A page words a coded error itself, so that error's own message never tells two apart. */
+/** A save may word a coded error itself, so that error's own message never tells two apart. */
 function isVerdictCopy({ sent, stored }: ComparedCell): boolean {
   if (isCopy({ sent, stored, mayLack: LEFT_OUT_OF_VERDICTS })) return true;
   if (!isFields(sent) || !isFields(stored)) return false;

@@ -375,24 +375,24 @@ describe("given a placeholder beside a stored row that failed", () => {
 
 describe("given placeholder rows without metadata", () => {
   const stored: Row[] = [{ output: "One" }, { output: "Two" }, {}];
-  const hidden: Row = { output: PLACEHOLDER };
+  const copied: Row = { output: PLACEHOLDER };
 
   /** @scenario "A placeholder that could be one of several rows refuses the save" */
   it.each([
-    { name: "another row was emptied", sent: [hidden, {}, {}] },
-    { name: "another row is no longer there", sent: [hidden] },
-    { name: "another row changed", sent: [{ output: "New" }, hidden, {}] },
-    { name: "another row is gone and an empty one filled", sent: [{ output: "One" }, {}, hidden] },
+    { name: "another row was emptied", sent: [copied, {}, {}] },
+    { name: "another row is no longer there", sent: [copied] },
+    { name: "another row changed", sent: [{ output: "New" }, copied, {}] },
+    { name: "another row is gone and an empty one filled", sent: [{ output: "One" }, {}, copied] },
   ])("refuses the save when $name", ({ sent }) => {
     expect(savedOver({ stored, sent })).toBeNull();
   });
 
   /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
   it.each([
-    { name: "the rows are unchanged", sent: [hidden, hidden, {}], kept: stored },
+    { name: "the rows are unchanged", sent: [copied, copied, {}], kept: stored },
     {
       name: "an empty row was filled",
-      sent: [hidden, hidden, NEW],
+      sent: [copied, copied, NEW],
       kept: [{ output: "One" }, { output: "Two" }, NEW],
     },
   ])("keeps the stored rows when $name", ({ sent, kept }) => {
@@ -411,7 +411,7 @@ describe("given placeholder rows without metadata", () => {
   it("keeps the stored row when every row it could be says the same", () => {
     const alike: Row[] = [{ output: "Yes" }, { output: "Yes" }];
 
-    const result = savedOver({ stored: alike, sent: [hidden, {}] });
+    const result = savedOver({ stored: alike, sent: [copied, {}] });
 
     expect(asStored(result)).toEqual(resultsOf([{ output: "Yes" }, {}]));
   });
@@ -445,7 +445,7 @@ describe("given a stored evaluator error with a code", () => {
   it.each([
     { name: "without the code", code: {} },
     { name: "with the code", code: { domainError: FAILURE } },
-  ])("keeps the stored verdict when a page words it $name", ({ code }) => {
+  ])("keeps the stored verdict when the save words it $name", ({ code }) => {
     const worded = { ...verdict, details: "This row couldn't be run", ...code };
     const sent: Row[] = [{ ...FIRST, verdict: worded }];
 
@@ -503,14 +503,14 @@ describe("given a large board", () => {
 describe("given a large column whose rows are alike and carry nothing that identifies them", () => {
   const verdict = { status: "processed", passed: true, details: "Matches" };
   const answered: Row = { output: "Yes", verdict };
-  const hidden: Row = { output: PLACEHOLDER, verdict: { ...verdict, details: PLACEHOLDER } };
+  const copied: Row = { output: PLACEHOLDER, verdict: { ...verdict, details: PLACEHOLDER } };
   const everyOther = (row: Row): Row[] =>
     Array.from({ length: 1000 }, (_none, index) => (index % 2 === 0 ? row : {}));
   const alike = Array.from({ length: 1000 }, () => answered);
 
   /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
   it("keeps the stored rows when half of them are cleared", () => {
-    const result = savedOver({ stored: alike, sent: everyOther(hidden) });
+    const result = savedOver({ stored: alike, sent: everyOther(copied) });
 
     expect(asStored(result)).toEqual(resultsOf(everyOther(answered)));
   });
@@ -519,7 +519,7 @@ describe("given a large column whose rows are alike and carry nothing that ident
   it("refuses the save when one of the cleared rows differs", () => {
     const stored = [...alike.slice(0, -1), { ...answered, output: "No" }];
 
-    expect(savedOver({ stored, sent: everyOther(hidden) })).toBeNull();
+    expect(savedOver({ stored, sent: everyOther(copied) })).toBeNull();
   });
 });
 

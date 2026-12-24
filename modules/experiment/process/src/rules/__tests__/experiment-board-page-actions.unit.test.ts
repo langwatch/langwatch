@@ -1,4 +1,4 @@
-/** The results a page sends for each of its actions, over the board it read. */
+/** Page actions saved from a complete or an incomplete copy of the stored results. */
 import {
   type PersistedEvaluationsV3State,
   type PersistedResults,
@@ -74,9 +74,9 @@ const incomplete: Action = (results) => ({
     ]),
   ),
 });
-const READERS: { reader: string; read: Action }[] = [
-  { reader: "complete", read: (results) => results },
-  { reader: "incomplete", read: incomplete },
+const COPIES: { copy: string; copyOf: Action }[] = [
+  { copy: "complete", copyOf: (results) => results },
+  { copy: "incomplete", copyOf: incomplete },
 ];
 
 const withRow = <Value>(list: Value[] | undefined, row: number, value: Value): Value[] =>
@@ -118,7 +118,7 @@ const withVerdict =
     },
   });
 
-/** Dataset rows and columns are edited beside the results, which stay as they were read. */
+/** Dataset rows and columns are edited beside the results, which stay as they were. */
 const ACTIONS: { action: string; act: Action }[] = [
   { action: "adds, edits, deletes or reorders dataset rows", act: (results) => results },
   { action: "adds, edits or removes a column", act: (results) => results },
@@ -169,10 +169,10 @@ const savedOver = ({ stored, sent }: { stored: PersistedResults; sent: Persisted
   acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) })?.results;
 
 describe.each(BOARDS)("given $board", ({ stored }) => {
-  describe.each(READERS)("when the page holds $reader results", ({ read }) => {
+  describe.each(COPIES)("when the save holds $copy results", ({ copyOf }) => {
     /** @scenario "A page action saves over complete and incomplete results" */
     it.each(ACTIONS)("saves when it $action", ({ act }) => {
-      expect(savedOver({ stored, sent: act(read(stored)) })).toEqual(asJson(act(stored)));
+      expect(savedOver({ stored, sent: act(copyOf(stored)) })).toEqual(asJson(act(stored)));
     });
   });
 });
@@ -188,11 +188,11 @@ const savedInTurn = ({ stored, saves }: { stored: PersistedResults; saves: Persi
   }, []);
 
 describe.each(BOARDS)("given $board saved while a run is still to answer", ({ stored }) => {
-  describe.each(READERS)("when the page holds $reader results", ({ read }) => {
+  describe.each(COPIES)("when the save holds $copy results", ({ copyOf }) => {
     /** @scenario "A failure in a cell saved empty waits for the run to write it" */
     it("keeps the cell empty when it then fails", () => {
-      const page = read(stored);
-      const saves = [withCell(1, {})(page), withCell(1, FAILED)(page), withCell(1, FAILED)(page)];
+      const copy = copyOf(stored);
+      const saves = [withCell(1, {})(copy), withCell(1, FAILED)(copy), withCell(1, FAILED)(copy)];
 
       const cleared = asJson(withCell(1, {})(stored));
       expect(savedInTurn({ stored, saves })).toEqual([cleared, cleared, cleared]);
@@ -200,9 +200,9 @@ describe.each(BOARDS)("given $board saved while a run is still to answer", ({ st
 
     /** @scenario "A verdict saved as running waits for the run to write it" */
     it("keeps the verdict running when the evaluator then answers", () => {
-      const page = read(stored);
-      const answer = withVerdict(1, { ...verdictOf(PLACEHOLDER), passed: false })(page);
-      const saves = [withVerdict(1, { status: "running" })(page), answer, answer];
+      const copy = copyOf(stored);
+      const answer = withVerdict(1, { ...verdictOf(PLACEHOLDER), passed: false })(copy);
+      const saves = [withVerdict(1, { status: "running" })(copy), answer, answer];
 
       const running = asJson(withVerdict(1, { status: "running" })(stored));
       expect(savedInTurn({ stored, saves })).toEqual([running, running, running]);
@@ -234,7 +234,7 @@ describe("given a board run again and saved with one column answered", () => {
   });
 });
 
-describe("given a cell run again whose new result reaches the page without its text", () => {
+describe("given a cell run again and an incomplete copy of its new result", () => {
   const written = withCell(1, ANSWERED)(IDENTIFIED);
 
   /** @scenario "A page action saves over complete and incomplete results" */

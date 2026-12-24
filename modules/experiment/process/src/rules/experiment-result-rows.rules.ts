@@ -140,7 +140,7 @@ export function resultsWithRows({
   };
 }
 
-/** A cell that failed with a code only still shows an error. */
+/** A copy of a cell that failed with a code only may hold a placeholder as its error. */
 export const isErrorCopy = ({ sent, stored }: Omit<ComparedRow, "isVerdict">): boolean =>
   isCellCopy({ sent: sent.error, stored: stored.error, isVerdict: false }) ||
   (!!stored.metadata?.domainError && holdsPlaceholder({ value: sent.error, isVerdict: false }));

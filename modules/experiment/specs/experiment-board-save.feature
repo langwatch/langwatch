@@ -1,8 +1,8 @@
 Feature: A board saved over a stored one keeps its complete results
-  An experiment's board is saved whole, its results included. A page or a script can hold
-  incomplete results: a cell without its cost, or with "[REDACTED]" where its text was. When a
-  board is saved over a stored one, each result cell is compared with the stored cell at its own
-  place, the same column and the same row.
+  An experiment's board is saved whole, its results included. A save can hold incomplete
+  results: a cell without its cost, or with "[REDACTED]" where its text was. When a board
+  is saved over a stored one, each result cell is compared with the stored cell at its own place,
+  the same column and the same row.
 
   An incomplete copy of the stored cell keeps the stored cell. A placeholder in a newer result, one
   of another run or with a trace of its own, keeps the stored row whole until the run writes its
@@ -11,7 +11,7 @@ Feature: A board saved over a stored one keeps its complete results
   is stored at another place. Everything else is saved as sent. A refused save changes nothing: read
   the board again and save from that copy.
 
-  Results stay at their places when dataset rows are added, deleted or reordered. A script that
+  Results stay at their places when dataset rows are added, deleted or reordered. A save that
   moves a run's incomplete results to other rows is refused each time.
 
   A run's own results are recorded whole and are never compared.
@@ -30,7 +30,7 @@ Feature: A board saved over a stored one keeps its complete results
 
   @unit
   Scenario: A page action saves over complete and incomplete results
-    Given a page that holds the whole results, or incomplete ones
+    Given a complete or an incomplete copy of a stored board's results
     When rows or columns are edited, or a cell, a column or the board is run again
     Then the save is accepted and no stored result is replaced by an incomplete one
 
