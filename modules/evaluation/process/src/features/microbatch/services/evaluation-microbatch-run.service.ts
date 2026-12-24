@@ -31,6 +31,7 @@ import {
   unmatchedFate,
   type MicrobatchQueuedTrace,
 } from "../../../rules/evaluation-microbatch.rules.ts";
+import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 import {
   EvaluationMicrobatchConversationRunService,
   MicrobatchRunHaltedError,
@@ -39,6 +40,7 @@ import {
   type QueuedTrace,
 } from "./evaluation-microbatch-conversation-run.service.ts";
 import type { EvaluationMicrobatchFlagService } from "./evaluation-microbatch-flag.service.ts";
+import { EvaluationMicrobatchRefusalService } from "./evaluation-microbatch-refusal.service.ts";
 import { EvaluationMicrobatchUpstreamService } from "./evaluation-microbatch-upstream.service.ts";
 
 const logger = createLogger("langwatch:evaluation:microbatch-run");
@@ -59,6 +61,8 @@ type EvaluationMicrobatchRunDeps = Readonly<{
     | "hydrateLangWatchQLTextPage"
   >;
   traces: Pick<TraceApi, "findExistingTraceIds">;
+  /** Told of a query the privacy settings refuse two ticks in a row, which pauses the monitor. */
+  lifecycle: Pick<EvaluationLifecycleService, "monitorQueryRefused">;
   /** Sends executeEvaluation for a matched trace, under the micro-batch's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
@@ -86,13 +90,19 @@ export class EvaluationMicrobatchRunService {
 
   private readonly conversations: EvaluationMicrobatchConversationRunService;
   private readonly upstream: EvaluationMicrobatchUpstreamService;
+  private readonly refusals: EvaluationMicrobatchRefusalService;
 
   private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {
+    this.refusals = EvaluationMicrobatchRefusalService.create({
+      queue: deps.queue,
+      lifecycle: deps.lifecycle,
+    });
     this.conversations = EvaluationMicrobatchConversationRunService.create({
       queue: deps.queue,
       readPage: (input) => this.readPage(input),
       projectedOf: (input) => this.projectedOf(input),
       settleUnmatched: (input) => this.settleUnmatched(input),
+      refusals: this.refusals,
       send: (input) => this.send(input),
     });
     this.upstream = EvaluationMicrobatchUpstreamService.create({ analytics: deps.analytics });
@@ -176,6 +186,7 @@ export class EvaluationMicrobatchRunService {
     if (!runsOnMicrobatch(monitor) && !atConversationLevel) return undefined;
     return {
       id: monitor.id,
+      revision: monitor.updatedAt.getTime(),
       query,
       matchPlan,
       evaluator: monitor.evaluator
@@ -259,6 +270,7 @@ export class EvaluationMicrobatchRunService {
         ...(page ? {} : { error: failure }),
       });
       if (split.kind === "split") return this.runSplit({ ...input, size: split.size });
+      await this.refusals.failed({ ...input, statement: "query", failure });
       logger.warn(
         {
           ...key,
@@ -270,6 +282,7 @@ export class EvaluationMicrobatchRunService {
       const settled = await this.settleUnmatched({ ...input, projected: new Set() });
       return { ...settled, matched: 0, unsent: 0 };
     }
+    await this.refusals.accepted({ key, monitor, statement: "query" });
     const byTrace = matchedRowsByTrace(page.rows);
     // A dependent run is judged only once the result it follows is readable, never on another one.
     const upstreamPending = await this.upstream.pendingOf({ ...input, candidates: traces });

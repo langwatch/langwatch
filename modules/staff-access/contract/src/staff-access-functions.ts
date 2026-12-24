@@ -282,7 +282,7 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
           createdByUserId: z.string().nullable(),
           disabledAt: isoTime.nullable(),
           /** `error_rate` when it paused itself, `manual` when someone turned it off. */
-          disabledReasonCode: z.enum(["error_rate", "manual"]).nullable(),
+          disabledReasonCode: z.enum(["error_rate", "query_refused", "manual"]).nullable(),
         })
         .strict(),
     ),

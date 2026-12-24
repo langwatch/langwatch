@@ -170,10 +170,65 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then no pass reads, the run stops, and every queued trace stays due with no tick counted
     And the next run judges them
 
+  # The run reads as the project itself, which sees trace input and output only where the privacy
+  # settings show them to everybody. The refusal is right; stopping in silence is not.
+  # What monitor does with the report is in modules/monitor/specs/monitor-auto-pause.feature.
+  @unit
+  Scenario: A query that reads hidden content is reported on the second tick in a row that refuses it
+    Given an online evaluation whose query reads trace output, with a queued trace
+    And the privacy settings hide trace output from the project's own runs
+    When two ticks in a row refuse its query
+    Then the second tick, not the first, reports the online evaluation as refused
+    And the report names trace output, the revision that was read and the time it stopped judging
+
+  @unit
+  Scenario: The passes of one run that refuse a query count as one tick
+    Given an online evaluation whose refused query has more queued traces than one pass reads
+    When the project's micro-batch runs once
+    Then nothing is reported
+
+  @unit
+  Scenario: One refused tick between two accepted ones reports nothing
+    Given an online evaluation whose query was refused on one tick
+    When the next tick accepts it and a later tick refuses it once more
+    Then nothing is reported
+
+  @unit
+  Scenario: An accepted tick whose earlier refusal cannot be cleared is read again
+    Given an online evaluation whose query was refused on one tick
+    When the next tick accepts it and the first refusal cannot be cleared
+    Then nothing is judged and every trace stays due with no tick counted
+
+  @unit
+  Scenario: An online evaluation saved after its refused tick starts the count over
+    Given an online evaluation whose query was refused on one tick
+    When it is saved before the next tick refuses it
+    Then nothing is reported on that tick
+
+  @unit
+  Scenario: An unreadable privacy policy reports nothing and counts no tick
+    Given an online evaluation whose query reads trace output, with a queued trace
+    When the privacy policy cannot be read for more ticks than a trace has
+    Then nothing is reported and the trace stays due with no tick counted
+    And it is judged once the policy can be read again
+
+  @unit
+  Scenario: A query refused for its own shape is not reported as hidden content
+    Given an online evaluation whose query is refused for something other than what it may read
+    When two ticks in a row refuse it
+    Then nothing is reported
+
+  @unit
+  Scenario: A conversation's end check that reads hidden content is reported too
+    Given a conversation-level online evaluation whose end check reads trace output the privacy settings hide
+    When two ticks in a row refuse its end check
+    Then the online evaluation is reported as refused
+
   @integration
   Scenario: The memory and Redis micro-batch queues answer alike
     When the same queue operations run on the memory queue and on Redis
     Then both queue a trace once, take the oldest due first, write back only queued traces, and settle monitors and projects alike
+    And both keep a statement's first refusal until it is cleared
 
   @integration
   Scenario: An unreadable flag keeps the project's queues

@@ -21,6 +21,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { toEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
@@ -47,6 +48,7 @@ import {
   matchReadingOf,
   isResultWindowValue,
   linkedWindowOf,
+  momentOf,
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -544,6 +546,9 @@ export default function OnlineEvaluationDetailsScreen() {
               reason={data.autoPausedReason}
               cause={data.autoPausedCause}
               plan={pausePlan}
+              {...(data.autoPausedAt
+                ? { stoppedAt: momentOf({ at: toEpochMs(data.autoPausedAt), timeZone }) }
+                : {})}
               canManage={canManage}
               onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}

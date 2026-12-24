@@ -259,7 +259,13 @@ export class WorkbenchProtectionsService {
     const canSeeCosts = holdsCostView(catalogue);
     const policy = await this.policyFor([projectId]);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        catalogue,
+        isContentPolicyUnreadable: true,
+      };
     }
 
     const canSee = (category: "input" | "output") =>

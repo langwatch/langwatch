@@ -691,6 +691,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        isContentPolicyUnreadable: true,
       });
     });
   });
@@ -856,6 +857,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        isContentPolicyUnreadable: true,
       });
     });
   });

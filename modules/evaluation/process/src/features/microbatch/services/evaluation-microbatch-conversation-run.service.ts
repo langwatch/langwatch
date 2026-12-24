@@ -6,6 +6,7 @@ import { createLogger } from "@langwatch/observability";
 import type {
   EvaluationMicrobatchQueueRepository,
   MicrobatchMonitorKey,
+  MicrobatchStatementKey,
 } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
 import {
   asConversationEnd,
@@ -28,6 +29,8 @@ export type QueuedTrace = Readonly<{ slot: string; entry: MicrobatchQueuedTrace 
 /** A monitor the run checks: its statement and plan, and the evaluator version and settings. */
 export type MicrobatchMonitor = Readonly<{
   id: string;
+  /** Its `updatedAt` in epoch milliseconds. */
+  revision: number;
   query: string;
   matchPlan: MonitorMatchPlan;
   evaluator: MicrobatchMatchedEvaluator | null;
@@ -37,8 +40,8 @@ export type MicrobatchMonitor = Readonly<{
 }>;
 
 /**
- * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit or its
- * caller could not be resolved. The run stops; its traces stay due and count no tick.
+ * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit, or its
+ * caller or privacy policy could not be read. The run stops; its traces stay due and count no tick.
  */
 export class MicrobatchRunHaltedError extends Error {
   constructor(readonly reason: unknown) {
@@ -54,6 +57,9 @@ export type PassInput = Readonly<{
   startedAt: number;
   callerOf: () => Promise<LangWatchQLRunCaller>;
 }>;
+
+type ConversationStatement = Pick<PassInput, "key" | "monitor" | "startedAt" | "callerOf"> &
+  Readonly<{ statement: MicrobatchStatementKey["statement"] }>;
 
 /** The run's own reads and writes, which a conversation pass shares with a trace pass. */
 type EvaluationMicrobatchConversationRunDeps = Readonly<{
@@ -76,6 +82,10 @@ type EvaluationMicrobatchConversationRunDeps = Readonly<{
     monitor: MicrobatchMonitor;
     startedAt: number;
   }) => Promise<unknown>;
+  refusals: Readonly<{
+    accepted: (input: ConversationStatement) => Promise<void>;
+    failed: (input: ConversationStatement & { failure: unknown }) => Promise<void>;
+  }>;
   send: (input: {
     key: MicrobatchMonitorKey;
     startedAt: number;
@@ -120,7 +130,7 @@ export class EvaluationMicrobatchConversationRunService {
       return [];
     }
     const { rows, failed } = await this.readRows({
-      key,
+      asked: { key, monitor, startedAt, callerOf, statement: "end" },
       traces,
       read: (chunk) =>
         this.deps.readPage({
@@ -159,7 +169,7 @@ export class EvaluationMicrobatchConversationRunService {
     const { key, monitor, traces, startedAt, callerOf } = input;
     if (traces.length === 0) return;
     const { rows } = await this.readRows({
-      key,
+      asked: { key, monitor, startedAt, callerOf, statement: "query" },
       traces,
       read: (chunk) =>
         this.deps.readPage({
@@ -196,11 +206,11 @@ export class EvaluationMicrobatchConversationRunService {
    * traces no pass could read come back as failed.
    */
   private async readRows({
-    key,
+    asked,
     traces,
     read,
   }: {
-    key: MicrobatchMonitorKey;
+    asked: ConversationStatement;
     traces: readonly QueuedTrace[];
     read: (traces: readonly QueuedTrace[]) => Promise<LangWatchQLTextPage>;
   }): Promise<{ rows: Readonly<Record<string, unknown>>[]; failed: QueuedTrace[] }> {
@@ -212,15 +222,19 @@ export class EvaluationMicrobatchConversationRunService {
       if (error instanceof MicrobatchRunHaltedError) throw error;
       failure = error;
     }
-    if (page?.isComplete) return { rows: [...page.rows], failed: [] };
+    if (page?.isComplete) {
+      await this.deps.refusals.accepted(asked);
+      return { rows: [...page.rows], failed: [] };
+    }
     const split = microbatchPassSplit({
       traces: traces.length,
       ...(page ? {} : { error: failure }),
     });
     if (split.kind === "none") {
+      await this.deps.refusals.failed({ ...asked, failure });
       logger.warn(
         {
-          ...key,
+          ...asked.key,
           traces: traces.length,
           error: failure instanceof Error ? failure.message : failure,
         },
@@ -232,7 +246,7 @@ export class EvaluationMicrobatchConversationRunService {
     const failed: QueuedTrace[] = [];
     for (let start = 0; start < traces.length; start += split.size) {
       const part = await this.readRows({
-        key,
+        asked,
         traces: traces.slice(start, start + split.size),
         read,
       });

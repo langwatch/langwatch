@@ -149,6 +149,21 @@ function contractCases(backend: Backend): void {
   });
 
   /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("keeps a statement's first refusal until it is cleared, apart from any other", async () => {
+    const repository = backend.repository();
+    const refused = { ...key(), revision: 7, statement: "query" as const };
+
+    expect(await repository.keepFirstRefusal({ ...refused, at: 100 })).toBe(100);
+    expect(await repository.keepFirstRefusal({ ...refused, at: 200 })).toBe(100);
+    expect(await repository.keepFirstRefusal({ ...refused, statement: "end", at: 200 })).toBe(200);
+    expect(await repository.keepFirstRefusal({ ...refused, revision: 8, at: 300 })).toBe(300);
+
+    await repository.clearRefusal(refused);
+    expect(await repository.keepFirstRefusal({ ...refused, at: 400 })).toBe(400);
+    expect(await repository.keepFirstRefusal({ ...refused, statement: "end", at: 500 })).toBe(200);
+  });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
   it("clears a monitor's traces and the monitor, then unlists the empty project", async () => {
     const repository = backend.repository();
     await enqueue("t1", 1);

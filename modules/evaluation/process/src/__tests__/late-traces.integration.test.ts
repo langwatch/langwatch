@@ -344,6 +344,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
         },
       }),
       traces: createApiFixture<TraceApi>({ findExistingTraceIds: async () => [] }),
+      lifecycle: { monitorQueryRefused: async () => undefined },
       dispatch: async (data) => {
         sent.push(data);
       },

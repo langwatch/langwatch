@@ -1,0 +1,315 @@
+/** @see modules/evaluation/specs/online-evaluation-microbatch.feature */
+import {
+  type AnalyticsApi,
+  type LangWatchQLProtections,
+  LangWatchQLNotPermittedError,
+} from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type {
+  EvaluationMonitorQueryRefusedEventData,
+  ExecuteEvaluationCommandData,
+} from "@langwatch/evaluation-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
+import {
+  MICROBATCH_MAX_TICKS,
+  MICROBATCH_PASS_SIZE,
+  MICROBATCH_TICK_MS,
+  microbatchSlotOf,
+  queuedTraceOf,
+} from "../../../../rules/evaluation-microbatch.rules.ts";
+import { EvaluationMicrobatchRunService } from "../evaluation-microbatch-run.service.ts";
+
+const KEY = { projectId: "project-refused", monitorId: "monitor-refused" };
+const SAVED_AT = new Date("2026-12-24T09:00:00.000Z");
+const FIRST_TICK = new Date("2026-12-24T09:15:00.000Z").getTime();
+
+const VISIBLE: LangWatchQLProtections = {
+  catalogue: { permissions: [] },
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
+const HIDDEN: LangWatchQLProtections = { ...VISIBLE, canSeeCapturedOutput: false };
+const UNREADABLE: LangWatchQLProtections = {
+  ...HIDDEN,
+  canSeeCapturedInput: false,
+  isContentPolicyUnreadable: true,
+};
+
+function monitorReading(overrides: Record<string, unknown> = {}) {
+  return buildMonitor({
+    id: KEY.monitorId,
+    projectId: KEY.projectId,
+    enabled: true,
+    executionMode: "ON_MESSAGE",
+    level: "trace",
+    updatedAt: SAVED_AT,
+    query: "SELECT TraceId, CapturedOutput AS answer FROM traces",
+    matchPlan: {
+      version: 2,
+      mode: "microbatch",
+      conditions: [
+        {
+          text: "positionCaseInsensitive(CapturedOutput, 'refund') > 0",
+          kind: "custom",
+          reads: [],
+          runsOn: "trace_microbatch",
+          dependsOn: null,
+          filter: null,
+        },
+      ],
+      end: null,
+      reads: [],
+      dependsOn: [],
+      variables: [{ name: "answer", appFunction: null, text: "CapturedOutput", source: null }],
+    },
+    ...overrides,
+  });
+}
+
+/** What validation throws: hidden output names its gate, a query's own shape names none. */
+function refusalOf(missingGates?: readonly string[]) {
+  return new LangWatchQLNotPermittedError([
+    {
+      code: missingGates ? "GATED_COLUMN" : "WILDCARD_NOT_ALLOWED",
+      message: "not permitted",
+      clause: "filter",
+      hint: "Select another column.",
+      ...(missingGates ? { missingGates } : {}),
+    },
+  ]);
+}
+
+type Conversation = ExecuteEvaluationCommandData["conversation"];
+
+/** One monitor whose query reads output, run tick by tick under the protections a test sets. */
+async function refusedProject({
+  monitor = monitorReading(),
+  traces = 1,
+  conversation,
+}: {
+  monitor?: ReturnType<typeof monitorReading>;
+  traces?: number;
+  conversation?: Conversation;
+} = {}) {
+  const queue = MemoryEvaluationMicrobatchQueueRepository.create();
+  const reported: Omit<EvaluationMonitorQueryRefusedEventData, "tenantId">[] = [];
+  const judged: string[] = [];
+  const state = { monitor, protections: HIDDEN, refusesShape: false, now: FIRST_TICK };
+
+  const enqueue = async (traceId: string) => {
+    const data: ExecuteEvaluationCommandData = {
+      tenantId: KEY.projectId,
+      traceId,
+      evaluationId: `evaluation-${traceId}`,
+      evaluatorId: KEY.monitorId,
+      evaluatorType: "langevals/llm_boolean",
+      occurredAt: 0,
+      ...(conversation ? { threadId: "conversation-1", conversation } : {}),
+    };
+    await queue.enqueue({
+      ...KEY,
+      slot: microbatchSlotOf(data),
+      entry: queuedTraceOf(data),
+      now: state.now,
+      maxQueued: 10_000,
+    });
+  };
+  for (let index = 1; index <= traces; index++) await enqueue(`trace-${index}`);
+
+  const runner = EvaluationMicrobatchRunService.create({
+    queue,
+    flag: { isOnStrictly: async () => true },
+    monitors: createApiFixture<MonitorApi>({ findById: async () => state.monitor }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    authz: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
+    analytics: createApiFixture<AnalyticsApi>({
+      resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
+      resolveProjectProtections: async () => state.protections,
+      assertLangWatchQLWithinBounds: async () => undefined,
+      validateLangWatchQL: ({ sql, protections }) => {
+        if (state.refusesShape) throw refusalOf();
+        if (sql.includes("CapturedOutput") && !protections.canSeeCapturedOutput) {
+          throw refusalOf(["output"]);
+        }
+        return { parameters: [], appFunctions: [] };
+      },
+      hydrateLangWatchQLTextPage: async ({ traceIds }) => ({
+        rows: traceIds.map((TraceId) => ({ TraceId, answer: "refund" })),
+        isComplete: true,
+      }),
+    }),
+    traces: createApiFixture<TraceApi>({ findExistingTraceIds: async () => [] }),
+    lifecycle: {
+      monitorQueryRefused: async (fact) => {
+        reported.push(fact);
+      },
+    },
+    dispatch: async (data) => {
+      judged.push(data.traceId);
+    },
+    now: () => state.now,
+  });
+  const tick = async () => {
+    await runner.runProject({ projectId: KEY.projectId });
+    state.now += MICROBATCH_TICK_MS;
+  };
+  const queued = async () =>
+    (await queue.takeDue({ ...KEY, now: state.now, limit: 10_000 })).map(({ slot, entry }) => ({
+      slot,
+      ticks: entry?.ticks,
+    }));
+  return { queue, state, tick, enqueue, reported, judged, queued };
+}
+
+describe("a micro-batch whose query the privacy settings refuse", () => {
+  describe("when two ticks in a row refuse it", () => {
+    /** @scenario "A query that reads hidden content is reported on the second tick in a row that refuses it" */
+    it("reports it on the second tick, with what is hidden and since when", async () => {
+      const { tick, reported } = await refusedProject();
+
+      await tick();
+      expect(reported).toEqual([]);
+
+      await tick();
+      expect(reported).toEqual([
+        {
+          ...KEY,
+          occurredAt: FIRST_TICK + MICROBATCH_TICK_MS,
+          monitorRevision: SAVED_AT.getTime(),
+          gates: ["output"],
+          stoppedAt: FIRST_TICK - MICROBATCH_TICK_MS,
+        },
+      ]);
+    });
+  });
+
+  describe("when one run reads it in more than one pass", () => {
+    /** @scenario "The passes of one run that refuse a query count as one tick" */
+    it("reports nothing on that run", async () => {
+      const { tick, reported } = await refusedProject({ traces: MICROBATCH_PASS_SIZE + 5 });
+
+      await tick();
+
+      expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when a tick between two refused ones accepts it", () => {
+    /** @scenario "One refused tick between two accepted ones reports nothing" */
+    it("starts the count over", async () => {
+      const { state, tick, enqueue, reported, judged } = await refusedProject();
+      await tick();
+      state.protections = VISIBLE;
+      await tick();
+      expect(judged).toEqual(["trace-1"]);
+
+      state.protections = HIDDEN;
+      await enqueue("trace-2");
+      await tick();
+
+      expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when an accepted tick cannot clear the refusal", () => {
+    /** @scenario "An accepted tick whose earlier refusal cannot be cleared is read again" */
+    it("judges nothing and counts no tick, then judges on the next", async () => {
+      const { queue, state, tick, judged, queued } = await refusedProject();
+      await tick();
+      state.protections = VISIBLE;
+      vi.spyOn(queue, "clearRefusal").mockRejectedValueOnce(new Error("Redis is away"));
+
+      await tick();
+      expect(judged).toEqual([]);
+      expect(await queued()).toEqual([{ slot: "trace-1", ticks: 1 }]);
+
+      await tick();
+      expect(judged).toEqual(["trace-1"]);
+    });
+  });
+
+  describe("when the online evaluation is saved between two refused ticks", () => {
+    /** @scenario "An online evaluation saved after its refused tick starts the count over" */
+    it("reports nothing on the tick after the save", async () => {
+      const { state, tick, reported } = await refusedProject();
+      await tick();
+      state.monitor = monitorReading({ updatedAt: new Date(state.now - 1) });
+
+      await tick();
+
+      expect(reported).toEqual([]);
+    });
+  });
+});
+
+describe("a micro-batch whose privacy policy cannot be read", () => {
+  /** @scenario "An unreadable privacy policy reports nothing and counts no tick" */
+  it("keeps the trace due with no tick counted, and judges it once the policy is read", async () => {
+    const { state, tick, reported, judged, queued } = await refusedProject();
+    state.protections = UNREADABLE;
+
+    for (let index = 0; index <= MICROBATCH_MAX_TICKS; index++) await tick();
+    expect(reported).toEqual([]);
+    expect(await queued()).toEqual([{ slot: "trace-1", ticks: 0 }]);
+
+    state.protections = VISIBLE;
+    await tick();
+    expect(judged).toEqual(["trace-1"]);
+  });
+});
+
+describe("a micro-batch whose query is refused for its own shape", () => {
+  /** @scenario "A query refused for its own shape is not reported as hidden content" */
+  it("reports nothing", async () => {
+    const { state, tick, reported } = await refusedProject();
+    state.refusesShape = true;
+
+    await tick();
+    await tick();
+
+    expect(reported).toEqual([]);
+  });
+});
+
+describe("a conversation's end check that reads hidden output", () => {
+  /** @scenario "A conversation's end check that reads hidden content is reported too" */
+  it("reports the online evaluation on the second tick", async () => {
+    const { tick, reported } = await refusedProject({
+      conversation: { stage: "arrival" },
+      monitor: monitorReading({
+        level: "thread",
+        query: "SELECT TraceId, ConversationId FROM conversations",
+        matchPlan: {
+          version: 2,
+          mode: "conversation_end",
+          conditions: [],
+          end: null,
+          reads: [],
+          dependsOn: [],
+          variables: [],
+        },
+        endRule: {
+          onEndedAttribute: false,
+          quietMinutes: null,
+          alsoEndsWhen: "positionCaseInsensitive(CapturedOutput, 'goodbye') > 0",
+        },
+      }),
+    });
+
+    await tick();
+    expect(reported).toEqual([]);
+    await tick();
+
+    expect(reported.map(({ gates }) => gates)).toEqual([["output"]]);
+  });
+});

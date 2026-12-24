@@ -4,6 +4,7 @@ import {
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
@@ -17,6 +18,7 @@ import {
   RECORD_EVALUATION_LIFECYCLE_COMPLETED_COMMAND_TYPE,
   RECORD_EVALUATION_RAN_COMMAND_TYPE,
   RECORD_MONITOR_ERROR_RATE_EXCEEDED_COMMAND_TYPE,
+  RECORD_MONITOR_QUERY_REFUSED_COMMAND_TYPE,
   RECORD_BATCH_WINDOW_SETTLED_COMMAND_TYPE,
   RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE,
   RECORD_ONLINE_EVALUATION_RESUMED_COMMAND_TYPE,
@@ -33,17 +35,20 @@ import {
   recordTraceRowsErasedCommandDataSchema,
   type EvaluationLifecycleCompletedEvent,
   type EvaluationMonitorErrorRateExceededEvent,
+  type EvaluationMonitorQueryRefusedEvent,
   type EvaluationOnlineEvaluationCappedEvent,
   type EvaluationOnlineEvaluationResumedEvent,
   type EvaluationRanEvent,
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
+  type RecordMonitorQueryRefusedCommandData,
   type RecordOnlineEvaluationCappedCommandData,
   type RecordOnlineEvaluationResumedCommandData,
   recordEvaluationLifecycleCompletedCommandDataSchema,
   recordEvaluationRanCommandDataSchema,
   recordMonitorErrorRateExceededCommandDataSchema,
+  recordMonitorQueryRefusedCommandDataSchema,
   recordOnlineEvaluationCappedCommandDataSchema,
   recordOnlineEvaluationResumedCommandDataSchema,
 } from "./evaluation-lifecycle.events.ts";
@@ -158,6 +163,45 @@ export class RecordMonitorErrorRateExceededCommand implements CommandHandler<
   }
 
   static getAggregateId(payload: RecordMonitorErrorRateExceededCommandData): string {
+    return `monitor:${payload.monitorId}:${payload.monitorRevision}`;
+  }
+}
+
+/**
+ * Records that the privacy settings hide what a monitor's query reads; one event per monitor
+ * revision, however often it is sent. Keyed by the monitor and its revision.
+ */
+export class RecordMonitorQueryRefusedCommand implements CommandHandler<
+  Command<RecordMonitorQueryRefusedCommandData>,
+  EvaluationMonitorQueryRefusedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_MONITOR_QUERY_REFUSED_COMMAND_TYPE,
+    recordMonitorQueryRefusedCommandDataSchema,
+    "Record that the privacy settings hide what a monitor's query reads",
+  );
+
+  handle(
+    command: Command<RecordMonitorQueryRefusedCommandData>,
+  ): EvaluationMonitorQueryRefusedEvent[] {
+    const data = command.data;
+    const aggregateId = RecordMonitorQueryRefusedCommand.getAggregateId(data);
+    return [
+      EventUtils.createEvent<EvaluationMonitorQueryRefusedEvent>({
+        aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId,
+        tenantId: createTenantId(command.tenantId),
+        type: EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE,
+        version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.tenantId}:${aggregateId}:query_refused`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordMonitorQueryRefusedCommandData): string {
     return `monitor:${payload.monitorId}:${payload.monitorRevision}`;
   }
 }

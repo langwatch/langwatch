@@ -277,6 +277,8 @@ export type LangWatchQLProtections = Readonly<{
   canSeeCapturedInput?: boolean | null;
   canSeeCapturedOutput?: boolean | null;
   catalogue: LangWatchQLCatalogueAccess;
+  /** The privacy policy could not be read, so content is hidden for now, not by a rule. */
+  isContentPolicyUnreadable?: boolean;
 }>;
 
 /**
