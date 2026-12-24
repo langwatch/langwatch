@@ -401,6 +401,18 @@ Feature: Nurturing sends the signals its owners record
     Then the failure is logged and everything else is still sent
 
   @unit
+  Scenario: An Accept tells what the person did while waiting
+    Given a held sign-up whose organization used the product or subscribed while waiting
+    When staff accept it
+    Then the person's product and subscription flags are told as they stand, after the sign-up
+
+  @unit
+  Scenario: A sign-up that was not held is told nothing extra
+    Given a person signs up without being held
+    When the sign-up is identified to Customer.io
+    Then the flags are told once, as for any new sign-up
+
+  @unit
   Scenario: An Accept greets nobody who was not waiting, or who is switched off
     Given staff accept an account that was never held, or one that is deactivated
     Then Customer.io is sent nothing

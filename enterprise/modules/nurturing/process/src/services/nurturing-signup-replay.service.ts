@@ -25,7 +25,7 @@ export type SignupReplayDependencies = Readonly<{
   claims: NurturingClaimRepository;
   organizations: Pick<OrganizationApi, "findSignUpMemberships">;
   organizationsCreated: Pick<NurturingOrganizationCreatedRepository, "findOrganizationCreatedAt">;
-  currentTraits: Pick<NurturingSignupCurrentTraitsService, "send" | "readTraces">;
+  currentTraits: Pick<NurturingSignupCurrentTraitsService, "send" | "sendFlags" | "readTraces">;
 }>;
 
 type Accepted = Readonly<{
@@ -40,7 +40,7 @@ type Accepted = Readonly<{
 
 /**
  * What a person's organizations were not told while they waited: their current traits and usage,
- * then each organization with the sign-up and joins marked held back. Rejects when a call was
+ * each organization with the sign-up and joins marked held back, then its flags. Rejects when a call was
  * not taken; a mark is cleared only after its send, so a retry sends what is still owed.
  */
 export class NurturingSignupReplayService {
@@ -58,6 +58,7 @@ export class NurturingSignupReplayService {
     for (const membership of memberships) {
       await this.replayOrganization({ accepted, membership });
     }
+    await this.dependencies.currentTraits.sendFlags({ userId, memberships, customerIo });
   }
 
   private async replayOrganization({

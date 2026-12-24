@@ -165,6 +165,9 @@ export class NurturingModule implements NurturingApi {
               memberFacts,
               organizations: dependencies.organizations,
               placements: repositories.placements,
+              projectUsage: repositories.projectUsage,
+              plans: repositories.plans,
+              milestones: repositories.milestones,
               syncUsage: ({ projectId, customerIo }) =>
                 usageSync(customerIo).usageChanged({ projectId }),
             }),

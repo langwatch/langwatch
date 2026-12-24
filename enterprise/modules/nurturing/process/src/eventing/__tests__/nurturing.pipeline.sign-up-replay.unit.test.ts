@@ -178,6 +178,7 @@ describe("given a held sign-up that onboarded", () => {
       "identify",
       "group",
       "signed_up",
+      "identify",
       "signup_accepted",
     ]);
     expect(calls[1]?.traits).toMatchObject({ onboarding_primary_path: "llmops" });
@@ -348,7 +349,113 @@ describe("given the current traits of a held sign-up cannot be read", () => {
 
     await accept();
 
-    expect(names(sent()).slice(-2)).toEqual(["signed_up", "signup_accepted"]);
+    expect(names(sent())).toContain("signed_up");
+    expect(names(sent()).at(-1)).toBe("signup_accepted");
     expect(sent().some((call) => call.traits && "has_traces" in call.traits)).toBe(false);
+  });
+});
+
+/** The last value a person was told for a trait, and where in the sends it was. */
+const lastTold = (calls: Call[], trait: string) => {
+  const index = calls.findLastIndex((call) => call.traits && trait in call.traits);
+  return { index, value: calls[index]?.traits[trait] };
+};
+
+/** One project of the organization, holding one prompt. */
+async function makePrompt(repositories: MemoryNurturingRepositories) {
+  await repositories.placements.recordProject({
+    projectId: "project-1",
+    organizationId: "org-1",
+  });
+  await repositories.projectUsage.forOwner("prompt").store(
+    {
+      projectId: "project-1",
+      promptIds: ["prompt-1"],
+      evaluatorIds: [],
+      scenarioCount: 0,
+      hasScenarioRun: false,
+      simulationSetIds: [],
+      activeDays: [],
+      LastEventOccurredAt: 1_000,
+    },
+    { aggregateId: "project-1", tenantId: createTenantId("project-1"), key: "project-1" },
+  );
+}
+
+async function subscribe(repositories: MemoryNurturingRepositories) {
+  await repositories.plans.store(
+    {
+      held: { outcome: "held", fact: { plan: "GROWTH", occurredAt: 1_000, fromCatchUp: false } },
+      winnerEventId: "evt-plan",
+      LastEventOccurredAt: 1_000,
+    },
+    { aggregateId: "org-1", tenantId: createTenantId("org-1") },
+  );
+}
+
+async function runEvaluationAndSimulation(repositories: MemoryNurturingRepositories) {
+  const organizationId = "org-1";
+  await repositories.milestones.recordOrganization({
+    organizationId,
+    adminUserId: "user-1",
+    seeded: false,
+  });
+  await repositories.milestones.countEvaluation({ organizationId, by: 1 });
+  await repositories.milestones.countSimulationRun({ organizationId, by: 1 });
+}
+
+describe("given a held sign-up that used the product while it waited", () => {
+  /** @scenario An Accept tells what the person did while waiting */
+  it.each([
+    { trait: "has_prompts", use: makePrompt },
+    { trait: "has_subscription", use: subscribe },
+    { trait: "has_evaluations", use: runEvaluationAndSimulation },
+    { trait: "has_simulations", use: runEvaluationAndSimulation },
+  ])("tells $trait as true after signed_up's identify", async ({ trait, use }) => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await use(repositories);
+    await onboard();
+
+    await accept();
+
+    const calls = sent();
+    const signedUp = calls.findIndex((call) => call.event === "signed_up");
+    const told = lastTold(calls, trait);
+    expect(told.value).toBe(true);
+    expect(told.index).toBeGreaterThan(signedUp);
+  });
+});
+
+describe("given the prompts of a held sign-up cannot be read", () => {
+  /** @scenario A trait that cannot be read does not stop the acceptance */
+  it("sends the other flags and signup_accepted without has_prompts", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await subscribe(repositories);
+    vi.spyOn(repositories.projectUsage, "findForProjects").mockRejectedValue(
+      new Error("unavailable"),
+    );
+    await onboard();
+
+    await accept();
+
+    const calls = sent();
+    const signedUp = calls.findIndex((call) => call.event === "signed_up");
+    expect(lastTold(calls, "has_prompts").index).toBeLessThan(signedUp);
+    expect(lastTold(calls, "has_subscription").value).toBe(true);
+    expect(names(calls).at(-1)).toBe("signup_accepted");
+  });
+});
+
+describe("given a sign-up that was never held and already made a prompt", () => {
+  /** @scenario A sign-up that was not held is told nothing extra */
+  it("sends signed_up's identify and no later flags", async () => {
+    const { hold, onboard, repositories, sent } = await world({ memberships: [membership] });
+    hold.active = false;
+    await makePrompt(repositories);
+
+    await onboard();
+
+    const told = sent().filter((call) => call.traits && "has_prompts" in call.traits);
+    expect(told.map((call) => call.traits.has_prompts)).toEqual([false]);
   });
 });
