@@ -25058,13 +25058,13 @@ func (e PostApiGroupsByIdBindings201JSONResponseBodyScopeType) Valid() bool {
 
 // Defines values for PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status.
 const (
-	Processed PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status = "processed"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0StatusProcessed PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status = "processed"
 )
 
 // Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status enum.
 func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status) Valid() bool {
 	switch e {
-	case Processed:
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0StatusProcessed:
 		return true
 	default:
 		return false
@@ -25164,6 +25164,120 @@ func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bo
 	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
+const (
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status enum.
+func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status.
+const (
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1StatusSkipped PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status enum.
+func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1StatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType.
+const (
+	EVALUATORERROR PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType = "EVALUATOR_ERROR"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType enum.
+func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType) Valid() bool {
+	switch e {
+	case EVALUATORERROR:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind.
+const (
+	EvaluatorContentFiltered     PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	EvaluatorCredentialInvalid   PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	EvaluatorError               PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	EvaluatorProviderUnavailable PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	EvaluatorRateLimited         PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	EvaluatorTimeout             PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case EvaluatorContentFiltered:
+		return true
+	case EvaluatorCredentialInvalid:
+		return true
+	case EvaluatorError:
+		return true
+	case EvaluatorProviderUnavailable:
+		return true
+	case EvaluatorRateLimited:
+		return true
+	case EvaluatorTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status.
+const (
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2StatusError PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status = "error"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status enum.
+func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2StatusError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault.
+const (
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultCustomer         PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "customer"
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPlatform         PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "platform"
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider         PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault enum.
+func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
 		return true
 	default:
 		return false
@@ -41879,19 +41993,19 @@ func (e GetApiSlackConnections200JSONResponseBodyScopeType) Valid() bool {
 
 // Defines values for ListStaffAccessFunctions200JSONResponseBodyItemsScope.
 const (
-	ListStaffAccessFunctions200JSONResponseBodyItemsScopeLookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
-	ListStaffAccessFunctions200JSONResponseBodyItemsScopeOrg      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
-	ListStaffAccessFunctions200JSONResponseBodyItemsScopePlatform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
+	Lookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
+	Org      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
+	Platform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
 )
 
 // Valid indicates whether the value is a known member of the ListStaffAccessFunctions200JSONResponseBodyItemsScope enum.
 func (e ListStaffAccessFunctions200JSONResponseBodyItemsScope) Valid() bool {
 	switch e {
-	case ListStaffAccessFunctions200JSONResponseBodyItemsScopeLookup:
+	case Lookup:
 		return true
-	case ListStaffAccessFunctions200JSONResponseBodyItemsScopeOrg:
+	case Org:
 		return true
-	case ListStaffAccessFunctions200JSONResponseBodyItemsScopePlatform:
+	case Platform:
 		return true
 	default:
 		return false
@@ -60661,7 +60775,7 @@ type PostApiDatasetEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed Always true in guardrail mode, so a skip does not block
+	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -60671,6 +60785,9 @@ type PostApiDatasetEvaluate200JSONResponseBody1Status string
 
 // PostApiDatasetEvaluate200JSONResponseBody2 defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2 struct {
+	// Code On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`
+	Code *string `json:"code,omitempty"`
+
 	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
@@ -60683,7 +60800,10 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiDatasetEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
+	// Meta What the code needs to be acted on, such as the missing field
+	Meta *map[string]interface{} `json:"meta,omitempty"`
+
+	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -61016,7 +61136,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type struct {
 
 // PostApiEvaluationsByEvaluatorEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -61031,6 +61151,9 @@ type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
 
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiEvaluationsByEvaluatorEvaluateJSONBody_Settings `json:"settings,omitempty"`
+
+	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
 	TraceId *string `json:"trace_id,omitempty"`
@@ -61075,7 +61198,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed Always true in guardrail mode, so a skip does not block
+	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -61085,6 +61208,9 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
+	// Code On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`
+	Code *string `json:"code,omitempty"`
+
 	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
@@ -61097,7 +61223,10 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
+	// Meta What the code needs to be acted on, such as the missing field
+	Meta *map[string]interface{} `json:"meta,omitempty"`
+
+	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -61121,7 +61250,7 @@ type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault string
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -61136,6 +61265,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
 
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody_Settings `json:"settings,omitempty"`
+
+	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
 	TraceId *string `json:"trace_id,omitempty"`
@@ -61180,7 +61312,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed Always true in guardrail mode, so a skip does not block
+	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -61190,6 +61322,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status st
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
+	// Code On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`
+	Code *string `json:"code,omitempty"`
+
 	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
@@ -61202,7 +61337,10 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
+	// Meta What the code needs to be acted on, such as the missing field
+	Meta *map[string]interface{} `json:"meta,omitempty"`
+
+	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -63673,7 +63811,7 @@ type PostApiGroupsByIdMembersJSONBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -63688,6 +63826,9 @@ type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
 
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiGuardrailsByEvaluatorEvaluateJSONBody_Settings `json:"settings,omitempty"`
+
+	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
 	TraceId *string `json:"trace_id,omitempty"`
@@ -63732,7 +63873,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed Always true in guardrail mode, so a skip does not block
+	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -63742,6 +63883,9 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
+	// Code On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`
+	Code *string `json:"code,omitempty"`
+
 	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
@@ -63754,7 +63898,10 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
+	// Meta What the code needs to be acted on, such as the missing field
+	Meta *map[string]interface{} `json:"meta,omitempty"`
+
+	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -63775,6 +63922,120 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	AsGuardrail *bool `json:"as_guardrail,omitempty"`
+
+	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
+	Data map[string]interface{} `json:"data"`
+
+	// EvaluationId Supply your own id to make the call idempotent
+	EvaluationId *string `json:"evaluation_id,omitempty"`
+	EvaluatorId  *string `json:"evaluator_id,omitempty"`
+
+	// Name Overrides the name the result is recorded under
+	Name *string `json:"name,omitempty"`
+
+	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
+	Settings *PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings `json:"settings,omitempty"`
+
+	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	ThreadId *string `json:"thread_id,omitempty"`
+
+	// TraceId Attaches the result to a trace you already sent
+	TraceId *string `json:"trace_id,omitempty"`
+}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0 defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0 map[string]interface{}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings struct {
+	union json.RawMessage
+}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 struct {
+	// Cost What running the evaluator cost
+	Cost *struct {
+		Amount   float32 `json:"amount"`
+		Currency string  `json:"currency"`
+	} `json:"cost,omitempty"`
+	Details *string `json:"details,omitempty"`
+	Label   *string `json:"label,omitempty"`
+	Passed  *bool   `json:"passed,omitempty"`
+
+	// RawResponse The evaluator's own output, unprocessed
+	RawResponse interface{}                                                             `json:"raw_response,omitempty"`
+	Score       *float32                                                                `json:"score,omitempty"`
+	Status      PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status `json:"status"`
+}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status string
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
+	// Cost What the attempt cost, when the evaluator spent money before declining to score
+	Cost *struct {
+		Amount   float32 `json:"amount"`
+		Currency string  `json:"currency"`
+	} `json:"cost,omitempty"`
+
+	// Details Why the evaluator declined to score this input
+	Details *string `json:"details,omitempty"`
+
+	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	Passed *bool                                                                   `json:"passed,omitempty"`
+	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
+}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status string
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
+	// Code On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`
+	Code *string `json:"code,omitempty"`
+
+	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
+	Details string `json:"details"`
+
+	// ErrorType Constant: the evaluator's own type is not exposed
+	ErrorType PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
+
+	// Meta What the code needs to be acted on, such as the missing field
+	Meta *map[string]interface{} `json:"meta,omitempty"`
+
+	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	Passed *bool                                                                   `json:"passed,omitempty"`
+	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
+}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind string
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status string
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
 
 // GetApiInsights200JSONResponseBodyAudience defines parameters for GetApiInsights.
 type GetApiInsights200JSONResponseBodyAudience string
@@ -76377,6 +76638,9 @@ type PostApiGroupsByIdMembersJSONRequestBody PostApiGroupsByIdMembersJSONBody
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody defines body for PostApiGuardrailsByEvaluatorEvaluate for application/json ContentType.
 type PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody PostApiGuardrailsByEvaluatorEvaluateJSONBody
+
+// PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody defines body for PostApiGuardrailsByEvaluatorBySubpathEvaluate for application/json ContentType.
+type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody
 
 // CreateInstantEvalRunJSONRequestBody defines body for CreateInstantEvalRun for application/json ContentType.
 type CreateInstantEvalRunJSONRequestBody CreateInstantEvalRunJSONBody
@@ -127542,6 +127806,130 @@ func (t *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody) UnmarshalJSON(
 	return err
 }
 
+// AsPostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0 returns the union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings as a PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0
+func (t PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings) AsPostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0() (PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0, error) {
+	var body PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0 overwrites any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings as the provided PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings) FromPostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0(v PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0 performs a merge with any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings, using the provided PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings) MergePostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0(v PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBodySettings0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 returns the union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody as a PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0
+func (t PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) AsPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0() (PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0, error) {
+	var body PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 overwrites any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody as the provided PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) FromPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0(v PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 performs a merge with any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody, using the provided PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) MergePostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0(v PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 returns the union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody as a PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1
+func (t PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) AsPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1() (PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1, error) {
+	var body PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 overwrites any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody as the provided PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) FromPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1(v PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 performs a merge with any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody, using the provided PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) MergePostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1(v PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 returns the union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody as a PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2
+func (t PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) AsPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2() (PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2, error) {
+	var body PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 overwrites any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody as the provided PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) FromPostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2(v PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 performs a merge with any union data inside the PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody, using the provided PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) MergePostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2(v PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiInsights200JSONResponseBodyReplayParameters0 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters0
 func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters0() (GetApiInsights200JSONResponseBodyReplayParameters0, error) {
 	var body GetApiInsights200JSONResponseBodyReplayParameters0
@@ -159783,6 +160171,11 @@ type ClientInterface interface {
 
 	PostApiGuardrailsByEvaluatorEvaluate(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBody request with any body
+	PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBody(ctx context.Context, evaluator string, subpath string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiGuardrailsByEvaluatorBySubpathEvaluate(ctx context.Context, evaluator string, subpath string, body PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiInsights request
 	GetApiInsights(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -164926,6 +165319,30 @@ func (c *Client) PostApiGuardrailsByEvaluatorEvaluateWithBody(ctx context.Contex
 
 func (c *Client) PostApiGuardrailsByEvaluatorEvaluate(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiGuardrailsByEvaluatorEvaluateRequest(c.Server, evaluator, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBody(ctx context.Context, evaluator string, subpath string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequestWithBody(c.Server, evaluator, subpath, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiGuardrailsByEvaluatorBySubpathEvaluate(ctx context.Context, evaluator string, subpath string, body PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequest(c.Server, evaluator, subpath, body)
 	if err != nil {
 		return nil, err
 	}
@@ -180519,6 +180936,60 @@ func NewPostApiGuardrailsByEvaluatorEvaluateRequestWithBody(server string, evalu
 	return req, nil
 }
 
+// NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequest calls the generic PostApiGuardrailsByEvaluatorBySubpathEvaluate builder with application/json body
+func NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequest(server string, evaluator string, subpath string, body PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequestWithBody(server, evaluator, subpath, "application/json", bodyReader)
+}
+
+// NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequestWithBody generates requests for PostApiGuardrailsByEvaluatorBySubpathEvaluate with any type of body
+func NewPostApiGuardrailsByEvaluatorBySubpathEvaluateRequestWithBody(server string, evaluator string, subpath string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "evaluator", evaluator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "subpath", subpath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/guardrails/%s/%s/evaluate", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetApiInsightsRequest generates requests for GetApiInsights
 func NewGetApiInsightsRequest(server string) (*http.Request, error) {
 	var err error
@@ -191311,6 +191782,11 @@ type ClientWithResponsesInterface interface {
 	PostApiGuardrailsByEvaluatorEvaluateWithBodyWithResponse(ctx context.Context, evaluator string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorEvaluateResponse, error)
 
 	PostApiGuardrailsByEvaluatorEvaluateWithResponse(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorEvaluateResponse, error)
+
+	// PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBodyWithResponse request with any body
+	PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBodyWithResponse(ctx context.Context, evaluator string, subpath string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse, error)
+
+	PostApiGuardrailsByEvaluatorBySubpathEvaluateWithResponse(ctx context.Context, evaluator string, subpath string, body PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse, error)
 
 	// GetApiInsightsWithResponse request
 	GetApiInsightsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiInsightsResponse, error)
@@ -203491,6 +203967,9 @@ type PostApiDatasetEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -203503,6 +203982,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -204399,6 +204881,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204411,6 +204896,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -204514,6 +205002,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204526,6 +205017,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -204540,6 +205034,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204553,6 +205050,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204565,6 +205065,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -204628,6 +205131,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204640,6 +205146,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -204654,6 +205163,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204667,6 +205179,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -204679,6 +205194,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -211693,6 +212211,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -211705,6 +212226,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -211719,6 +212243,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -211732,6 +212259,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
 
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
@@ -211744,6 +212274,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
@@ -211787,6 +212320,135 @@ func (r PostApiGuardrailsByEvaluatorEvaluateResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiGuardrailsByEvaluatorEvaluateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody
+	JSON400      *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON401 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON403 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON404 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Passed False on a guardrail call that was cut before it ran
+		Passed *bool `json:"passed,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON504 *struct {
+		Code      string                                                                 `json:"code"`
+		DocsUrl   *string                                                                `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                 `json:"message"`
+		Meta      *map[string]interface{}                                                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                         `json:"reasons,omitempty"`
+		Retryable bool                                                                   `json:"retryable"`
+		SpanId    *string                                                                `json:"span_id,omitempty"`
+		Tips      *[]string                                                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -228779,6 +229441,23 @@ func (c *ClientWithResponses) PostApiGuardrailsByEvaluatorEvaluateWithResponse(c
 	return ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp)
 }
 
+// PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBodyWithResponse request with arbitrary body returning *PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse
+func (c *ClientWithResponses) PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBodyWithResponse(ctx context.Context, evaluator string, subpath string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse, error) {
+	rsp, err := c.PostApiGuardrailsByEvaluatorBySubpathEvaluateWithBody(ctx, evaluator, subpath, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiGuardrailsByEvaluatorBySubpathEvaluateResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiGuardrailsByEvaluatorBySubpathEvaluateWithResponse(ctx context.Context, evaluator string, subpath string, body PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse, error) {
+	rsp, err := c.PostApiGuardrailsByEvaluatorBySubpathEvaluate(ctx, evaluator, subpath, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiGuardrailsByEvaluatorBySubpathEvaluateResponse(rsp)
+}
+
 // GetApiInsightsWithResponse request returning *GetApiInsightsResponse
 func (c *ClientWithResponses) GetApiInsightsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiInsightsResponse, error) {
 	rsp, err := c.GetApiInsights(ctx, reqEditors...)
@@ -244346,6 +245025,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -244364,6 +245046,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -245185,6 +245870,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245203,6 +245891,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -245304,6 +245995,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245322,6 +246016,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -245342,6 +246039,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245361,6 +246061,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245379,6 +246082,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -245453,6 +246159,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245471,6 +246180,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -245491,6 +246203,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245510,6 +246225,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -245528,6 +246246,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -253321,6 +254042,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -253339,6 +254063,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -253359,6 +254086,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -253377,6 +254107,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
 
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
@@ -253397,6 +254130,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
 
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
 			// Retryable True when the same call can simply be sent again
 			Retryable *bool `json:"retryable,omitempty"`
 		}
@@ -253416,6 +254152,170 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 			Retryable bool                                                          `json:"retryable"`
 			SpanId    *string                                                       `json:"span_id,omitempty"`
 			Tips      *[]string                                                     `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
+
+	case rsp.StatusCode == 200:
+		// Content-type (text/event-stream) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiGuardrailsByEvaluatorBySubpathEvaluateResponse parses an HTTP response from a PostApiGuardrailsByEvaluatorBySubpathEvaluateWithResponse call
+func ParsePostApiGuardrailsByEvaluatorBySubpathEvaluateResponse(rsp *http.Response) (*PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Passed False on a guardrail call that was cut before it ran
+			Passed *bool `json:"passed,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                                 `json:"code"`
+			DocsUrl   *string                                                                `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                 `json:"message"`
+			Meta      *map[string]interface{}                                                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                         `json:"reasons,omitempty"`
+			Retryable bool                                                                   `json:"retryable"`
+			SpanId    *string                                                                `json:"span_id,omitempty"`
+			Tips      *[]string                                                              `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`

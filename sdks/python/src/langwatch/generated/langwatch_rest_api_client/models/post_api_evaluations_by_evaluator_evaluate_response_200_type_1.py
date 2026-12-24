@@ -25,7 +25,8 @@ class PostApiEvaluationsByEvaluatorEvaluateResponse200Type1:
         details (str | Unset): Why the evaluator declined to score this input
         cost (PostApiEvaluationsByEvaluatorEvaluateResponse200Type1Cost | Unset): What the attempt cost, when the
             evaluator spent money before declining to score
-        passed (bool | Unset): Always true in guardrail mode, so a skip does not block
+        passed (bool | Unset): In guardrail mode, false while online evaluations run on the new editor, since nothing
+            was judged; true before it and for a guardrail that is switched off
     """
 
     status: Literal["skipped"]
