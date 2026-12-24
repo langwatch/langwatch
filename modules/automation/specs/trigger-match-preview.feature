@@ -50,6 +50,12 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then the preview is refused as a query that timed out
 
     @unit
+    Scenario: A query that names the preview's own column says so
+      Given a query that selects a column named lwql_row_time
+      When the member previews its matches
+      Then the preview is refused naming that column
+
+    @unit
     Scenario: Previewing matches asks for both the automation and the trace permission
       Given a member who may see automations but not traces
       When the member previews a query's matches
@@ -104,6 +110,24 @@ Feature: The statement editor previews what an automation matches, before it is 
       Given an automation made in the query editor without a template of its own
       When a match is delivered by email, Slack or webhook
       Then the message is the one the preview and Send a test render for that match
+
+    @unit @integration
+    Scenario: The preview hides the text the sent message hides
+      Given a project whose content setting hides trace input and output from messages
+      When any member previews a query that matches traces
+      Then the message shows what the sent one shows in place of the input and output
+
+    @integration
+    Scenario: The message preview uses the newest match
+      Given an evaluations query whose newest result is on an older trace
+      When the editor lists the matched traces
+      Then that trace is listed first and a message per match is built from it
+
+    @unit
+    Scenario: Trace text in the default email reads as it was written
+      Given a trace whose input holds a Markdown link, a heading and a list
+      When the default email is rendered for it
+      Then the input is shown character for character and adds no link
 
     @unit
     Scenario: An automation made from filters keeps the message it sends today

@@ -25,6 +25,8 @@ export type TriggerMatchPreviewState =
       hasMore: boolean;
       /** Matched traces the traces list does not show this reader. */
       notShown: number;
+      /** The project's content setting hides input and output from every message. */
+      isTextHiddenInMessages: boolean;
     }>;
 
 /**
@@ -93,6 +95,14 @@ function stateOfAnswer({
   if (answer.status === "unavailable") return { kind: "unavailable", reason: answer.reason };
   if (answer.traceIds.length === 0) return { kind: "empty" };
   if (!traces) return { kind: "loading" };
-  const notShown = answer.traceIds.length - traces.length;
-  return { kind: "ready", traces, hasMore: answer.hasMore, notShown };
+  // The list sorts by the traces' own time; the matches keep the order they matched in.
+  const order = new Map(answer.traceIds.map((id, index) => [id, index]));
+  const place = ({ traceId }: MatchedTrace) => order.get(traceId) ?? order.size;
+  return {
+    kind: "ready",
+    traces: traces.toSorted((a, b) => place(a) - place(b)),
+    hasMore: answer.hasMore,
+    notShown: answer.traceIds.length - traces.length,
+    isTextHiddenInMessages: answer.hidesText,
+  };
 }

@@ -1017,6 +1017,7 @@ export class AutomationModule implements AutomationApi {
       triggerMatchPreviews: TriggerMatchPreviewService.create({
         queries: triggerQueries,
         analytics: dependencies.analytics,
+        traces: dependencies.traces,
         now: () => infrastructure.clock.now().epochMilliseconds,
       }),
       publicApi: AutomationPublicApiService.create({

@@ -3,7 +3,12 @@
  * matches the message preview is built from, holding only text the reader may see.
  * Spec: modules/automation/specs/trigger-match-preview.feature
  */
-import type { NotificationCadence } from "@langwatch/automation-contract";
+import type { NotificationCadence, TriggerAction } from "@langwatch/automation-contract";
+import {
+  PRIVACY_SETTING_MARKER,
+  REDACTED_MARKER,
+  type TraceOutgoingMarker,
+} from "@langwatch/trace-contract";
 
 /** One matched trace as the traces list answers it, redacted for the reader. */
 export type MatchedTrace = Readonly<{
@@ -51,26 +56,46 @@ export function clippedText({ text, max }: { text: string; max: number }): strin
 function messageTextOf(input: {
   text: string | null | undefined;
   isHidden: boolean;
+  marker: TraceOutgoingMarker | undefined;
   max: number;
 }): string {
+  if (input.marker && (input.isHidden || input.text)) return input.marker;
   if (input.isHidden) return HIDDEN_TEXT;
   return clippedText({ text: input.text ?? "", max: input.max });
+}
+
+/** What the channel shows for text the content setting hides, as the worker sends it. */
+export function hiddenTextMarkerOf(action: TriggerAction): TraceOutgoingMarker {
+  return action === "SEND_WEBHOOK" ? REDACTED_MARKER : PRIVACY_SETTING_MARKER;
 }
 
 /** What the message is built from: one match for a message per match, every listed one grouped. */
 export function messageMatchesOf({
   traces,
   cadence,
+  marker,
 }: {
   traces: readonly MatchedTrace[];
   cadence: NotificationCadence;
+  /** Stands for every text, when the content setting hides it from messages. */
+  marker?: TraceOutgoingMarker | undefined;
 }): MessageMatch[] {
   const sent = cadence === "immediate" ? traces.slice(0, 1) : traces;
   const max = Math.floor(MESSAGE_TEXT_BUDGET / Math.max(sent.length, 1));
   return sent.map((trace) => ({
     traceId: trace.traceId,
-    input: messageTextOf({ text: trace.input, isHidden: trace.inputRedacted === true, max }),
-    output: messageTextOf({ text: trace.output, isHidden: trace.outputRedacted === true, max }),
+    input: messageTextOf({
+      text: trace.input,
+      isHidden: trace.inputRedacted === true,
+      marker,
+      max,
+    }),
+    output: messageTextOf({
+      text: trace.output,
+      isHidden: trace.outputRedacted === true,
+      marker,
+      max,
+    }),
   }));
 }
 

@@ -86,6 +86,7 @@ describe("given a query's matches are previewed", () => {
     window: { from: 1, to: 2 },
     traceIds: [],
     hasMore: false,
+    hidesText: false,
   };
 
   /** @scenario "Previewing matches asks for both the automation and the trace permission" */

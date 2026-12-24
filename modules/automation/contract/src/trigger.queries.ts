@@ -115,6 +115,8 @@ const triggerMatchPreviewSchemaDefinition = z.discriminatedUnion("status", [
     window: z.object({ from: z.number(), to: z.number() }),
     traceIds: z.array(z.string()).max(TRIGGER_MATCH_PREVIEW_LIMIT),
     hasMore: z.boolean(),
+    /** Whether the project's content setting hides input and output from every message. */
+    hidesText: z.boolean(),
   }),
   z.object({ status: z.literal("unavailable"), reason: triggerMatchPreviewGapSchema }),
 ]);

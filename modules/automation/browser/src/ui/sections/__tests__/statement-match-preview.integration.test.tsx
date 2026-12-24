@@ -66,6 +66,7 @@ const matched = (traceIds: string[], hasMore = false): TriggerMatchPreview => ({
   window: { from: NOW - 7 * 86_400_000, to: NOW },
   traceIds,
   hasMore,
+  hidesText: false,
 });
 
 type Answers = {
@@ -180,6 +181,29 @@ describe("StatementMatchPreview", () => {
     });
   });
 
+  describe("given a project whose content setting hides trace text from messages", () => {
+    /** @scenario "The preview hides the text the sent message hides" */
+    it("draws the message as sent, for a member who sees the text and one who does not", async () => {
+      const matches = { ...matched(["t1"]), hidesText: true };
+      const sent = "[Hidden by this project's privacy setting]";
+      for (const trace of [traceOf("t1"), traceOf("t1", HIDDEN)]) {
+        const { inputOf } = renderPreview({ matches, traces: [trace] });
+        await waitFor(() =>
+          expect(inputOf("automation.previewMatchedEmail")).toMatchObject({
+            matches: [{ traceId: "t1", input: sent, output: sent }],
+          }),
+        );
+        expect(message()).not.toHaveTextContent("hidden from you here");
+        cleanup();
+      }
+
+      const webhook = { action: "SEND_WEBHOOK", url: "https://hooks.acme.com/in" } as const;
+      renderPreview({ matches, traces: [traceOf("t1")] }, { delivery: webhook });
+      await waitFor(() => expect(message()).toHaveTextContent("[REDACTED]"));
+      expect(message()).not.toHaveTextContent("Question t1");
+    });
+  });
+
   describe("given a query that matches nothing", () => {
     /** @scenario "A query matching nothing says so and shows an example message" */
     it("says so and shows the message with example data", async () => {
@@ -253,6 +277,22 @@ describe("StatementMatchPreview", () => {
       expect(grouped.inputOf("automation.previewMatchedEmail")).toMatchObject({
         matches: [{ traceId: "t1" }, { traceId: "t2" }],
       });
+    });
+
+    /** @scenario "The message preview uses the newest match" */
+    it("keeps the order the traces matched in, whatever their own times are", async () => {
+      const { inputOf } = renderPreview({
+        matches: matched(["late-result", "newer-trace"]),
+        traces: [traceOf("newer-trace"), traceOf("late-result", { timestamp: NOW - 86_400_000 })],
+      });
+
+      const [first] = await rows();
+      expect(first).toHaveTextContent("Question late-result");
+      await waitFor(() =>
+        expect(inputOf("automation.previewMatchedEmail")).toMatchObject({
+          matches: [{ traceId: "late-result" }],
+        }),
+      );
     });
 
     it("never shows the example message as if built from a match", async () => {

@@ -17,6 +17,7 @@ import {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import { microbatchPlan } from "../../__tests__/testing.ts";
 import { TriggerMatchPreviewService } from "../trigger-match-preview.service.ts";
 import {
@@ -54,11 +55,14 @@ function rig({
   describe: describeQuery,
   run,
   deadlineMs,
+  restricted = false,
 }: {
   rows?: string[];
   describe?: Describe;
   run?: AnalyticsApi["executeLangWatchQLPass"];
   deadlineMs?: number;
+  /** Whether the project's content setting hides captured text. */
+  restricted?: boolean;
 } = {}) {
   const passes: LangWatchQLPassInput[] = [];
   const calls: string[] = [];
@@ -80,6 +84,7 @@ function rig({
       describe: describeQuery ?? followUpRig().queries.describe.bind(followUpRig().queries),
     },
     analytics,
+    traces: { hideRestrictedContent: contentRestriction({ restricted }) },
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
@@ -117,6 +122,7 @@ describe("TriggerMatchPreviewService", () => {
         window: { from: NOW - WEEK_MS, to: NOW },
         traceIds: ["t1", "t2", "t3", "t4", "t5"],
         hasMore: true,
+        hidesText: false,
       });
       expect(calls).toEqual(["caller:user-1", "bounds", "pass"]);
       expect(passes[0]).toMatchObject({
@@ -155,6 +161,15 @@ describe("TriggerMatchPreviewService", () => {
         "SELECT TraceId\n, ScheduledAt AS lwql_row_time\n" +
           `FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD}`,
       );
+    });
+  });
+
+  describe("given a project whose content setting hides trace text", () => {
+    /** @scenario "The preview hides the text the sent message hides" */
+    it("says that every message hides it", async () => {
+      const { preview } = rig({ describe: describedAs(), rows: ["t1"], restricted: true });
+
+      expect(await preview(TRACES_QUERY)).toMatchObject({ traceIds: ["t1"], hidesText: true });
     });
   });
 

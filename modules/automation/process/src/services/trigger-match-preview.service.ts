@@ -7,6 +7,7 @@ import {
   type TriggerMatchPreviewGap,
   type TriggerQueryDescription,
 } from "@langwatch/automation-contract";
+import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
 
 import { selectsTraceId } from "../rules/automation-microbatch.rules.ts";
 import { withAddedConditions, withRowTime } from "../rules/trigger-statement.rules.ts";
@@ -23,6 +24,7 @@ type TriggerMatchPreviewDeps = Readonly<{
     AnalyticsApi,
     "resolveRunCaller" | "assertLangWatchQLWithinBounds" | "executeLangWatchQLPass"
   >;
+  traces: Pick<TraceApi, "hideRestrictedContent">;
   now: () => number;
   deadlineMs?: number;
 }>;
@@ -65,13 +67,27 @@ export class TriggerMatchPreviewService {
     const window = { from: to - PREVIEW_WINDOW_MS, to };
     const sql = statementAsRun({ sql: query, plan: description.plan });
     const fromMs = window.from;
-    const traceIds = await this.findMatchedTraceIds({ projectId, userId, sql, fromMs, signal });
+    const [traceIds, hidesText] = await Promise.all([
+      this.findMatchedTraceIds({ projectId, userId, sql, fromMs, signal }),
+      this.isTextHidden(projectId),
+    ]);
     return {
       status: "ready",
       window,
       traceIds: traceIds.slice(0, TRIGGER_MATCH_PREVIEW_LIMIT),
       hasMore: traceIds.length > TRIGGER_MATCH_PREVIEW_LIMIT,
+      hidesText,
     };
+  }
+
+  /** Asks the content setting about any text: it hides the text of every trace, or of none. */
+  private async isTextHidden(projectId: string): Promise<boolean> {
+    const [readable] = await this.deps.traces.hideRestrictedContent({
+      projectId,
+      contents: [{ input: "text" }],
+      marker: PRIVACY_SETTING_MARKER,
+    });
+    return readable?.input !== "text";
   }
 
   /** The newest matched ids, one past the limit so the answer can say there are more. */

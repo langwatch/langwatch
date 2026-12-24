@@ -23,6 +23,12 @@ export function withRowTime({
   sql: string;
   subject: TriggerQuerySubject;
 }): string {
+  if (sql.includes(LWQL_PASS_ROW_TIME_COLUMN)) {
+    throw new TriggerQueryInvalidError({
+      issue: "RESERVED_COLUMN",
+      message: `it names ${LWQL_PASS_ROW_TIME_COLUMN}, a column the preview adds itself.`,
+    });
+  }
   const select = findTopLevelKeyword({ sql, keyword: /^SELECT\b/i });
   const from = select?.end ?? 0;
   const next = findTopLevelKeyword({ sql, keyword: /^(?:FROM|PREWHERE|WHERE|GROUP)\b/i, from });

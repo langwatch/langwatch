@@ -30,6 +30,7 @@ import { BodyPreview } from "../../features/authoring/ui/sections/webhook.client
 import { useAutomationHost } from "../../model/automation-host.ts";
 import type { DeliveryDraft } from "../../model/delivery-draft.ts";
 import {
+  hiddenTextMarkerOf,
   hidesText,
   messageMatchesOf,
   type MatchedTrace,
@@ -154,7 +155,12 @@ export function StatementMatchPreview({
   const state = useTriggerMatchPreview({ projectId, statement, plan, isConfirmed });
   const isValue = plan?.shape === "value";
   const traces = state.kind === "ready" ? state.traces : NO_TRACES;
-  const matches = messageMatchesOf({ traces, cadence });
+  const isTextHiddenInMessages = state.kind === "ready" && state.isTextHiddenInMessages;
+  const matches = messageMatchesOf({
+    traces,
+    cadence,
+    marker: isTextHiddenInMessages ? hiddenTextMarkerOf(delivery.action) : undefined,
+  });
   const isMessage = delivery.action !== "ADD_TO_DATASET";
   const message = useMessagePreview({
     draft: {
@@ -187,7 +193,7 @@ export function StatementMatchPreview({
           <MessagePreview
             state={isSettled(state) ? message : { kind: "loading" }}
             isExample={isSettled(state) && matches.length === 0}
-            isHiding={hidesText(traces.slice(0, matches.length))}
+            isHiding={!isTextHiddenInMessages && hidesText(traces.slice(0, matches.length))}
           />
         </Titled>
       )}

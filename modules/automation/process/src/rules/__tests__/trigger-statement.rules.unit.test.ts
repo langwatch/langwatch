@@ -28,6 +28,13 @@ describe("withRowTime", () => {
     expect(timed(sql)).toBe(expected);
   });
 
+  /** @scenario "A query that names the preview's own column says so" */
+  it("refuses a statement that already names the column it adds", () => {
+    expect(() => timed("SELECT TraceId, 0 AS lwql_row_time FROM evaluations")).toThrow(
+      expect.objectContaining({ code: "trigger_query_invalid" }),
+    );
+  });
+
   it("is not commented out by a comment that ends the columns", () => {
     expect(withRowTime({ sql: "SELECT TraceId -- FROM x\nFROM traces", subject: "traces" })).toBe(
       "SELECT TraceId -- FROM x\n, OccurredAt AS lwql_row_time\nFROM traces",
