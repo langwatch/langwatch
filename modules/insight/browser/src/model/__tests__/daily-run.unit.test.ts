@@ -171,17 +171,17 @@ describe("given a board that is on", () => {
       [{ tried: 3, failed: 1, unconfirmed: 1 }, "1 of 3 queries failed, 1 couldn't be confirmed"],
       [{ tried: 3, failed: 1, unconfirmed: 0 }, "1 of 3 queries failed"],
       [{ tried: 3, failed: 0, unconfirmed: 1 }, "1 of 3 queries couldn't be confirmed"],
-      [{ tried: 1, failed: 0, unconfirmed: 1 }, "1 of 1 query couldn't be confirmed"],
+      [{ tried: 2, failed: 0, unconfirmed: 1 }, "1 of 2 queries couldn't be confirmed"],
       [
-        { tried: 3, failed: 2, unconfirmed: 1, isTriedUnknown: true },
+        { tried: 4, failed: 2, unconfirmed: 1, isTriedUnknown: true },
         "2 queries failed, others couldn't be confirmed",
       ],
       [
-        { tried: 2, failed: 1, unconfirmed: 1, isTriedUnknown: true },
+        { tried: 3, failed: 1, unconfirmed: 1, isTriedUnknown: true },
         "1 query failed, others couldn't be confirmed",
       ],
       [
-        { tried: 1, failed: 0, unconfirmed: 1, isTriedUnknown: true },
+        { tried: 2, failed: 0, unconfirmed: 1, isTriedUnknown: true },
         "some queries couldn't be confirmed",
       ],
     ])("counts the queries apart on the line and to the person who asked", (queries, said) => {
@@ -191,6 +191,28 @@ describe("given a board that is on", () => {
       );
       expect(requestedRunEndWords(lastRun({ outcome: "nothing", queries }))).toBe(
         `The run ended: nothing new; ${said}.`,
+      );
+    });
+
+    /** @scenario "A run that confirmed no query never reads as a quiet day" */
+    it.each<[InsightLastRun["queries"], string]>([
+      [{ tried: 2, failed: 0, unconfirmed: 2 }, "couldn't confirm that any query worked"],
+      [{ tried: 2, failed: 1, unconfirmed: 1 }, "couldn't confirm that any query worked"],
+      [
+        { tried: 1, failed: 0, unconfirmed: 1, isTriedUnknown: true },
+        "couldn't confirm that any query worked",
+      ],
+      [{ tried: 0, failed: 0, unconfirmed: 0 }, "no query was run"],
+    ])("never says nothing new when no query is known to have worked", (queries, said) => {
+      expect(words({ outcome: "nothing", queries })).toBe(`Ran 12:34 · ${said}`);
+      expect(words({ outcome: "filed", filedCount: 2, queries })).toBe(
+        `Ran 12:34 · filed 2 new · ${said}`,
+      );
+      expect(requestedRunEndWords(lastRun({ outcome: "nothing", queries }))).toBe(
+        `The run ended: ${said}.`,
+      );
+      expect(requestedRunEndWords(lastRun({ outcome: "nothing", renewedCount: 1, queries }))).toBe(
+        `The run ended: seen again 1; ${said}.`,
       );
     });
 

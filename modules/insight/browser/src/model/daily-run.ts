@@ -167,7 +167,7 @@ function joined(parts: readonly (string | null)[], separator: string): string {
  * "filed 2 new, seen again 1": what a run did, or why it had nothing to do. Null when the run
  * could not read what it filed and saw nothing again: then there is nothing sure to say.
  */
-function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string | null {
+function ranWords({ filedCount, renewedCount, reason, queries }: InsightLastRun): string | null {
   // The project took no trace, so the run ended before Langy was asked.
   if (reason === "no_new_traces") return "no new traces, so Langy was not asked";
   const words = joined(
@@ -178,17 +178,27 @@ function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string 
     ", ",
   );
   if (words !== "") return words;
-  return filedCount === null ? null : "nothing new";
+  // A run that confirmed no query read nothing sure of the day, so it never says it was quiet.
+  return filedCount === null || isNoneConfirmed(queries) ? null : "nothing new";
+}
+
+/** Whether the run counted its queries and none is known to have worked. */
+function isNoneConfirmed(queries: InsightLastRun["queries"]): boolean {
+  return queries !== undefined && queries.tried - queries.failed - queries.unconfirmed === 0;
 }
 
 /**
  * "1 of 3 queries failed, 1 couldn't be confirmed": the counts kept apart, so a quiet line never
  * reads as fully checked. With no known total: "2 queries failed, others couldn't be confirmed".
- * Null when every query worked, or the run did not count them.
+ * "couldn't confirm that any query worked" when none is known to have, and "no query was run"
+ * when none was tried. Null when every query worked, or the run did not count them.
  */
 function queryWords({ queries }: Pick<InsightLastRun, "queries">): string | null {
-  if (!queries || (queries.failed === 0 && queries.unconfirmed === 0)) return null;
+  if (!queries) return null;
   const { tried, failed, unconfirmed, isTriedUnknown } = queries;
+  if (tried === 0 && !isTriedUnknown) return "no query was run";
+  if (isNoneConfirmed(queries)) return "couldn't confirm that any query worked";
+  if (failed === 0 && unconfirmed === 0) return null;
   const unsure = "couldn't be confirmed";
   if (isTriedUnknown) {
     if (failed === 0) return `some queries ${unsure}`;
@@ -347,8 +357,8 @@ export function lastRunWords({
 /** What a person is told when the run they asked for ended with no conversation to open. */
 export function requestedRunEndWords(lastRun: InsightLastRun): string {
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
-    const ended = joined(["The run ended", ranWords(lastRun)], ": ");
-    return `${joined([ended, queryWords(lastRun)], "; ")}.`;
+    const said = joined([ranWords(lastRun), queryWords(lastRun)], "; ");
+    return `${joined(["The run ended", said === "" ? null : said], ": ")}.`;
   }
   if (lastRun.outcome === "failed") {
     const { happened } = failureWordsOf(lastRun);

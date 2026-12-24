@@ -2892,7 +2892,7 @@ model InsightDailyScheduleProjection {
   lastRunFiled          Int?
   /// How many insights the run found still true and renewed.
   lastRunRenewed        Int?
-  /// How the run's queries ended: { tried, failed, unconfirmed }. NULL when it did not count them.
+  /// How the run's queries ended: { tried, failed, unconfirmed, isTriedUnknown?, runId }, runId the run counted. NULL when it did not count them.
   lastRunQueries        Json?
   lastRunConversationId String?
   /// The Langy conversation a card's actions and comments post into: the first one a settled
@@ -2931,7 +2931,7 @@ model InsightRunInFlightProjection {
   lastRunFiled            Int?
   /// How many insights the run found still true and renewed.
   lastRunRenewed          Int?
-  /// How the run's queries ended: { tried, failed, unconfirmed }. NULL when it did not count them.
+  /// How the run's queries ended: { tried, failed, unconfirmed, isTriedUnknown?, runId }, runId the run counted. NULL when it did not count them.
   lastRunQueries          Json?
   lastRunConversationId   String?
   /// The newest run the row took, started or settled: its id, its slot and when it started

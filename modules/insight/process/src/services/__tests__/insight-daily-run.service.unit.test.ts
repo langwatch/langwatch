@@ -228,39 +228,8 @@ const QUERY_ERROR = '{"ok": false, "error": {"code": "lwql_unparseable", "messag
 
 describe("given Langy's turn settled with no finding", () => {
   /** @scenario "A run whose every query failed is recorded as failed, not as nothing" */
-  it.each([
-    ["ended in an error", { state: "output-error", errorText: "Command exited with code 1" }],
-    [
-      "printed an error document behind || true",
-      {
-        input: { command: 'langwatch query "SELECT 1" --format json || true' },
-        state: "output-available",
-        output: QUERY_ERROR,
-      },
-    ],
-    [
-      "failed in a chain of two",
-      {
-        input: {
-          command:
-            'langwatch query "SELECT 1" --format json && langwatch query "SELECT 2" --format json',
-        },
-        state: "output-error",
-        errorText: `${QUERY_ERROR}\nCommand exited with code 1`,
-      },
-    ],
-    [
-      "failed each time in a loop over lines",
-      {
-        input: {
-          command:
-            'for day in 1 2; do\nlangwatch query "SELECT 1" --format json --param day=$day\ndone',
-        },
-        state: "output-available",
-        output: `${QUERY_ERROR}\n${QUERY_ERROR}`,
-      },
-    ],
-  ])("records the run as failed with bad_output when its query %s", async (_what, query) => {
+  it("records the run as failed with bad_output when its only query ended in an error", async () => {
+    const query = { state: "output-error", errorText: "Command exited with code 1" };
     const { service, settled, filed } = harness({ awaitTurnSettlement: settlesEmptyAfter(query) });
 
     await service.run(RUN);
@@ -275,6 +244,54 @@ describe("given Langy's turn settled with no finding", () => {
     ]);
     expect(filed).toEqual([]);
   });
+
+  /** @scenario "A query beside other commands couldn't be confirmed" */
+  it.each([
+    [
+      "printed an error document behind || true",
+      {
+        input: { command: 'langwatch query "SELECT 1" --format json || true' },
+        state: "output-available",
+        output: QUERY_ERROR,
+      },
+      { tried: 1, failed: 0, unconfirmed: 1 },
+    ],
+    [
+      "failed in a chain of two",
+      {
+        input: {
+          command:
+            'langwatch query "SELECT 1" --format json && langwatch query "SELECT 2" --format json',
+        },
+        state: "output-error",
+        errorText: `${QUERY_ERROR}\nCommand exited with code 1`,
+      },
+      { tried: 2, failed: 0, unconfirmed: 2 },
+    ],
+    [
+      "printed failures in a loop over lines",
+      {
+        input: {
+          command:
+            'for day in 1 2; do\nlangwatch query "SELECT 1" --format json --param day=$day\ndone',
+        },
+        state: "output-available",
+        output: `${QUERY_ERROR}\n${QUERY_ERROR}`,
+      },
+      { tried: 1, failed: 0, unconfirmed: 1, isTriedUnknown: true },
+    ],
+  ])(
+    "records the run as nothing, its queries unconfirmed, when its query %s",
+    async (_what, query, queries) => {
+      const { service, settled } = harness({ awaitTurnSettlement: settlesEmptyAfter(query) });
+
+      await service.run(RUN);
+
+      expect(settled).toEqual([
+        expect.objectContaining({ outcome: "nothing", reason: null, queries }),
+      ]);
+    },
+  );
 
   /** @scenario "A quiet day whose queries ran is recorded as nothing" */
   it("records the run as nothing when its query ran", async () => {

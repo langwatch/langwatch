@@ -78,7 +78,7 @@ export type CheckedFinding = Readonly<
 type RunAnswerFault = Extract<InsightRunFailureReason, "bad_output" | "finding_has_url">;
 
 type RunAnswerCheck =
-  | Readonly<{ ok: true; findings: CheckedFinding[]; queries: InsightRunQueryCounts }>
+  | Readonly<{ ok: true; findings: CheckedFinding[]; queries?: InsightRunQueryCounts }>
   | Readonly<{ ok: false; reason: RunAnswerFault }>;
 
 const REFUSED: RunAnswerCheck = { ok: false, reason: "bad_output" };
@@ -227,11 +227,25 @@ export function checkRunAnswer({
   if (parsed.data.findings.some(holdsWebAddress)) return { ok: false, reason: "finding_has_url" };
 
   const kept = parsed.data.findings.slice(0, maxInsights);
-  return {
-    ok: true,
-    findings: kept.map((finding) => checkFinding({ finding, widgets })),
-    queries: reads.queries,
-  };
+  const findings = kept.map((finding) => checkFinding({ finding, widgets }));
+  return needsNoQuery({ queries: reads.queries, widgets })
+    ? { ok: true, findings }
+    : { ok: true, findings, queries: reads.queries };
+}
+
+/**
+ * A board none of whose widgets stores a query, read by no query: nothing was there to run, so
+ * the run keeps no counts and reads as one that did not count them.
+ */
+function needsNoQuery({
+  queries,
+  widgets,
+}: {
+  queries: InsightRunQueryCounts;
+  widgets: readonly BoardWidget[];
+}): boolean {
+  const isNoneTried = queries.tried === 0 && !queries.isTriedUnknown;
+  return isNoneTried && widgets.every((widget) => widget.queries.length === 0);
 }
 
 /** One finding of an answer that passed, as the run files it. */

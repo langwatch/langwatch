@@ -264,10 +264,16 @@ itself handed on and files nothing. The held key outlives the lease by five minu
 quiet notice per board whose run is on and whose newest run failed or never finished, gone
 once a later run ends well. The skill ends its answer with no card when its commands fail
 and it read nothing, which the answer check refuses as `bad_output`. An empty card is a
-quiet day unless the turn's own tool calls say otherwise: when it ran queries and none
-succeeded, or ran none and every dashboard read failed, the card is refused as `bad_output`
-too. A widget's definition holds no numbers, so reading one does not make up for failed
-queries. A card with findings is not held to this. A run past its expiry with no outcome
+quiet day unless the turn's own tool calls say otherwise: when every query it ran certainly
+failed, or it ran none and every dashboard read certainly failed, the card is refused as
+`bad_output` too. A read is certain only when its call is that one `langwatch` command, alone or
+last after silent setup: the call's exit settles it, and a call that ended with no exit, killed or
+timed out, failed it. Every other read is unconfirmed, for its output cannot be told apart from
+the rest of the call's; a loop, a capture or a `sh -c` script also leaves the total unknown. A
+widget's definition holds no numbers, so reading one does not make up for failed queries. A card
+with findings is not held to this. A run none of whose queries is known to have worked says
+"couldn't confirm that any query worked", and one that ran none "no query was run", never
+"nothing new"; a board none of whose widgets stores a query keeps no counts and reads as before. A run past its expiry with no outcome
 reads as `lostRun` on the board's read until the next run records it as `failed` with
 `timeout`; until then the board and the inbox say nothing of what it filed. A run whose last
 attempt dies before it records anything is not recorded sooner than that: the lost run notice

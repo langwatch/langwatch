@@ -11107,7 +11107,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "How the run's queries ended: { tried, failed, unconfirmed }. NULL when it did not count them."
+          "documentation": "How the run's queries ended: { tried, failed, unconfirmed, isTriedUnknown?, runId }, runId the run counted. NULL when it did not count them."
         },
         {
           "name": "lastRunConversationId",
@@ -11315,7 +11315,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "How the run's queries ended: { tried, failed, unconfirmed }. NULL when it did not count them."
+          "documentation": "How the run's queries ended: { tried, failed, unconfirmed, isTriedUnknown?, runId }, runId the run counted. NULL when it did not count them."
         },
         {
           "name": "lastRunConversationId",

@@ -395,8 +395,8 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     };
     const renewedCount = await this.#filing.write({ run, findings, insights, onFiled });
     // Seen again is not news: a run that filed nothing, as its count tells, found nothing new.
-    const { queries } = answer;
-    return { outcome: "nothing", reason: null, renewedCount, queries, conversationId };
+    const queries = answer.queries ? { queries: answer.queries } : {};
+    return { outcome: "nothing", reason: null, renewedCount, ...queries, conversationId };
   }
 
   /**
