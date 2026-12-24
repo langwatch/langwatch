@@ -85,17 +85,9 @@ export class AutomationRestColumnsService {
     this.condition = AutomationRestConditionService.create(deps);
   }
 
-  /** The query columns an update writes, and the check of a stored query it switches on. */
-  async queryUpdate(
-    update: UpdateArgs & { saver: LangWatchQLStatementSaver },
-  ): Promise<QueryUpdate> {
-    const { projectId, stored, saver } = update;
-    const columns = await this.condition.queryUpdate(update);
-    // A query this save plans was checked for the saver; a stored one is not yet.
-    if (update.input.active === true && columns.query === undefined) {
-      await this.deps.queries.assertMaySwitchOn({ projectId, triggerId: stored.id, saver });
-    }
-    return columns;
+  /** The query columns an update writes; see AutomationRestConditionService.queryUpdate. */
+  queryUpdate(input: UpdateArgs & { saver: LangWatchQLStatementSaver }): Promise<QueryUpdate> {
+    return this.condition.queryUpdate(input);
   }
 
   /** The filter columns an update writes; see AutomationRestConditionService.conditionUpdate. */

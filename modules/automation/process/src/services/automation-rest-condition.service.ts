@@ -45,6 +45,13 @@ export type QueryUpdate = Pick<
 /** The columns translate on write adds to a trace automation's save. */
 export type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;
 
+type QueryUpdateArgs = {
+  projectId: string;
+  stored: Trigger;
+  input: AutomationRestUpdateInput;
+  saver: LangWatchQLStatementSaver;
+};
+
 export class AutomationRestConditionService {
   static create(
     collaborators: AutomationRestConditionCollaborators,
@@ -82,21 +89,27 @@ export class AutomationRestConditionService {
     }
   }
 
+  /** The query columns an update writes, and the check of a stored query it switches on. */
+  async queryUpdate(update: QueryUpdateArgs): Promise<QueryUpdate> {
+    const { projectId, stored, saver } = update;
+    const columns = await this.queryColumns(update);
+    // A query this save plans was checked for the saver; a stored one is not yet.
+    if (update.input.active === true && columns.query === undefined) {
+      await this.deps.queries.assertMaySwitchOn({ projectId, triggerId: stored.id, saver });
+    }
+    return columns;
+  }
+
   /**
-   * The query columns an update writes. A new query is planned again; null clears it, which a
-   * trace automation survives only with a filter left; a stated filter replaces the query.
+   * A new query is planned again; null clears it, which a trace automation survives only with a
+   * filter left; a stated filter replaces the query.
    */
-  async queryUpdate({
+  private async queryColumns({
     projectId,
     stored,
     input,
     saver,
-  }: {
-    projectId: string;
-    stored: Trigger;
-    input: AutomationRestUpdateInput;
-    saver: LangWatchQLStatementSaver;
-  }): Promise<QueryUpdate> {
+  }: QueryUpdateArgs): Promise<QueryUpdate> {
     const query = normaliseStatedQuery(input.query);
     if (query) return this.plannedQueryUpdate({ projectId, stored, input, query, saver });
     if (input.monitorId !== undefined && input.monitorId !== null) {
