@@ -27090,6 +27090,363 @@ func (e GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModels
 	}
 }
 
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0ModeChat      PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode = "chat"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0ModeEmbedding PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode = "embedding"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0ModeChat:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0ModeEmbedding:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputsAudio PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs = "audio"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputsFile  PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs = "file"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputsImage PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs = "image"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputsAudio:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputsFile:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputsImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersFrequencyPenalty  PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "frequency_penalty"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersMaxTokens         PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "max_tokens"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersMinP              PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "min_p"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersPresencePenalty   PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "presence_penalty"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersReasoning         PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "reasoning"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersRepetitionPenalty PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "repetition_penalty"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersSeed              PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "seed"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersTemperature       PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "temperature"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersTopK              PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "top_k"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersTopP              PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "top_p"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersVerbosity         PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters = "verbosity"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersFrequencyPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersMaxTokens:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersMinP:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersPresencePenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersReasoning:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersRepetitionPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersSeed:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersTemperature:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersTopK:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersTopP:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParametersVerbosity:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0ModeChat      PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode = "chat"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0ModeEmbedding PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode = "embedding"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0ModeChat:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0ModeEmbedding:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputsAudio PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs = "audio"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputsFile  PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs = "file"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputsImage PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs = "image"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputsAudio:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputsFile:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputsImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersFrequencyPenalty  PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "frequency_penalty"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersMaxTokens         PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "max_tokens"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersMinP              PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "min_p"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersPresencePenalty   PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "presence_penalty"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersReasoning         PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "reasoning"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersRepetitionPenalty PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "repetition_penalty"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersSeed              PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "seed"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersTemperature       PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "temperature"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersTopK              PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "top_k"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersTopP              PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "top_p"
+	PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersVerbosity         PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters = "verbosity"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersFrequencyPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersMaxTokens:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersMinP:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersPresencePenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersReasoning:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersRepetitionPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersSeed:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersTemperature:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersTopK:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersTopP:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParametersVerbosity:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType.
+const (
+	PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeTypeORGANIZATION PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType = "ORGANIZATION"
+	PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeTypePROJECT      PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType = "PROJECT"
+	PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeTypeTEAM         PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType = "TEAM"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType enum.
+func (e PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeTypeORGANIZATION:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeTypePROJECT:
+		return true
+	case PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeTypeTEAM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode.
+const (
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsModeChat      PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode = "chat"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsModeEmbedding PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode = "embedding"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode enum.
+func (e PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsModeChat:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsModeEmbedding:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs.
+const (
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputsAudio PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs = "audio"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputsFile  PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs = "file"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputsImage PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs = "image"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs enum.
+func (e PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputsAudio:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputsFile:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputsImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters.
+const (
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersFrequencyPenalty  PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "frequency_penalty"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersMaxTokens         PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "max_tokens"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersMinP              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "min_p"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersPresencePenalty   PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "presence_penalty"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersReasoning         PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "reasoning"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersRepetitionPenalty PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "repetition_penalty"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersSeed              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "seed"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersTemperature       PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "temperature"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersTopK              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "top_k"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersTopP              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "top_p"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersVerbosity         PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters = "verbosity"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters enum.
+func (e PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersFrequencyPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersMaxTokens:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersMinP:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersPresencePenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersReasoning:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersRepetitionPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersSeed:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersTemperature:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersTopK:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersTopP:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParametersVerbosity:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode.
+const (
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsModeChat      PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode = "chat"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsModeEmbedding PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode = "embedding"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode enum.
+func (e PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsModeChat:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsModeEmbedding:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs.
+const (
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputsAudio PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs = "audio"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputsFile  PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs = "file"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputsImage PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs = "image"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs enum.
+func (e PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputsAudio:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputsFile:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputsImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters.
+const (
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersFrequencyPenalty  PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "frequency_penalty"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersMaxTokens         PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "max_tokens"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersMinP              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "min_p"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersPresencePenalty   PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "presence_penalty"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersReasoning         PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "reasoning"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersRepetitionPenalty PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "repetition_penalty"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersSeed              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "seed"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersTemperature       PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "temperature"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersTopK              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "top_k"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersTopP              PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "top_p"
+	PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersVerbosity         PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters = "verbosity"
+)
+
+// Valid indicates whether the value is a known member of the PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters enum.
+func (e PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters) Valid() bool {
+	switch e {
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersFrequencyPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersMaxTokens:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersMinP:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersPresencePenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersReasoning:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersRepetitionPenalty:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersSeed:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersTemperature:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersTopK:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersTopP:
+		return true
+	case PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParametersVerbosity:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode.
 const (
 	PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0ModeChat      PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode = "chat"
@@ -41519,16 +41876,16 @@ func (e GetApiSlackConnections200JSONResponseBodyKind) Valid() bool {
 
 // Defines values for GetApiSlackConnections200JSONResponseBodyScopeType.
 const (
-	ORGANIZATION GetApiSlackConnections200JSONResponseBodyScopeType = "ORGANIZATION"
-	PROJECT      GetApiSlackConnections200JSONResponseBodyScopeType = "PROJECT"
+	GetApiSlackConnections200JSONResponseBodyScopeTypeORGANIZATION GetApiSlackConnections200JSONResponseBodyScopeType = "ORGANIZATION"
+	GetApiSlackConnections200JSONResponseBodyScopeTypePROJECT      GetApiSlackConnections200JSONResponseBodyScopeType = "PROJECT"
 )
 
 // Valid indicates whether the value is a known member of the GetApiSlackConnections200JSONResponseBodyScopeType enum.
 func (e GetApiSlackConnections200JSONResponseBodyScopeType) Valid() bool {
 	switch e {
-	case ORGANIZATION:
+	case GetApiSlackConnections200JSONResponseBodyScopeTypeORGANIZATION:
 		return true
-	case PROJECT:
+	case GetApiSlackConnections200JSONResponseBodyScopeTypePROJECT:
 		return true
 	default:
 		return false
@@ -64609,6 +64966,100 @@ type GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsMul
 // GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsSupportedParameters defines parameters for GetApiModelProvidersOrganization.
 type GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsSupportedParameters string
 
+// PostApiModelProvidersOrganizationByProviderJSONBody defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBody struct {
+	ClearedSecrets         *[]string                                                                   `json:"clearedSecrets,omitempty"`
+	CustomEmbeddingsModels *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels `json:"customEmbeddingsModels,omitempty"`
+	CustomKeys             *map[string]interface{}                                                     `json:"customKeys,omitempty"`
+	CustomModels           *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels           `json:"customModels,omitempty"`
+	Enabled                bool                                                                        `json:"enabled"`
+	ExtraHeaders           *[]struct {
+		Key       string  `json:"key"`
+		StoredKey *string `json:"storedKey,omitempty"`
+		Value     *string `json:"value,omitempty"`
+	} `json:"extraHeaders,omitempty"`
+	Name   *string `json:"name,omitempty"`
+	Scopes *[]struct {
+		ScopeId   string                                                             `json:"scopeId"`
+		ScopeType PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType `json:"scopeType"`
+	} `json:"scopes,omitempty"`
+}
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 = []struct {
+	DisplayName         string                                                                                           `json:"displayName"`
+	MaxTokens           *float32                                                                                         `json:"maxTokens,omitempty"`
+	Mode                PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode                   `json:"mode"`
+	ModelId             string                                                                                           `json:"modelId"`
+	MultimodalInputs    *[]PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
+	SupportedParameters *[]PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters `json:"supportedParameters,omitempty"`
+}
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode string
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs string
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0SupportedParameters string
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1 defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1 = []string
+
+// PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels struct {
+	union json.RawMessage
+}
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 = []struct {
+	DisplayName         string                                                                                 `json:"displayName"`
+	MaxTokens           *float32                                                                               `json:"maxTokens,omitempty"`
+	Mode                PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode                   `json:"mode"`
+	ModelId             string                                                                                 `json:"modelId"`
+	MultimodalInputs    *[]PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
+	SupportedParameters *[]PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters `json:"supportedParameters,omitempty"`
+}
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode string
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs string
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0SupportedParameters string
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1 defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1 = []string
+
+// PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels struct {
+	union json.RawMessage
+}
+
+// PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProviderJSONBodyScopesScopeType string
+
+// PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode string
+
+// PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs string
+
+// PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters string
+
+// PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode string
+
+// PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs string
+
+// PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters defines parameters for PostApiModelProvidersOrganizationByProvider.
+type PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters string
+
 // PutApiModelProvidersOrganizationByProviderJSONBody defines parameters for PutApiModelProvidersOrganizationByProvider.
 type PutApiModelProvidersOrganizationByProviderJSONBody struct {
 	ClearedSecrets         *[]string                                                                  `json:"clearedSecrets,omitempty"`
@@ -75980,6 +76431,9 @@ type PostApiModelDefaultsJSONRequestBody PostApiModelDefaultsJSONBody
 
 // PutApiModelDefaultsByIdJSONRequestBody defines body for PutApiModelDefaultsById for application/json ContentType.
 type PutApiModelDefaultsByIdJSONRequestBody PutApiModelDefaultsByIdJSONBody
+
+// PostApiModelProvidersOrganizationByProviderJSONRequestBody defines body for PostApiModelProvidersOrganizationByProvider for application/json ContentType.
+type PostApiModelProvidersOrganizationByProviderJSONRequestBody PostApiModelProvidersOrganizationByProviderJSONBody
 
 // PutApiModelProvidersOrganizationByProviderJSONRequestBody defines body for PutApiModelProvidersOrganizationByProvider for application/json ContentType.
 type PutApiModelProvidersOrganizationByProviderJSONRequestBody PutApiModelProvidersOrganizationByProviderJSONBody
@@ -129187,6 +129641,130 @@ func (t *RegisterLangyControlSession200JSONResponseBody_Frame) UnmarshalJSON(b [
 	return err
 }
 
+// AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 returns the union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels as a PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0
+func (t PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0() (PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0, error) {
+	var body PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 overwrites any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels as the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 performs a merge with any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels, using the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1 returns the union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels as a PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1
+func (t PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1() (PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1, error) {
+	var body PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1 overwrites any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels as the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1 performs a merge with any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels, using the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 returns the union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels as a PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0
+func (t PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0() (PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0, error) {
+	var body PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 overwrites any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels as the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 performs a merge with any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels, using the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1 returns the union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels as a PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1
+func (t PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) AsPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1() (PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1, error) {
+	var body PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1 overwrites any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels as the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) FromPostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1 performs a merge with any union data inside the PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels, using the provided PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) MergePostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1(v PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 returns the union data inside the PutApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels as a PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0
 func (t PutApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels) AsPutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0() (PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0, error) {
 	var body PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0
@@ -159351,6 +159929,11 @@ type ClientInterface interface {
 	// GetApiModelProvidersOrganization request
 	GetApiModelProvidersOrganization(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostApiModelProvidersOrganizationByProviderWithBody request with any body
+	PostApiModelProvidersOrganizationByProviderWithBody(ctx context.Context, provider string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiModelProvidersOrganizationByProvider(ctx context.Context, provider string, body PostApiModelProvidersOrganizationByProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PutApiModelProvidersOrganizationByProviderWithBody request with any body
 	PutApiModelProvidersOrganizationByProviderWithBody(ctx context.Context, provider string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -164934,6 +165517,30 @@ func (c *Client) GetApiModelProviders(ctx context.Context, reqEditors ...Request
 
 func (c *Client) GetApiModelProvidersOrganization(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiModelProvidersOrganizationRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiModelProvidersOrganizationByProviderWithBody(ctx context.Context, provider string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiModelProvidersOrganizationByProviderRequestWithBody(c.Server, provider, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiModelProvidersOrganizationByProvider(ctx context.Context, provider string, body PostApiModelProvidersOrganizationByProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiModelProvidersOrganizationByProviderRequest(c.Server, provider, body)
 	if err != nil {
 		return nil, err
 	}
@@ -181385,6 +181992,53 @@ func NewGetApiModelProvidersOrganizationRequest(server string) (*http.Request, e
 	return req, nil
 }
 
+// NewPostApiModelProvidersOrganizationByProviderRequest calls the generic PostApiModelProvidersOrganizationByProvider builder with application/json body
+func NewPostApiModelProvidersOrganizationByProviderRequest(server string, provider string, body PostApiModelProvidersOrganizationByProviderJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiModelProvidersOrganizationByProviderRequestWithBody(server, provider, "application/json", bodyReader)
+}
+
+// NewPostApiModelProvidersOrganizationByProviderRequestWithBody generates requests for PostApiModelProvidersOrganizationByProvider with any type of body
+func NewPostApiModelProvidersOrganizationByProviderRequestWithBody(server string, provider string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "provider", provider, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/model-providers/organization/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewPutApiModelProvidersOrganizationByProviderRequest calls the generic PutApiModelProvidersOrganizationByProvider builder with application/json body
 func NewPutApiModelProvidersOrganizationByProviderRequest(server string, provider string, body PutApiModelProvidersOrganizationByProviderJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -190803,6 +191457,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetApiModelProvidersOrganizationWithResponse request
 	GetApiModelProvidersOrganizationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiModelProvidersOrganizationResponse, error)
+
+	// PostApiModelProvidersOrganizationByProviderWithBodyWithResponse request with any body
+	PostApiModelProvidersOrganizationByProviderWithBodyWithResponse(ctx context.Context, provider string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiModelProvidersOrganizationByProviderResponse, error)
+
+	PostApiModelProvidersOrganizationByProviderWithResponse(ctx context.Context, provider string, body PostApiModelProvidersOrganizationByProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiModelProvidersOrganizationByProviderResponse, error)
 
 	// PutApiModelProvidersOrganizationByProviderWithBodyWithResponse request with any body
 	PutApiModelProvidersOrganizationByProviderWithBodyWithResponse(ctx context.Context, provider string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutApiModelProvidersOrganizationByProviderResponse, error)
@@ -213117,6 +213776,83 @@ func (r GetApiModelProvidersOrganizationResponse) ContentType() string {
 	return ""
 }
 
+type PostApiModelProvidersOrganizationByProviderResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *struct {
+		CustomEmbeddingsModels *[]struct {
+			DisplayName         string                                                                                                     `json:"displayName"`
+			MaxTokens           *float32                                                                                                   `json:"maxTokens,omitempty"`
+			Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
+			ModelId             string                                                                                                     `json:"modelId"`
+			MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
+			SupportedParameters *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters `json:"supportedParameters,omitempty"`
+		} `json:"customEmbeddingsModels,omitempty"`
+		CustomKeys   *map[string]interface{} `json:"customKeys"`
+		CustomModels *[]struct {
+			DisplayName         string                                                                                           `json:"displayName"`
+			MaxTokens           *float32                                                                                         `json:"maxTokens,omitempty"`
+			Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode                   `json:"mode"`
+			ModelId             string                                                                                           `json:"modelId"`
+			MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
+			SupportedParameters *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters `json:"supportedParameters,omitempty"`
+		} `json:"customModels,omitempty"`
+		DeploymentMapping interface{} `json:"deploymentMapping"`
+		DisabledByDefault *bool       `json:"disabledByDefault,omitempty"`
+		EmbeddingsModels  *[]string   `json:"embeddingsModels,omitempty"`
+		Enabled           bool        `json:"enabled"`
+		ExtraHeaders      *[]struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		} `json:"extraHeaders,omitempty"`
+		Id        string    `json:"id"`
+		Models    *[]string `json:"models,omitempty"`
+		Name      string    `json:"name"`
+		Provider  string    `json:"provider"`
+		UpdatedAt time.Time `json:"updatedAt"`
+	}
+	JSON400 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON401 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON500 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiModelProvidersOrganizationByProviderResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiModelProvidersOrganizationByProviderResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiModelProvidersOrganizationByProviderResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type PutApiModelProvidersOrganizationByProviderResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -228475,6 +229211,23 @@ func (c *ClientWithResponses) GetApiModelProvidersOrganizationWithResponse(ctx c
 		return nil, err
 	}
 	return ParseGetApiModelProvidersOrganizationResponse(rsp)
+}
+
+// PostApiModelProvidersOrganizationByProviderWithBodyWithResponse request with arbitrary body returning *PostApiModelProvidersOrganizationByProviderResponse
+func (c *ClientWithResponses) PostApiModelProvidersOrganizationByProviderWithBodyWithResponse(ctx context.Context, provider string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiModelProvidersOrganizationByProviderResponse, error) {
+	rsp, err := c.PostApiModelProvidersOrganizationByProviderWithBody(ctx, provider, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiModelProvidersOrganizationByProviderResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiModelProvidersOrganizationByProviderWithResponse(ctx context.Context, provider string, body PostApiModelProvidersOrganizationByProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiModelProvidersOrganizationByProviderResponse, error) {
+	rsp, err := c.PostApiModelProvidersOrganizationByProvider(ctx, provider, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiModelProvidersOrganizationByProviderResponse(rsp)
 }
 
 // PutApiModelProvidersOrganizationByProviderWithBodyWithResponse request with arbitrary body returning *PutApiModelProvidersOrganizationByProviderResponse
@@ -254644,6 +255397,103 @@ func ParseGetApiModelProvidersOrganizationResponse(rsp *http.Response) (*GetApiM
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiModelProvidersOrganizationByProviderResponse parses an HTTP response from a PostApiModelProvidersOrganizationByProviderWithResponse call
+func ParsePostApiModelProvidersOrganizationByProviderResponse(rsp *http.Response) (*PostApiModelProvidersOrganizationByProviderResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiModelProvidersOrganizationByProviderResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			CustomEmbeddingsModels *[]struct {
+				DisplayName         string                                                                                                     `json:"displayName"`
+				MaxTokens           *float32                                                                                                   `json:"maxTokens,omitempty"`
+				Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
+				ModelId             string                                                                                                     `json:"modelId"`
+				MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
+				SupportedParameters *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsSupportedParameters `json:"supportedParameters,omitempty"`
+			} `json:"customEmbeddingsModels,omitempty"`
+			CustomKeys   *map[string]interface{} `json:"customKeys"`
+			CustomModels *[]struct {
+				DisplayName         string                                                                                           `json:"displayName"`
+				MaxTokens           *float32                                                                                         `json:"maxTokens,omitempty"`
+				Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode                   `json:"mode"`
+				ModelId             string                                                                                           `json:"modelId"`
+				MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
+				SupportedParameters *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsSupportedParameters `json:"supportedParameters,omitempty"`
+			} `json:"customModels,omitempty"`
+			DeploymentMapping interface{} `json:"deploymentMapping"`
+			DisabledByDefault *bool       `json:"disabledByDefault,omitempty"`
+			EmbeddingsModels  *[]string   `json:"embeddingsModels,omitempty"`
+			Enabled           bool        `json:"enabled"`
+			ExtraHeaders      *[]struct {
+				Key   string `json:"key"`
+				Value string `json:"value"`
+			} `json:"extraHeaders,omitempty"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest struct {

@@ -28,6 +28,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LWQL_ACCESS_MODEL_ANSWER_TTL_MS } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { MemoryLangWatchQLPlacementRepository } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
@@ -103,7 +104,11 @@ const decide = (userId: string, permission: AuthzPermission, projectId: string) 
 /** The real app; its authz peer answers through the real engine alone. */
 async function appOver() {
   const memory = MemoryAnalyticsRepositories.create();
-  await memory.lwqlAccessModelAnswer.recordAnswer({ origin: ORIGIN, answer: "provisioned" });
+  await memory.lwqlAccessModelAnswer.recordAnswer({
+    origin: ORIGIN,
+    answer: "provisioned",
+    ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  });
   return AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({

@@ -1055,7 +1055,8 @@ export interface paths {
         get?: never;
         /** @description Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization. */
         put: operations["putApiModelProvidersOrganizationByProvider"];
-        post?: never;
+        /** @description Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named. */
+        post: operations["postApiModelProvidersOrganizationByProvider"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12625,6 +12626,151 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    postApiModelProvidersOrganizationByProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    customKeys?: {
+                        [key: string]: unknown;
+                    };
+                    customModels?: {
+                        modelId: string;
+                        displayName: string;
+                        /** @enum {string} */
+                        mode: "chat" | "embedding";
+                        maxTokens?: number | null;
+                        supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                        multimodalInputs?: ("image" | "file" | "audio")[];
+                    }[] | string[];
+                    customEmbeddingsModels?: {
+                        modelId: string;
+                        displayName: string;
+                        /** @enum {string} */
+                        mode: "chat" | "embedding";
+                        maxTokens?: number | null;
+                        supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                        multimodalInputs?: ("image" | "file" | "audio")[];
+                    }[] | string[];
+                    clearedSecrets?: string[];
+                    extraHeaders?: {
+                        key: string;
+                        value?: string;
+                        storedKey?: string;
+                    }[];
+                    name?: string;
+                    scopes?: {
+                        /** @enum {string} */
+                        scopeType: "ORGANIZATION" | "TEAM" | "PROJECT";
+                        scopeId: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        provider: string;
+                        enabled: boolean;
+                        customKeys: {
+                            [key: string]: unknown;
+                        } | null;
+                        deploymentMapping: unknown | null;
+                        models?: string[] | null;
+                        embeddingsModels?: string[] | null;
+                        customModels?: {
+                            modelId: string;
+                            displayName: string;
+                            /** @enum {string} */
+                            mode: "chat" | "embedding";
+                            maxTokens?: number | null;
+                            supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                            multimodalInputs?: ("image" | "file" | "audio")[];
+                        }[] | null;
+                        customEmbeddingsModels?: {
+                            modelId: string;
+                            displayName: string;
+                            /** @enum {string} */
+                            mode: "chat" | "embedding";
+                            maxTokens?: number | null;
+                            supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                            multimodalInputs?: ("image" | "file" | "audio")[];
+                        }[] | null;
+                        disabledByDefault?: boolean;
+                        extraHeaders?: {
+                            key: string;
+                            value: string;
+                        }[] | null;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        name: string;
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
                     };
                 };
             };

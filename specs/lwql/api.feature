@@ -876,6 +876,12 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then it gives no organization a password and refuses none
 
   @unit
+  Scenario: The upgrade reads the app reader and writer URLs through the secrets chain
+    Given the app reader's and writer's URLs, or their private routes, held only in the secrets chain
+    When the upgrade task resolves its environment
+    Then it lays each over the environment, as the api and worker read them, before it plans the reader walk
+
+  @unit
   Scenario: The upgrade and render tasks read private reader passwords through the secrets chain
     Given LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> is held by a source the secrets chain reads, such as the workspace .env file, and not by the task's environment
     When the upgrade provisions that organization's server, or the render task renders its reader

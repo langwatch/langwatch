@@ -1,7 +1,9 @@
 /** @see modules/evaluation/specs/online-evaluation-microbatch.feature */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -64,6 +66,12 @@ describe("given an evaluation whose query selects tool calls the project restric
               query: "SELECT TraceId, llm_messages(TraceId) AS messages FROM traces",
               matchPlan: PLAN,
             }),
+        }),
+        projects: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization-1",
+        }),
+        authz: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
         }),
         analytics: createApiFixture<AnalyticsApi>({
           ...TOOLS_RESTRICTED_PROJECT,
