@@ -1263,7 +1263,7 @@ function enterTableJoin({ node, frame }: NodeArgs): Frame {
 /**
  * Refuses a set written as a name, in operator and function form alike, or wrapped in a function.
  * Written as a subquery, the set goes through the same checks as any other read; a `WITH` name
- * gets no exemption: it is written `x IN (SELECT * FROM name)`.
+ * gets no exemption: it is written `x IN (SELECT id FROM name)`.
  */
 function refuseNamedSetOperands({ node, frame, ctx }: NodeArgs): void {
   for (const operand of findNamedSetOperands(node)) {
