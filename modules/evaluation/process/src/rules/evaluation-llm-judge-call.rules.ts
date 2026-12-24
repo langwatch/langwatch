@@ -70,6 +70,6 @@ export function callResultOf(judged: JudgeTokensResult): SingleEvaluationResult 
     passed: passed ?? null,
     label: label ?? null,
     details: details ?? null,
-    cost: cost?.amount ? cost : null,
+    cost: cost?.amount ? { currency: cost.currency, amount: cost.amount } : null,
   };
 }

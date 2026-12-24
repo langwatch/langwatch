@@ -23,7 +23,7 @@ import { EvaluationVerdictRunService } from "../../features/execution/services/e
 import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
 
 const MODEL = "openai/gpt-6-luna";
-const COST = { amount: 0.0004, currency: "USD" };
+const COST = { currency: "USD", amount: 0.0004 };
 const REASONING = "The output answers the question.";
 
 type JudgeStructured = ModelProviderApi["judgeStructured"];
@@ -326,6 +326,7 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
 
           expect(before.body).toMatchObject({ status: "processed", details: REASONING });
           expect(after).toStrictEqual(before);
+          expect(JSON.stringify(after.body)).toBe(JSON.stringify(before.body));
         }
       }
     });

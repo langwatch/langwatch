@@ -5,6 +5,7 @@
 import type { EvaluatorJudgeEngine } from "@langwatch/evaluator-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   fitContexts,
@@ -70,6 +71,34 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           reasoning: "r",
           result: false,
         });
+      });
+    });
+  });
+
+  describe("given a score judge with the range 1 to 5", () => {
+    describe("when it judges a trace", () => {
+      /** @scenario A score judge asks in the words langevals asks in */
+      it("uses langevals' wording and names the range", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "score",
+          settings: { prompt: "Rate the answer", min: 1, max: 5 },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "score", settings, data: { output: "Done!" } }),
+        );
+
+        expect(request.system).toBe(
+          "Rate the answer. Always output a valid json for the function call\n\nThe score runs from 1 to 5.",
+        );
+        expect(userTextOf(request)).toBe(
+          "# Output\nDone!\n\n# Task\nRate the answer\n\nThe score runs from 1 to 5.",
+        );
+        const { score, reasoning } = z.toJSONSchema(request.schema).properties as Record<
+          string,
+          { description?: string }
+        >;
+        expect(score?.description).toBe("your final score for the task");
+        expect(reasoning?.description).toContain("how they combine into the final score");
       });
     });
   });

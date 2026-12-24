@@ -41,6 +41,14 @@ const REASONING = z
     "A short justification, written before the answer: the condition the instructions give, the evidence in the content that settles it (quote the values or name the tool result), and the answer that follows.",
   );
 
+// A score judge asks in langevals llm_score's words too, so one evaluator keeps its scores.
+const SCORE_REASONING = z
+  .string()
+  .describe(
+    "A short justification, written before the score: the parts of the task, the evidence in the content for each (quote the values or name the tool result), and how they combine into the final score",
+  );
+const SCORE_VALUE = "your final score for the task";
+
 // A category judge asks in langevals llm_category's words: the same evidence on long agent
 // transcripts got other labels with the pass/fail wording and the category list in the system turn.
 const CATEGORY_REASONING = z
@@ -49,7 +57,7 @@ const CATEGORY_REASONING = z
     "A short justification, written before the label: the evidence in the content that decides the category (quote the values or name the tool result)",
   );
 const CATEGORY_LABEL = "the final decision of the category for the message";
-const CATEGORY_SYSTEM_SUFFIX = ". Always output a valid json for the function call";
+const TOOL_CALL_SUFFIX = ". Always output a valid json for the function call";
 
 // The field is `result`, not `passed`: customer prompts often state a fail condition, and a
 // judge asked "did it pass" flips their polarity (ported from langevals llm_boolean).
@@ -275,10 +283,8 @@ export function llmJudgeVerdictSchemaOf({
   }
   if (resultType === "score") {
     return z.object({
-      reasoning: REASONING,
-      score: z
-        .preprocess(numberFromNumericText, z.number())
-        .describe("The final score the instructions ask for."),
+      reasoning: SCORE_REASONING,
+      score: z.preprocess(numberFromNumericText, z.number()).describe(SCORE_VALUE),
     });
   }
   const names = categories.map((category) => category.name);
@@ -322,7 +328,9 @@ function systemOf({
   instructions: string;
 }): string {
   if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`;
-  if (resultType === "category") return `${settings.prompt}${CATEGORY_SYSTEM_SUFFIX}`;
+  if (resultType === "category") return `${settings.prompt}${TOOL_CALL_SUFFIX}`;
+  if (resultType === "score")
+    return `${settings.prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
   return instructions;
 }
 

@@ -69,6 +69,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then each judgeStructured request asks for a deterministic verdict
     And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
 
+  # With the pass/fail wording, long content scored about 0.2 higher here than in langevals.
+  @unit
+  Scenario: A score judge asks in the words langevals asks in
+    Given a score judge with the range 1 to 5
+    When it judges a trace
+    Then the system turn and the verdict tool's fields use langevals llm_score's wording, so a judge moved off langevals keeps its scores
+    And the system turn and the task name the range
+
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
