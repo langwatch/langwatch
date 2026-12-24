@@ -29,6 +29,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	bifrost "github.com/maximhq/bifrost/core"
+	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -987,6 +988,14 @@ func (r *BifrostRouter) dispatchMessagesRaw(
 		},
 	}
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
+	// ChatCompletion probes the body and stores inferred anthropic-beta
+	// headers on the context. Passthrough only forwards those headers, so
+	// the raw lane has to run the same probe or a tool such as
+	// computer_20250124 leaves without computer-use-2025-01-24.
+	var probe bfanthropic.AnthropicMessageRequest
+	if err := sonic.Unmarshal(body, &probe); err == nil {
+		_ = bfanthropic.AddMissingBetaHeadersToContext(bfCtx, &probe, provider)
+	}
 
 	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(cred, provider), bfReq)
 	if berr != nil {
