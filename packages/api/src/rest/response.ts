@@ -9,7 +9,7 @@ import {
   traceLinksFor,
   ValidationError,
 } from "@langwatch/handled-error";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, errorFacts, holdsForeignText } from "@langwatch/observability";
 import { INVALID_TRACE_ID } from "@langwatch/observability/constants";
 import { nowInstant, toEpochMs } from "@langwatch/time";
 import { trace } from "@opentelemetry/api";
@@ -607,6 +607,25 @@ function resolveResponseStatus(error: unknown): ContentfulStatusCode {
   return 500;
 }
 
+/** What a family's line holds of the error; one with another party's text goes by its facts. */
+function loggedError(error: Error): Record<string, unknown> {
+  if (holdsForeignText(error)) return errorFacts(error);
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    // The raw reasons (a dropped socket, a host) go to the log, never the body.
+    ...(HandledError.isHandled(error)
+      ? { reasons: error.reasons.map((reason) => reason.message) }
+      : {}),
+  };
+}
+
+function loggedSentence(error: Error): string {
+  if (holdsForeignText(error)) return errorFacts(error).type;
+  return error.message || String(error);
+}
+
 /**
  * A family's own `onError`: its domain mapping layered over the process's
  * boundary handler. Delegates anything unclaimed so a handled error keeps its
@@ -645,17 +664,9 @@ export function createFamilyErrorHandler(options: {
         method: c.req.method,
         routeParams: c.req.param(),
         status,
-        error: {
-          name: error.name,
-          message: error.message,
-          stack: error.stack,
-          // The raw reasons (a dropped socket, a host) go to the log, never the body.
-          ...(HandledError.isHandled(error)
-            ? { reasons: error.reasons.map((reason) => reason.message) }
-            : {}),
-        },
+        error: loggedError(error),
       },
-      `${options.label} [${status}]: ${error.message || String(error)}`,
+      `${options.label} [${status}]: ${loggedSentence(error)}`,
     );
 
     if (error instanceof HttpError) {
@@ -947,17 +958,9 @@ export function createCanonicalFamilyErrorHandler(options: {
         method: c.req.method,
         status,
         code: body.code,
-        error: {
-          name: error.name,
-          message: error.message,
-          stack: error.stack,
-          // The raw reasons (a dropped socket, a host) go to the log, never the body.
-          ...(HandledError.isHandled(error)
-            ? { reasons: error.reasons.map((reason) => reason.message) }
-            : {}),
-        },
+        error: loggedError(error),
       },
-      `${options.label} [${status}]: ${error.message || String(error)}`,
+      `${options.label} [${status}]: ${loggedSentence(error)}`,
     );
 
     return c.json(body, status);

@@ -19,6 +19,7 @@ import type { z } from "zod";
 
 import {
   aiActionSchema,
+  failedQueryLogPayload,
   instantEvalQuestionSchema,
   MAX_ATTEMPTS,
   providerErrorLogPayload,
@@ -124,7 +125,11 @@ export class TraceAiQueryService {
       if (validation.ok) return { ok: true, query: lastQuery, attempts: attempt };
       lastError = validation.error;
       logger.info(
-        { projectId: input.projectId, attempt, lastError, lastQuery },
+        failedQueryLogPayload({
+          projectId: input.projectId,
+          attempt,
+          retry: { lastQuery, lastError },
+        }),
         "AI query failed validation, retrying",
       );
       messages.push({ role: "assistant", content: text });
@@ -175,7 +180,7 @@ export class TraceAiQueryService {
       lastProviderError = null;
       retry = { lastQuery: action.query, lastError: validation.error };
       logger.info(
-        { projectId: input.projectId, attempt, ...retry },
+        failedQueryLogPayload({ projectId: input.projectId, attempt, retry }),
         "AI action query failed validation, retrying",
       );
     }
@@ -265,7 +270,7 @@ export class TraceAiQueryService {
       providerError = null;
       retry = outcome.retry;
       logger.info(
-        { projectId: input.projectId, attempt, ...retry },
+        failedQueryLogPayload({ projectId: input.projectId, attempt, retry }),
         "Search route query failed validation, retrying",
       );
     }
