@@ -30,6 +30,13 @@ import type {
   MonitorWithEvaluator,
 } from "./monitor.ts";
 
+/** How many monitors of one project name one model in their own settings. */
+export type MonitorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  monitors: number;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many monitors were made, since `since` where one is given, and when the
@@ -117,6 +124,8 @@ export interface MonitorApi {
    * only, no route. A dry run writes nothing and reports what it would do.
    */
   moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
+  /** Monitors with no saved evaluator whose own settings name a model, in every project. */
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

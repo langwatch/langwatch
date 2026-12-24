@@ -67,6 +67,7 @@ import {
   afterAccountUpdate,
   afterSessionCreate,
   afterUserCreate,
+  createAfterSessionUpdateHook,
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
@@ -985,6 +986,12 @@ export const createAuthOptions = ({
             announcements: hooks.announcements,
           });
         },
+      },
+      update: {
+        after: createAfterSessionUpdateHook({
+          organizations: hooks.organizations,
+          announcements: hooks.announcements,
+        }),
       },
     },
   },

@@ -149,7 +149,7 @@ export default function InsightsScreen() {
             {WHO_READS[feed]}
           </Text>
         </VStack>
-        {/* Over the list and the empty state alike: a run that failed filed nothing to list. */}
+        {/* Over the list and the empty state alike: a run that failed may have filed some. */}
         {/* They name the reader's own runs, so the Team feed goes without them. */}
         {feed === "mine" && folder === "inbox" && <DailyRunNotices notices={notices} />}
         {/* Outside the keyed body, so loading, day zero and a feed change never remount it. */}

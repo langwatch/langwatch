@@ -204,6 +204,13 @@ export interface ModelCostPreviewRequest {
   readonly cacheCreationCostPerToken?: number;
   readonly cacheCreation1hCostPerToken?: number;
 }
+/** How many default model configs of one organization name one model. */
+export type ModelDefaultModelCount = Readonly<{
+  model: string;
+  organizationId: string;
+  configs: number;
+}>;
+
 /**
  * What the install-wide usage report reads here (ADR-156, section 10): the
  * providers configured, by name only (never a key, endpoint or deployment),
@@ -448,6 +455,8 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Default model configs that name one of the models, across every organization. */
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
   /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**
