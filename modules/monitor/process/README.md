@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:50`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:57`; nothing else in this package is public.
 
 #### `list`
 
@@ -234,6 +234,14 @@ The upgrade's move of an organization's online evaluations onto queries and engi
 moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
 ```
 
+#### `countByOwnModel`
+
+Monitors with no saved evaluator whose own settings name a model, in every project.
+
+```typescript
+countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+```
+
 ## REST transport
 
 ### `createMonitorsRest`
@@ -422,7 +430,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:177
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:179
 
 // monitors.isNameAvailable
 // Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:69
@@ -438,11 +446,11 @@ interface Output {
 
 // monitors.create
 type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:102
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:167
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:169
 
 // monitors.update
 type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:127
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:167
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:169
 
 // monitors.toggle
 // Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:45
@@ -467,7 +475,7 @@ interface Input {
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:167
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:169
 
 // monitors.describeQuery
 type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:283

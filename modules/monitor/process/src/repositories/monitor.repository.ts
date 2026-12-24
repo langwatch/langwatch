@@ -13,6 +13,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorModelCount,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -139,4 +140,6 @@ export interface MonitorRepository {
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
+  /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }

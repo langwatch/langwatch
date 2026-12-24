@@ -39,6 +39,8 @@ import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { ARCHIVED_PROJECT } from "./staff-access-model-peers.ts";
+
 const STARTED = Date.parse("2026-11-01T08:00:00Z");
 const SEEN = Date.parse("2026-11-02T09:59:00Z");
 
@@ -587,9 +589,11 @@ export const platformPeers = {
     },
   }),
   projectNames: (state: PlatformPeerState): Pick<ProjectApi, "listNamesByIds"> => ({
-    listNamesByIds: async ({ projectIds }) => {
+    listNamesByIds: async ({ projectIds, liveOnly }) => {
       state.projectNameAsks.push([...projectIds]);
-      return projectIds.flatMap((projectId) => projectIdentity(projectId) ?? []);
+      return projectIds
+        .filter((projectId) => !liveOnly || projectId !== ARCHIVED_PROJECT)
+        .flatMap((projectId) => projectIdentity(projectId) ?? []);
     },
   }),
   piiOutcomes: (
