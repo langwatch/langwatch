@@ -1159,6 +1159,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And Keep editing stays with the change kept
     And Discard goes on to the other page
     And reloading the page asks too
+    And a saved judge whose label could not be moved counts as a change until it is
 
   @integration
   Scenario: Leaving the editor with nothing changed asks nothing

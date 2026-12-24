@@ -189,6 +189,33 @@ describe("FollowUpActionsBlock", () => {
       expect(registered.changed).toBe(false);
     });
 
+    /** @scenario "A ticked follow-up action that is not saved counts as an unsaved change" */
+    it.each([
+      { fitted: "the score line", answers: "score" as const },
+      { fitted: "the batch alert", isBatch: true },
+    ])("counts no change once a tick is undone where the row fitted $fitted", async (props) => {
+      reads.followUps = [slackOnFail];
+      const { registered } = renderBlock({ monitorId: MONITOR, ...props });
+      expect(registered.changed).toBe(false);
+      const alert = () => screen.getByRole("checkbox", { name: "Send alert" });
+      await userEvent.click(alert());
+      expect(registered.changed).toBe(true);
+      await userEvent.click(alert());
+      expect(registered.changed).toBe(false);
+    });
+
+    /** @scenario "A ticked follow-up action that is not saved counts as an unsaved change" */
+    it("stores no fitted line with an edit of another action", async () => {
+      reads.followUps = [slackOnFail];
+      const { registered } = renderBlock({ monitorId: MONITOR, answers: "score" });
+      const label = () => screen.getByRole("checkbox", { name: "Add a label" });
+      await userEvent.click(label());
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "low");
+      expect(registered.changed).toBe(true);
+      await userEvent.click(label());
+      expect(registered.changed).toBe(false);
+    });
+
     /** @scenario "Ticking Send alert opens its settings with defaults" */
     it("opens one line with Send to, every fail grouped every 15 minutes and Send a test", async () => {
       renderBlock();
@@ -826,6 +853,20 @@ describe("FollowUpActionsBlock", () => {
         "Counts as a fail below 2",
       );
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "A member who cannot edit automations sees the follow-up actions read-only" */
+    it("keeps the stored line when the judge changes to one that may not score", async () => {
+      reads.followUps = [{ ...slackOnFail, query: SCORE_QUERY }];
+      const { setAnswers } = renderBlock({
+        monitorId: MONITOR,
+        permissions: ["triggers:view"],
+        answers: "score",
+      });
+      setAnswers("unknown");
+      expect(screen.getByTestId("follow-up-fail-line")).toHaveTextContent(
+        "Counts as a fail below 2",
+      );
     });
 
     /** @scenario "A review action naming someone who left asks for another" */

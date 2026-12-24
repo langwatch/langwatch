@@ -7,17 +7,15 @@ import { monitorApi } from "./monitor-api.ts";
 
 export type EvaluatorsLeft = Readonly<{ left: number; max: number }>;
 
-/** Reads the count again after an evaluator is created, so the next new evaluation is right. */
+/** Reads the count again after an evaluator is created: every project shares the organization's. */
 export function refreshEvaluatorsLeft({
   allowance,
-  projectId,
 }: {
   allowance: {
-    invalidate: (input: { projectId: string }, filters: { refetchType: "all" }) => Promise<void>;
+    invalidate: (input: undefined, filters: { refetchType: "all" }) => Promise<void>;
   };
-  projectId: string;
 }): void {
-  void allowance.invalidate({ projectId }, { refetchType: "all" }).catch(() => undefined);
+  void allowance.invalidate(undefined, { refetchType: "all" }).catch(() => undefined);
 }
 
 export function useEvaluatorsLeft({

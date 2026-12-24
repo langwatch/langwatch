@@ -138,11 +138,13 @@ describe("ListTable row activation", () => {
     expect(getComputedStyle(link).display).toBe("inline");
     expect(getComputedStyle(link).textOverflow).toBe("ellipsis");
     expect(getComputedStyle(link).overflow).toBe("hidden");
+    expect(getComputedStyle(link).maxWidth).toBe("var(--chakra-sizes-full)");
     unmount();
     renderWithDesignSystem(<Rows onRow={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Weather agent" });
     expect(getComputedStyle(button).textOverflow).toBe("ellipsis");
     expect(getComputedStyle(button).overflow).toBe("hidden");
+    expect(getComputedStyle(button).maxWidth).toBe("var(--chakra-sizes-full)");
   });
 
   /** @scenario A row opens by mouse and keeps table semantics */

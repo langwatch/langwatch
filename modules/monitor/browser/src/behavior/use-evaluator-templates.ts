@@ -106,7 +106,7 @@ export function useTurnOnTemplates({
         return;
       }
       const result = await apply.mutateAsync({ projectId, templates: [...plan.picks] });
-      refreshEvaluatorsLeft({ allowance: utils.evaluators.getCreationAllowance, projectId });
+      refreshEvaluatorsLeft({ allowance: utils.evaluators.getCreationAllowance });
       await refreshOnlineEvaluationList({ list: utils.monitors.getAllForProject, projectId });
       const description = needsSpanLineOf(plan.needsSpan);
       host.succeeded({
