@@ -199,17 +199,19 @@ async function moduleOver({
   rows,
   emailVerifiedSync,
   apiKey,
+  findHeldSignUps = async () => [],
 }: {
   rows: readonly UserEmailVerification[];
   emailVerifiedSync: Parameters<typeof NurturingModule.create>[0]["config"]["emailVerifiedSync"];
   apiKey?: string;
+  findHeldSignUps?: OrganizationApi["findHeldSignUps"];
 }) {
   const { users, reads } = usersOver(rows);
   const { channel, requests } = customerIo({ apiKey });
   const app = await NurturingModule.create({
     dependencies: {
       users,
-      organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
+      organizations: createApiFixture<OrganizationApi>({ findHeldSignUps }, "OrganizationApi"),
     },
     config: {
       customerIoRegion: "eu",
@@ -326,6 +328,30 @@ describe("the email verified sync", () => {
         expect(request.body._update).toBe(true);
       }
       expect(requests.some(({ url }) => /\/(identify|batch|track|group)$/.test(url))).toBe(false);
+    });
+  });
+
+  describe("given whether one of two people is held cannot be read", () => {
+    /** @scenario "A failed hold read in a shared sweep skips only that person or organization" */
+    it("sends the other person and completes the run", async () => {
+      const { app, requests } = await moduleOver({
+        rows: [person({ userId: "unreadable" }), person({ userId: "readable" })],
+        emailVerifiedSync: {
+          enabled: true,
+          scope: "everyone",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
+        findHeldSignUps: async ({ userIds }) => {
+          if (userIds.includes("unreadable")) throw new Error("database unavailable");
+          return [];
+        },
+      });
+
+      await expect(app.syncEmailVerified({ now: NOW })).resolves.toBeUndefined();
+
+      expect(sentIds(requests)).toEqual(["readable"]);
     });
   });
 

@@ -28,6 +28,7 @@ import { traceActiveDaysToSend } from "../rules/nurturing-trace-active-day.rules
 import { traceCountsOf } from "../rules/nurturing-trace-day.rules.ts";
 import type { NurturingCopiedProjectsService } from "./nurturing-copied-projects.service.ts";
 import { NurturingTraceActiveDayService } from "./nurturing-trace-active-day.service.ts";
+import { NurturingHoldUnreadError } from "./nurturing.service.ts";
 
 /** Members read and identified per request, so a large organization never opens a burst. */
 const MEMBER_BATCH_SIZE = 100;
@@ -256,7 +257,7 @@ export class NurturingOrganizationUsageService {
    * traits go once as null, on the organization and its members, so a rolling trait cannot say
    * "active" for ever. Later syncs leave them out, and its trace and evaluation rows are dropped.
    * A refused call, an identify's too, throws, so the sweep retries; a retry sends the same nulls
-   * again.
+   * again. An organization whose hold cannot be read is skipped: the sweep goes on.
    */
   async traceWindowsEnded({
     after,
@@ -270,6 +271,7 @@ export class NurturingOrganizationUsageService {
     const traits = endedTraceWindowTraits();
     let synced = 0;
     let skippedNoAdmin = 0;
+    let skippedHoldUnread = 0;
     // Shared across organizations, so identifyCalls totals the sweep even if it fails midway.
     const mirrored: MirroredCounts = { identifyCalls: 0 };
     try {
@@ -285,9 +287,18 @@ export class NurturingOrganizationUsageService {
           skippedNoAdmin += 1;
           continue;
         }
-        await sendBatch([{ type: "group", userId: adminUserId, groupId: organizationId, traits }]);
-        const userIds = await this.membersToMirrorOnto({ organizationId });
-        await this.mirrorOntoMembers({ userIds, traits, counts: mirrored });
+        try {
+          await sendBatch([
+            { type: "group", userId: adminUserId, groupId: organizationId, traits },
+          ]);
+          const userIds = await this.membersToMirrorOnto({ organizationId });
+          await this.mirrorOntoMembers({ userIds, traits, counts: mirrored });
+        } catch (error) {
+          // The gate logged the failed read; one organization's blip must not stop the shared lane.
+          if (!(error instanceof NurturingHoldUnreadError)) throw error;
+          skippedHoldUnread += 1;
+          continue;
+        }
         synced += 1;
       }
     } finally {
@@ -296,6 +307,7 @@ export class NurturingOrganizationUsageService {
           ended: ended.length,
           synced,
           skippedNoAdmin,
+          skippedHoldUnread,
           groupCalls: synced,
           identifyCalls: mirrored.identifyCalls,
         },

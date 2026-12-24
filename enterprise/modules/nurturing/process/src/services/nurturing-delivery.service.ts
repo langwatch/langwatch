@@ -266,7 +266,10 @@ export class NurturingDeliveryService {
       traits: firstSessionMemberTraits(signal),
     });
     // A held member is skipped: the Accept reads uses_coding_agent from the coding milestones.
-    const open = await this.deps.customerIo.openUserIds({ userIds: [...members] });
+    const open = await this.deps.customerIo.openUserIds({
+      userIds: [...members],
+      path: "track uses_coding_agent",
+    });
     for (const userId of open) {
       const claimKey = `nurturing:uses_coding_agent:${userId}`;
       if (!(await this.deps.claims.claim(claimKey, DELIVERED_WINDOW_SECONDS))) continue;
@@ -330,7 +333,8 @@ export class NurturingDeliveryService {
     const debounce = pickCustomerIoDebounce(signal);
     if (!debounce) return false;
     const userId = debounce.onceForUserId;
-    if (userId && (await this.deps.customerIo?.isHeld({ userId }))) return true;
+    const path = `once-only ${signal.kind}`;
+    if (userId && (await this.deps.customerIo?.isHeld({ userId, path }))) return true;
     return !(await this.deps.claims.claim(debounce.claimKey, debounce.seconds));
   }
 

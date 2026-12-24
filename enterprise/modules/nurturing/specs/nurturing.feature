@@ -340,16 +340,33 @@ Feature: Nurturing sends the signals its owners record
 
   @unit
   Scenario: A new account nobody holds is identified at once
-    Given no hold is recorded: the screening is late, off, or its read fails
+    Given no hold is recorded: the screening is late, off, or failed
     When the account is created
     Then the person is identified to Customer.io
 
   @unit
   Scenario: A failed hold read sends nothing and the delivery is retried
     Given whether a person is held cannot be read
-    When their sign-up, a join or a claimed gateway, governance or variant fact is delivered
+    When their sign-up, a join, a claimed gateway, governance or variant fact, or another send that retries is delivered
     Then nothing is sent or marked for that person, and the delivery fails so its job retries
     And once the read works, a person who is not held is sent the fact exactly once
+
+  @unit
+  Scenario: A failed hold read on a direct send sends nothing and is logged
+    Given whether a person is held cannot be read
+    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a once-only send, a coding-agent send, a milestone or a self-hosted report
+    Then nothing is sent to Customer.io for that call, and it is not retried
+    And one error is logged naming the call, with no email, name or user id
+    And the delivery does not fail because of it
+
+  @unit
+  Scenario: A failed hold read in a shared sweep skips only that person or organization
+    Given the email verified sync or the trace window sweep reaches two people or organizations
+    And whether one of them is held cannot be read
+    When the sweep runs
+    Then nothing is sent for that one, and the other is still sent
+    And the sweep completes: a failed hold read never stops or fails it
+    And a call Customer.io refuses still fails the trace window sweep, so it retries
 
   @unit
   Scenario: An accepted held sign-up is identified with how long it waited

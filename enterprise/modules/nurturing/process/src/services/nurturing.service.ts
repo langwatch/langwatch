@@ -14,7 +14,33 @@ import { NurturingFailureReportService } from "./nurturing-failure-report.servic
 import type { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
-const logger = createLogger("langwatch:nurturing:hold");
+/** Exported so tests can watch it; one instance even when the test runner shares modules. */
+export const nurturingHoldLogger = createLogger("langwatch:nurturing:hold");
+const logger = nurturingHoldLogger;
+
+/** The sign-up hold could not be read, so the call it gates was not sent. */
+export class NurturingHoldUnreadError extends Error {
+  /** The call's shape (type, event, trait keys): never a person's id or value. */
+  readonly path: string;
+
+  constructor({ path, cause }: { path: string; cause: unknown }) {
+    super(`the sign-up hold could not be read for ${path}`, { cause });
+    this.name = "NurturingHoldUnreadError";
+    this.path = path;
+  }
+}
+
+/** Names a set of calls by shape only, so a log line carries no personal data. */
+function pathOf(calls: readonly CioBatchCall[]): string {
+  const names = calls.map((call) =>
+    call.type === "track"
+      ? `track ${call.event}`
+      : `${call.type} ${Object.keys(call.traits ?? {})
+          .toSorted()
+          .join(",")}`.trim(),
+  );
+  return [...new Set(names)].join("; ");
+}
 
 type TrackInput = Readonly<{
   userId: string;
@@ -25,8 +51,8 @@ type TrackInput = Readonly<{
 
 /**
  * Every person call passes here: one waiting on sign-up review is dropped (ADR-223), the rest
- * gain the person's email or are dropped (withPersonEmails). A failed address read sends
- * nothing; only OrThrow variants reject. Identifies go first: batch order is not promised.
+ * gain the person's email or are dropped (withPersonEmails). A failed hold or address read sends
+ * nothing: OrThrow variants reject so the job retries, the rest drop the call. Identifies go first.
  */
 export class NurturingService {
   private readonly channel: CustomerIoChannel;
@@ -82,9 +108,12 @@ export class NurturingService {
     return new NurturingService({ channel, users, holds: others });
   }
 
-  /** Asked before a one-off send takes its claim, so a held one is not recorded as sent. */
-  async isHeld({ userId }: { userId: string }): Promise<boolean> {
-    return (await this.openUserIds({ userIds: [userId] })).length === 0;
+  /**
+   * Asked before a one-off send takes its claim, so a held one is not recorded as sent. A failed
+   * hold read answers held: nothing is sent or claimed. `path` names the send in that log line.
+   */
+  async isHeld({ userId, path }: { userId: string; path: string }): Promise<boolean> {
+    return (await this.openUserIds({ userIds: [userId], path })).length === 0;
   }
 
   /**
@@ -103,9 +132,30 @@ export class NurturingService {
     }
   }
 
-  /** Which of these people are not held. */
-  async openUserIds({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
-    const open = await this.withoutHeld(userIds.map((userId) => ({ userId })));
+  /** Which of these people are not held; nobody when the hold cannot be read. */
+  async openUserIds({
+    userIds,
+    path,
+  }: {
+    userIds: readonly string[];
+    path: string;
+  }): Promise<string[]> {
+    const open = await this.withoutHeldOrNone({
+      calls: userIds.map((userId) => ({ userId })),
+      path,
+    });
+    return open.map(({ userId }) => userId);
+  }
+
+  /** As openUserIds, but a failed hold read rejects, so the job retries. */
+  async openUserIdsOrThrow({
+    userIds,
+    path,
+  }: {
+    userIds: readonly string[];
+    path: string;
+  }): Promise<string[]> {
+    const open = await this.withoutHeld({ calls: userIds.map((userId) => ({ userId })), path });
     return open.map(({ userId }) => userId);
   }
 
@@ -142,15 +192,20 @@ export class NurturingService {
     groupId: string;
     traits?: Partial<CioOrgTraits>;
   }): Promise<void> {
-    const open = await this.withoutHeld([{ userId }]);
+    const path = pathOf([{ type: "group", userId, groupId, traits }]);
+    const open = await this.withoutHeldOrNone({ calls: [{ userId }], path });
     if (open.length > 0) await this.channel.groupUser({ userId, groupId, traits });
   }
 
-  /** The channel's trait update, for a person who is not held. */
+  /**
+   * The channel's trait update, for a person who is not held. Rejects when Customer.io refuses it;
+   * a failed hold read only skips the person, as the shared sweep calling it must carry on.
+   */
   async updatePersonOrThrow(
     input: Parameters<CustomerIoChannel["updatePersonOrThrow"]>[0],
   ): Promise<void> {
-    const open = await this.withoutHeld([input]);
+    const path = `update ${Object.keys(input.traits).toSorted().join(",")}`;
+    const open = await this.withoutHeldOrNone({ calls: [input], path });
     if (open.length > 0) await this.channel.updatePersonOrThrow(input);
   }
 
@@ -203,26 +258,44 @@ export class NurturingService {
     return orThrow ? this.channel.batchOrThrow(calls) : this.channel.batch(calls);
   }
 
-  /** As withEmails, but a failed read is reported and sends nothing, as the channel's posts do. */
+  /** As withEmails, but a failed read sends nothing; a failed hold read is already logged. */
   private withEmailsOrNone(calls: readonly CioBatchCall[]): Promise<CioBatchCall[]> {
     return this.withEmails(calls).catch((error: unknown) => {
-      reportFailure(error);
+      if (!(error instanceof NurturingHoldUnreadError)) reportFailure(error);
       return [];
     });
   }
 
-  /** Fails open: a user with no profile is worse than a held one with one. */
-  private async withoutHeld<Call extends Readonly<{ userId: string }>>(
-    calls: readonly Call[],
+  /** As withoutHeld, but a failed hold read sends nothing and does not reject. */
+  private withoutHeldOrNone<Call extends Readonly<{ userId: string }>>(
+    input: Readonly<{ calls: readonly Call[]; path: string }>,
   ): Promise<Call[]> {
+    return this.withoutHeld(input).catch((error: unknown) => {
+      if (error instanceof NurturingHoldUnreadError) return [];
+      throw error;
+    });
+  }
+
+  /**
+   * Fails closed: a lost call beats a held person being emailed. A failed hold read is logged
+   * once, by `path`, and rejects with NurturingHoldUnreadError; the caller drops or retries.
+   */
+  private async withoutHeld<Call extends Readonly<{ userId: string }>>({
+    calls,
+    path,
+  }: Readonly<{ calls: readonly Call[]; path: string }>): Promise<Call[]> {
     if (!this.holds || calls.length === 0) return [...calls];
+    let held: Set<string>;
     try {
-      const held = await this.heldAmong([...new Set(calls.map((call) => call.userId))]);
-      return calls.filter((call) => !held.has(call.userId));
-    } catch (error) {
-      reportFailure(error);
-      return [...calls];
+      held = await this.heldAmong([...new Set(calls.map((call) => call.userId))]);
+    } catch (cause) {
+      logger.error(
+        { path, error: cause },
+        "the sign-up hold could not be read: nothing is sent for this call",
+      );
+      throw new NurturingHoldUnreadError({ path, cause });
     }
+    return calls.filter((call) => !held.has(call.userId));
   }
 
   /** Rejects when the hold cannot be read; the held are marked for the Accept. */
@@ -249,7 +322,7 @@ export class NurturingService {
   private async withEmails(all: readonly CioBatchCall[]): Promise<CioBatchCall[]> {
     // A channel without a key sends nothing, so nothing is read for it.
     if (!this.channel.isEnabled()) return [...all];
-    const calls = await this.withoutHeld(all);
+    const calls = await this.withoutHeld({ calls: all, path: pathOf(all) });
     const userIds = personUserIdsOf(calls);
     if (userIds.length === 0) return calls;
     const profiles = await this.users.getProfiles({ userIds });

@@ -137,7 +137,8 @@ export class NurturingModule implements NurturingApi {
         erasedUsers: repositories.erasedUsers,
         claims,
         sendBatch: (calls) => gate.batchOrThrow(calls),
-        openUserIds: (input) => gate.openUserIds(input),
+        openUserIds: ({ userIds }) =>
+          gate.openUserIdsOrThrow({ userIds, path: "track trace_active_day" }),
         clock: { nowMs: () => nowInstant().epochMilliseconds },
         logger,
         syncs,
