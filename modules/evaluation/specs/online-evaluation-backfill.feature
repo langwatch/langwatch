@@ -210,6 +210,13 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Then it is judged and counted
 
   @unit
+  Scenario: A late trace of a done backfill still stops it
+    Given a done backfill with sent traces that still wait
+    When one spends the amount, meets a spent blocking budget or is the 50th error in a row
+    Then the backfill reads as stopped, with that reason
+    And the traces that still wait are not judged
+
+  @unit
   Scenario: A backfill at the row limit stops and says so
     Given a backfill that sent 100,000 traces
     When the job runs
@@ -233,6 +240,13 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given a backfill with traces left to read, and nothing read or settled for 45 minutes
     When the job runs
     Then the backfill stops, and says that nothing moved
+
+  @unit
+  Scenario: A backfill goes on after a rollback of over 45 minutes
+    Given a running backfill that no worker ran for three hours
+    When a worker that can run it comes up
+    Then the backfill goes on where it stood
+    And it stops as stalled only once that worker moved nothing for 45 minutes
 
   @unit
   Scenario: A backfill's queries never take a live evaluation's

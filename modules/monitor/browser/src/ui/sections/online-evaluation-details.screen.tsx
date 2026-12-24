@@ -263,10 +263,12 @@ function LatestResultsSection({
   window,
   timeZone,
   plan,
+  refreshMs,
 }: {
   projectId: string;
   monitorId: string;
   window: { start: number; end: number };
+  refreshMs: () => number | false;
   timeZone: string;
   plan: AutoPausedPlan;
 }) {
@@ -277,6 +279,7 @@ function LatestResultsSection({
     start: window.start,
     end: window.end,
     enabled: true,
+    refreshMs,
   });
   // A failed refetch keeps the rows it had: the alert sits above them.
   const failure = latest.isError ? (
@@ -475,14 +478,15 @@ export default function OnlineEvaluationDetailsScreen() {
     onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
   });
 
+  const refreshMs = () =>
+    resultsRefreshMsOf({ backfill: backfill.state.data?.backfill, nowMs: nowEpochMs() });
   const { monitor, results, window, pickWindow } = useOnlineEvaluationResults({
     projectId,
     monitorId,
     timeZone,
     enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
-    refreshMs: () =>
-      resultsRefreshMsOf({ backfill: backfill.state.data?.backfill, nowMs: nowEpochMs() }),
+    refreshMs,
   });
 
   const toggle = useToggleMonitor({
@@ -648,6 +652,7 @@ export default function OnlineEvaluationDetailsScreen() {
               afterChart={
                 clustering ? undefined : (
                   <LatestResultsSection
+                    refreshMs={refreshMs}
                     projectId={projectId}
                     monitorId={monitorId}
                     window={results.data.window}

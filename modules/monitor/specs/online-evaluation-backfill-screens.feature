@@ -87,10 +87,22 @@ Feature: A member backfills an online evaluation from its details page
     Then it says the backfill could not be loaded, with a retry
 
   @integration
+  Scenario: The latest results follow a backfill
+    Given a running backfill
+    When a member has the Results tab open
+    Then the latest results are read again every ten seconds, as the chart is
+
+  @integration
   Scenario: An evaluation that cannot be backfilled says why
     Given an evaluation that is paused
     When a member opens the page
     Then Backfill is off, and says to resume the evaluation first
+
+  @integration
+  Scenario: Backfill turns on once the evaluation is resumed
+    Given a member opened the page of a paused evaluation
+    When they resume it
+    Then Backfill is on without a reload
 
   @integration
   Scenario: A member who may not start a backfill sees only its progress

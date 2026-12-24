@@ -102,12 +102,13 @@ export class MemoryEvaluationBackfillRepository implements EvaluationBackfillRep
     status,
     reason,
     detail,
+    stopsDone = false,
     nowMs,
     ...key
   }: Parameters<EvaluationBackfillRepository["end"]>[0]): Promise<boolean> {
     let isEnded = false;
     this.#change(key, (row) => {
-      if (row.status !== "running") return row;
+      if (row.status !== "running" && !(stopsDone && row.status === "done")) return row;
       isEnded = true;
       return {
         ...row,

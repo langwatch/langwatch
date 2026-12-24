@@ -56,7 +56,11 @@ export class EvaluationBackfillRunService {
     return new EvaluationBackfillRunService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationBackfillRunDeps) {}
+  private readonly workerSinceMs: number;
+
+  private constructor(private readonly deps: EvaluationBackfillRunDeps) {
+    this.workerSinceMs = this.now();
+  }
 
   /** A failure keeps the backfill's place: the next minute reads the same page again. */
   async run(key: BackfillKey): Promise<void> {
@@ -86,7 +90,11 @@ export class EvaluationBackfillRunService {
     if (row?.status !== "running") return false;
     const state = await this.targetOf(row);
     if (state.kind === "gone") return this.end({ key, end: state });
-    const step = backfillStepOf({ row, nowMs: this.now() });
+    const step = backfillStepOf({
+      row,
+      workerSinceMs: this.workerSinceMs,
+      nowMs: this.now(),
+    });
     if (step.kind === "end") return this.end({ key, end: step });
     if (step.kind === "wait") return false;
     await this.readPage({ row, target: state.target, limit: step.limit, reads });

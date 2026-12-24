@@ -221,14 +221,17 @@ export type BackfillStep =
 /** What a running backfill does next: read a page, wait for its sent traces, or end. */
 export function backfillStepOf({
   row,
+  workerSinceMs,
   nowMs,
 }: {
   row: BackfillRecord;
+  /** When the asking worker came up: before it, the job may have stood still for want of one. */
+  workerSinceMs: number;
   nowMs: number;
 }): BackfillStep {
   const left = ONLINE_EVALUATION_BACKFILL_MAX_JUDGED - row.sent;
   const inFlight = backfillInFlight(row);
-  const hasStalled = nowMs - row.progressedAtMs >= BACKFILL_STALLED_MS;
+  const hasStalled = nowMs - Math.max(row.progressedAtMs, workerSinceMs) >= BACKFILL_STALLED_MS;
   if (row.readAll || left <= 0) {
     if (inFlight > 0 && !hasStalled) return { kind: "wait" };
     return { kind: "end", status: "done", reason: row.readAll ? null : "limit" };

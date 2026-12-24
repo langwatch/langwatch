@@ -96,7 +96,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a judge whose model answers at a cost, without a valid verdict
     When the LLM judge runs
     Then the run records an error that carries the call's cost
-    And a call the provider refused records none
+    And a call that cost nothing records zero, and a call the provider refused records none
 
   @unit
   Scenario: A judge written as messages sends them in order with the variables filled

@@ -139,7 +139,7 @@ function judgeCallFailure({
     details,
     traceback: [],
     reason: failure.cause,
-    ...(error.costUsd ? { cost: { currency: "USD", amount: error.costUsd } } : {}),
+    ...(error.costUsd !== undefined ? { cost: { currency: "USD", amount: error.costUsd } } : {}),
   };
 }
 

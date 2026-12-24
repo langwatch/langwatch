@@ -32,6 +32,8 @@ const { held, calls } = vi.hoisted(() => ({
     startRefusal: null as unknown,
     startError: null as unknown,
     stopped: null as unknown,
+    monitorEnabled: true,
+    results: undefined as unknown,
     listeners: new Set<() => void>(),
   },
   calls: {
@@ -40,11 +42,12 @@ const { held, calls } = vi.hoisted(() => ({
     start: vi.fn(),
     stop: vi.fn(),
     readAgain: vi.fn(),
+    latestRefresh: vi.fn(),
   },
 }));
 
 type MutationOptions = {
-  onSuccess?: (result: unknown) => void;
+  onSuccess?: (result: unknown, input?: unknown) => void;
   onError?: (error: unknown) => void;
 };
 type Mutation = {
@@ -55,11 +58,16 @@ type Mutation = {
     error: unknown;
   };
 };
-type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
+type Query = {
+  useQuery: (
+    input: unknown,
+    options: { enabled: boolean; refetchInterval?: () => number | false },
+  ) => unknown;
+};
 /** The slice of the monitor client the details page calls for a trace-level evaluation. */
 type BackfillClient = {
   useUtils: () => unknown;
-  monitors: { getById: { useQuery: () => unknown }; toggle: { useMutation: () => unknown } };
+  monitors: { getById: { useQuery: () => unknown }; toggle: Mutation };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
@@ -105,16 +113,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
     }),
   });
-  const MONITOR = {
+  const monitor = () => ({
     id: "mon_backfill",
     name: "Answers the question",
     checkType: "langevals/llm_boolean",
     level: "trace",
-    enabled: true,
+    enabled: held.monitorEnabled,
     executionMode: "ON_MESSAGE",
     evaluator: null,
     query: "SELECT TraceId FROM traces",
-  };
+  });
   return {
     monitorApi: createApiFixture<BackfillClient>(
       {
@@ -126,18 +134,38 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 held.state = update(held.state);
                 for (const listener of held.listeners) listener();
               },
+              // The server refuses a paused evaluation only.
+              invalidate: () => {
+                held.state = { backfill: null, refusal: held.monitorEnabled ? null : "off" };
+                for (const listener of held.listeners) listener();
+              },
             },
           },
         }),
         monitors: {
-          getById: { useQuery: () => answered(MONITOR) },
-          toggle: { useMutation: () => ({ mutate: () => {} }) },
+          getById: { useQuery: () => answered(monitor()) },
+          toggle: {
+            useMutation: (options) => ({
+              isPending: false,
+              error: null,
+              reset: () => {},
+              mutate: (input) => {
+                held.monitorEnabled = (input as { enabled: boolean }).enabled;
+                options.onSuccess?.(undefined, input);
+              },
+            }),
+          },
         },
         experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
         evaluations: {
-          getOnlineEvaluationResults: { useQuery: () => answered(undefined) },
-          listOnlineEvaluationLatestResults: { useQuery: () => answered(undefined) },
+          getOnlineEvaluationResults: { useQuery: () => answered(held.results) },
+          listOnlineEvaluationLatestResults: {
+            useQuery: (_input, options) => {
+              calls.latestRefresh(options.refetchInterval?.());
+              return answered({ results: [] });
+            },
+          },
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           getOnlineEvaluationBackfill: {
@@ -238,6 +266,8 @@ beforeAll(() => {
 beforeEach(() => {
   holds({});
   held.stateError = null;
+  held.monitorEnabled = true;
+  held.results = undefined;
   held.startRefusal = null;
   held.startError = null;
   held.preview = preview();
@@ -384,6 +414,41 @@ describe("given a running backfill", () => {
     expect(screen.getByTestId("monitor-details-backfill")).toBeEnabled();
   });
 
+  /** @scenario "The latest results follow a backfill" */
+  it("reads the latest results again as long as it adds to them", () => {
+    const totals = {
+      runs: 2,
+      errors: 0,
+      skipped: 0,
+      passed: 2,
+      passCount: 2,
+      matched: 0,
+      passRate: 1,
+      scoreCount: 0,
+      meanScore: null,
+      labels: [],
+      costUsd: 0,
+    };
+    const start = Date.UTC(2026, 11, 1);
+    held.results = {
+      monitorId: MONITOR_ID,
+      window: { start, end: start + 7 * DAY, timeZone: "UTC", granularity: "day" },
+      metric: "pass_rate",
+      totals,
+      series: [{ ...totals, start }],
+      versions: [],
+      scoreHistogram: null,
+    };
+
+    openPage();
+    expect(calls.latestRefresh).toHaveBeenLastCalledWith(10_000);
+
+    cleanup();
+    holds({});
+    openPage();
+    expect(calls.latestRefresh).toHaveBeenLastCalledWith(false);
+  });
+
   /** @scenario "A member who may not start a backfill sees only its progress" */
   it("shows a viewer the progress alone", () => {
     openPage(["evaluations:view"]);
@@ -417,5 +482,17 @@ describe("given a paused evaluation", () => {
     const button = screen.getByTestId("monitor-details-backfill");
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", "Resume the evaluation to backfill it");
+  });
+
+  /** @scenario "Backfill turns on once the evaluation is resumed" */
+  it("turns Backfill on once the evaluation is resumed", async () => {
+    held.monitorEnabled = false;
+    holds({ refusal: "off" });
+    const user = userEvent.setup();
+    openPage();
+
+    await user.click(screen.getByRole("checkbox", { name: "Resume Answers the question" }));
+
+    expect(screen.getByTestId("monitor-details-backfill")).toBeEnabled();
   });
 });

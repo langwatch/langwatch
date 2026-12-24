@@ -133,6 +133,21 @@ function contractCases({ repository, projectId }: Backend): void {
     const [ended] = await repository().find({ projectId, id: done.id });
     expect(ended).toMatchObject({ status: "done", stopReason: null, sent: 0, cursor: null });
   });
+
+  it("stops a done backfill only for a trace that was still out", async () => {
+    const plan = planOf();
+    const key = { projectId, id: plan.id };
+    const stop = { ...key, status: "stopped", reason: "errors", nowMs: START } as const;
+    await repository().create(plan);
+    await repository().end({ ...key, status: "done", reason: null, nowMs: START });
+
+    expect(await repository().end(stop)).toBe(false);
+    expect(await repository().end({ ...stop, stopsDone: true })).toBe(true);
+    expect(await repository().end({ ...stop, stopsDone: true, reason: "budget" })).toBe(false);
+
+    const [row] = await repository().find(key);
+    expect(row).toMatchObject({ status: "stopped", stopReason: "errors" });
+  });
 }
 
 describe("given the memory backfill store", () => {

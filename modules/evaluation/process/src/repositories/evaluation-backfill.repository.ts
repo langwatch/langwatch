@@ -76,12 +76,14 @@ export interface EvaluationBackfillRepository {
   settle(
     input: BackfillKey & { outcome: BackfillOutcome; costUsd: number; nowMs: number },
   ): Promise<BackfillRecord[]>;
-  /** Ends a running backfill; false when it had ended already. */
+  /** Ends a running backfill, or with `stopsDone` a done one too; false when it had ended. */
   end(
     input: BackfillKey & {
       status: Exclude<OnlineEvaluationBackfillStatus, "running">;
       reason: OnlineEvaluationBackfillStopReason | null;
       detail?: string;
+      /** For a stop by a trace that was still out when its backfill read as done. */
+      stopsDone?: boolean;
       nowMs: number;
     },
   ): Promise<boolean>;

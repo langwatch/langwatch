@@ -184,6 +184,7 @@ export class PrismaEvaluationBackfillRepository
     status,
     reason,
     detail,
+    stopsDone = false,
     nowMs,
     projectId,
     id,
@@ -192,7 +193,8 @@ export class PrismaEvaluationBackfillRepository
       UPDATE "OnlineEvaluationBackfill"
       SET "status" = ${status}, "stopReason" = ${reason}, "stopDetail" = ${detail ?? null},
         "runningMonitorId" = NULL, "finishedAt" = ${new Date(nowMs)}
-      WHERE "projectId" = ${projectId} AND "id" = ${id} AND "status" = 'running'
+      WHERE "projectId" = ${projectId} AND "id" = ${id}
+        AND ("status" = 'running' OR (${stopsDone}::boolean AND "status" = 'done'))
     `;
     return ended === 1;
   }

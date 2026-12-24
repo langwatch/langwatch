@@ -442,9 +442,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         };
 
         const paid = await buildService({ answer: failing(0.003) }).service.execute(judgeRun);
+        const free = await buildService({ answer: failing(0) }).service.execute(judgeRun);
         const refused = await buildService({ answer: failing() }).service.execute(judgeRun);
 
         expect(paid).toMatchObject({ status: "error", cost: { currency: "USD", amount: 0.003 } });
+        expect(free).toMatchObject({ status: "error", cost: { currency: "USD", amount: 0 } });
         expect(refused).toMatchObject({ status: "error" });
         expect(refused.cost).toBeUndefined();
       });

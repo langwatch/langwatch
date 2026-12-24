@@ -35,7 +35,10 @@ const { state, calls } = vi.hoisted(() => ({
 
 type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
 /** The cache writes the list's status switch makes, and nothing more. */
-type ListUtils = { monitors: { getAllForProject: Written; getById: Written } };
+type ListUtils = {
+  monitors: { getAllForProject: Written; getById: Written };
+  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+};
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
@@ -73,6 +76,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
               "utils.monitors",
             ),
+            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
           },
           "utils",
         ),

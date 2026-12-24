@@ -649,6 +649,7 @@ export class EvaluationModule implements EvaluationApiContract {
           analytics: dependencies.analytics,
           monitors: dependencies.monitors,
           modelProviders: dependencies.modelProviders,
+          projects: dependencies.projects,
           editorFlag,
           cache: repositories.estimateCache,
         }),

@@ -49,7 +49,10 @@ type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unkn
 type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
 /** The slice of the monitor client the details page calls, and nothing more. */
 type DetailsClient = {
-  useUtils: () => { monitors: { getAllForProject: Written; getById: Written } };
+  useUtils: () => {
+    monitors: { getAllForProject: Written; getById: Written };
+    evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+  };
   monitors: {
     getById: { useQuery: () => unknown };
     toggle: {
@@ -91,6 +94,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           }),
           getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
         },
+        evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
       }),
       monitors: createApiFixture<DetailsClient["monitors"]>(
         {

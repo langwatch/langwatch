@@ -254,19 +254,21 @@ export function backfillHarness(input: HarnessInput = {}) {
     pages,
     now: () => state.now,
   });
-  const runner = EvaluationBackfillRunService.create({
-    backfills,
-    flag,
-    monitors,
-    traces,
-    pages,
-    dispatch: async (data) => {
-      if (state.failsSend) throw new Error("the process stopped");
-      sent.push(data);
-    },
-    now: () => state.now,
-    wait,
-  });
+  const worker = () =>
+    EvaluationBackfillRunService.create({
+      backfills,
+      flag,
+      monitors,
+      traces,
+      pages,
+      dispatch: async (data) => {
+        if (state.failsSend) throw new Error("the process stopped");
+        sent.push(data);
+      },
+      now: () => state.now,
+      wait,
+    });
+  let runner = worker();
   const key = { projectId: PROJECT, monitorId: MONITOR };
   const revisionNow = () => backfillRevisionOf(state.monitor ?? traceMonitor());
   const read = async () => {
@@ -278,7 +280,6 @@ export function backfillHarness(input: HarnessInput = {}) {
     state,
     backfills,
     service,
-    runner,
     passes,
     listed,
     sent,
@@ -288,6 +289,10 @@ export function backfillHarness(input: HarnessInput = {}) {
     start: (from: number, limitUsd: number | null = 5) =>
       service.start({ ...key, from, expected: 1, revision: revisionNow(), limitUsd }, MEMBER),
     run: async () => runner.run(await read()),
+    /** A new worker process takes the job over, as after a deploy. */
+    restartWorker: () => {
+      runner = worker();
+    },
     /** Settles every sent trace, as the judge does. */
     settleAll: async () => {
       const row = await read();

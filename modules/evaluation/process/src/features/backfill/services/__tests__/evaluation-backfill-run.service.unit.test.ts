@@ -247,6 +247,30 @@ describe("a backfill's run", () => {
     expect(await harness.read()).toMatchObject({ status: "stopped", stopReason: "stalled" });
   });
 
+  /** @scenario "A backfill goes on after a rollback of over 45 minutes" */
+  it("goes on where it stood when no worker ran it for hours, and still stops if stuck", async () => {
+    const harness = backfillHarness({ traces: storedTraces({ count: 2 }) });
+    await harness.start(WEEK_AGO);
+    harness.state.now = NOW + 180 * MINUTE_MS;
+    harness.restartWorker();
+
+    harness.state.spentBudgets = ["backfill"];
+    await harness.run();
+    expect(await harness.read()).toMatchObject({ status: "running", sent: 0 });
+    harness.state.spentBudgets = [];
+    await harness.run();
+    expect(await harness.read()).toMatchObject({ status: "running", sent: 2 });
+
+    const stuck = backfillHarness({ traces: storedTraces({ count: 2 }) });
+    await stuck.start(WEEK_AGO);
+    stuck.state.spentBudgets = ["backfill"];
+    stuck.state.now = NOW + 180 * MINUTE_MS;
+    stuck.restartWorker();
+    stuck.state.now += 45 * MINUTE_MS;
+    await stuck.run();
+    expect(await stuck.read()).toMatchObject({ status: "stopped", stopReason: "stalled" });
+  });
+
   /** @scenario "A backfill stops when its evaluation changes" */
   it.each([
     ["changed", traceMonitor({ updatedAt: new Date(NOW) })],

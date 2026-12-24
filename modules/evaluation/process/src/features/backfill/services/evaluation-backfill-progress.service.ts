@@ -19,6 +19,7 @@ import type {
 import {
   BACKFILL_ENDED_SKIP,
   BACKFILL_MAX_ERROR_STREAK,
+  backfillInFlight,
 } from "../../../rules/evaluation-backfill.rules.ts";
 import { failureReasonTextOf } from "../../../rules/online-evaluation-results.rules.ts";
 
@@ -138,7 +139,9 @@ export class EvaluationBackfillProgressService {
       costUsd: reported?.data.costUsd ?? 0,
       nowMs: nowEpochMs(),
     });
-    if (row?.status !== "running") return;
+    if (!judgesWhatItSent(row)) return;
+    // A done backfill whose last trace settled has nothing left to stop.
+    if (row.status === "done" && backfillInFlight(row) <= 0) return;
     if (row.errorStreak >= BACKFILL_MAX_ERROR_STREAK) {
       const detail = failureReasonTextOf(reported?.data.error ?? "");
       await this.stop({ key, reason: "errors", ...(detail ? { detail } : {}) });
@@ -174,6 +177,7 @@ export class EvaluationBackfillProgressService {
       status: "stopped",
       reason,
       ...(detail === undefined ? {} : { detail }),
+      stopsDone: true,
       nowMs: nowEpochMs(),
     });
     logger.info({ ...key, reason }, "A backfill stopped");

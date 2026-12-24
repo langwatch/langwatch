@@ -86,7 +86,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    about ten minutes, and then recorded as an error.
 7. **What stops it.** The member; the amount; a spent blocking budget, named, for good; 50 errors in
    a row; the evaluation edited, turned off, deleted or on a new version; the flag off; 100,000
-   traces sent; nothing read or settled for 45 minutes. Traces only checked have no limit, so the
+   traces sent; nothing read or settled for 45 minutes, counted from when the worker that runs it
+   came up, so a rollback or an outage does not end it. Traces only checked have no limit, so the
    next backfill passes the ones judged before and reaches the older ones.
    The spend counts every judge call that reports a cost, also one that gave no valid verdict.
    Each sent trace asks the row before its judge call, so a stop drops what still waits. Up to 4
@@ -115,7 +116,7 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
 - A trace is counted when its judge call ends. A worker that dies between that and its commit is
   delivered again, so the trace counts twice in the progress and the spend, never fewer times: the
   amount can only stop the job early. A trace still waiting when the job reads as done is judged and
-  counted all the same. If that trace spent the amount, its redelivery is refused: the call is
+  counted all the same, and the amount, a spent budget or 50 errors in a row still stop the rest. If that trace spent the amount, its redelivery is refused: the call is
   charged and counted, and its result is lost.
 - "Last ran" is the time a result was written, so a rebuild of the projection moves it. So does a
   topic move that fills in the results of past windows, as those carry the origin `backfill` too.

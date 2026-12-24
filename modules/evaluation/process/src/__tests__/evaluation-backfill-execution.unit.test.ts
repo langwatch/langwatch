@@ -311,6 +311,37 @@ describe("a backfilled trace at the judge", () => {
     expect(await read()).toMatchObject({ status: "done", judged: 1, spentUsd: 0.01 });
   });
 
+  /** @scenario "A late trace of a done backfill still stops it" */
+  it("stops a done backfill at the amount, a spent budget and 50 errors", async () => {
+    const doneWithTracesOut = async (options: Parameters<typeof executionOver>[0]) => {
+      const run = await executionOver(options);
+      const page = { checked: 60, matched: 60, alreadyJudged: 0, sent: 60 };
+      const cursor = { occurredAt: 0, traceId: "" };
+      await run.backfills.advance({ ...run.key, cursor, readAll: true, page, nowMs: TRACE_AT });
+      await run.backfills.end({ ...run.key, status: "done", reason: null, nowMs: TRACE_AT });
+      return run;
+    };
+    const amount = await doneWithTracesOut({ limitUsd: 0.01 });
+    await amount.intent.handle(backfilled());
+    await amount.intent.handle(backfilled());
+    expect(amount.judgeCalls).toHaveBeenCalledTimes(1);
+    expect(await amount.read()).toMatchObject({ status: "stopped", stopReason: "amount" });
+
+    const stop = {
+      budget: { kind: "budget", id: "budget-1", name: "Monthly AI", scope: "ORGANIZATION" },
+      limitUsd: 100,
+      spentUsd: 100,
+      resumesAt: null,
+    } as const;
+    const budget = await doneWithTracesOut({ budget: async () => ({ decision: "stop", stop }) });
+    await budget.intent.handle(backfilled());
+    expect(await budget.read()).toMatchObject({ status: "stopped", stopReason: "budget" });
+
+    const errors = await doneWithTracesOut({ executionError: new Error("the judge failed") });
+    for (let index = 0; index < 50; index += 1) await errors.intent.handle(backfilled());
+    expect(await errors.read()).toMatchObject({ status: "stopped", stopReason: "errors" });
+  });
+
   it("names why nothing ran, so a later backfill judges the trace", async () => {
     const { intent } = await executionOver({ isConfirmed: false });
 
