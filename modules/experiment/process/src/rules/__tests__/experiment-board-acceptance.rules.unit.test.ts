@@ -64,10 +64,19 @@ const boardWith = (results?: PersistedResults): PersistedEvaluationsV3State => (
   ...(results ? { results } : {}),
 });
 
-/** The results of a board as JSON holds them. */
-const asStored = (board: PersistedEvaluationsV3State | null): PersistedResults => {
-  if (!board?.results) throw new Error("the save was refused or holds no results");
-  return persistedResultsSchema.parse(JSON.parse(JSON.stringify(board.results)));
+type Answer = ReturnType<typeof acceptedBoard>;
+const REFUSED: Answer = { kind: "refused" };
+
+const boardOf = (answer: Answer): PersistedEvaluationsV3State => {
+  if (answer.kind === "refused") throw new Error("the save was refused");
+  return answer.board;
+};
+
+/** The results of an accepted board as JSON holds them. */
+const asStored = (answer: Answer): PersistedResults => {
+  const { results } = boardOf(answer);
+  if (!results) throw new Error("the board holds no results");
+  return persistedResultsSchema.parse(JSON.parse(JSON.stringify(results)));
 };
 
 const accepted = (sent: Partial<PersistedResults>) =>
@@ -155,7 +164,9 @@ describe("given a stored board with results", () => {
     const sent = { ...boardWith(BARE), targets: [] };
     const stored = { ...boardWith(STORED), targets: [] };
 
-    expect(acceptedBoard({ sent, stored })?.results?.targetOutputs).toEqual(STORED.targetOutputs);
+    const { results } = boardOf(acceptedBoard({ sent, stored }));
+
+    expect(results?.targetOutputs).toEqual(STORED.targetOutputs);
   });
 
   /** @scenario "A cell that differs is saved as sent" */
@@ -201,7 +212,7 @@ describe("given a stored board with results", () => {
 
   /** @scenario "A placeholder that may stand for another result refuses the save" */
   it.each(UNPLACED)("refuses $name whose placeholder stands for nothing stored", ({ sent }) => {
-    expect(accepted(sent)).toBeNull();
+    expect(accepted(sent)).toEqual(REFUSED);
   });
 
   /** @scenario "A cell that differs is saved as sent" */
@@ -343,7 +354,10 @@ describe("given a run's placeholder row that is not a stored result", () => {
     const sent = [RERUN_FAILED, NEW];
 
     const first = savedOver({ stored: held, sent, runId: "run-2" });
-    const second = acceptedBoard({ sent: boardWith(resultsOf(sent, "run-2")), stored: first });
+    const second = acceptedBoard({
+      sent: boardWith(resultsOf(sent, "run-2")),
+      stored: boardOf(first),
+    });
 
     expect(asStored(first)).toEqual(resultsOf(kept));
     expect(asStored(second)).toEqual(resultsOf(kept));
@@ -353,7 +367,7 @@ describe("given a run's placeholder row that is not a stored result", () => {
   it("refuses a row whose trace is stored at another row", () => {
     const sent = [{ ...SECOND, output: PLACEHOLDER }, SECOND];
 
-    expect(savedOver({ stored: HELD, sent, runId: "run-2" })).toBeNull();
+    expect(savedOver({ stored: HELD, sent, runId: "run-2" })).toEqual(REFUSED);
   });
 });
 
@@ -369,7 +383,7 @@ describe("given a placeholder beside a stored row that failed", () => {
       { error: PLACEHOLDER, metadata: {} },
     ];
 
-    expect(savedOver({ stored, sent })).toBeNull();
+    expect(savedOver({ stored, sent })).toEqual(REFUSED);
   });
 });
 
@@ -384,7 +398,7 @@ describe("given placeholder rows without metadata", () => {
     { name: "another row changed", sent: [{ output: "New" }, copied, {}] },
     { name: "another row is gone and an empty one filled", sent: [{ output: "One" }, {}, copied] },
   ])("refuses the save when $name", ({ sent }) => {
-    expect(savedOver({ stored, sent })).toBeNull();
+    expect(savedOver({ stored, sent })).toEqual(REFUSED);
   });
 
   /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
@@ -404,7 +418,7 @@ describe("given placeholder rows without metadata", () => {
     const held = boardWith(resultsOf(stored));
     const sent = { ...EMPTY, runId: "run-1", targetOutputs: { late: [PLACEHOLDER] } };
 
-    expect(acceptedBoard({ sent: boardWith(sent), stored: held })).toBeNull();
+    expect(acceptedBoard({ sent: boardWith(sent), stored: held })).toEqual(REFUSED);
   });
 
   /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
@@ -423,7 +437,7 @@ describe("given a row without its cost", () => {
     { name: "deleted", sent: [SECOND_COSTLESS] },
     { name: "reordered", sent: [SECOND_COSTLESS, FIRST] },
   ])("refuses the save when rows were $name", ({ sent }) => {
-    expect(savedOver({ stored: [FIRST, SECOND], sent })).toBeNull();
+    expect(savedOver({ stored: [FIRST, SECOND], sent })).toEqual(REFUSED);
   });
 
   /** @scenario "A new result without a cost is saved as sent" */
@@ -484,10 +498,9 @@ describe("given a large board", () => {
       ),
     };
 
-    const kept = acceptedBoard({
-      sent: boardWith(structuredClone(stored)),
-      stored: boardWith(stored),
-    })?.results;
+    const { results: kept } = boardOf(
+      acceptedBoard({ sent: boardWith(structuredClone(stored)), stored: boardWith(stored) }),
+    );
 
     const replaced = columns.filter((id) =>
       [
@@ -519,7 +532,7 @@ describe("given a large column whose rows are alike and carry nothing that ident
   it("refuses the save when one of the cleared rows differs", () => {
     const stored = [...alike.slice(0, -1), { ...answered, output: "No" }];
 
-    expect(savedOver({ stored, sent: everyOther(copied) })).toBeNull();
+    expect(savedOver({ stored, sent: everyOther(copied) })).toEqual(REFUSED);
   });
 });
 
@@ -534,7 +547,7 @@ describe("given no stored board", () => {
       errors: { late: [PLACEHOLDER] },
     };
 
-    expect(asStored(newBoard(boardWith(sent)))).toEqual({
+    expect(asStored({ kind: "accepted", board: newBoard(boardWith(sent)) })).toEqual({
       targetOutputs: { agent: [null, null, "Real"], late: [null] },
       targetMetadata: { agent: [null, null, { duration: 6 }] },
       evaluatorResults: { agent: { other: [null] } },

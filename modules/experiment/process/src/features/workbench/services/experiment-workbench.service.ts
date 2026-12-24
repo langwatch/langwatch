@@ -44,6 +44,22 @@ import type { ExperimentWorkbenchReferencesService } from "./experiment-workbenc
 /** How often a save with no expected version tries over a board that keeps moving. */
 const KEEP_RESULTS_ATTEMPTS = 5;
 
+/** Refuses a save made from another version than the stored one. */
+function assertExpectedVersion({
+  expectedVersion,
+  stored: { version, actorLabel, runId },
+}: {
+  expectedVersion: number | undefined;
+  stored: Readonly<{ version: number; actorLabel?: string; runId?: string }>;
+}): void {
+  if (expectedVersion === undefined || expectedVersion === version) return;
+  throw new StaleWorkbenchStateError({
+    currentVersion: version,
+    ...(actorLabel ? { actorLabel } : {}),
+    ...(runId ? { runId } : {}),
+  });
+}
+
 /**
  * Where a workbench save's freshness notice is published, so an editor tab that
  * is watching sees the version it now has to catch up to.
@@ -142,25 +158,21 @@ export class ExperimentWorkbenchService {
       });
     }
 
-    const { experimentId, version, actorLabel, runId, state: stored } = target.state;
+    const { experimentId, version, state: stored } = target.state;
     // A save that clears every result reads nothing off the stored board.
     if (!state.results) return this.writeBoard({ command, state, experimentId });
-    if (command.expectedVersion !== undefined && command.expectedVersion !== version) {
-      throw new StaleWorkbenchStateError({
-        currentVersion: version,
-        ...(actorLabel ? { actorLabel } : {}),
-        ...(runId ? { runId } : {}),
-      });
-    }
+    assertExpectedVersion({ expectedVersion: command.expectedVersion, stored: target.state });
 
-    const board = acceptedBoard({ sent: state, stored });
+    const accepted = acceptedBoard({ sent: state, stored });
     // Its last writer is not named: a page would take a run of its own for the cause and retry.
-    if (!board) throw new StaleWorkbenchStateError({ currentVersion: version });
+    if (accepted.kind === "refused") {
+      throw new StaleWorkbenchStateError({ currentVersion: version });
+    }
 
     try {
       return await this.writeBoard({
         command: { ...command, expectedVersion: version },
-        state: board,
+        state: accepted.board,
         experimentId,
       });
     } catch (error) {

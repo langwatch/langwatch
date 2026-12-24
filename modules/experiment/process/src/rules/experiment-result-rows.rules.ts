@@ -100,7 +100,10 @@ export function resultsWithRows({
     pick: (row: ResultRow) => Cell;
   }): (Cell | null)[] => {
     const whole = wholeRows.get(id) ?? new Set<number>();
-    const ends = [...whole].map((index) => (isPresent(pick(rowAt(id, index))) ? index + 1 : 0));
+    const ends = [...whole].map((index) => {
+      const cell = pick(rowAt(id, index));
+      return isPresent(cell) ? index + 1 : 0;
+    });
     return Array.from({ length: Math.max(length, ...ends) }, (_none, index) =>
       index < length || whole.has(index) ? (pick(rowAt(id, index)) ?? null) : null,
     );

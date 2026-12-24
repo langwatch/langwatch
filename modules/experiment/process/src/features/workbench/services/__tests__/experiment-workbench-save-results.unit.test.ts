@@ -137,9 +137,9 @@ describe("given a board another writer keeps saving", () => {
     const { save, stored, movedAfterEachRead } = await storedBoard();
     const moves = movedAfterEachRead(100);
 
-    await expect(
-      save({ ...boardOf(outputs(PLACEHOLDER)), name: "Renamed" }),
-    ).rejects.toMatchObject(STALE);
+    await expect(save({ ...boardOf(outputs(PLACEHOLDER)), name: "Renamed" })).rejects.toMatchObject(
+      STALE,
+    );
 
     expect(moves()).toBe(5);
     expect((await stored())?.name).toBe("Support");

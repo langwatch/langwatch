@@ -37,10 +37,20 @@ type ComparedColumn = Readonly<{
   isNamedRun: boolean;
 }>;
 
-/** The rows to store in one column, and which of them wait for a run to write its own result. */
-type SettledColumn = Readonly<{ rows: readonly ResultRow[]; awaited: ReadonlySet<number> }>;
+/** The save cannot be stored without losing or misplacing a result. */
+type Refused = Readonly<{ kind: "refused" }>;
+const REFUSED: Refused = { kind: "refused" };
 
-/** The cell to store, or null when it is a placeholder for anything but the stored one. */
+/** What to store at one place. A null value is a cell stored empty. */
+type Settled<Value> = Readonly<{ kind: "settled"; value: Value }>;
+
+/** The stored row, or what an empty one takes, until a run writes its own result. */
+type Awaited = Readonly<{ kind: "awaited"; value: ResultRow }>;
+
+/** The rows to store in one column, and which of them wait for a run to write its own result. */
+type SettledColumn = Settled<readonly ResultRow[]> & Readonly<{ awaited: ReadonlySet<number> }>;
+
+/** The cell to store, refused when it is a placeholder for anything but the stored one. */
 function settledCell<Value>({
   sent,
   stored,
@@ -51,9 +61,9 @@ function settledCell<Value>({
   stored: Value;
   isCopied: boolean;
   isVerdict: boolean;
-}): { value: Value } | null {
-  if (isCopied) return { value: stored };
-  return holdsPlaceholder({ value: sent, isVerdict }) ? null : { value: sent };
+}): Settled<Value> | Refused {
+  if (isCopied) return { kind: "settled", value: stored };
+  return holdsPlaceholder({ value: sent, isVerdict }) ? REFUSED : { kind: "settled", value: sent };
 }
 
 /** Whether a placeholder is the answer of an evaluator still stored as running. */
@@ -64,8 +74,8 @@ const isAwaitedVerdict = ({ sent, stored }: { sent: unknown; stored: unknown }):
   stored.status === "running" &&
   holdsPlaceholder({ value: sent, isVerdict: true });
 
-/** A row that differs from the stored one, cell by cell. Null when a cell cannot be settled. */
-function settledRow({ sent, stored, isVerdict }: ComparedRow): ResultRow | null {
+/** A row that differs from the stored one, cell by cell. Refused when any of its cells is. */
+function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow> | Refused {
   // Other metadata is another run's: only what that run recorded alike is the same cell.
   const isSameRun = isMetadataCopy({ sent: sent.metadata, stored: stored.metadata });
   const isOutputCopied = isSameRun
@@ -83,7 +93,7 @@ function settledRow({ sent, stored, isVerdict }: ComparedRow): ResultRow | null 
     isCopied: isSameRun ? isErrorCopy({ sent, stored }) : sent.error === stored.error,
     isVerdict: false,
   });
-  if (!output || !error) return null;
+  if (output.kind === "refused" || error.kind === "refused") return REFUSED;
 
   const verdicts: Record<string, unknown> = {};
   for (const [name, verdict] of Object.entries(sent.verdicts)) {
@@ -92,14 +102,15 @@ function settledRow({ sent, stored, isVerdict }: ComparedRow): ResultRow | null 
       ? isCellCopy({ ...cell, isVerdict: true }) || isAwaitedVerdict(cell)
       : isDeepStrictEqual(cell.sent, cell.stored);
     const settled = settledCell({ ...cell, isCopied, isVerdict: true });
-    if (!settled) return null;
+    if (settled.kind === "refused") return REFUSED;
     verdicts[name] = settled.value;
   }
 
   // Without a trace id, metadata beside another output may be another run's.
   const keepsMetadata = isSameRun && (isOutputCopied || isPresent(sent.metadata?.traceId));
   const metadata = keepsMetadata ? stored.metadata : sent.metadata;
-  return { output: output.value, metadata, error: error.value, verdicts };
+  const value = { output: output.value, metadata, error: error.value, verdicts };
+  return { kind: "settled", value };
 }
 
 /** The distinct rows without a trace id, by duration: a copy of a row has that row's own. */
@@ -170,7 +181,7 @@ function rowWithoutPlaceholders({
   return { output, error, metadata: isLeftEmpty ? null : row.metadata, verdicts };
 }
 
-/** The row to store at one place, or null when it could be, or lacks the cost of, another row. */
+/** The row to store at one place, refused when it could be, or lacks the cost of, another. */
 function placedRow({
   sent,
   stored,
@@ -183,31 +194,31 @@ function placedRow({
     isOtherRun: boolean;
     isNamedRun: boolean;
     byTraceId: ReadonlyMap<string | undefined, ResultRow>;
-  }>): { row: ResultRow; isAwaited: boolean } | null {
+  }>): Settled<ResultRow> | Awaited | Refused {
   const traceId = sent.metadata?.traceId;
   const elsewhere =
     traceId && traceId !== stored.metadata?.traceId ? byTraceId.get(traceId) : undefined;
-  if (elsewhere && rowLacksCost({ sent, stored: elsewhere, isVerdict })) return null;
+  if (elsewhere && rowLacksCost({ sent, stored: elsewhere, isVerdict })) return REFUSED;
   const row = settledRow({ sent, stored, isVerdict });
-  if (row) return { row, isAwaited: false };
+  if (row.kind === "settled") return row;
   const isNewer = isOtherRun || !!traceId;
   const isEmpty = isEmptyRow(stored);
-  if (elsewhere || !(isNewer || (isNamedRun && isEmpty))) return null;
+  if (elsewhere || !(isNewer || (isNamedRun && isEmpty))) return REFUSED;
 
   // The stored row stays whole until the run writes its own. An empty one takes the rest of a
   // newer result only: nothing else would tell the next save that the row is still awaited.
   const held = isNewer && isEmpty ? rowWithoutPlaceholders({ row: sent, isVerdict }) : stored;
-  return { row: held, isAwaited: true };
+  return { kind: "awaited", value: held };
 }
 
 /**
- * The rows to store in one column, or null when the save has to be refused. `dropped` holds the
+ * The rows to store in one column, unless the save has to be refused. `dropped` holds the
  * stored rows of columns no longer sent: a column that stores none may be one of them, renamed.
  */
 function settledColumn({
   dropped,
   ...column
-}: ComparedColumn & Readonly<{ dropped: readonly ResultRow[] }>): SettledColumn | null {
+}: ComparedColumn & Readonly<{ dropped: readonly ResultRow[] }>): SettledColumn | Refused {
   const { sent, stored, isVerdict, isOtherRun, isNamedRun } = column;
   const awaited = new Set<number>();
   const isCopied = sent.map((row, index) =>
@@ -216,8 +227,8 @@ function settledColumn({
   const gone = stored.every(isEmptyRow)
     ? dropped
     : stored.filter((row, index) => !isCopied[index] && !isEmptyRow(row));
-  if (holdsAmbiguousRow({ ...column, gone })) return null;
-  if (isCopied.every(Boolean)) return { rows: stored, awaited };
+  if (holdsAmbiguousRow({ ...column, gone })) return REFUSED;
+  if (isCopied.every(Boolean)) return { kind: "settled", value: stored, awaited };
 
   const byTraceId = new Map(stored.map((row) => [row.metadata?.traceId, row]));
   const rows: ResultRow[] = [];
@@ -235,11 +246,11 @@ function settledColumn({
       isNamedRun,
       byTraceId,
     });
-    if (!placed) return null;
-    rows.push(placed.row);
-    if (placed.isAwaited) awaited.add(index);
+    if (placed.kind === "refused") return REFUSED;
+    rows.push(placed.value);
+    if (placed.kind === "awaited") awaited.add(index);
   }
-  return { rows, awaited };
+  return { kind: "settled", value: rows, awaited };
 }
 
 /** Columns known to hold no verdicts. Any other may, one the board no longer has included. */
@@ -249,9 +260,7 @@ function plainColumns(boards: readonly (Board | null | undefined)[]): ReadonlySe
     const targets = board?.targets;
     return Array.isArray(targets) ? targets : [];
   });
-  const verdicts = new Set(
-    columns.filter(({ type }) => type === "evaluator").map(({ id }) => id),
-  );
+  const verdicts = new Set(columns.filter(({ type }) => type === "evaluator").map(({ id }) => id));
   return new Set(columns.map(({ id }) => id).filter((id) => !verdicts.has(id)));
 }
 
@@ -269,16 +278,16 @@ export function newBoard(sent: Board): Board {
   return { ...sent, results: resultsWithRows({ results, rows }) };
 }
 
-/** The board as it may be stored over the one held now, or null when the save is refused. */
+/** The board as it may be stored over the one held now, unless the save is refused. */
 export function acceptedBoard({
   sent,
   stored,
 }: {
   sent: Board;
   stored: Board | null | undefined;
-}): Board | null {
+}): Readonly<{ kind: "accepted"; board: Board }> | Refused {
   const { results } = sent;
-  if (!results) return sent;
+  if (!results) return { kind: "accepted", board: sent };
   const held = rowsByColumn(stored?.results ?? {});
   const storedRunId = stored?.results?.runId;
   const isNamedRun = isPresent(results.runId);
@@ -304,11 +313,12 @@ export function acceptedBoard({
       isNamedRun,
       dropped,
     });
-    if (!settled) return null;
-    rows.set(id, settled.rows);
+    if (settled.kind === "refused") return REFUSED;
+    rows.set(id, settled.value);
     if (settled.awaited.size > 0) wholeRows.set(id, settled.awaited);
   }
   // A board that waits for a run's results does not name that run, so the next save waits too.
   const named = wholeRows.size > 0 ? { ...results, runId: storedRunId } : results;
-  return { ...sent, results: resultsWithRows({ results: named, rows, wholeRows }) };
+  const board = { ...sent, results: resultsWithRows({ results: named, rows, wholeRows }) };
+  return { kind: "accepted", board };
 }

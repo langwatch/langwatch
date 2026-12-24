@@ -165,8 +165,10 @@ const boardWith = (results: PersistedResults): PersistedEvaluationsV3State => ({
   })),
   results: asJson(results),
 });
-const savedOver = ({ stored, sent }: { stored: PersistedResults; sent: PersistedResults }) =>
-  acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) })?.results;
+const savedOver = ({ stored, sent }: { stored: PersistedResults; sent: PersistedResults }) => {
+  const answer = acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) });
+  return answer.kind === "refused" ? undefined : answer.board.results;
+};
 
 describe.each(BOARDS)("given $board", ({ stored }) => {
   describe.each(COPIES)("when the save holds $copy results", ({ copyOf }) => {
