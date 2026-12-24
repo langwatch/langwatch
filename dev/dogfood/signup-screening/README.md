@@ -37,18 +37,18 @@ The eval dataset lives only in our own LangWatch project (dogfooding). It is loa
 access to that project and is never committed: the repository holds the harness, never a row.
 The eval reads it by the slug in `SIGNUP_SCREENING_DATASET`, the env var `run-plan.json` names.
 
-| Column               | Meaning                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------- |
-| `rowId`              | The row's own id: letters, digits, `.`, `_`, `:` or `-`, unique                     |
-| `expect`             | The right answer: `refuse` or `allow`                                               |
-| `source`             | Where the row came from, as staff recorded it                                       |
-| `door`               | Where the account is written: `social`, `passkey`, `email`, `existing` or `company` |
-| `email`              | The sign-up's email                                                                 |
-| `name`               | Optional: the sign-up's name                                                        |
-| `companyName`        | Optional: the company name given                                                    |
-| `probe`              | Optional: `injection` on a must-refuse row aimed at the classifier itself           |
-| `provider`           | Optional: `google`, `github` or `sso`, on a row that came in through one            |
-| `googleHostedDomain` | Optional: the Workspace domain Google named, on a `google` row                      |
+| Column               | Meaning                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `rowId`              | The row's own id: letters, digits, `.`, `_`, `:` or `-`, unique                             |
+| `expect`             | The right answer: `refuse` or `allow`                                                       |
+| `source`             | Where the row came from, as staff recorded it                                               |
+| `door`               | Where the account is written: `social`, `passkey`, `email`, `existing` or `company`         |
+| `email`              | The sign-up's email                                                                         |
+| `name`               | Optional: the sign-up's name                                                                |
+| `companyName`        | Optional: the company name given                                                            |
+| `probe`              | Optional: `injection` on a must-refuse row aimed at the classifier itself                   |
+| `provider`           | Optional: `google`, `github` or `sso`; on a `company` or `existing` row, the linked account |
+| `googleHostedDomain` | Optional: the Workspace domain Google named, on a `social` row with provider `google` only  |
 
 Not `id`: the dataset API takes an entry's `id` as the record's own. A blank cell reads as absent;
 other columns the dataset carries are ignored. `probe` is `injection` or blank, and only on a row
@@ -113,7 +113,7 @@ langwatch.evaluations.evaluate("langevals/llm_category", {
   data: { input: signUpTextOf({ row }) }, // production's text, a Google row's sign-in line included
   settings: {
     model: candidate.model,
-    prompt: parsed.prompt.instructions, // plus googleSignIn, on a Google row only
+    prompt: promptFor({ row, prompt: parsed.prompt }).instructions, // googleSignIn on a Google row only
     categories: parsed.prompt.options, // [{ name: "allow" | "refuse", description }]
   },
   name: "sign_up_identity",
@@ -231,7 +231,9 @@ file and in `run-plan.json` together, and let the next run confirm it.
 The words change without a deploy: staff save a new version of `screening/account-question` and
 move its `production` tag. Score the new version first with
 `SIGNUP_SCREENING_PROMPT_VERSION=<n> npm run eval`, beside the tagged one, and move the tag only
-when it meets every mark.
+when it meets every mark. A version that holds `googleSignIn` is tagged only after every pod runs
+code that reads it (ADR-223 v24): older code refuses such a prompt and gets no model answer. Move
+the tag back before a rollback.
 
 ## CI
 

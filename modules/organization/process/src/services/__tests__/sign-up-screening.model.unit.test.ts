@@ -83,11 +83,12 @@ describe("SignUpScreeningService score and decision model", () => {
     });
 
     /** @scenario "A founder who signs in with Google is shown to the decision model so when they create a company" */
-    it("still asks, with no sign-in line, when the sign-in methods cannot be read", async () => {
+    it.each([
+      ["cannot be read", () => Promise.reject(new Error("user is down"))],
+      ["never come back", () => new Promise<never>(() => {})],
+    ])("still asks, with no sign-in line, when the sign-in methods %s", async (_, read) => {
       w.answers(0.1);
-      w.linkedAccounts = async () => {
-        throw new Error("user is down");
-      };
+      w.linkedAccounts = read;
 
       await w
         .screening({ modelMode: "enforce" })

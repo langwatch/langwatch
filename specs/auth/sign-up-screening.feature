@@ -317,7 +317,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When the founder creates the company "123"
     Then the classifier's text says the sign-in is a Google account
     And the same holds for an account made before screening, at its first gated door
-    But when the account's sign-in methods cannot be read, the text has no sign-in line and the failure is reported
+    But when the account's sign-in methods cannot be read within half a second, the text has no sign-in line and the failure is reported
 
   @unit
   Scenario: The decision model's call is traced with ids and enums only

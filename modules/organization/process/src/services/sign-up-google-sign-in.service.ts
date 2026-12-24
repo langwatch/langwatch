@@ -11,6 +11,9 @@ import type {
 
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 
+/** How long the linked sign-in methods are waited on: the model's own limit starts after them. */
+export const SIGN_UP_LINKED_ACCOUNTS_TIMEOUT_MS = 500;
+
 /** How a screened person came in: through a provider now, or with an account they already have. */
 export type SignUpSignIn = Readonly<{
   provider: SignUpScreeningRequest["provider"];
@@ -36,8 +39,8 @@ export class SignUpGoogleSignInService {
   ) {}
 
   /**
-   * An existing account's Workspace domain is not kept, so none is named. A failed read is
-   * reported and reads as no Google account: it only says less in the person's favour.
+   * An existing account's Workspace domain is not kept, so none is named. A failed or slow read
+   * is reported and reads as no Google account: it only says less in the person's favour.
    */
   async read({
     provider,
@@ -48,13 +51,23 @@ export class SignUpGoogleSignInService {
       return { googleAccount: { hostedDomain: providerFacts?.googleHostedDomain ?? null } };
     }
     if (!userId) return { googleAccount: null };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the linked sign-in methods took too long to read")),
+        SIGN_UP_LINKED_ACCOUNTS_TIMEOUT_MS,
+      );
+    });
     try {
-      const linked = await this.dependencies.users.listLinkedAccounts({ userId });
+      const read = this.dependencies.users.listLinkedAccounts({ userId });
+      const linked = await Promise.race([read, limit]);
       const google = linked.some((account) => account.provider === "google");
       return { googleAccount: google ? { hostedDomain: null } : null };
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
       return { googleAccount: null };
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

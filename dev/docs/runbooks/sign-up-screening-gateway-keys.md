@@ -133,10 +133,11 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    alias, and the sign-up key when it is not set. A missing company key passes
    with a warning, as the app only warns of it at start. LangWatch Cloud runs no checkup page: ask the gateway
    instead, with the key read from the secret store into the shell and never
-   echoed:
+   echoed. `GATEWAY_URL` is this deployment's own gateway address, on LangWatch Cloud
+   `https://gateway.langwatch.ai`:
 
    ```bash
-   curl -sS "https://gateway.langwatch.ai/v1/models" \
+   curl -sS "$GATEWAY_URL/v1/models" \
      -H "Authorization: Bearer $SIGN_UP_SCREENING_GATEWAY_KEY" | jq -r '.data[].id'
    ```
 
@@ -145,7 +146,7 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    key, with a made-up sign-up:
 
    ```bash
-   curl -sS "https://gateway.langwatch.ai/v1/messages" \
+   curl -sS "$GATEWAY_URL/v1/messages" \
      -H "Authorization: Bearer $SIGN_UP_SCREENING_GATEWAY_KEY" \
      -H "anthropic-version: 2023-06-01" -H "content-type: application/json" \
      -d '{
@@ -168,8 +169,9 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
      }' | jq '{model, answer: (.content[0].input // .error)}'
    ```
 
-   It prints a `label` and a `refuse_probability`. Anything else means the key
-   is not ready: do not ship its secret. Then watch a sign-up's screening fact carry a
+   It prints a `label` and a `refuse_probability`, a percentage from 0 to 100 that
+   agrees with the label: `allow` below 75, `refuse` at 40 or above. Anything else,
+   such as `refuse` with 0.92, means the key is not ready: do not ship its secret. Then watch a sign-up's screening fact carry a
    model answer rather than `model_unavailable`, and the key's spend move on
    its page.
 

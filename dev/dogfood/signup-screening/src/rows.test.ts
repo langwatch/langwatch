@@ -54,7 +54,7 @@ describe("parseRow", () => {
     const textOf = (value: object) => signUpTextOf({ row: parseRow({ value, where: "r" }) });
 
     expect(textOf(google)).toContain("sign-in: Google account");
-    expect(textOf({ ...google, googleHostedDomain: "example.com" })).toContain(
+    expect(textOf({ ...google, door: "social", googleHostedDomain: "example.com" })).toContain(
       "sign-in: Google Workspace account on the email's own domain",
     );
     expect(textOf(row)).not.toContain("sign-in:");
@@ -77,6 +77,10 @@ describe("parseRow", () => {
     expect(() =>
       parseRow({ value: { ...row, googleHostedDomain: "example.com" }, where: "r" }),
     ).toThrow('"googleHostedDomain" is only for rows whose "provider" is google');
+    const company = { ...row, door: "company", provider: "google" };
+    expect(() =>
+      parseRow({ value: { ...company, googleHostedDomain: "example.com" }, where: "r" }),
+    ).toThrow('"googleHostedDomain" is only for rows whose "door" is social');
   });
 
   it("never quotes a value in its error, so a dataset row cannot leak through one", () => {

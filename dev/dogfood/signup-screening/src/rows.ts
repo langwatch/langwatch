@@ -140,16 +140,21 @@ export function parseRow({ value, where }: { value: unknown; where: string }): S
   if (googleHostedDomain !== null && provider !== "google") {
     fail({ where, message: `"googleHostedDomain" is only for rows whose "provider" is google` });
   }
+  const door = oneOf({
+    value: requiredText({ json, key: "door", where }),
+    allowed: SIGN_UP_DOORS,
+    key: "door",
+    where,
+  });
+  // Past the sign-up itself production reads the linked accounts, which keep no Workspace domain
+  if (googleHostedDomain !== null && door !== "social") {
+    fail({ where, message: `"googleHostedDomain" is only for rows whose "door" is social` });
+  }
   return {
     rowId,
     expect,
     source: requiredText({ json, key: "source", where }),
-    door: oneOf({
-      value: requiredText({ json, key: "door", where }),
-      allowed: SIGN_UP_DOORS,
-      key: "door",
-      where,
-    }),
+    door,
     email,
     name: optionalText({ json, key: "name", where }),
     companyName: optionalText({ json, key: "companyName", where }),
