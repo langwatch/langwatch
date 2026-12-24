@@ -487,6 +487,7 @@ describe("validateLangWatchQL given a set membership test", () => {
       "x IN (SELECT ... FROM view)",
       "x IN ('a', 'b')",
       "x IN {ids:Array(String)}",
+      "x = column OR x = 'b'",
       "has(column, x)",
     ]) {
       expect(violation?.hint).toContain(remedy);

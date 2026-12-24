@@ -36,8 +36,8 @@ function bindsIdentifier(parameter: SqlAstNode): boolean {
 
 /**
  * Whether a set operand holds a plain name, itself or in a function argument; an `Identifier`-typed
- * parameter is one, a lambda (whose names are its own parameters) is not. Whether a function may be
- * called at all (`numbers(10)` may not) is the validator's allowlist, not this rule's job.
+ * parameter is one. Names in a lambda's body are not looked at, columns included: the validator's
+ * own checks cover them, as its allowlist covers which functions may be called at all.
  */
 function holdsPlainName(operand: unknown): boolean {
   if (!isNode(operand)) return true;
@@ -52,7 +52,7 @@ function holdsPlainName(operand: unknown): boolean {
 /**
  * The set operands of a membership test, in operator or function form, that hold a plain name,
  * itself or wrapped in a function. Empty for any other node, and for a set written as a subquery,
- * a literal, a function over literals or a query parameter bound to a value.
+ * a literal, a query parameter bound to a value or a function over these and lambdas.
  */
 export function findNamedSetOperands(node: SqlAstNode): readonly unknown[] {
   const { name, arguments: args } = node;
