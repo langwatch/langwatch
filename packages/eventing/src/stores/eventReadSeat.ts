@@ -26,7 +26,7 @@ export interface AggregateEventsReadInput {
   tenantId: TenantId;
   aggregateType: AggregateType;
   aggregateId: string;
-  /** Skips storage before this time; events with no recorded time are skipped with it. */
+  /** Skips events that occurred before this time; one stored with no occurred time is kept. */
   occurredAtFromMs?: number;
 }
 
