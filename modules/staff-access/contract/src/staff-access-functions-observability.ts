@@ -225,9 +225,9 @@ export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
       "How often the PII redaction model fell back, came under pressure or failed, by reason or " +
       "kind; how long PII model calls waited for a slot, by context and outcome; how long a PII " +
       "check took, by evaluator type; how many events a queue refused and kept for re-drive, by " +
-      "pipeline, lane, reason and outcome; how many aggregates were rebuilt from their event " +
-      "history, by projection and reason; over 5 minutes to 7 days. Platform-wide; no " +
-      "organization or project label.",
+      "pipeline, lane, reason and outcome; how many rebuilds of an aggregate from its event " +
+      "history started, by projection and reason (a retry counts again, and a start does not mean " +
+      "it finished); over 5 minutes to 7 days. Platform-wide; no organization or project label.",
     input: metricRateInput,
     output: z.discriminatedUnion("kind", [counterOutput, histogramOutput]),
   }),
