@@ -74,13 +74,17 @@ function withAttributes(attributes: Record<string, string>): GovernanceTraceSumm
 class ReplacingKpis implements GovernanceKpiContributionWriter {
   readonly rows = new Map<string, GovernanceKpiContribution>();
   failNext = false;
-  async insertContribution(row: GovernanceKpiContribution): Promise<void> {
+  writes = 0;
+  async insertContributions(rows: readonly GovernanceKpiContribution[]): Promise<void> {
+    this.writes += 1;
     if (this.failNext) {
       this.failNext = false;
       throw new Error("clickhouse unavailable");
     }
-    const key = [row.tenantId, row.sourceId, row.hourBucket.epochMilliseconds, row.traceId];
-    this.rows.set(key.join(":"), row);
+    for (const row of rows) {
+      const key = [row.tenantId, row.sourceId, row.hourBucket.epochMilliseconds, row.traceId];
+      this.rows.set(key.join(":"), row);
+    }
   }
 }
 
@@ -163,6 +167,14 @@ describe("GovernanceTraceFactsService", () => {
     });
     expect(kpi?.hourBucket.epochMilliseconds).toBe(1_699_999_200_000);
     expect(kpi?.lastEventOccurredAt.epochMilliseconds).toBe(summary.occurredAt);
+  });
+
+  /** @scenario "A page of governance traces is one spend write" */
+  it("checks a page of traces is written in one insert", async () => {
+    const { kpis, record } = setup();
+    await record([summary, { ...summary, traceId: "trace-2" }, { ...summary, traceId: "trace-3" }]);
+    expect(kpis.rows.size).toBe(3);
+    expect(kpis.writes).toBe(1);
   });
 
   /** @scenario "A governance trace derives one OCSF row" */

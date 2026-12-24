@@ -24,8 +24,8 @@ export class MemoryAnomalySpendRepository
     return new MemoryAnomalySpendRepository();
   }
 
-  async insertContribution(row: GovernanceKpiContribution): Promise<void> {
-    this.contributions.push(row);
+  async insertContributions(rows: readonly GovernanceKpiContribution[]): Promise<void> {
+    this.contributions.push(...rows);
   }
 
   async findSpendTotals(input: {

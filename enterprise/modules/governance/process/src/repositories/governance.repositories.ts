@@ -56,8 +56,8 @@ export type GovernanceKpiContribution = {
 };
 
 export interface GovernanceKpiContributionWriter {
-  /** Upsert/replacing identity is (tenant, source, hour, trace). */
-  insertContribution(row: GovernanceKpiContribution): Promise<void>;
+  /** One write for all of one tenant's rows. A row replaces its (tenant, source, hour, trace). */
+  insertContributions(rows: readonly GovernanceKpiContribution[]): Promise<void>;
 }
 
 export type AnomalySpendSourceFilter =

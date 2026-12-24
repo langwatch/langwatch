@@ -66,5 +66,17 @@ describe("LangyAnalyticsEventClickHouseRepository over the process's own ClickHo
         _retention_days: 45,
       });
     });
+
+    /** @scenario "Every single-row projection write waits for its flush" */
+    it("checks a single append and a batch both wait for the flush", async () => {
+      const insert = vi.fn<LangyAnalyticsClickHouseMember["insert"]>(async () => undefined);
+      const repository = LangyAnalyticsEventClickHouseRepository.overMember({ insert });
+
+      await repository.insert(record, 45);
+      await repository.insertBatch([record], 45);
+
+      const waits = insert.mock.calls.map(([request]) => request.settings?.wait_for_async_insert);
+      expect(waits).toEqual([1, 1]);
+    });
   });
 });

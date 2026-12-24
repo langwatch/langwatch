@@ -53,7 +53,7 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     dedup: {
       versionColumn: "LastEventOccurredAt",
       // Stable: HourBucket is in the dedup key (clickhouse.anomaly-spend.repository.ts,
-      // insertContribution).
+      // insertContributions).
       floorKind: "stable",
     },
   },

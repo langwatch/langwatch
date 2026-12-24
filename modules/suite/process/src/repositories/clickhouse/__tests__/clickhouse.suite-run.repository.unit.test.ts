@@ -76,6 +76,7 @@ describe("ClickHouseSuiteRunRepository", () => {
     );
   });
 
+  /** @scenario "Every single-row projection write waits for its flush" */
   it("reads and writes the same row shape used by the Eventing fold store", async () => {
     const { repository, insert } = setup([projectionRow]);
     await expect(
@@ -104,7 +105,7 @@ describe("ClickHouseSuiteRunRepository", () => {
     expect(insert).toHaveBeenCalledWith(
       expect.objectContaining({
         table: "suite_runs",
-        settings: { async_insert: 1, wait_for_async_insert: 0 },
+        settings: { async_insert: 1, wait_for_async_insert: 1 },
       }),
     );
     expect(insert.mock.calls[0]?.[0]?.rows[0]).toMatchObject({
