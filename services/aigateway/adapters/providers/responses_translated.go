@@ -276,13 +276,14 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 }
 
 // prepareOwnConverter readies a request for a provider bifrost converts
-// Responses for itself: its schema, then Bedrock's attachments. It returns the
+// Responses for itself: its schema, its thinking, then Bedrock's attachments. It returns the
 // schema tool the model was asked to call.
 func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) (askedTool, error) {
 	asked, err := settleResponsesSchema(bfReq, bedrockModelID(bfReq.Model, cred))
 	if err != nil {
 		return "", classifyRequestBuildError(bfCtx, err)
 	}
+	settleResponsesThinking(bfCtx, bfReq, bedrockModelID(bfReq.Model, cred))
 	return asked, prepareBedrockMessages(bfCtx, bfReq, cred)
 }
 

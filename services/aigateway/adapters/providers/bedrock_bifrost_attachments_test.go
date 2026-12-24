@@ -144,8 +144,14 @@ func (b *bedrockStandIn) PreLLMHook(ctx *bfschemas.BifrostContext, req *bfschema
 
 func newBedrockStandIn(t *testing.T, statuses ...int) (*BifrostRouter, *bedrockStandIn) {
 	t.Helper()
-	router := newTestRouter(t)
 	standIn := &bedrockStandIn{t: t, statuses: statuses}
+	return routerWith(t, standIn), standIn
+}
+
+// routerWith is a router whose provider calls go to the stand-in.
+func routerWith(t *testing.T, standIn bfschemas.LLMPlugin) *BifrostRouter {
+	t.Helper()
+	router := newTestRouter(t)
 	bf, err := bifrost.Init(context.Background(), bfschemas.BifrostConfig{
 		Account:         &account{logger: zap.NewNop(), egressProxy: router.egressProxy, privateProxy: router.privateProxy},
 		LLMPlugins:      []bfschemas.LLMPlugin{standIn},
@@ -155,7 +161,7 @@ func newBedrockStandIn(t *testing.T, statuses ...int) (*BifrostRouter, *bedrockS
 	require.NoError(t, err)
 	router.bf.Shutdown()
 	router.bf = bf
-	return router, standIn
+	return router
 }
 
 var ordinaryBedrock = domain.Credential{
