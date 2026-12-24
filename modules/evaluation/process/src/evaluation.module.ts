@@ -1,3 +1,4 @@
+import { credentialPrincipalOfToken, projectCredentialOfRequest } from "@langwatch/api/rest";
 import type { EvaluationApi, EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
@@ -18,6 +19,7 @@ import { EvaluationStoredErrorRedactionService } from "./services/evaluation-sto
 import { EvaluationStoredSizeService } from "./services/evaluation-stored-size.service.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
+import { onlineEvaluationEstimateRest } from "./transport/online-evaluation-estimate.rest.ts";
 
 export const evaluationProcessModule: PublishedProcessModule<
   "evaluation",
@@ -27,7 +29,11 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withRepositories(evaluationRepositories)
   .withChannels(evaluationChannels)
   .withApi(EvaluationModule)
-  .withTransports(evaluationTrpcTransport, evaluationsLegacyRest)
+  .withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest)
+  .provideMiddlewareContext({
+    onlineEvaluationEstimateCredential: (request) =>
+      credentialPrincipalOfToken(projectCredentialOfRequest(request)),
+  })
   .withEventing(evaluationProcessingEventing)
   .withEventing(evaluationLifecycleEventing)
   .withEventing(evaluationMicrobatchEventing)

@@ -72,6 +72,7 @@ const makeEvaluator = (overrides: Partial<EvaluatorResponse> = {}): EvaluatorRes
   copiedFromEvaluatorId: null,
   version: 1,
   labels: [],
+  failOn: null,
   createdBy: null,
   updatedBy: null,
   createdAt: "2026-01-01T00:00:00Z",
@@ -304,6 +305,80 @@ describe("createEvaluatorCommand()", () => {
       await expect(
         createEvaluatorCommand("My Eval", { type: "langevals/llm_boolean" }),
       ).rejects.toThrow(ProcessExitError);
+    });
+  });
+
+  describe("when a built-in evaluator is given settings", () => {
+    /** @scenario Create an LLM judge with its settings and the answers that fail */
+    it("sends the settings and the answers that fail", async () => {
+      mockCreate.mockResolvedValue(makeEvaluator());
+
+      const settings = {
+        prompt: "{{conversation}}",
+        categories: ["polite", "rude", "dismissive"].map((name) => ({ name, description: "" })),
+      };
+      await createEvaluatorCommand("Rude", {
+        type: "langevals/llm_category",
+        settings: JSON.stringify(settings),
+        failOn: "rude, dismissive",
+      });
+
+      expect(mockCreate).toHaveBeenCalledWith({
+        name: "Rude",
+        config: {
+          evaluatorType: "langevals/llm_category",
+          settings,
+        },
+        failOn: ["rude", "dismissive"],
+      });
+    });
+
+    /** @scenario Create a judge whose failing category is called none */
+    it("keeps none as a category name", async () => {
+      mockCreate.mockResolvedValue(makeEvaluator());
+
+      await createEvaluatorCommand("Issue", { type: "langevals/llm_category", failOn: "none" });
+
+      expect(mockCreate).toHaveBeenCalledWith({
+        name: "Issue",
+        config: { evaluatorType: "langevals/llm_category" },
+        failOn: ["none"],
+      });
+    });
+
+    /** @scenario Create an evaluator that needs no model */
+    it("accepts the evaluator that judges by the query", async () => {
+      mockCreate.mockResolvedValue(makeEvaluator());
+
+      await createEvaluatorCommand("Too long", {
+        type: "langwatch/query",
+        settings: JSON.stringify({ resultType: "matched" }),
+      });
+
+      expect(mockCreate).toHaveBeenCalledWith({
+        name: "Too long",
+        config: { evaluatorType: "langwatch/query", settings: { resultType: "matched" } },
+      });
+    });
+
+    /** @scenario Create an evaluator with settings that are not a JSON object */
+    it.each(["{not json", "[1]", '"text"'])("refuses settings %s", async (settings) => {
+      const code = await jsonErrorCode(() =>
+        createEvaluatorCommand("Rude", { type: "langevals/llm_category", settings }),
+      );
+
+      expect(code).toBe("validation_error");
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+
+    /** @scenario Create a code evaluator with settings is refused */
+    it("refuses settings beside --code", async () => {
+      const code = await jsonErrorCode(() =>
+        createEvaluatorCommand("Exact", { code: "check.py", input: ["output"], settings: "{}" }),
+      );
+
+      expect(code).toBe("validation_error");
+      expect(mockCreate).not.toHaveBeenCalled();
     });
   });
 
@@ -696,6 +771,22 @@ describe("updateEvaluatorCommand()", () => {
       expect(
         await jsonErrorCode(() => updateEvaluatorCommand("Test Evaluator", { name: "Renamed" })),
       ).toBe("evaluator_not_found");
+    });
+  });
+
+  describe("when --fail-on is given", () => {
+    /** @scenario Change the answers that fail an evaluator */
+    it("sends the answers, and null for none", async () => {
+      mockGet.mockResolvedValue(makeEvaluator());
+      mockUpdate.mockResolvedValue(makeEvaluator());
+
+      await updateEvaluatorCommand("test-evaluator", { failOn: "rude" });
+      await updateEvaluatorCommand("test-evaluator", { failOn: "none" });
+
+      expect(mockUpdate.mock.calls).toEqual([
+        ["evaluator_abc123", { failOn: ["rude"] }],
+        ["evaluator_abc123", { failOn: null }],
+      ]);
     });
   });
 

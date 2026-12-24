@@ -1,0 +1,581 @@
+/**
+ * The query flags of the monitor commands against a stand-in for the platform's REST answers.
+ * @see specs/features/monitor-cli.feature
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../../utils/apiKey", () => ({
+  resolveCredentials: vi.fn(async () => ({
+    apiKey: "test-key",
+    source: "env",
+    endpoint: "https://app.langwatch.ai",
+  })),
+}));
+
+vi.mock("ora", () => ({
+  default: () => ({
+    start: vi.fn().mockReturnThis(),
+    succeed: vi.fn(),
+    warn: vi.fn(),
+    fail: vi.fn(),
+  }),
+}));
+
+import { applyOutputContext, resolveOutputOptions } from "../../../utils/output";
+import { checkMonitorQueryCommand } from "../checkQuery";
+import { createMonitorCommand } from "../create";
+import { updateMonitorCommand } from "../update";
+
+class ProcessExitError extends Error {}
+
+const DEFAULT_END = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 };
+const DEFAULT_QUERIES: Record<string, string> = {
+  trace:
+    "SELECT TraceId, CapturedInput AS input FROM traces WHERE Attributes['langwatch.origin'] = ''",
+  conversation: "SELECT TraceId, ConversationId FROM conversations WHERE Origin = ''",
+  batch: "SELECT TraceId FROM traces WHERE Attributes['langwatch.origin'] = '' /* window */",
+};
+const WEEKLY = { cron: "0 9 * * 1", timezone: "UTC" };
+const OWN_QUERY = "SELECT TraceId, ConversationId FROM conversations WHERE TraceCount > 3";
+
+interface Answer {
+  status?: number;
+  body: unknown;
+}
+type Routes = Record<string, (request: { url: URL; body: Record<string, unknown> }) => Answer>;
+
+const levelOf = (url: URL): string => {
+  const level = url.searchParams.get("level") ?? "trace";
+  return level === "thread" ? "conversation" : level;
+};
+
+const defaultsOf =
+  ({ isAvailable = true, missing = [] as string[], needsAll = true } = {}) =>
+  ({ url }: { url: URL }): Answer => {
+    const level = levelOf(url);
+    return {
+      body: {
+        level,
+        isAvailable,
+        query: DEFAULT_QUERIES[level],
+        variables: ["input"],
+        endRule: level === "conversation" ? DEFAULT_END : null,
+        evaluator: url.searchParams.has("evaluatorId")
+          ? {
+              checkType: "langevals/llm_boolean",
+              variables: ["input", ...missing],
+              needsAll,
+              missingVariables: missing,
+              engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+            }
+          : null,
+      },
+    };
+  };
+
+const savedMonitor = (fields: Record<string, unknown>) => ({
+  id: "monitor_1",
+  name: "Helpful",
+  slug: "helpful",
+  checkType: "langevals/llm_boolean",
+  enabled: true,
+  executionMode: "ON_MESSAGE",
+  sample: 1,
+  level: "trace",
+  evaluatorId: "evaluator_1",
+  ...fields,
+});
+
+const VALID = {
+  valid: true,
+  matchPlan: { mode: "streaming", variables: [{ name: "input" }] },
+};
+const COUNTED = {
+  valid: true,
+  window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+  traces: { perDay: 700, isAtLeast: false },
+  matched: { perDay: 200, isAtLeast: false },
+  calls: { perDay: 100, isAtLeast: false },
+  costPerCallUsd: 0.001,
+  costPerDayUsd: 0.1,
+  countedAt: "2026-12-13T00:00:00Z",
+  isCached: false,
+};
+
+/** Every request sent, answered by the first route its method and path start with. */
+const platform = (routes: Routes = {}) => {
+  const sent: { route: string; url: URL; body: Record<string, unknown> }[] = [];
+  const answers: Routes = {
+    "GET /api/v1/monitors/defaults": defaultsOf(),
+    "POST /api/v1/monitors/describe-query": () => ({ body: VALID }),
+    "POST /api/v1/monitors/estimate": () => ({ body: COUNTED }),
+    "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor({}) }),
+    "PATCH /api/v1/monitors/monitor_1": ({ body }) => ({ body: savedMonitor(body) }),
+    "POST /api/v1/monitors": ({ body }) => ({ status: 201, body: savedMonitor(body) }),
+    ...routes,
+  };
+  global.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const route = `${init?.method ?? "GET"} ${url.pathname}`;
+    const body = (typeof init?.body === "string" ? JSON.parse(init.body) : {}) as Record<
+      string,
+      unknown
+    >;
+    sent.push({ route, url, body });
+    const answer = answers[route]?.({ url, body }) ?? { status: 404, body: { code: "not_found" } };
+    return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
+  }) as typeof fetch;
+  const bodyOf = (route: string) => sent.find((request) => request.route === route)?.body;
+  return {
+    sent,
+    created: () => bodyOf("POST /api/v1/monitors"),
+    patched: () => bodyOf("PATCH /api/v1/monitors/monitor_1"),
+    bodyOf,
+  };
+};
+
+/** The error document a command that fails prints for a machine. */
+const failureOf = async (run: () => Promise<unknown>) => {
+  await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+  await expect(run()).rejects.toThrow(ProcessExitError);
+  const doc = JSON.parse(String(vi.mocked(console.log).mock.calls[0]![0])) as {
+    error: { code: string; message: string; meta?: { fields?: string[] } };
+  };
+  await applyOutputContext(resolveOutputOptions({}, {}));
+  return doc.error;
+};
+
+const dataOf = (result: unknown) => (result as { data: Record<string, unknown> }).data;
+
+beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new ProcessExitError();
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("createMonitorCommand()", () => {
+  const evaluatorId = "evaluator_1";
+
+  describe("when no query is given", () => {
+    /** @scenario Create without a query judges application traffic only */
+    it("saves the default query, reads the check type and says what it judges", async () => {
+      const api = platform();
+
+      const result = await createMonitorCommand("Helpful", { evaluatorId });
+
+      expect(api.created()).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        level: "trace",
+        sample: 1,
+        query: DEFAULT_QUERIES.trace,
+      });
+      expect(api.created()).not.toHaveProperty("endRule");
+      expect(dataOf(result).scope).toMatchObject({ kind: "application_traffic" });
+    });
+
+    it("keeps --level thread, with the conversation default and its end rule", async () => {
+      const api = platform();
+
+      await createMonitorCommand("Helpful", { evaluatorId, level: "thread" });
+
+      expect(api.created()).toMatchObject({
+        level: "thread",
+        query: DEFAULT_QUERIES.conversation,
+        endRule: DEFAULT_END,
+      });
+    });
+
+    /** @scenario Create without a query keeps working where the default cannot be used */
+    it.each([
+      ["the project cannot save a query", defaultsOf({ isAvailable: false })],
+      ["the evaluator reads another name", defaultsOf({ missing: ["contexts"] })],
+      ["the server is older", () => ({ status: 404, body: { code: "monitor_not_found" } })],
+      ["the key may not view", () => ({ status: 403, body: { code: "permission_denied" } })],
+    ])("creates without a query when %s", async (_why, defaults) => {
+      for (const level of [undefined, "trace", "thread"]) {
+        const api = platform({ "GET /api/v1/monitors/defaults": defaults });
+
+        const result = await createMonitorCommand("Helpful", {
+          checkType: "ragas/faithfulness",
+          evaluatorId,
+          level,
+        });
+
+        expect(api.created()).toEqual({
+          name: "Helpful",
+          checkType: "ragas/faithfulness",
+          executionMode: "ON_MESSAGE",
+          sample: 1,
+          evaluatorId,
+          level: level ?? "trace",
+          parameters: {},
+          preconditions: [],
+        });
+        expect(dataOf(result).scope).toMatchObject({ kind: "every_trace" });
+      }
+    });
+
+    it("leaves a guardrail without a query", async () => {
+      const api = platform();
+
+      const result = await createMonitorCommand("Filter", {
+        evaluatorId,
+        executionMode: "AS_GUARDRAIL",
+      });
+
+      expect(api.created()).not.toHaveProperty("query");
+      expect(dataOf(result).scope).toMatchObject({ kind: "on_demand" });
+    });
+
+    /** @scenario Create a conversation evaluation the default query does not fit is refused */
+    it("refuses conversation when the evaluator reads another name", async () => {
+      const api = platform({
+        "GET /api/v1/monitors/defaults": defaultsOf({ missing: ["topic"] }),
+      });
+
+      const error = await failureOf(() =>
+        createMonitorCommand("Topic", { evaluatorId, level: "conversation" }),
+      );
+
+      expect(error.code).toBe("validation_error");
+      expect(error.message).toContain("{{topic}}");
+      expect(error.message).toContain("--query");
+      expect(api.created()).toBeUndefined();
+    });
+
+    /** @scenario A failing server does not silently create without the default query */
+    it("creates nothing when the default cannot be read", async () => {
+      const api = platform({
+        "GET /api/v1/monitors/defaults": () => ({ status: 500, body: { error: "Internal" } }),
+      });
+
+      await failureOf(() => createMonitorCommand("Helpful", { evaluatorId }));
+
+      expect(api.created()).toBeUndefined();
+    });
+  });
+
+  describe("when a conversation query is given", () => {
+    /** @scenario Create at conversation level with a query */
+    it("sends it with the cap and the default end rule", async () => {
+      const api = platform();
+
+      const result = await createMonitorCommand("Resolved", {
+        evaluatorId,
+        level: "conversation",
+        query: OWN_QUERY,
+        dailyCap: "2.5",
+        evaluatorLabel: "production",
+      });
+
+      expect(api.created()).toMatchObject({
+        level: "conversation",
+        query: OWN_QUERY,
+        endRule: DEFAULT_END,
+        dailyCapUsd: 2.5,
+        evaluatorLabel: "production",
+      });
+      expect(dataOf(result).scope).toMatchObject({
+        kind: "query",
+        description: expect.stringContaining("simulations and tests included"),
+      });
+    });
+
+    /** @scenario Create at conversation level with a query */
+    it("changes only the parts of the end rule the flags name", async () => {
+      const api = platform();
+
+      await createMonitorCommand("Resolved", {
+        evaluatorId,
+        level: "conversation",
+        query: OWN_QUERY,
+        quietMinutes: "10",
+        endedAttribute: false,
+        endsWhen: "Attributes['metadata.status'] = 'resolved'",
+      });
+
+      expect(api.created()?.endRule).toEqual({
+        onEndedAttribute: false,
+        alsoEndsWhen: "Attributes['metadata.status'] = 'resolved'",
+        quietMinutes: 10,
+      });
+    });
+  });
+
+  describe("when the level is batch", () => {
+    /** @scenario Create a batch on a schedule */
+    it("sends the schedule and the default batch query", async () => {
+      const api = platform();
+
+      await createMonitorCommand("Weekly", {
+        evaluatorId,
+        level: "batch",
+        schedule: "0 9 * * 1",
+        timezone: "Europe/Amsterdam",
+        windowDays: "7",
+      });
+
+      expect(api.created()).toMatchObject({
+        level: "batch",
+        query: DEFAULT_QUERIES.batch,
+        schedule: { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 },
+      });
+    });
+
+    /** @scenario Create a batch without a schedule is refused */
+    it("refuses a batch without a schedule", async () => {
+      const api = platform();
+
+      const error = await failureOf(() =>
+        createMonitorCommand("Weekly", { evaluatorId, level: "batch" }),
+      );
+
+      expect(error.code).toBe("validation_error");
+      expect(error.message).toContain('--schedule "0 9 * * 1"');
+      expect(api.created()).toBeUndefined();
+    });
+  });
+
+  describe("when a query flag is malformed", () => {
+    /** @scenario A malformed query flag fails before any network call */
+    it.each([
+      ["level", { level: "session" }],
+      ["queryFile", { query: OWN_QUERY, queryFile: "query.sql" }],
+      ["queryFile", { queryFile: "/does/not/exist.sql" }],
+      ["query", { query: "  " }],
+      ["dailyCap", { dailyCap: "five" }],
+      ["schedule", { level: "batch", windowDays: "7" }],
+      ["windowDays", { level: "batch", schedule: "0 9 * * 1", windowDays: "-1" }],
+    ])("names %s and sends nothing", async (field, flags) => {
+      const api = platform();
+
+      const error = await failureOf(() => createMonitorCommand("Bad", { evaluatorId, ...flags }));
+
+      expect(error.code).toBe("validation_error");
+      expect(error.meta?.fields).toContain(field);
+      expect(api.sent).toEqual([]);
+    });
+  });
+
+  it("reads the query from a file", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "monitor-query-"));
+    const queryFile = join(folder, "query.sql");
+    writeFileSync(queryFile, `${OWN_QUERY}\n`);
+    const api = platform();
+
+    await createMonitorCommand("From a file", { evaluatorId, level: "conversation", queryFile });
+    rmSync(folder, { recursive: true });
+
+    expect(api.created()?.query).toBe(OWN_QUERY);
+  });
+});
+
+describe("checkMonitorQueryCommand()", () => {
+  /** @scenario Check a query before saving it */
+  it("answers the names, what the evaluator misses and the counts, and creates nothing", async () => {
+    const api = platform({
+      "GET /api/v1/monitors/defaults": defaultsOf({ missing: ["output"] }),
+    });
+
+    const result = await checkMonitorQueryCommand({
+      query: DEFAULT_QUERIES.trace,
+      evaluatorId: "evaluator_1",
+      sample: "0.5",
+    });
+
+    expect(dataOf(result)).toEqual({
+      valid: true,
+      level: "trace",
+      query: DEFAULT_QUERIES.trace,
+      variables: ["input"],
+      missingVariables: ["output"],
+      issues: [],
+      estimate: {
+        window: COUNTED.window,
+        traces: COUNTED.traces,
+        matched: COUNTED.matched,
+        calls: COUNTED.calls,
+        costPerCallUsd: 0.001,
+        costPerDayUsd: 0.1,
+        countedAt: COUNTED.countedAt,
+      },
+    });
+    expect(api.bodyOf("POST /api/v1/monitors/estimate")).toEqual({
+      level: "trace",
+      query: DEFAULT_QUERIES.trace,
+      sample: 0.5,
+      engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+    });
+    expect(api.created()).toBeUndefined();
+  });
+
+  /** @scenario Check a query that matches less than once a day */
+  it("prints the count over the window, and says a cost is unknown", async () => {
+    platform({
+      "POST /api/v1/monitors/estimate": () => ({
+        body: { ...COUNTED, matched: { perDay: 3 / 7, isAtLeast: false }, costPerDayUsd: null },
+      }),
+    });
+    const printed: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(`${line}`));
+
+    const result = await checkMonitorQueryCommand({
+      query: DEFAULT_QUERIES.trace,
+      evaluatorId: "evaluator_1",
+    });
+    if (result) result.table();
+    log.mockRestore();
+
+    const text = printed.join("\n");
+    expect(text).toContain("about 3 in 7 days");
+    expect(text).toContain("unknown, as the evaluator's model has no price");
+  });
+
+  it("answers no calls or cost without an evaluator to price", async () => {
+    platform();
+
+    const result = await checkMonitorQueryCommand({ query: DEFAULT_QUERIES.trace });
+
+    expect(dataOf(result).estimate).not.toHaveProperty("calls");
+  });
+
+  /** @scenario Check the default query */
+  it("checks the level's default query with its end rule", async () => {
+    const api = platform();
+
+    const result = await checkMonitorQueryCommand({ level: "conversation" });
+
+    expect(dataOf(result).query).toBe(DEFAULT_QUERIES.conversation);
+    expect(api.bodyOf("POST /api/v1/monitors/describe-query")).toEqual({
+      level: "conversation",
+      query: DEFAULT_QUERIES.conversation,
+      endRule: DEFAULT_END,
+    });
+  });
+
+  /** @scenario Check a query with a mistake */
+  it("fails with the issue and where it is, and counts nothing", async () => {
+    const api = platform({
+      "POST /api/v1/monitors/describe-query": () => ({
+        body: {
+          valid: false,
+          issues: [
+            {
+              field: "query",
+              code: "PARSE_FAILED",
+              message: "Syntax error near 'FORM'.",
+              at: { line: 1, column: 15 },
+            },
+          ],
+        },
+      }),
+    });
+
+    const error = await failureOf(() =>
+      checkMonitorQueryCommand({ query: "SELECT TraceId FORM traces" }),
+    );
+
+    expect(error.code).toBe("validation_error");
+    expect(error.message).toContain("line 1, column 15");
+    expect(api.bodyOf("POST /api/v1/monitors/estimate")).toBeUndefined();
+  });
+});
+
+describe("updateMonitorCommand()", () => {
+  /** @scenario Update the query of a monitor */
+  it("sends only the fields the flags name", async () => {
+    const api = platform();
+
+    await updateMonitorCommand("monitor_1", {
+      query: OWN_QUERY,
+      level: "conversation",
+      dailyCap: "none",
+      evaluatorLabel: "latest",
+    });
+
+    expect(api.patched()).toEqual({
+      query: OWN_QUERY,
+      level: "conversation",
+      endRule: DEFAULT_END,
+      dailyCapUsd: null,
+      evaluatorLabel: null,
+    });
+  });
+
+  /** @scenario Moving to conversation level keeps a saved end rule */
+  it("leaves a saved end rule alone", async () => {
+    const endRule = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 };
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({
+        body: savedMonitor({ level: "thread", query: OWN_QUERY, endRule }),
+      }),
+    });
+
+    await updateMonitorCommand("monitor_1", { level: "conversation", query: OWN_QUERY });
+
+    expect(api.patched()).toEqual({ level: "conversation", query: OWN_QUERY });
+  });
+
+  /** @scenario Leaving a level clears what only it takes */
+  it.each([
+    ["trace", { endRule: DEFAULT_END }, { endRule: null }],
+    ["batch", { endRule: DEFAULT_END }, { endRule: null, schedule: WEEKLY }],
+    ["trace", { schedule: WEEKLY }, { schedule: null }],
+    [
+      "conversation",
+      { schedule: WEEKLY, query: OWN_QUERY },
+      { schedule: null, endRule: DEFAULT_END },
+    ],
+  ])("moves to %s and changes only what the level needs", async (level, saved, changed) => {
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor(saved) }),
+    });
+
+    await updateMonitorCommand("monitor_1", {
+      level,
+      ...(level === "batch" ? { schedule: WEEKLY.cron } : {}),
+    });
+
+    expect(api.patched()).toEqual({ level, ...changed });
+  });
+
+  /** @scenario Update one part of a schedule or an end rule */
+  it("keeps the rest of the saved schedule and end rule", async () => {
+    const saved = {
+      schedule: { cron: "0 9 * * 1", timezone: "UTC", windowDays: 7 },
+      endRule: { onEndedAttribute: false, alsoEndsWhen: "Model = 'x'", quietMinutes: 30 },
+    };
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor(saved) }),
+    });
+
+    await updateMonitorCommand("monitor_1", { timezone: "Europe/Amsterdam", quietMinutes: "5" });
+
+    expect(api.patched()).toEqual({
+      schedule: { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 },
+      endRule: { onEndedAttribute: false, alsoEndsWhen: "Model = 'x'", quietMinutes: 5 },
+    });
+  });
+
+  /** @scenario Update a monitor to run another evaluator */
+  it("saves the other evaluator's check type with it", async () => {
+    const api = platform();
+
+    await updateMonitorCommand("monitor_1", { evaluatorId: "evaluator_2" });
+
+    expect(api.patched()).toEqual({
+      evaluatorId: "evaluator_2",
+      checkType: "langevals/llm_boolean",
+    });
+  });
+});

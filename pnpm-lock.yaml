@@ -16439,6 +16439,9 @@ importers:
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
+      '@langwatch/workflow-contract':
+        specifier: workspace:*
+        version: link:../../workflow/contract
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -16467,9 +16470,6 @@ importers:
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
-      '@langwatch/workflow-contract':
-        specifier: workspace:*
-        version: link:../../workflow/contract
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -18444,6 +18444,9 @@ importers:
       '@langwatch/plans':
         specifier: workspace:*
         version: link:../../../packages/plans
+      '@langwatch/prisma-client':
+        specifier: workspace:*
+        version: link:../../../packages/prisma-client
       '@langwatch/process':
         specifier: workspace:*
         version: link:../../../packages/process
@@ -18502,9 +18505,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@langwatch/prisma-client':
-        specifier: workspace:*
-        version: link:../../../packages/prisma-client
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness

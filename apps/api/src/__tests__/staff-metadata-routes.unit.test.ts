@@ -70,6 +70,7 @@ const METADATA_ROUTES = [
   "GET model-providers.getApiModelProviders",
   "GET monitors.getApiMonitors",
   "GET monitors.getApiMonitorsById",
+  "GET monitors.getApiMonitorsDefaults",
   "GET monitors.getApiMonitorsTemplateSpanNames",
   "GET onboarding.getApiOnboardingGuided",
   "GET project-analytics-boards.getApiV1ProjectsByProjectIdAnalyticsBoards",
@@ -92,6 +93,7 @@ const METADATA_ROUTES = [
   "GET workflows.getApiWorkflowsById",
   "POST analytics-legacy.postApiAnalytics",
   "POST analytics.postApiAnalyticsTimeseries",
+  "POST monitors.postApiMonitorsDescribeQuery",
 ];
 
 type DeclaredRoute = Readonly<{
