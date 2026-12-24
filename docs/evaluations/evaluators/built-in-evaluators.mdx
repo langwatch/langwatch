@@ -33,7 +33,12 @@ The evaluators are grouped in the same five categories the platform shows:
 
 ### Language Detection
 
-`lingua/language_detection` is off by default on `npx @langwatch/server`, as its language models take about 95MB. Set `LANGWATCH_ENABLE_LINGUA=true` and restart to turn it on. Until then the evaluator picker marks it unavailable, and an evaluation or evaluate API call returns `status: "error"` with that instruction.
+`lingua/language_detection` checks that the output is in the same language as the input, or in a language you name. It calls no model provider and has no cost.
+
+- **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
+- **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
+- **Long texts:** only the first 100 KB of each text is read.
+- **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
 
 ### PII Detection
 
