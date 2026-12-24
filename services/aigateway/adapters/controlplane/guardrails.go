@@ -23,7 +23,7 @@ func (c *Client) EvaluatePre(ctx context.Context, bundle *domain.Bundle, req *do
 }
 
 // EvaluatePost runs post-response guardrails.
-func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, req *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) {
+func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, req *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) { //nolint:revive // the app port sets this signature
 	call := guardrailCall{
 		direction: "response", content: resp.Body, timeout: c.guardrailTimeouts.Post,
 	}

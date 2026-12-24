@@ -1,0 +1,41 @@
+# ADR-281: A gateway guardrail names its evaluator and label
+
+**Date:** 2026-12-24
+
+**Status:** Accepted, behind `release_online_evaluations_editor`
+
+> One line: a new guardrail names **an evaluator, a deploy label and what its variables read** (`input` or `output` of the call), only **decision, specialised and code** engines may run, and the guardrail's existing **failure mode** decides what a slow or failing evaluator does.
+
+## Context
+
+- A `GatewayGuardrail` row named an evaluator, and the check looked for that evaluator's enabled monitor with execution mode "As a Guardrail" to learn what to run. Setting up a guardrail took two screens, and disabling the monitor stopped the guardrail.
+- The online evaluations editor works with evaluators, versions and labels. It has no execution mode to set.
+- A guardrail holds a request open: 800 milliseconds before the model call, 5 seconds after it, 15 seconds for PII Detection, 50 milliseconds on a stream chunk (`specs/ai-gateway/guardrails.feature`). A judge on a language model takes seconds, so on a request it runs out of time on most calls.
+- `EvaluationApi.checkGuardrail` already runs an evaluator inline with a deadline and records its cost. The guardrail API for customers uses the same operation.
+
+## Decision
+
+1. **The row holds the choice.** `GatewayGuardrail` gains `evaluatorLabel` (null runs the latest version), `variables` and `usesMonitor`. Virtual keys keep attaching guardrails by id, so a guardrail is still made once and turned on for many keys.
+2. **How a guardrail runs is fixed when it is made.** `usesMonitor` is true on every existing row and on rows made with the flag off; those keep running their monitor, also when edited later. Rows made with the flag on run the evaluator at the label. Turning the flag off stops new ones and leaves saved ones running, so a flag change never changes what a live key enforces.
+3. **An allow-list of engines, checked twice.** Decision, specialised and code engines run. LLM judges, agents, deterministic evaluators and built-in evaluators that call one of the project's language models are refused with a reason. The save checks the version at the label. The check repeats it, because a label can move to another engine after the save.
+4. **Two variables.** `variables` maps each variable of the evaluator to `input` or `output`. Before the model call only `input` exists. After it, `output` and, when mapped, `input`. A stream chunk has only `output`.
+5. **The gateway sends the request with the reply only when it is read.** The key's configuration marks a response guardrail with `reads_request`. Without the mark the check carries the reply alone, as before, so prompts are not sent a second time for nothing.
+6. **The failure mode covers every way of having no verdict.** Too slow, down, archived, or a label that now names an engine off the list: fail closed refuses the request and fail open lets it through. A stream chunk always lets the text through.
+7. **A label that names no version runs the latest version**, as it does for online evaluations.
+
+## Rationale / Trade-offs
+
+- Rejected: a label and variables on the virtual key's attachment. The same guardrail on five keys would then hold five copies, and moving one label would mean editing five keys.
+- Rejected: moving existing rows to the new form. A monitor's settings can differ from its evaluator's, so the move could change what a live key blocks.
+- Rejected: LLM judges with a longer limit. Every caller of the key would wait seconds for the first token.
+
+## Consequences
+
+- One drawer sets up a guardrail, from the Guardrails page or from a virtual key.
+- Two kinds of rows exist until the monitor execution mode is removed. `usesMonitor` is the only switch between them.
+- Moving a label takes effect on the next check, without saving the guardrail again.
+- The cost of a check is recorded under the guardrail's own id, or under the monitor's for the older rows.
+
+## References
+
+- [ADR-213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md) (PII Detection's limit), `modules/gateway/specs/gateway-guardrail-evaluators.feature`, `specs/ai-gateway/guardrails.feature`

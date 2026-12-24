@@ -110,6 +110,30 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
   </Step>
 </Steps>
 
+## Choose an evaluator and a label
+
+A simpler setup is being rolled out gradually. When your project has it, the **New guardrail** drawer asks for the evaluator directly, and no monitor in guardrail mode is needed. Open the drawer from **AI Gateway, Guardrails**, or with **Add guardrail** on a virtual key's detail page, which also turns the new guardrail on for that key.
+
+| Field                               | What it sets                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Evaluator                           | The evaluator that decides pass or fail.                                                                                                                    |
+| Label                               | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
+| When it runs                        | Before the model call, after it, or on each streamed chunk.                                                                                                 |
+| Variables                           | What each variable of the evaluator reads: the input or the output of the call. Only the input exists before the model call, only the output in a chunk.   |
+| If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk always goes through.                                                         |
+
+Only evaluators that answer fast can run on the gateway:
+
+- Decision models
+- Specialised models, such as PII Detection
+- Code and workflows
+
+LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models are shown in the list but cannot be picked. LangWatch checks the version at the label on every request, so a label moved to an LLM judge counts as a failed evaluator and the failure mode decides.
+
+Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
+
+## Audit and permissions
+
 Creating, editing or archiving a guardrail is written to the audit log as `gateway.guardrail.created`, `gateway.guardrail.updated` or `gateway.guardrail.archived`. The `gatewayGuardrails:attach` permission in the project gates the attach step.
 
 ## Boundaries
