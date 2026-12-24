@@ -43,6 +43,19 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     And the refusal holds no hidden value, and the stored correction is unchanged
 
   @unit
+  Scenario: A save is refused when a placeholder stands for a value the correction doesn't hold
+    Given a span attribute shown as its placeholder, whose value is captured input or output
+    And the stored correction doesn't hold that value
+    When the span's params are saved with the placeholder left as it is
+    Then the save is refused with the same wording, and the stored correction is unchanged
+
+  @unit
+  Scenario: A placeholder is kept when the correction already holds the value
+    Given a stored correction holding the value of a span attribute shown as its placeholder
+    When another edit is saved, with the placeholder left as it is or the span's params not sent
+    Then the stored value is kept and the answer shows the placeholder
+
+  @unit
   Scenario: A placeholder a stored correction already holds is kept
     Given a stored correction holding a placeholder at a path
     When a reader saves another edit of the span, sending that placeholder back unchanged

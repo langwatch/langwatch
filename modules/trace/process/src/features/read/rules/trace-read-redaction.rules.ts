@@ -483,7 +483,10 @@ export function applyTraceProtections(trace: Trace, protections: Protections): T
  * Every string a viewer may not read, gathered from the trace's own content and its spans', so
  * that a value hidden in one place cannot come back through a field that is visible.
  */
-function collectTraceRedactions(trace: Trace, protections: Protections): Set<string> {
+function collectTraceRedactions(
+  trace: Pick<Trace, "input" | "output" | "spans">,
+  protections: Protections,
+): Set<string> {
   const redactions = new Set<string>([
     ...(!protections.canSeeCapturedInput ? extractRedactionsForObject(trace.input?.value) : []),
     ...(!protections.canSeeCapturedOutput ? extractRedactionsForObject(trace.output?.value) : []),
@@ -505,6 +508,18 @@ function collectTraceRedactions(trace: Trace, protections: Protections): Set<str
   }
 
   return redactions;
+}
+
+/** Every captured input and output string of a trace and its spans, as the read gathers them. */
+export function capturedContentOf(trace: Pick<Trace, "input" | "output" | "spans">): Set<string> {
+  return collectTraceRedactions(trace, { canSeeCapturedInput: false, canSeeCapturedOutput: false });
+}
+
+/** Whether any string in a value, at any depth, carries hidden content as the read matches it. */
+export function carriesRedactionAnywhere(value: unknown, redactions: Set<string>): boolean {
+  if (typeof value === "string") return carriesRedaction(value, redactions);
+  if (typeof value !== "object" || value === null) return false;
+  return Object.values(value).some((child) => carriesRedactionAnywhere(child, redactions));
 }
 
 /** The content fields: each dropped when its category is hidden, redacted when it is not. */

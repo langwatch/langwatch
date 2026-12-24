@@ -7,6 +7,10 @@ import {
 } from "@langwatch/trace-contract";
 
 import { createAttributeRedactor } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  capturedContentOf,
+  carriesRedactionAnywhere,
+} from "../../read/rules/trace-read-redaction.rules.ts";
 
 type Path = (string | number)[];
 type Source = Record<string, unknown> | null | undefined;
@@ -88,19 +92,21 @@ function mayPutBack({ typed, value, shown, path }: Record<string, unknown> & { p
 
 /**
  * `saved` with each placeholder the saver was shown replaced by the value at its own place: the
- * stored correction's, else the original's. One typed over a value the saver can see, a value
- * removed or none known refuses the save; an exact `[REDACTED]` at a cost path is put back.
+ * stored correction's, else the original's. One over a visible, removed or unknown value, or an
+ * original captured content value, refuses; an exact `[REDACTED]` at a cost path is put back.
  */
 function resolved<T extends Record<string, unknown>>({
   saved,
   stored,
   original,
   hide,
+  captured,
 }: {
   saved: T;
   stored: Source;
   original: Source;
   hide: Hide;
+  captured: Set<string>;
 }): T {
   let next: unknown = saved;
   for (const path of placeholderPaths(saved)) {
@@ -110,7 +116,11 @@ function resolved<T extends Record<string, unknown>>({
     const value = source ? sourceAt({ saved, source, path }) : void 0;
     if (value === typed) continue;
     const shown = sourceAt({ saved, source: hide(source ?? {}), path });
-    if (mayPutBack({ typed, value, shown, path })) next = withValueAt({ node: next, path, value });
+    // A hidden original value holding captured input or output is never put back.
+    const barred =
+      source === original && isPlaceholder(shown) && carriesRedactionAnywhere(value, captured);
+    const putBack = mayPutBack({ typed, value, shown, path }) && !barred;
+    if (putBack) next = withValueAt({ node: next, path, value });
     // A placeholder the stored correction already holds here is kept as it is.
     else if (corrected !== typed) throw new TraceEditHiddenValueUnclearError();
   }
@@ -161,10 +171,11 @@ export function withPlaceholdersResolved({
 }: {
   patch: TraceEditOverlayPatch;
   stored: TraceEditOverlayPatch | null | undefined;
-  original: Pick<Trace, "spans" | "metadata"> | null | undefined;
+  original: Pick<Trace, "spans" | "metadata" | "input" | "output"> | null | undefined;
   hiddenAttributes: Protections["hiddenAttributes"];
 }): TraceEditOverlayPatch {
   const hide = createAttributeRedactor({ hidden: hiddenAttributes }) as Hide;
+  const captured = original ? capturedContentOf(original) : new Set<string>();
   const spans = patch.spans.map((spanPatch) => {
     const storedParams = stored?.spans.find((span) => span.spanId === spanPatch.spanId)?.params;
     // Params carried over whole were never the saver's to change: kept as stored.
@@ -174,6 +185,7 @@ export function withPlaceholdersResolved({
       stored: storedParams,
       original: original?.spans.find((span) => span.span_id === spanPatch.spanId)?.params as Source,
       hide,
+      captured,
     });
     return params === spanPatch.params ? spanPatch : { ...spanPatch, params };
   });
@@ -186,6 +198,7 @@ export function withPlaceholdersResolved({
       stored: stored?.trace?.metadata,
       original: original?.metadata as Source,
       hide: metadataHider(hide),
+      captured,
     }),
   };
   return { ...patch, spans, trace };

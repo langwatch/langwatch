@@ -52,6 +52,8 @@ const PROTECTIONS: Record<string, Protections> = {
   inputBarred: { ...ADMIN, canSeeCapturedInput: false },
   outputBarred: { ...ADMIN, canSeeCapturedOutput: false },
   costsHidden: { ...ADMIN, canSeeCosts: false },
+  echoOutHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.echo_out", visibleTo: "admins" }] },
+  echoInHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.echo_in", visibleTo: "admins" }] },
   metadataHidden: {
     ...ADMIN,
     hiddenAttributes: [{ pattern: "metadata.customer_tier", visibleTo: "admins" }],
@@ -770,5 +772,95 @@ describe("given a saver who may not read costs", () => {
     expect(answer.patch.spans[0]?.params).toMatchObject({
       gen_ai: { usage: { cost: "[REDACTED]" } },
     });
+  });
+});
+
+describe("given an attribute hidden from the saver that holds captured content", () => {
+  /** @scenario "A save is refused when a placeholder stands for a value the correction doesn't hold" */
+  it("refuses a placeholder for captured output and stores nothing", async () => {
+    const { app } = appWithSpan(CONTENT);
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "echoOutHidden", params: { "app.x": "1" } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422 });
+    expect(JSON.stringify({ refusal, message: (refusal as Error).message })).not.toContain(ANSWER);
+    expect(await storedParams(app)).toBeUndefined();
+  });
+
+  /** @scenario "A save is refused when a placeholder stands for a value the correction doesn't hold" */
+  it("refuses a placeholder for captured input where the correction holds no params", async () => {
+    const { app, editOverlay } = appWithSpan(CONTENT);
+    await editOverlay.upsert({
+      ...TARGET,
+      userId: "admin",
+      patch: { version: 1, spans: [{ spanId: SPAN_ID, name: "renamed" }], deletedSpanIds: [] },
+    });
+    const before = await storedParams(app);
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "echoInHidden", params: { "app.x": "1" } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422 });
+    expect(await storedParams(app)).toEqual(before);
+  });
+
+  /** @scenario "A placeholder is kept when the correction already holds the value" */
+  it("keeps the text a stored correction already holds when another span is edited", async () => {
+    const { app } = appWithSpan(CONTENT);
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.temperature": 0.7 } });
+    const before = await storedParams(app);
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: "echoOutHidden",
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    const shown = overlay!.patch;
+
+    const answer = await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "echoOutHidden",
+      patch: { ...shown, spans: [...shown.spans, { spanId: "span-2", name: "other" }] },
+    });
+
+    expect(await storedParams(app)).toEqual(before);
+    expect(before).toMatchObject({ app: { echo_out: ANSWER } });
+    const answered = answer.patch.spans.find((span) => span.spanId === SPAN_ID)?.params;
+    expect(answered).toMatchObject({ app: { echo_out: SHOWN } });
+  });
+
+  /** @scenario "A save keeps a value shown as a placeholder" */
+  it("puts back the same hidden attribute holding other text on a span with output", async () => {
+    const { app } = appWithSpan({ ...CONTENT, "app.echo_out": "unrelated note" });
+
+    await saveAs({ app, viewer: "echoOutHidden", params: { "app.x": "1" } });
+
+    expect(await storedParams(app)).toMatchObject({ app: { echo_out: "unrelated note", x: "1" } });
+  });
+
+  /** @scenario "A placeholder is kept when the correction already holds the value" */
+  it("accepts a save that does not send the span's params and keeps the correction", async () => {
+    const { app } = appWithSpan(CONTENT);
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.temperature": 0.7 } });
+    const before = await storedParams(app);
+
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "echoOutHidden",
+      patch: { version: 1, spans: [{ spanId: SPAN_ID, name: "renamed" }], deletedSpanIds: [] },
+    });
+
+    expect(await storedParams(app)).toEqual(before);
+  });
+
+  /** @scenario "A save keeps a value shown as a placeholder" */
+  it("still puts back a hidden attribute holding other text", async () => {
+    const { app } = appWithSpan(CONTENT);
+
+    await saveAs({ app, params: { "app.x": "1" } });
+
+    expect(await storedParams(app)).toMatchObject({ app: { tier: REAL_TIER, x: "1" } });
   });
 });
