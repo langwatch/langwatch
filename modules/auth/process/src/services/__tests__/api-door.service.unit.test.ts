@@ -1148,7 +1148,7 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
         code: "account_under_review",
         httpStatus: 403,
-        meta: {},
+        meta: expect.not.objectContaining({ deployment: "self_hosted" }),
       });
       expect(asked).toEqual(["user-unsure"]);
     });
