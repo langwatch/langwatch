@@ -1033,6 +1033,12 @@ describe("given a run that fails with another error", () => {
         failedJsonBody({ exception: "Unrelated failure", data: [{ exception: timeoutText }] }),
       ],
       ["an unrelated error's text", `Unrelated failure near '${timeoutText}`],
+      // Long enough that a pattern trying each split of the spaces runs past the test's time limit.
+      [
+        "a PostgreSQL error that goes on after a long run of spaces",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${" ".repeat(200_000)}x`,
+      ],
     ])("does not refuse %s with query_timeout", async (_shape, message) => {
       queryMock.mockRejectedValueOnce(new Error(message));
 

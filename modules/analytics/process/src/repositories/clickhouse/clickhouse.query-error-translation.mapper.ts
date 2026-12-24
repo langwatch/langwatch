@@ -71,7 +71,7 @@ const POSTGRESQL_CONNECTION_FAILURE: ServerError = {
  * both ends: another PostgreSQL error may echo these words, but does not end on them.
  */
 const POSTGRES_STATEMENT_TIMEOUT_MESSAGE =
-  /^std::exception\. Code: 1001, type: pqxx::sql_error, e\.what\(\) = (?:Failure during '[\s\S]*': )?ERROR:\s+canceling statement due to statement timeout\s*(?:\(version [^\n']*\))?\s*$/;
+  /^std::exception\. Code: 1001, type: pqxx::sql_error, e\.what\(\) = (?:Failure during '[\s\S]*': )?ERROR:\s+canceling statement due to statement timeout\s*(?:\(version [^\n']*\)\s*)?$/;
 
 const UNKNOWN_FUNCTION: ServerError = { code: "46", name: "UNKNOWN_FUNCTION" };
 

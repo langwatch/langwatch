@@ -129,7 +129,7 @@ describe("widgetLimitWords", () => {
   describe("when the query runs out of time", () => {
     const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
 
-    /** @scenario "A widget whose query runs out of time says it took longer than 60 seconds" */
+    /** @scenario "A widget whose query runs out of time says it took longer than LangWatch allows" */
     it("says nothing is broken, names the time limit and the step for each reader", () => {
       expect(words("query_timeout", CAN_EDIT)).toEqual({
         message: `${OVER_TIME} ${EDITOR_STEP}`,
