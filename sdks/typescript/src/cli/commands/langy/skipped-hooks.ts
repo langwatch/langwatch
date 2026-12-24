@@ -12,7 +12,7 @@ import type { BashOutput } from "../../../agent/local-control-protocol";
 import { commandEnvironment } from "./executor";
 import {
   envCommandStart,
-  GIT_SUBCOMMAND_OPTIONS,
+  gitOptionsFor,
   parseCommand,
   readGitCommandLine,
   readGitOptions,
@@ -32,6 +32,8 @@ interface HookRule {
   hooks: readonly string[];
   /** Options with which it would not run some hooks anyway; `all` is every one. */
   leftOutBy?: Readonly<Record<string, LeftOut>>;
+  /** Options with which it runs more hooks than its plain form. */
+  addedBy?: Readonly<Record<string, readonly string[]>>;
   /** The hooks run only when the first operand is one of these verbs. */
   verbs?: ReadonlySet<string>;
   /** The hooks run unless the first operand is one of these verbs; no verb changes. */
@@ -68,6 +70,7 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
     "commit",
     {
       hooks: ["pre-commit", ...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK],
+      addedBy: { "--amend": ["post-rewrite"] },
       leftOutBy: {
         "-n": NO_COMMIT_CHECKS,
         "--no-verify": NO_COMMIT_CHECKS,
@@ -78,7 +81,17 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
       },
     },
   ],
-  ["merge", { hooks: [...MERGE_HOOKS, REF_HOOK], leftOutBy: { "--no-verify": NO_COMMIT_CHECKS } }],
+  [
+    "merge",
+    {
+      hooks: [...MERGE_HOOKS, REF_HOOK],
+      addedBy: { "--continue": ["pre-commit"] },
+      leftOutBy: {
+        "--no-verify": NO_COMMIT_CHECKS,
+        "--ff-only": ["pre-merge-commit", "prepare-commit-msg", "commit-msg"],
+      },
+    },
+  ],
   [
     "pull",
     {
@@ -86,12 +99,21 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
       leftOutBy: { "--no-verify": NO_COMMIT_CHECKS, "--dry-run": "all" },
     },
   ],
-  ["rebase", { hooks: [...REBASE_HOOKS, ...COMMIT_HOOKS, REF_HOOK] }],
-  ["cherry-pick", { hooks: [...COMMIT_HOOKS, REF_HOOK] }],
-  ["revert", { hooks: [...COMMIT_HOOKS, REF_HOOK] }],
+  [
+    "rebase",
+    {
+      hooks: [...REBASE_HOOKS, ...COMMIT_HOOKS, REF_HOOK],
+      leftOutBy: { "--no-verify": ["pre-rebase"] },
+    },
+  ],
+  [
+    "cherry-pick",
+    { hooks: [...COMMIT_HOOKS, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
+  ],
+  ["revert", { hooks: [...COMMIT_HOOKS, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } }],
   ["checkout", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
   ["switch", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
-  ["worktree", { hooks: ["post-checkout"], verbs: new Set(["add"]) }],
+  ["worktree", { hooks: ["post-checkout", REF_HOOK], verbs: new Set(["add"]) }],
   [
     "push",
     {
@@ -140,7 +162,10 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
   ["add", { hooks: [INDEX_HOOK] }],
   ["rm", { hooks: [INDEX_HOOK] }],
   ["mv", { hooks: [INDEX_HOOK] }],
-  ["restore", { hooks: [INDEX_HOOK] }],
+  [
+    "restore",
+    { hooks: [INDEX_HOOK], addedBy: { "--staged": ["post-checkout"], "-S": ["post-checkout"] } },
+  ],
   [
     "remote",
     { hooks: [REF_HOOK], verbs: new Set(["add", "rename", "remove", "rm", "prune", "set-head"]) },
@@ -172,13 +197,13 @@ function formRunsHooks({
 /** The hooks this form would run: the rule's, less those its options leave out. */
 function hooksItWouldRun({ subcommand, rest }: { subcommand: string; rest: string[] }) {
   const rule = GIT_HOOK_RULES.get(subcommand);
-  const options = GIT_SUBCOMMAND_OPTIONS.get(subcommand);
-  if (rule === undefined || options === undefined) return [];
-  const { unnamed, flags, operands } = readGitOptions({ rest, options });
+  const read = gitOptionsFor({ subcommand, rest });
+  if (rule === undefined || read === undefined) return [];
+  const { unnamed, flags, operands } = readGitOptions(read);
   // A form read only in part, under a grant, names every hook the subcommand can start.
   if (unnamed !== null) return rule.hooks;
   if (!formRunsHooks({ rule, flags, operands })) return [];
-  let left = rule.hooks;
+  let left = [...rule.hooks, ...flags.flatMap((flag) => rule.addedBy?.[flag] ?? [])];
   for (const flag of flags) {
     const leftOut = rule.leftOutBy?.[flag];
     if (leftOut === "all") return [];
@@ -189,8 +214,24 @@ function hooksItWouldRun({ subcommand, rest }: { subcommand: string; rest: strin
 
 interface GitRun {
   folder: string;
+  subcommand: string;
+  rest: string[];
   hooks: readonly string[];
 }
+
+/** Subcommands that change the working tree, and so can bring in hooks kept there. */
+const TREE_CHANGING: ReadonlySet<string> = new Set([
+  "checkout",
+  "switch",
+  "reset",
+  "merge",
+  "pull",
+  "rebase",
+  "stash",
+  "restore",
+  "cherry-pick",
+  "revert",
+]);
 
 /** Each git part of the command that can start a hook, with the folder git runs in. */
 function gitRunsWithHooks({ command, root }: { command: string; root: string }): GitRun[] {
@@ -200,11 +241,9 @@ function gitRunsWithHooks({ command, root }: { command: string; root: string }):
     if (part.tokens[start] !== "git") continue;
     const { globals, subcommand, rest } = readGitCommandLine(part.tokens.slice(start + 1));
     if (subcommand === undefined) continue;
-    const hooks = hooksItWouldRun({ subcommand, rest });
-    if (hooks.length === 0) continue;
     const at = globals.lastIndexOf("-C");
     const folder = at >= 0 && globals[at + 1] ? path.resolve(root, globals[at + 1]!) : root;
-    runs.push({ folder, hooks });
+    runs.push({ folder, subcommand, rest, hooks: hooksItWouldRun({ subcommand, rest }) });
   }
   return runs;
 }
@@ -215,17 +254,34 @@ function isWrittenHook({ directory, name }: { directory: string; name: string })
   return fs.existsSync(path.join(path.dirname(directory), name));
 }
 
-/** The hooks installed for the repository at `folder`, read as the developer's own git does. */
-function installedHooks(folder: string): ReadonlySet<string> {
+/** The hooks folder git reads for `folder`, as the developer's own git does, and where it sits. */
+function hooksFolder(folder: string): { directory: string; inWorkingTree: boolean } | null {
   try {
-    const hooksPath = execFileSync("git", ["rev-parse", "--git-path", "hooks"], {
-      cwd: folder,
-      env: commandEnvironment(),
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5_000,
-    }).trim();
+    const [hooksPath = "", gitDir = ""] = execFileSync(
+      "git",
+      ["rev-parse", "--git-path", "hooks", "--git-dir"],
+      {
+        cwd: folder,
+        env: commandEnvironment(),
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5_000,
+      },
+    )
+      .trim()
+      .split("\n");
     const directory = path.resolve(folder, hooksPath);
+    const gitDirectory = path.resolve(folder, gitDir);
+    const inGitDirectory = directory.startsWith(`${gitDirectory}${path.sep}`);
+    return { directory, inWorkingTree: !inGitDirectory && directory !== "/dev/null" };
+  } catch {
+    return null;
+  }
+}
+
+/** The hooks installed in a hooks folder: executable files, samples left out. */
+function installedHooks(directory: string): ReadonlySet<string> {
+  try {
     const names = fs.readdirSync(directory).filter((name) => {
       if (name.endsWith(".sample")) return false;
       const stat = fs.statSync(path.join(directory, name), { throwIfNoEntry: false });
@@ -238,20 +294,65 @@ function installedHooks(folder: string): ReadonlySet<string> {
   }
 }
 
-/** The installed hooks the command's git would have started. */
-export function skippedHooks({ command, root }: { command: string; root: string }): string[] {
-  const skipped = new Set<string>();
-  for (const { folder, hooks } of gitRunsWithHooks({ command, root })) {
-    const installed = installedHooks(folder);
-    for (const hook of hooks) if (installed.has(hook)) skipped.add(hook);
-  }
-  return [...skipped];
+/** What a command that ran without a card left out, and what it read of Langy's own settings. */
+export interface SkippedHooks {
+  hooks: string[];
+  /** A checkout earlier in the command could have brought in hooks kept in the working tree. */
+  mayHaveMore: boolean;
+  /** It read git config or the hooks path, which show the settings Langy sets. */
+  readsSettings: boolean;
 }
 
-/** The one sentence a command that ran without a card carries when it left installed hooks out. */
-export function hooksNotice(hooks: readonly string[]): string | null {
-  if (hooks.length === 0) return null;
-  return `Git ran without this repository's hooks (${hooks.join(", ")}), because the command ran without asking; run it yourself to run them.`;
+/** The installed hooks the command's git would have started. */
+export function skippedHooks({ command, root }: { command: string; root: string }): SkippedHooks {
+  const runs = gitRunsWithHooks({ command, root });
+  const skipped = new Set<string>();
+  let mayHaveMore = false;
+  runs.forEach((run, index) => {
+    if (run.hooks.length === 0) return;
+    const found = hooksFolder(run.folder);
+    if (found === null) return;
+    const installed = installedHooks(found.directory);
+    for (const hook of run.hooks) if (installed.has(hook)) skipped.add(hook);
+    const checkoutBefore = runs
+      .slice(0, index)
+      .some((earlier) => TREE_CHANGING.has(earlier.subcommand));
+    if (checkoutBefore && found.inWorkingTree) mayHaveMore = true;
+  });
+  const readsSettings = runs.some(
+    ({ subcommand, rest }) =>
+      subcommand === "config" || (subcommand === "rev-parse" && rest.includes("--git-path")),
+  );
+  return { hooks: [...skipped], mayHaveMore, readsSettings };
+}
+
+const SETTINGS_SENTENCE =
+  "Git ran with core.hooksPath=/dev/null, safe.bareRepository=explicit, protocol.ext.allow=never and protocol.file.allow=never set by Langy, because the command ran without asking; they are not the repository's own settings.";
+
+/** The sentences a command that ran without a card carries, or null when it has none. */
+export function hooksNotice({ hooks, mayHaveMore, readsSettings }: SkippedHooks): string | null {
+  const sentences: string[] = [];
+  if (hooks.length > 0) {
+    const more = mayHaveMore ? "; a checkout earlier in it may have brought in more" : "";
+    sentences.push(
+      `Git ran without this repository's hooks (${hooks.join(", ")}), because the command ran without asking${more}; run it yourself to run them.`,
+    );
+  } else if (mayHaveMore) {
+    sentences.push(
+      "Git ran without this repository's hooks, because the command ran without asking, and a checkout earlier in it may have brought some in; run it yourself to run them.",
+    );
+  }
+  if (readsSettings) sentences.push(SETTINGS_SENTENCE);
+  return sentences.length === 0 ? null : sentences.join(" ");
+}
+
+/** Two readings of the same command, before and after it ran, as one. */
+export function mergeSkippedHooks(first: SkippedHooks, second: SkippedHooks): SkippedHooks {
+  return {
+    hooks: [...new Set([...first.hooks, ...second.hooks])],
+    mayHaveMore: first.mayHaveMore || second.mayHaveMore,
+    readsSettings: first.readsSettings || second.readsSettings,
+  };
 }
 
 /** The sentence for a command, from the hooks installed now. */

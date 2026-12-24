@@ -144,4 +144,74 @@ describe("given a repository with hooks installed", () => {
     );
     expect(skippedHooksNotice({ command: "git gc --auto", root })).toContain("(pre-auto-gc)");
   });
+
+  it("names the hooks of the continue, amend, staged-restore and worktree forms", () => {
+    for (const name of ["pre-commit", "post-rewrite", "post-checkout", "reference-transaction"]) {
+      hook({ file: path.join(root, ".git", "hooks", name) });
+    }
+
+    expect(skippedHooksNotice({ command: "git merge --continue", root })).toContain("pre-commit");
+    expect(skippedHooksNotice({ command: "git cherry-pick --continue", root })).toContain(
+      "pre-commit",
+    );
+    expect(skippedHooksNotice({ command: "git revert --continue", root })).toContain("pre-commit");
+    expect(skippedHooksNotice({ command: "git commit --amend --no-edit", root })).toContain(
+      "post-rewrite",
+    );
+    expect(skippedHooksNotice({ command: "git restore --staged a", root })).toContain(
+      "post-checkout",
+    );
+    expect(skippedHooksNotice({ command: "git worktree add -b x wt", root })).toContain(
+      "reference-transaction",
+    );
+  });
+
+  it("leaves out what --ff-only and rebase --no-verify never run, and names the merge and rebase hooks", () => {
+    for (const name of ["pre-merge-commit", "commit-msg", "post-merge", "pre-rebase"]) {
+      hook({ file: path.join(root, ".git", "hooks", name) });
+    }
+
+    expect(skippedHooksNotice({ command: "git merge feature", root })).toContain(
+      "(pre-merge-commit, commit-msg, post-merge)",
+    );
+    expect(skippedHooksNotice({ command: "git merge --ff-only feature", root })).toContain(
+      "(post-merge)",
+    );
+    expect(skippedHooksNotice({ command: "git rebase main", root })).toContain("pre-rebase");
+    expect(skippedHooksNotice({ command: "git rebase --no-verify main", root })).not.toContain(
+      "pre-rebase",
+    );
+  });
+
+  it("reads the hooks of git -C and of git run through env", () => {
+    fs.mkdirSync(path.join(root, "sub"));
+    git({ root: path.join(root, "sub"), args: ["init", "-q"] });
+    hook({ file: path.join(root, "sub", ".git", "hooks", "pre-commit") });
+
+    expect(skippedHooksNotice({ command: "git commit -m x", root })).toBeNull();
+    expect(skippedHooksNotice({ command: "git -C sub commit -m x", root })).toContain("pre-commit");
+    expect(skippedHooksNotice({ command: "env LANG=C git -C sub commit -m x", root })).toContain(
+      "pre-commit",
+    );
+  });
+
+  it("says a checkout earlier in the command may have brought in hooks kept in the working tree", () => {
+    git({ root, args: ["config", "core.hooksPath", ".githooks"] });
+    fs.mkdirSync(path.join(root, ".githooks"));
+
+    expect(
+      skippedHooksNotice({ command: "git checkout -q with-hooks && git commit -qm x", root }),
+    ).toContain("a checkout earlier in it may have brought some in");
+    expect(skippedHooksNotice({ command: "git commit -qm x", root })).toBeNull();
+  });
+
+  it("says the settings it read are the ones Langy set", () => {
+    expect(skippedHooksNotice({ command: "git config --get core.hooksPath", root })).toContain(
+      "set by Langy",
+    );
+    expect(skippedHooksNotice({ command: "git rev-parse --git-path hooks", root })).toContain(
+      "set by Langy",
+    );
+    expect(skippedHooksNotice({ command: "git rev-parse HEAD", root })).toBeNull();
+  });
 });

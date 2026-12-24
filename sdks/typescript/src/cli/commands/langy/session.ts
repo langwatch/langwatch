@@ -36,7 +36,7 @@ import {
 } from "./fs-ops";
 import { decide } from "./policy";
 import { RelayClient } from "./relay-client";
-import { hooksNotice, skippedHooks, withNotice } from "./skipped-hooks";
+import { hooksNotice, mergeSkippedHooks, skippedHooks, withNotice } from "./skipped-hooks";
 import { conversationLink, createUi, settledLine, type LangyUi } from "./ui";
 
 /** How long a Ctrl-C waits for the running work to end before it exits anyway. */
@@ -343,19 +343,11 @@ class SharedFolderSession {
   ): Promise<void> {
     if (call.tool !== "local_bash") return;
     let command: RunningCommand;
-    const hooksBefore = answered
-      ? []
-      : skippedHooks({ command: call.params.command, root: this.root });
+    const readHooks = () => skippedHooks({ command: call.params.command, root: this.root });
+    const hooksBefore = answered ? null : readHooks();
     // A checkout earlier in the chain can bring a hook in, so the hooks are read again after it.
     const noticeAfterRun = (): string | null =>
-      answered
-        ? null
-        : hooksNotice([
-            ...new Set([
-              ...hooksBefore,
-              ...skippedHooks({ command: call.params.command, root: this.root }),
-            ]),
-          ]);
+      hooksBefore === null ? null : hooksNotice(mergeSkippedHooks(hooksBefore, readHooks()));
     try {
       command = startCommand({
         command: call.params.command,
@@ -415,7 +407,7 @@ class SharedFolderSession {
       this.askPermission({ call, decision });
       return;
     }
-    void this.execute(call);
+    void this.execute(call, { answered: decision.answered === true });
   }
 
   private askPermission({

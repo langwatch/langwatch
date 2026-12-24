@@ -296,6 +296,22 @@ describe("given a shared folder", () => {
     });
 
     /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("keeps hooks off for a command it starts in the background", async () => {
+      const marker = withHook();
+      const output = await startCommand({
+        command: "git commit --allow-empty -qm x && git config --get core.hooksPath && echo done",
+        root,
+        callId: "call-hooks-bg",
+        background: true,
+      }).result;
+      await waitUntil(() => fs.readFileSync(output.logPath!, "utf8").includes("done"), {
+        what: "the background commit to finish",
+      });
+      expect(fs.readFileSync(output.logPath!, "utf8")).toContain("/dev/null");
+      expect(fs.existsSync(marker)).toBe(false);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
     it("runs the hook the way the developer's own git does once they answered the card", async () => {
       const marker = withHook();
       const output = await startCommand({

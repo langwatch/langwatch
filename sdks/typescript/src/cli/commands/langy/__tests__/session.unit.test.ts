@@ -645,6 +645,44 @@ describe("given a folder connected to a Langy conversation", () => {
       const stopped = socket.sentOf("result")[1]!;
       expect(stopped.ok).toBe(false);
       expect((stopped.error as { message: string }).message).toContain(notice);
+      expect(lines.join("\n")).toContain(notice);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-3",
+          tool: "local_bash",
+          params: {
+            command:
+              "git checkout -q main && git checkout -q with-hooks && git commit -q --allow-empty -m z && git checkout -q main",
+          },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the chain that checks out and back to answer",
+      });
+      expect((socket.sentOf("result")[2]!.output as { stderr: string }).stderr).toContain(
+        "a checkout earlier in it may have brought",
+      );
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a command a session grant covers as the developer's own git, every time", async () => {
+      const command = "touch marker && git config --get core.hooksPath || echo as-configured";
+      const approvals = await ask(command);
+      approvals.answer({ decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the allowed command to answer",
+      });
+      for (const callId of ["call-2", "call-3"]) {
+        socket.deliver(callFrame({ callId, tool: "local_bash", params: { command } }));
+      }
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the granted command to run twice",
+      });
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      for (const result of socket.sentOf("result")) {
+        expect((result.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
+      }
     });
 
     /** @scenario "Denying reads one line of text and sends it back to Langy" */
@@ -793,11 +831,14 @@ describe("given a folder connected to a Langy conversation", () => {
   });
 
   describe("when the panel turns permission checks off", () => {
-    /** @scenario "Turning permission checks off is printed in red" */
-    it("prints it in red and stops asking", async () => {
+    beforeEach(async () => {
       start();
       await settle();
       register();
+    });
+
+    /** @scenario "Turning permission checks off is printed in red" */
+    it("prints it in red and stops asking", async () => {
       lines.length = 0;
 
       socket.deliver({ type: "policy", skipPermissions: true });
@@ -814,6 +855,18 @@ describe("given a folder connected to a Langy conversation", () => {
         what: "the command to run with no card",
       });
       expect(socket.sentOf("permission_required")).toHaveLength(0);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a command that would ask as the developer's own git, from the first run", async () => {
+      socket.deliver({ type: "policy", skipPermissions: true });
+      const command = "touch marker && git config --get core.hooksPath || echo as-configured";
+      socket.deliver(callFrame({ tool: "local_bash", params: { command } }));
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the command to run with checks off",
+      });
+      const [result] = socket.sentOf("result");
+      expect((result!.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
     });
   });
 

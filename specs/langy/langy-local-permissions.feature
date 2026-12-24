@@ -105,26 +105,29 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy runs a command with a variable, a brace list, a $'...' quote, a tilde with a user name, or an unquoted here-document that fills in a value
       Then the command asks for permission
       And the reason says what it does is not known before it runs
-      And the same text in single quotes, or in a here-document with a quoted delimiter, is read as it is written
-      And a wildcard where an option could stand asks for git and for a read-only command that has options which write or run a program
+      And the same text in single quotes, or in a here-document with a plain quoted delimiter, is read as it is written
+      And a wildcard that is a whole word, starts with a dash or follows an empty string asks for git and for a read-only command that has options which write or run a program
+      And wc -l *.ts, du -sh *.log and ls *.py still run
 
-    # The parse ends a word, a line and a here-document where bash ends it. When
-    # a delimiter keeps a quote or a backslash, the end is left to the answer.
+    # Only a command whose whole text fits a small plain grammar runs without a
+    # card, read in one pass. See dev/docs/adr/129-langy-local-control.md.
     @unit
     Scenario: A line is read where bash ends it
-      When Langy runs a command whose here-document delimiter still holds a quote, a backslash or a $'...' quote once bash removes its quoting, whose unquoted here-document joins a line that ends in a backslash, or whose comment holds a quote or a here-document opener
-      Then the command asks for permission
-      And a word ends only at a space, a tab, a newline or an operator, as bash ends it
-      And an ordinary here-document, a comment after a command and a line continued with a backslash still run
+      When Langy runs a command outside the plain forms, such as an unquoted or unusual here-document delimiter, a here-string, a comment, a lone ampersand, a subshell, or a quoted string holding a dollar, a backquote or a nested quote
+      Then the command asks for permission, under a session grant too
+      And the reason says it uses shell syntax outside the plain forms that run without asking
+      And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, and printf with a leading dash still run
+      And a very long line is decided at once
 
     # Git runs without a card by subcommand and by option: each subcommand names
     # the options it runs with, so an option git adds later asks until it is named.
     @unit
     Scenario: A git option that is not named for its subcommand asks
-      When Langy runs an ordinary git subcommand with an option that is not named for it, an abbreviated option, or a git option before the subcommand that is not named
+      When Langy runs an ordinary git subcommand or a read-only command with an option that is not named for it, a shortened long option, a git option before the subcommand that is not named, or a value starting with a dash where git takes a value
       Then the command asks for permission
-      And the session grant names the subcommand and that option
-      And the ordinary forms of the same subcommand still run at once
+      And the session grant names the subcommand and the exact set of options that are not named, so it does not cover a line that adds another
+      And git config reads its options only up to the first operand
+      And git commit -F with a file in the folder, git stash list --format and git shortlog -sn still run at once
 
     @unit
     Scenario: Setting a git config value asks and reading one runs
@@ -144,6 +147,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the write asks for permission
       And a write inside a bare repository kept in the folder asks as well
       And reading a file there runs as before, except the config, which may hold secrets
+      And a git command that names a path under .git, such as git mv into it, asks as well
       And writing .gitattributes, .gitignore or a file under .husky runs at once
 
     # A hook is a program the folder holds, and an edit runs without a card.
@@ -157,12 +161,17 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And an ext:: remote is refused
       And a repository kept in a folder of this machine is not reached, whatever name the remote has
       And a command I answered on the card runs the way my own git runs it
+      And so does every run a session grant covers, and every run while permission checks are off
+      And a command started in the background keeps the hooks turned off
 
     @unit
     Scenario: A command that runs without a card says which repository hooks it left out
       Given the repository has a pre-commit hook installed
       When a commit runs without a card
       Then the terminal and the result Langy reads say, in one sentence, that git ran without the pre-commit hook
+      And the sentence names the hooks of the continue, amend, staged restore and worktree add forms, and leaves out what --no-verify and --ff-only never run
+      And when a checkout earlier in the command may have brought in hooks it says so, also when the command stops early
+      And a command that reads git settings is told they are the ones Langy set
       And a commit I answered on the card runs the hook and carries no such sentence
 
   Rule: Anything else asks in the chat, and the answer resumes the same turn
