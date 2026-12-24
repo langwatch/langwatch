@@ -93,6 +93,22 @@ Feature: A dataset trigger on a query appends the columns its query selects
       When failing results land on a trace hashing under 0.5 and on one over
       Then only the trace under 0.5 records a match
 
+  Rule: A row the privacy settings refuse pauses its automation and says so
+
+    @unit
+    Scenario: A dataset row whose query reads hidden text pauses the automation
+      Given a dataset trigger whose rows query selects trace output
+      And the privacy settings hide trace output from the project's own runs
+      When a matched trace's row is refused
+      Then the row is tried again rather than dropped
+      And the automation is paused once it is refused again half a minute later or more
+
+    @unit
+    Scenario: A dataset row waits while the privacy policy cannot be read
+      Given a dataset trigger whose rows query selects trace output
+      When the privacy policy cannot be read
+      Then the row is tried again and the automation is not paused
+
   Rule: The write path states where the row comes from
 
     @unit

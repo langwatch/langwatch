@@ -1,4 +1,5 @@
 /** What a public-API save says the automation is about: its query, its filter and their checks. */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   hasActionableTriggerFilters,
   TriggerFilterQueryInvalidError,
@@ -89,13 +90,15 @@ export class AutomationRestConditionService {
     projectId,
     stored,
     input,
+    saver,
   }: {
     projectId: string;
     stored: Trigger;
     input: AutomationRestUpdateInput;
+    saver: LangWatchQLStatementSaver;
   }): Promise<QueryUpdate> {
     const query = normaliseStatedQuery(input.query);
-    if (query) return this.plannedQueryUpdate({ projectId, stored, input, query });
+    if (query) return this.plannedQueryUpdate({ projectId, stored, input, query, saver });
     if (input.monitorId !== undefined && input.monitorId !== null) {
       throw new TriggerMonitorMismatchError();
     }
@@ -121,11 +124,13 @@ export class AutomationRestConditionService {
     stored,
     input,
     query,
+    saver,
   }: {
     projectId: string;
     stored: Trigger;
     input: AutomationRestUpdateInput;
     query: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<QueryUpdate> {
     assertQueryStandsAlone({
       filterQuery: input.filterQuery,
@@ -138,6 +143,7 @@ export class AutomationRestConditionService {
       projectId,
       query,
       monitorId,
+      saver,
       triggerId: stored.id,
     });
     // A graph alert keeps its graph for the flag-off path; only a value query can stand in for it.

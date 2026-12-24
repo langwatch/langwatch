@@ -36,6 +36,7 @@ import {
   type LangWatchQLTextHydrationInput,
   type LangWatchQLTextPage,
   type LangWatchQLStatementDescription,
+  type LangWatchQLStatementSaver,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -1453,12 +1454,14 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, as the job that runs the statement is. */
+  /** Judged with the project's own protections, as the job is, cut to what its saver may read. */
   async describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string }>,
+    input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql } = input;
-    const protections = await this.resolveProjectProtections({ projectId });
+    const { projectId, sql, saver } = input;
+    const protections = saver
+      ? await this.#protections.resolveSavedStatementProtections({ projectId, saver })
+      : await this.resolveProjectProtections({ projectId });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({

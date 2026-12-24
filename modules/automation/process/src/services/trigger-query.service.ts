@@ -1,4 +1,4 @@
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   deriveTriggerMatchPlan,
   triggerKindForShape,
@@ -56,6 +56,8 @@ type TriggerQueryPlanInput = {
   projectId: string;
   query: string;
   monitorId: string | null;
+  /** Who saves it, refused what they may not read; null for a copy the platform makes. */
+  saver: LangWatchQLStatementSaver | null;
   triggerId?: string | null;
   batch?: TriggerQueryBatch;
 };
@@ -85,6 +87,7 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     projectId: string;
     query: string;
     monitorId?: string | null;
+    saver: LangWatchQLStatementSaver;
   }): Promise<TriggerQueryDescription> {
     const { projectId } = input;
     if (!(await this.deps.flag.isOn(projectId))) {
@@ -93,6 +96,7 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
       sql: input.query.trim(),
+      saver: input.saver,
     });
     if (!description.valid) return { valid: false, issues: description.issues };
     const derived = deriveTriggerMatchPlan(description);
@@ -119,6 +123,7 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
       sql: query,
+      ...(input.saver ? { saver: input.saver } : {}),
     });
     if (!description.valid) {
       const [issue] = description.issues;

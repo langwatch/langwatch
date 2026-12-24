@@ -113,6 +113,20 @@ Feature: A trigger written as one LangWatchQL statement
       When an automation is created with a query the parser refuses
       Then it is refused with "trigger_query_invalid"
 
+    # The project's own runs read cost, so without this check a member could learn costs from an alert.
+    @unit
+    Scenario: A query that reads cost is refused to a member who may not see cost
+      Given a member who may not see cost
+      When they save an automation whose query reads trace cost, or type that query in the editor
+      Then it is refused with "trigger_query_invalid" and the issue names the cost column
+      And a member who may see cost saves the same query
+
+    @unit
+    Scenario: A query that reads cost is refused to an API key that may not see cost
+      Given an API key without the permission to see cost
+      When it creates or updates an automation whose query reads trace cost
+      Then the query is judged by what that key may read
+
     @integration
     Scenario: A query with a condition only ClickHouse can check is saved to run on the micro-batch
       Given release_online_evaluations_editor is on for the project

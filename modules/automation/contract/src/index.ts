@@ -39,6 +39,7 @@ export * from "./providers.ts";
 export * from "./graph-alert.ts";
 export * from "./value-alert.ts";
 export * from "./runaway.ts";
+export * from "./pause-reason.ts";
 export * from "./persist-cap.ts";
 export * from "./test-fire.ts";
 export * from "./webhook-delivery.ts";

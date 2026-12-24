@@ -5,6 +5,7 @@
  */
 import {
   badRequestSchema,
+  defineMiddlewareContext,
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   nameUnlessMissing,
@@ -47,6 +48,31 @@ import {
 import { setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
 
 const logger = createLogger("langwatch:api:triggers");
+
+/** The key a save came on: a query it saves may read only what that key may. */
+export const automationRestCredential = defineMiddlewareContext(
+  "automationRestCredential",
+  z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("apiKey"),
+      apiKeyId: z.string(),
+      userId: z.string().nullable(),
+      organizationId: z.string(),
+      projectId: z.string(),
+      teamId: z.string(),
+      isLangySessionKey: z.boolean().optional(),
+      isStaffAccessKey: z.boolean().optional(),
+    }),
+    z.object({
+      kind: z.literal("cliAccessToken"),
+      userId: z.string(),
+      organizationId: z.string(),
+      projectId: z.string(),
+      teamId: z.string(),
+    }),
+    z.object({ kind: z.literal("legacyProjectKey") }),
+  ]),
+);
 
 /**
  * One automation on the wire. Every verb answers through here, so the
@@ -151,7 +177,7 @@ export function createAutomationRest(): Readonly<{
   router: () => RestTransportDeclaration<
     AutomationApi,
     RestDoorCredential,
-    typeof projectRequestContext
+    typeof projectRequestContext | typeof automationRestCredential
   >;
 }> {
   return (
@@ -242,13 +268,14 @@ export function createAutomationRest(): Readonly<{
           "`report` for a scheduled report, or conditions for a trace automation. The delivery " +
           "channel is fixed at creation.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope, actor }, project) => {
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope, actor }, project, credential) => {
         logger.info({ projectId: scope.id }, "Creating trigger");
         const trigger = await app.createPublicTrigger({
           projectId: scope.id,
           // The key's user, else the project's service actor (slack-trigger.rest.ts precedent).
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
+          saver: { credential },
           input,
         });
         return automationWire({
@@ -276,8 +303,8 @@ export function createAutomationRest(): Readonly<{
           "except `actionParams`, which replaces the delivery configuration as a whole. The " +
           "delivery channel and an alert's graph cannot be changed.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope, actor }, project) => {
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope, actor }, project, credential) => {
         const { triggerId, ...body } = input;
         logger.info({ projectId: scope.id, triggerId }, "Updating trigger");
         const trigger = await app.updatePublicTrigger({
@@ -285,6 +312,7 @@ export function createAutomationRest(): Readonly<{
           triggerId,
           // The key's user, else the project's service actor (slack-trigger.rest.ts precedent).
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
+          saver: { credential },
           input: body,
         });
         return {

@@ -20,6 +20,7 @@ import {
 import {
   authzGranting,
   EVERY_CATALOGUE_PERMISSION,
+  catalogueWithout,
   NO_CATALOGUE_PERMISSION,
   PROJECT_SCOPE,
 } from "./lwql-catalogue-access.fixture.ts";
@@ -691,6 +692,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        isContentPolicyUnreadable: true,
       });
     });
   });
@@ -856,7 +858,49 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        isContentPolicyUnreadable: true,
       });
+    });
+  });
+});
+
+describe("given a statement someone saves for the project's jobs to run", () => {
+  const SAVERS = [
+    ["a member", { userId: "user-1" }],
+    ["an API key", { credential: API_KEY_CREDENTIAL }],
+  ] as const;
+
+  it.each(SAVERS)("reads no cost for %s who may not see it", async (_who, saver) => {
+    const { authz } = authzGranting({ grants: ({ permission }) => permission !== "cost:view" });
+    const { dataPrivacy } = dataPrivacyResolving(async () => PLATFORM_DEFAULT_DATA_PRIVACY);
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver,
+    });
+
+    expect(resolved).toEqual({
+      canSeeCosts: false,
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      catalogue: catalogueWithout("cost:view"),
+    });
+  });
+
+  it.each(SAVERS)("keeps the project's own cut of the content for %s", async (_who, saver) => {
+    const { authz } = authzAnswering(true);
+    const { dataPrivacy } = dataPrivacyResolving(async () => bothRestrictedToAdmins());
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver,
+    });
+
+    expect(resolved).toEqual({
+      canSeeCosts: true,
+      canSeeCapturedInput: false,
+      canSeeCapturedOutput: false,
+      catalogue: EVERY_CATALOGUE_PERMISSION,
     });
   });
 });

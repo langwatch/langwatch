@@ -6,7 +6,17 @@ import { isDispatchError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { failingResultsPlan, tracesRowsPlan } from "../../../../__tests__/testing.ts";
+import {
+  failingResultsPlan,
+  NO_QUERY_REFUSALS,
+  tracesRowsPlan,
+} from "../../../../__tests__/testing.ts";
+import {
+  outputHidden,
+  OUTPUT_QUERY,
+  refusalRig,
+} from "../../../query-refusal/services/__tests__/automation-query-refusal.fixture.ts";
+import type { AutomationQueryRefusals } from "../../../query-refusal/services/automation-query-refusal-late.service.ts";
 import { TriggerQueryRowsService } from "../trigger-query-rows.service.ts";
 
 type Hydration = Parameters<AnalyticsApi["hydrateLangWatchQLTextPage"]>[0];
@@ -46,6 +56,9 @@ function serviceOver(input: {
   runs?: EvaluationRunData[];
   limited?: boolean;
   truncated?: boolean;
+  /** What the privacy settings do with trace output; shown when unsaid. */
+  output?: "hidden" | "unreadable";
+  refusals?: AutomationQueryRefusals;
 }) {
   const reads: Hydration[] = [];
   const inputReads: { evaluationId: string }[] = [];
@@ -56,12 +69,16 @@ function serviceOver(input: {
         catalogue: { permissions: [] },
         canSeeCosts: true,
         canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
+        canSeeCapturedOutput: input.output === undefined,
+        ...(input.output === "unreadable" ? { isContentPolicyUnreadable: true } : {}),
       }),
       assertLangWatchQLWithinBounds: async () => {
         if (input.limited) throw new Error("past the per-minute limit");
       },
-      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+      validateLangWatchQL: () => {
+        if (input.output) throw outputHidden();
+        return { parameters: [], appFunctions: [] };
+      },
       hydrateLangWatchQLTextPage: async (hydration) => {
         reads.push(hydration);
         return { rows: input.rows, isComplete: !input.truncated };
@@ -74,12 +91,14 @@ function serviceOver(input: {
       },
       findRunsByTraceId: async () => input.runs ?? [],
     }),
+    refusals: input.refusals ?? NO_QUERY_REFUSALS,
   });
 
   return { service, reads, inputReads };
 }
 
 const tracesTrigger = {
+  id: "trigger-1",
   query: "SELECT TraceId, CapturedInput, TotalCost FROM traces WHERE TotalCost > 1",
   matchPlan: tracesRowsPlan("TotalCost > 1"),
 };
@@ -118,6 +137,7 @@ describe("TriggerQueryRowsService", () => {
 
     const rows = await service.findSelectedRows({
       trigger: {
+        id: "trigger-1",
         query:
           "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
         matchPlan: failingResultsPlan("monitor_1"),
@@ -147,6 +167,7 @@ describe("TriggerQueryRowsService", () => {
 
     const rows = await service.findSelectedRows({
       trigger: {
+        id: "trigger-1",
         query:
           "SELECT TraceId, EvaluationId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
         matchPlan: failingResultsPlan("monitor_1"),
@@ -188,6 +209,7 @@ describe("TriggerQueryRowsService", () => {
 
     await service.findSelectedRows({
       trigger: {
+        id: "trigger-1",
         query:
           "SELECT TraceId, EvaluatorId, Passed FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
         matchPlan: plan,
@@ -208,6 +230,7 @@ describe("TriggerQueryRowsService", () => {
 
     await service.findSelectedRows({
       trigger: {
+        id: "trigger-1",
         query:
           "SELECT TraceId, EvaluationId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
         matchPlan: failingResultsPlan("monitor_1"),
@@ -269,5 +292,59 @@ describe("TriggerQueryRowsService", () => {
 
     expect(isDispatchError(failure)).toBe(true);
     expect(failure).toMatchObject({ retryable: false });
+  });
+
+  describe("given a rows query that selects trace output", () => {
+    const outputTrigger = {
+      id: "trigger-1",
+      query: OUTPUT_QUERY,
+      matchPlan: tracesRowsPlan("CapturedOutput != ''"),
+    };
+
+    function rigWith(output: "hidden" | "unreadable") {
+      const time = { now: Date.UTC(2026, 11, 24, 9, 0, 0) };
+      const rig = refusalRig({ triggers: [{ id: "trigger-1" }], now: () => time.now });
+      const { service } = serviceOver({ rows: [], output, refusals: rig.refusals });
+      const read = () =>
+        service
+          .findSelectedRows({
+            trigger: outputTrigger,
+            tenantId: "project-1",
+            traceId: "trace-1",
+            occurredAtMs: 100_000_000,
+          })
+          .catch((error: unknown) => error);
+      return { ...rig, time, read };
+    }
+
+    /** @scenario "A dataset row whose query reads hidden text pauses the automation" */
+    it("tries the row again, then pauses the automation on a refusal half a minute later", async () => {
+      const { rows, mails, time, read } = rigWith("hidden");
+
+      expect(await read()).toMatchObject({ retryable: true });
+      expect(rows.get("trigger-1")?.active).toBe(true);
+
+      time.now += 30_000;
+      const refused = await read();
+
+      expect(isDispatchError(refused)).toBe(false);
+      expect(refused).toMatchObject({ code: "lwql_not_permitted" });
+      expect(rows.get("trigger-1")).toMatchObject({
+        active: false,
+        pausedReason: "query_refused:output",
+      });
+      expect(mails).toHaveLength(1);
+    });
+
+    /** @scenario "A dataset row waits while the privacy policy cannot be read" */
+    it("keeps trying, and pauses nothing, while the privacy policy cannot be read", async () => {
+      const { rows, mails, time, read } = rigWith("unreadable");
+      for (let attempt = 0; attempt < 4; attempt++) {
+        expect(await read()).toMatchObject({ retryable: true });
+        time.now += 60_000;
+      }
+      expect(rows.get("trigger-1")?.active).toBe(true);
+      expect(mails).toEqual([]);
+    });
   });
 });

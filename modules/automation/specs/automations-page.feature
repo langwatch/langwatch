@@ -76,6 +76,18 @@ Feature: The Automations page lists every trigger as one statement
       Then that row's status reads "Paused with the evaluation"
 
     @integration
+    Scenario: The list says why the privacy settings paused an automation
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When the member points at its "Paused" badge
+      Then it reads "Paused: this query reads trace output, which your privacy settings hide from automations. Change the query or the privacy rule, then switch it back on."
+
+    @integration
+    Scenario: The drawer says from when a paused automation stopped
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When the member opens it
+      Then it says when it stopped, that traces from then on were not acted on, and how to switch it back on
+
+    @integration
     Scenario: The list filters by subject and by action
       Given the project has a trigger over traces that emails and a follow-up action that sends to Slack
       When the member filters the subject to "Refund check"

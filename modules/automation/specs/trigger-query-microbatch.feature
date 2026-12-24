@@ -127,6 +127,52 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then no page pass runs and no match is recorded
       And every trace stays queued with no tick counted
 
+  Rule: A query the privacy settings refuse pauses its automation and says so
+
+    # The run reads as the project itself, which sees trace input and output only where the privacy
+    # settings show them to everybody. The refusal is right; stopping in silence is not.
+
+    @unit
+    Scenario: A query that reads hidden output pauses on the second tick in a row that refuses it
+      Given an active automation whose query reads trace output
+      And the privacy settings hide trace output from the project's own runs
+      When two ticks in a row refuse its query
+      Then the automation is paused after the second tick, not the first
+      And the pause names trace output and the time the automation stopped checking
+      And the project's admins get one email that says why and how to switch it back on
+
+    @unit
+    Scenario: One refused tick between two accepted ones pauses nothing
+      Given an automation whose query was refused on one tick
+      When the next tick accepts it and a later tick refuses it once more
+      Then the automation is still active and no email is sent
+
+    @unit
+    Scenario: An unreadable privacy policy pauses nothing in any project
+      Given 50 projects, each with an automation whose query reads trace output and one queued trace
+      When the privacy policy cannot be read for three ticks
+      Then no automation is paused and no email is sent
+      And every trace stays queued with no tick counted
+      And every trace is matched once the policy can be read again
+
+    @unit
+    Scenario: A query refused for its own shape is not paused as a privacy refusal
+      Given an automation whose query is refused for something other than what it may read
+      When two ticks in a row refuse it
+      Then the automation stays active
+
+    @unit
+    Scenario: A query edited after it was read is not paused for its old text
+      Given an automation whose query was refused on one tick
+      When a member saves another query before the next tick refuses the old one
+      Then the automation stays active with its new query
+
+    @unit
+    Scenario: The email that cannot be sent does not undo the pause
+      Given an automation about to be paused for a refused query
+      When the email fails to send
+      Then the automation is still paused
+
   Rule: A project holds at most 10 micro-batch triggers
 
     @integration

@@ -13,6 +13,7 @@ import {
   triggerRow,
   type RigQuery,
 } from "./automation-rest-redaction.fixture.ts";
+import { TEST_CREDENTIAL } from "./automation-rest.harness.ts";
 
 const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
 const literal = (value: LangWatchQLLiteral): LangWatchQLExpression => ({ kind: "literal", value });
@@ -167,6 +168,39 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
           traceFilter: "cost:>0.5",
           needsClickHouse: false,
         });
+      });
+    });
+
+    describe("when the API key may not see cost", () => {
+      /** @scenario "A query that reads cost is refused to an API key that may not see cost" */
+      it("judges the query by that key, on a create and on an update", async () => {
+        const askedFor: unknown[] = [];
+        const rig = createPublicApiRig({
+          query: {
+            ...ON,
+            describe: async (input) => {
+              if (!input.sql.includes("TotalCost")) return describeStatement(input);
+              askedFor.push(input.saver);
+              return {
+                valid: false,
+                issues: [{ code: "GATED_COLUMN", message: "column TotalCost is hidden" }],
+              };
+            },
+          },
+        });
+
+        const created = await rig.api.post("/api/triggers", { ...email, query: COST_OVER });
+        const allowed = await rig.api.post("/api/triggers", { ...email, query: TEXT_SEARCH });
+        const { id } = (await allowed.json()) as { id: string };
+        const updated = await rig.api.patch(`/api/triggers/${id}`, { query: COST_OVER });
+
+        expect(await created.json()).toMatchObject({ code: "trigger_query_invalid" });
+        expect(await updated.json()).toMatchObject({ code: "trigger_query_invalid" });
+        expect(rig.rows.get(id)?.query).toBe(TEXT_SEARCH);
+        expect(askedFor).toEqual([
+          { credential: TEST_CREDENTIAL },
+          { credential: TEST_CREDENTIAL },
+        ]);
       });
     });
 

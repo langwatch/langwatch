@@ -342,7 +342,9 @@ export class AutomationService {
         : [];
     const isHeld = trigger.active && (await this.holds.isHeld(trigger));
     return describeNextFiring({
-      trigger: isHeld ? { ...trigger, active: false, pausedReason: OWNER_HOLD_REASON } : trigger,
+      trigger: isHeld
+        ? { ...trigger, active: false, pausedReason: OWNER_HOLD_REASON, pausedAt: null }
+        : trigger,
       reportSchedule: schedules.find((schedule) => schedule.triggerId === trigger.id) ?? null,
       now: this.clock.now(),
       sweepIntervalMs: GRAPH_ALERT_SWEEP_INTERVAL_MS,

@@ -22,6 +22,7 @@ import {
   followUpMonitor,
   microbatchPlan,
   monitorGateOver,
+  NO_QUERY_REFUSALS,
 } from "../../../../__tests__/testing.ts";
 import { MemoryAutomationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.automation-microbatch-queue.repository.ts";
 import {
@@ -144,6 +145,7 @@ describe("AutomationMicrobatchRunService", () => {
           sent.push(input);
         },
       },
+      refusals: NO_QUERY_REFUSALS,
       now: () => clock,
     });
   }

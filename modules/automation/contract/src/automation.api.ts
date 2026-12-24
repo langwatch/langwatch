@@ -1,3 +1,4 @@
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
@@ -143,7 +144,10 @@ export interface AutomationApi {
   /** The authoring drawer's save: one row, whichever of the three kinds it is. */
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
   /** Parse only: the plan a save of this query would store, or why it would be refused. */
-  describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+  describeTriggerQuery(
+    input: AutomationApiDescribeQueryInput,
+    author: AutomationAuthor,
+  ): Promise<TriggerQueryDescription>;
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */
@@ -176,6 +180,8 @@ export interface AutomationApi {
   createPublicTrigger(input: {
     projectId: string;
     actorId: string;
+    /** The key the request came on: a query may read only what that key may. */
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestCreateInput;
   }): Promise<PublicTrigger>;
   /** Main's public-API update: channel and kind fixed, a sent-back placeholder keeps the secret. */
@@ -183,6 +189,8 @@ export interface AutomationApi {
     projectId: string;
     triggerId: string;
     actorId: string;
+    /** The key the request came on: a query may read only what that key may. */
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestUpdateInput;
   }): Promise<PublicTrigger>;
   /** Main's public-API pause/resume: `trigger_not_found` on a miss; a resumed report re-syncs. */

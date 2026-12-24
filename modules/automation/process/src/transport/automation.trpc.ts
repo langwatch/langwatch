@@ -159,12 +159,15 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
 
     .procedure("describeQuery")
     .withPermission("triggers:view")
-    .handle(({ app, input }) =>
-      app.describeTriggerQuery({
-        projectId: input.projectId,
-        query: input.query,
-        monitorId: input.monitorId ?? null,
-      }),
+    .handle(({ app, input, actor }) =>
+      app.describeTriggerQuery(
+        {
+          projectId: input.projectId,
+          query: input.query,
+          monitorId: input.monitorId ?? null,
+        },
+        { id: actor.id },
+      ),
     )
 
     .procedure("findFollowUpActions")

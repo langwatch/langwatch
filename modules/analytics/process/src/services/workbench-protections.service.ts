@@ -3,6 +3,7 @@ import {
   type LangWatchQLCatalogueAccess,
   type LangWatchQLProtections,
   type LangWatchQLRunCaller,
+  type LangWatchQLStatementSaver,
 } from "@langwatch/analytics-contract";
 /**
  * What one caller may read of a project through LangWatchQL's catalogue: the tables and columns
@@ -213,6 +214,36 @@ export class WorkbenchProtectionsService {
   }
 
   /**
+   * What the project's jobs may read of what this saver may read too. Content stays the
+   * project's, which never shows more than a member sees; the catalogue is cut to the saver's.
+   */
+  async resolveSavedStatementProtections({
+    projectId,
+    saver,
+  }: {
+    projectId: string;
+    saver: LangWatchQLStatementSaver;
+  }): Promise<LangWatchQLProtections> {
+    const [project, own] = await Promise.all([
+      this.resolveProjectProtections({ projectId }),
+      "userId" in saver
+        ? this.memberProtections({
+            userId: saver.userId,
+            projectId,
+            loaded: undefined,
+            recordsLook: false,
+          })
+        : this.resolveApiKeyProtections({ projectId, credential: saver.credential }),
+    ]);
+    const held = new Set(own.catalogue.permissions);
+    return {
+      ...project,
+      canSeeCosts: Boolean(project.canSeeCosts && own.canSeeCosts),
+      catalogue: { permissions: project.catalogue.permissions.filter((asked) => held.has(asked)) },
+    };
+  }
+
+  /**
    * One permission, asked of the CREDENTIAL rather than of whoever holds it. Asking is no look
    * inside a personal project (ADR-272): whoever then reads records it.
    */
@@ -259,7 +290,13 @@ export class WorkbenchProtectionsService {
     const canSeeCosts = holdsCostView(catalogue);
     const policy = await this.policyFor([projectId]);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        catalogue,
+        isContentPolicyUnreadable: true,
+      };
     }
 
     const canSee = (category: "input" | "output") =>

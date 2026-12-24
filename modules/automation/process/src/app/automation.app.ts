@@ -1,4 +1,4 @@
-import { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnalyticsApi, type LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import { AnnotationApi } from "@langwatch/annotation-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
@@ -118,6 +118,8 @@ import { TriggerLabelRemovalService } from "../features/label/services/trigger-l
 import { AutomationMicrobatchClockService } from "../features/microbatch/services/automation-microbatch-clock.service.ts";
 import { AutomationMicrobatchQueueService } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import { AutomationMicrobatchRunService } from "../features/microbatch/services/automation-microbatch-run.service.ts";
+import { AutomationQueryRefusalLateService } from "../features/query-refusal/services/automation-query-refusal-late.service.ts";
+import { AutomationQueryRefusalService } from "../features/query-refusal/services/automation-query-refusal.service.ts";
 import { ReportDispatcherService } from "../features/report/services/report-dispatcher.service.ts";
 import { ReportScheduleService } from "../features/report/services/report-schedule.service.ts";
 import { AutomationMatchRecordMetricsService } from "../features/runaway/services/automation-match-record-metrics.service.ts";
@@ -453,6 +455,8 @@ interface AutomationAppCollaborators {
   followUpActions: AutomationFollowUpActionsService;
   /** Plans and describes a trigger's query (trigger-query.feature). */
   triggerQueries: TriggerQueryService;
+  /** What a run reports a refused query to; settlement's composition binds it. */
+  queryRefusals: AutomationQueryRefusalLateService;
 }
 
 /** The stored row as the operator table renders it: no project id, plus the automation's name. */
@@ -704,28 +708,37 @@ export class AutomationModule implements AutomationApi {
         resolve: () => containment,
       }),
     });
-    containment = RunawayContainmentService.create({
-      runaway: AutomationRunawayService.create({
-        claims: repositories.containmentClaims,
-        directories: {
-          projects: dependencies.projects,
-          authorization: dependencies.authorization,
-          users: dependencies.users,
-        },
-        suppression: ledger,
-        mailer: { send: (content) => dependencies.notifications.sendEmail(content) },
-        traces: dependencies.traces,
-        metrics: AutomationRunawayMetricsOtelService.create(),
-        nextStep: AutomationNextStepService.create({
-          projects: dependencies.projects,
-          plans: dependencies.entitlement,
-          nextStep: dependencies.entitlement,
-          baseHost,
-          logger,
-        }),
+    const runaway = AutomationRunawayService.create({
+      claims: repositories.containmentClaims,
+      directories: {
+        projects: dependencies.projects,
+        authorization: dependencies.authorization,
+        users: dependencies.users,
+      },
+      suppression: ledger,
+      mailer: { send: (content) => dependencies.notifications.sendEmail(content) },
+      traces: dependencies.traces,
+      metrics: AutomationRunawayMetricsOtelService.create(),
+      nextStep: AutomationNextStepService.create({
+        projects: dependencies.projects,
+        plans: dependencies.entitlement,
+        nextStep: dependencies.entitlement,
         baseHost,
         logger,
       }),
+      baseHost,
+      logger,
+    });
+    const refusals = AutomationQueryRefusalService.create({
+      claims: repositories.containmentClaims,
+      notices: runaway,
+      triggers: repositories.triggers,
+      slackConnections: infrastructure.slackConnections,
+      clock,
+    });
+    automation.#queryRefusals.bind(refusals);
+    containment = RunawayContainmentService.create({
+      runaway,
       triggers: repositories.triggers,
       clock,
       slackConnections: infrastructure.slackConnections,
@@ -771,6 +784,7 @@ export class AutomationModule implements AutomationApi {
           queryRows: TriggerQueryRowsService.create({
             analytics: dependencies.analytics,
             evaluations: dependencies.evaluations,
+            refusals,
           }),
           evaluations: dependencies.evaluations,
         }),
@@ -991,6 +1005,7 @@ export class AutomationModule implements AutomationApi {
       queries: triggerQueries,
       logger: infrastructure.logger,
     });
+    const queryRefusals = AutomationQueryRefusalLateService.create();
     const microbatch = AutomationMicrobatchClockService.create({
       runner: AutomationMicrobatchRunService.create({
         queue: repositories.microbatchQueue,
@@ -1000,6 +1015,7 @@ export class AutomationModule implements AutomationApi {
         analytics: dependencies.analytics,
         traces: dependencies.traces,
         triggerMatches,
+        refusals: queryRefusals,
       }),
     });
 
@@ -1009,6 +1025,7 @@ export class AutomationModule implements AutomationApi {
       authoring,
       followUpActions,
       triggerQueries,
+      queryRefusals,
       publicApi: AutomationPublicApiService.create({
         automation,
         monitorGate,
@@ -1084,6 +1101,7 @@ export class AutomationModule implements AutomationApi {
   readonly #evaluations: AutomationEvaluationSubscriberService;
   readonly #triggerMatches: AutomationTriggerMatchDispatcherService;
   readonly #microbatch: AutomationMicrobatchClockService;
+  readonly #queryRefusals: AutomationQueryRefusalLateService;
   readonly #reportSchedules: ReportScheduleService;
   #slackClaims: AutomationSlackClaimReconcileService | undefined;
   #triggerJsonText: TriggerJsonTextUnwrapService | undefined;
@@ -1113,6 +1131,7 @@ export class AutomationModule implements AutomationApi {
     this.#evaluations = collaborators.evaluations;
     this.#triggerMatches = collaborators.triggerMatches;
     this.#microbatch = collaborators.microbatch;
+    this.#queryRefusals = collaborators.queryRefusals;
     this.#reportSchedules = collaborators.reportSchedules;
     this.#settlement = collaborators.settlement;
     this.#traceErasure = collaborators.traceErasure;
@@ -1401,8 +1420,11 @@ export class AutomationModule implements AutomationApi {
   }
 
   /** Parse only: the plan a save of this query would store, or why it would be refused. */
-  describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription> {
-    return this.#triggerQueries.describe(input);
+  describeTriggerQuery(
+    input: AutomationApiDescribeQueryInput,
+    author: AutomationAuthor,
+  ): Promise<TriggerQueryDescription> {
+    return this.#triggerQueries.describe({ ...input, saver: { userId: author.id } });
   }
 
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
@@ -1466,6 +1488,7 @@ export class AutomationModule implements AutomationApi {
   createPublicTrigger(input: {
     projectId: string;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestCreateInput;
   }): Promise<PublicTrigger> {
     return this.#publicApi.create(input);
@@ -1475,6 +1498,7 @@ export class AutomationModule implements AutomationApi {
     projectId: string;
     triggerId: string;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestUpdateInput;
   }): Promise<PublicTrigger> {
     return this.#publicApi.update(input);

@@ -1,7 +1,8 @@
-import type {
-  AnalyticsApi,
-  LangWatchQLRunCaller,
-  LangWatchQLTextPage,
+import {
+  classifyLangWatchQLRunRefusal,
+  type AnalyticsApi,
+  type LangWatchQLRunCaller,
+  type LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
 import {
   NOTIFY_TRIGGER_ACTIONS,
@@ -33,6 +34,7 @@ import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
 import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
+import type { AutomationQueryRefusals } from "../../query-refusal/services/automation-query-refusal-late.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../settlement/services/automation-trigger-match-dispatcher.service.ts";
 
 const logger = createLogger("langwatch:automation:microbatch-run");
@@ -65,12 +67,14 @@ type AutomationMicrobatchRunDeps = Readonly<{
   >;
   traces: Pick<TraceApi, "findExistingTraceIds">;
   triggerMatches: AutomationTriggerMatchRecorder;
+  /** Pauses a trigger whose query the privacy settings refuse two ticks in a row. */
+  refusals: AutomationQueryRefusals;
   now?: () => number;
 }>;
 
 /**
- * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit or its
- * caller could not be resolved. The run stops; its ids stay due and count no tick.
+ * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit, or its
+ * caller or privacy policy could not be read. The run stops; its ids stay due and count no tick.
  */
 class TriggerMicrobatchHaltedError extends Error {
   constructor(readonly reason: unknown) {
@@ -214,6 +218,7 @@ export class AutomationMicrobatchRunService {
     projectId: string;
     microbatch: MicrobatchTrigger;
     entries: readonly Queued[];
+    startedAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
   }): Promise<TriggerPassOutcome> {
     const { entries } = input;
@@ -226,6 +231,7 @@ export class AutomationMicrobatchRunService {
       failure = error;
     }
     if (page?.isComplete) {
+      await this.deps.refusals.clear({ trigger: refusedTriggerOf(input.microbatch) });
       return {
         matched: matchedTriggerMicrobatchSlots({ rows: page.rows, queued: entries }),
         failed: new Set(),
@@ -236,6 +242,7 @@ export class AutomationMicrobatchRunService {
       ...(page ? {} : { error: failure }),
     });
     if (split.kind === "split") return this.matchParts({ ...input, size: split.size });
+    await this.reportRefusal({ ...input, failure });
     logger.warn(
       {
         projectId: input.projectId,
@@ -248,11 +255,32 @@ export class AutomationMicrobatchRunService {
     return { matched: new Set(), failed: new Set(entries.map(({ slot }) => slot)) };
   }
 
+  /** A pass the privacy settings refused is recorded; one they could not be read for halts. */
+  private async reportRefusal(input: {
+    projectId: string;
+    microbatch: MicrobatchTrigger;
+    startedAt: number;
+    callerOf: () => Promise<LangWatchQLRunCaller>;
+    failure: unknown;
+  }): Promise<void> {
+    const { protections } = await input.callerOf();
+    const refusal = classifyLangWatchQLRunRefusal({ error: input.failure, protections });
+    if (refusal.kind === "unverified") throw new TriggerMicrobatchHaltedError(input.failure);
+    if (refusal.kind !== "withheld") return;
+    await this.deps.refusals.record({
+      projectId: input.projectId,
+      trigger: refusedTriggerOf(input.microbatch),
+      gates: refusal.gates,
+      at: input.startedAt,
+    });
+  }
+
   /** The ids read again as passes of `size`, their outcomes joined. */
   private async matchParts(input: {
     projectId: string;
     microbatch: MicrobatchTrigger;
     entries: readonly Queued[];
+    startedAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
     size: number;
   }): Promise<TriggerPassOutcome> {
@@ -379,6 +407,10 @@ export class AutomationMicrobatchRunService {
   private now(): number {
     return (this.deps.now ?? Date.now)();
   }
+}
+
+function refusedTriggerOf({ trigger, query }: MicrobatchTrigger): { id: string; query: string } {
+  return { id: trigger.id, query };
 }
 
 /**

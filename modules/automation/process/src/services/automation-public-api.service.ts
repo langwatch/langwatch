@@ -3,6 +3,7 @@
  * writes, held to the same rules. The channel and the kind are fixed once an
  * automation exists. Main's `PublicApiTriggerService` (#6900); pure parts in `rules/`.
  */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   DEFAULT_TRACE_DEBOUNCE_MS,
   findReportFromTriggerRow,
@@ -162,17 +163,20 @@ export class AutomationPublicApiService {
     projectId,
     input,
     actorId,
+    saver,
   }: {
     projectId: string;
     input: AutomationRestCreateInput;
     /** Who a Slack connection made from a legacy secret is attributed to. */
     actorId: string;
+    /** Who the query is checked for. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
     const isGraphAlert = !!input.customGraphId;
     const id = ksuid("trigger").toString();
-    const columns = await this.columns.createColumns({ id, projectId, input, actorId });
+    const columns = await this.columns.createColumns({ id, projectId, input, actorId, saver });
     const paused = await this.isPausedWithEvaluation({
       projectId,
       monitorId: columns.monitorId,
@@ -210,17 +214,20 @@ export class AutomationPublicApiService {
     triggerId,
     input,
     actorId,
+    saver,
   }: {
     projectId: string;
     triggerId: string;
     input: AutomationRestUpdateInput;
     actorId: string;
+    /** Who the query is checked for. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
     assertWhatIsFixedIsUnchanged({ stored, input });
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
-    const queryColumns = await this.columns.queryUpdate({ projectId, stored, input });
+    const queryColumns = await this.columns.queryUpdate({ projectId, stored, input, saver });
     const command: UpdateTriggerCommand = {
       id: triggerId,
       projectId,
