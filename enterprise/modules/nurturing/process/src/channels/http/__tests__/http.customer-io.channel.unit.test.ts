@@ -96,9 +96,10 @@ describe("a Customer.io key that Customer.io does not accept", () => {
   it("resolves a fire-and-forget identify, but still logs and reports the refusal", async () => {
     const logError = vi.fn();
     const capture = vi.fn();
+    const fetchFn = customerIoRefusingTheKey();
     const channel = HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "sk_not_accepted" },
-      fetchFn: customerIoRefusingTheKey(),
+      fetchFn,
       logger: { error: logError },
       errorReporter: { capture },
     });
@@ -107,6 +108,7 @@ describe("a Customer.io key that Customer.io does not accept", () => {
       channel.identifyUser({ userId: "u1", traits: { email: "u1@example.com" } }),
     ).resolves.toBeUndefined();
 
+    expect(fetchFn).toHaveBeenCalledOnce();
     expect(logError).toHaveBeenCalledOnce();
     expect(capture).toHaveBeenCalledOnce();
   });

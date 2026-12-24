@@ -199,9 +199,9 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         method,
         headers: {
           "Content-Type": "application/json",
-          // Private (sk_) and public keys work only as a bearer token; Basic auth
-          // takes only the legacy write key and, without strict mode, drops any other
-          // key without an error.
+          // Private (sk_) and public keys work only as a bearer token; Basic auth would
+          // take only the legacy write key. Without strict mode, Customer.io drops a call
+          // with a key it does not accept, silently.
           Authorization: `Bearer ${this.apiKey}`,
           ...(strict ? { "X-Strict-Mode": "1" } : {}),
         },
