@@ -451,12 +451,10 @@ export class EvaluationExecutionService {
       return this.runNativeEvaluation({ ...check, builtInType });
     }
 
-    const { onlineEvaluation } = params;
+    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
     const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
-    if (builtInType === PII_DETECTION_EVALUATOR) {
-      const guardrail = params.isGuardrail === true || params.guardrailDirection !== undefined;
-      return this.piiModel.run({ ...run, guardrail });
-    }
+    const guardrail = isGuardrail === true || guardrailDirection !== undefined;
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
       return this.languageDetection.run({ ...run, evaluator });
     }
