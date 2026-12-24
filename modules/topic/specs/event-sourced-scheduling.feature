@@ -30,6 +30,13 @@ Feature: Event-sourced topic clustering scheduling
     And a run asked once the suspension is lifted starts at once
 
   @unit
+  Scenario: A skipped run that cannot be recorded is retried
+    Given the only member of the project's organization is suspended
+    And ending the run as skipped cannot be recorded
+    When a clustering page is dispatched
+    Then the dispatch fails, so the outbox retries it and the run does not stay open
+
+  @unit
   Scenario: A clustering page waits when the organization's standing cannot be read
     Given the standing of the project's organization cannot be read
     When a clustering page is dispatched

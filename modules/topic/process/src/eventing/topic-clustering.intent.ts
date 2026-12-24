@@ -501,17 +501,17 @@ async function endedByStanding({
   }
   if (mayRun) return false;
   logger.info(context, "Skipped a clustering page: nobody in the project's organisation stands");
-  await recordClusteringSuccess({
-    commands,
-    context,
+  // Thrown on, so the outbox retries: no page ran, and a run left open would hold its slot.
+  await commands.recordClusteringRunCompleted({
+    tenantId: context.projectId,
     occurredAt: at,
-    outcome: {
-      mode: TOPIC_CLUSTERING_RUN_MODE.INCREMENTAL,
-      tracesProcessed: 0,
-      topicsCount: 0,
-      subtopicsCount: 0,
-      skippedReason: TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED,
-    },
+    runId: context.runId,
+    page: context.page,
+    mode: TOPIC_CLUSTERING_RUN_MODE.INCREMENTAL,
+    tracesProcessed: 0,
+    topicsCount: 0,
+    subtopicsCount: 0,
+    skippedReason: TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED,
   });
   return true;
 }

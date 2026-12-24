@@ -97,6 +97,22 @@ describe("createTopicClusteringRunHandler", () => {
       expect(completed).not.toHaveProperty("nextSearchAfter");
     });
 
+    /** @scenario "A skipped run that cannot be recorded is retried" */
+    it("fails the dispatch when ending the run as skipped cannot be recorded", async () => {
+      const commands = makeCommands();
+      const unrecorded = new Error("event log unavailable");
+      commands.recordClusteringRunCompleted.mockRejectedValue(unrecorded);
+      const run = createTopicClusteringRunHandler(
+        makeDeps({
+          runClusteringPage: vi.fn(),
+          commands,
+          mayRunScheduledWork: async () => false,
+        }),
+      );
+
+      await expect(run(makePayload(), makeContext())).rejects.toBe(unrecorded);
+    });
+
     /** @scenario "A clustering page waits when the organization's standing cannot be read" */
     it("runs no page and fails the dispatch when the standing cannot be read", async () => {
       const unreadable = new Error("standing unreadable");

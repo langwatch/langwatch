@@ -316,6 +316,7 @@ organisation still has somebody standing, so its schedules run, as in decision 3
   restore and no fence to add. A skipped pull records `run_skipped`, which frees the run for that
   slot and shows in no history. After a lift, work catches up only as it would after an outage: a
   pull reads on from its cursor, a batch evaluation judges at most 7 windows, the rest start afresh.
+  An organisation the registry never reconciled is found by its next daily walk, as any new one is.
 - **An unreadable standing never runs the work.** Topic clustering, pulls and the GitHub sweep are
   retried by the outbox, 3 attempts in all; a pull and a clustering run then record a failed run,
   so the slot is free, and the sweep waits for its next wake. A batch evaluation is retried by its command
