@@ -115,7 +115,7 @@ describe("given a role that is in use", () => {
   /** @scenario PP28i Someone refused the right is told what to do */
   it.each([
     [{ userCount: 0, bindingCount: 1 }, "It has 1 role assignment."],
-    [{ userCount: 2, bindingCount: 3, attempted: "edit" }, "It has 3 role assignments."],
+    [{ userCount: 2, bindingCount: 3 }, "It has 3 role assignments."],
     [{}, "Somebody still has it."],
   ])("says how many hold it for %o, with no tip meant for API callers", (meta, count) => {
     const { description, tips } = explain(meta);
@@ -123,5 +123,18 @@ describe("given a role that is in use", () => {
     expect(description.startsWith(count)).toBe(true);
     expect(description).toContain("Take it away from everyone");
     expect(tips).toEqual([]);
+  });
+});
+
+describe("given an edit that would add or remove the right to look inside personal projects", () => {
+  /** @scenario PP28i Someone refused the right is told what to do */
+  it("says to create a new role, or to remove this one from somebody", () => {
+    const { description } = explainHandledError(
+      refusal("grant_validation_failed", { roleId: "role_1", reason: "viewer-right-fixed" }),
+    );
+
+    expect(description).toBe(
+      "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them.",
+    );
   });
 });

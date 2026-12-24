@@ -43,7 +43,7 @@ const CAPTURED = conversationWith({ input: `{"account": "4471"}`, result: SECRET
 const SHOWN = conversationWith({ input: P, result: P });
 
 /** A model's step that holds one conversation as its input, its output and two attributes. */
-function stepOf(conversation: ReturnType<typeof conversationWith>): Span {
+function stepOf(conversation: ReturnType<typeof user>[]): Span {
   return {
     span_id: "span-1",
     trace_id: "trace-1",
@@ -115,6 +115,38 @@ describe("given a labelled call and its result in two messages", () => {
   /** @scenario "A labelled tool result in a message of its own is hidden" */
   it("reads what is already hidden the same again", () => {
     expect(hide(SHOWN)).toEqual(SHOWN);
+  });
+});
+
+describe("given a printed list of calls and its result, with no action label", () => {
+  /** smolagents' CodeAgent: the call is a printed list and the result the user's message. */
+  const printed = assistant(
+    `Calling tools:\n[{'id': 'call_1', 'type': 'function', 'function': {'name': 'python_interpreter', 'arguments': 'balance(4471)'}}]`,
+  );
+  const captured = [printed, user(`Observation:\nExecution logs:\n${SECRET}`)];
+
+  /** @scenario "A labelled tool result in a message of its own is hidden" */
+  it("hides the result in the input messages and in gen_ai.input.messages", () => {
+    const { input, params } = applySpanProtections({
+      span: stepOf(captured),
+      protections: viewerWith({ canSee: false }),
+      redactions: new Set(),
+    });
+    const inputMessages = (input as { value: unknown[] }).value;
+    const attribute = (params as { gen_ai: { input: { messages: string } } }).gen_ai.input.messages;
+
+    expect(inputMessages[1]).toEqual(user(`Observation: ${P}`));
+    expect((JSON.parse(attribute) as unknown[])[1]).toEqual(user(`Observation: ${P}`));
+  });
+
+  /** @scenario "A labelled tool result in a message of its own is hidden" */
+  it("shows an observation where no message calls a tool", () => {
+    const value = [
+      assistant("Calling tools: [see the docs](https://example.com)"),
+      user("Observation: the valve leaks."),
+    ];
+
+    expect(hide(value)).toEqual(value);
   });
 });
 

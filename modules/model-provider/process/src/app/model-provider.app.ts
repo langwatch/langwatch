@@ -80,6 +80,7 @@ import {
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
   type ModelProviderOpsFacts,
+  type ModelDefaultModelCount,
   type ModelProviderUsageCount,
   type ModelProviderCustomKeys,
   type OrganizationPrivateModelEndpoint,
@@ -1061,6 +1062,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.#modelProviders.countUsage(input);
+  }
+
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    return this.#modelProviders.countDefaultsByModel(input);
   }
 
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {

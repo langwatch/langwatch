@@ -23,11 +23,6 @@ export function monitorAutoPauseReason({
   return topError ? `${rate}. Most common error: ${topError}` : rate;
 }
 
-/** Where a person opens the monitor, in its project's online evaluations. */
-export function monitorDrawerPath(monitorId: string): string {
-  return `/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=${encodeURIComponent(monitorId)}`;
-}
-
 /**
  * Saving the settings of a monitor that paused itself is the fix, so it runs again.
  * A write that names `enabled` decides on its own.

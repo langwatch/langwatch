@@ -332,3 +332,29 @@ Feature: Cost strip for a draft online evaluation
     Scenario: The estimate asks for the viewer's trace read permission
       When the estimate procedure is mounted
       Then it needs both evaluations:view and traces:view
+
+  Rule: A caller with an API key gets the same estimate
+
+    @unit
+    Scenario: An API key's estimate counts what that key may read
+      Given a request with an API key instead of a signed-in member
+      When the key asks for the estimate
+      Then every read runs with the protections of that key
+      And no member's protections are resolved
+
+    @integration
+    Scenario: The REST API answers the estimate of a draft
+      When a draft is sent to POST /api/v1/monitors/estimate
+      Then the application is asked for the estimate of the key's project, with the key's credential
+      And the answer carries numbers only
+
+    @integration
+    Scenario: The REST estimate answers issues, not an error, for a query it cannot count
+      When a draft whose query does not parse is sent to POST /api/v1/monitors/estimate
+      Then the request succeeds with valid false and the query issues
+
+    @integration
+    Scenario: The REST estimate needs permission to view evaluations and traces
+      Given a key that may view only one of evaluations and traces
+      When a draft is sent to POST /api/v1/monitors/estimate
+      Then the request is refused with 403

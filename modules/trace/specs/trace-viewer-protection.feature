@@ -539,6 +539,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" reads a conversation in which one message asks for a tool in labelled steps
     Then everything after an "Observation" label that opens a line of any other message reads the placeholder
     And so does the input of an action whose result is in another message
+    And so it is where the call is a list printed after "Calling tools:", with no "Action" label
     And so it is in the input, the output, the attributes and in the prompt studio
     And a report with an "Observation" label stays visible where no message asks for a tool so, even beside a to-do list
 

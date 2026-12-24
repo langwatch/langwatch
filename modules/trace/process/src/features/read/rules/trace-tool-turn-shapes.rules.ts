@@ -1,6 +1,10 @@
 import { parsePythonInsideJson } from "@langwatch/trace-contract";
 
-import { type ConversationSteps, hideReactSteps } from "./trace-react-steps.rules.ts";
+import {
+  type ConversationSteps,
+  hideReactSteps,
+  PRINTED_CALL_LIST,
+} from "./trace-react-steps.rules.ts";
 
 /** Keys whose presence ties a record to one call; elsewhere than on a tool turn it can be data. */
 const TOOL_TURN_LINK_KEYS: readonly string[] = [
@@ -186,9 +190,6 @@ const CALL_SIGNAL_MARKER = new RegExp(
 
 /** A list of the Claude Agent SDK's printed blocks, which the repr reader can parse. */
 const PRINTED_BLOCK_LIST = /^\s*\[[\s\S]*\bTool(Use|Result)Block\(/;
-
-/** What smolagents prints before the list of calls its model asked for. */
-const PRINTED_CALL_LIST = /\bCalling tools:\s*(?=\[\s*\{)/g;
 
 /** A DSPy section header; one in backticks is the prompt naming the field, not a section. */
 const DSPY_HEADER = /(?<!`)\[\[ ## (\w{1,100}) ## \]\]/g;

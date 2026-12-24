@@ -274,6 +274,25 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "pii",
 ] as const;
 
+/** The engine a draft is priced as. */
+const onlineEvaluationEstimateEngineSchemaDefinition = z
+  .object({
+    kind: z.enum(ONLINE_EVALUATION_ESTIMATE_ENGINES),
+    /** The judge's model; a decision engine prices at the hosted Instant Evals rate. */
+    model: z.string().min(1).max(200).optional(),
+    /** The judge's prompt, counted into every call. */
+    prompt: z.string().max(100_000).optional(),
+    /** Questions a decision model asks in one request: the verdict, four extra and the reasons. */
+    questions: z.number().int().min(1).max(6).optional(),
+  })
+  .strict();
+export interface OnlineEvaluationEstimateEngineSchema extends Named<
+  typeof onlineEvaluationEstimateEngineSchemaDefinition
+> {}
+export const onlineEvaluationEstimateEngineSchema: OnlineEvaluationEstimateEngineSchema =
+  onlineEvaluationEstimateEngineSchemaDefinition;
+export type OnlineEvaluationEstimateEngine = z.infer<typeof onlineEvaluationEstimateEngineSchema>;
+
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
 const onlineEvaluationEstimateInputSchemaDefinition = z
   .object({
@@ -282,17 +301,7 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
     query: z.string().trim().min(1).max(20_000),
     /** The share of matches judged, 0 to 1; absent judges every match. */
     sample: z.number().min(0).max(1).optional(),
-    engine: z
-      .object({
-        kind: z.enum(ONLINE_EVALUATION_ESTIMATE_ENGINES),
-        /** The judge's model; a decision engine prices at the hosted Instant Evals rate. */
-        model: z.string().min(1).max(200).optional(),
-        /** The judge's prompt, counted into every call. */
-        prompt: z.string().max(100_000).optional(),
-        /** Questions a decision model asks in one request, the verdict question included. */
-        questions: z.number().int().min(1).max(5).optional(),
-      })
-      .strict(),
+    engine: onlineEvaluationEstimateEngineSchema,
   })
   .strict();
 export interface OnlineEvaluationEstimateInputSchema extends Named<

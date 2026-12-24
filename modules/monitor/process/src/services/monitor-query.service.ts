@@ -9,6 +9,7 @@ import type {
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
 import {
+  EvaluatorNotFoundError,
   evaluatorRunsQueryEngine,
   QUERY_EVALUATOR_TYPE,
   type EvaluatorApi,
@@ -16,14 +17,18 @@ import {
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   deriveMonitorMatchPlan,
+  missingMonitorVariablesOf,
   MonitorQueryInvalidError,
+  monitorQueryDefaultsOf,
   monitorQueryLevelOf,
   storedMonitorLevel,
   withoutQueryOnlyPrecondition,
   type Monitor,
   type MonitorDescribeQueryInput,
   type MonitorEndRule,
+  type MonitorLevelInput,
   type MonitorMatchPlan,
+  type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorQueryIssue,
   type MonitorStoredQuerySetting,
@@ -31,6 +36,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { monitorEvaluatorReadsOf } from "../rules/monitor-evaluator-reads.rules.ts";
 import { isMovedPlan } from "../rules/monitor-move.rules.ts";
 import {
   clearedMark,
@@ -45,6 +51,7 @@ import {
 import {
   batchStatementIssues,
   conversationStatementIssues,
+  emptyPlanFor,
   endConditionIssues,
   endConditionStatement,
   MONITOR_QUERY_FIELDS,
@@ -64,7 +71,7 @@ type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
-  evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
+  evaluators: Pick<EvaluatorApi, "findById" | "findByIdWithFields" | "atLabelOrLatest">;
 };
 
 export class MonitorQueryService {
@@ -114,6 +121,28 @@ export class MonitorQueryService {
       isDeterministic: true,
     });
     return { valid: true, matchPlan, deterministicIssues };
+  }
+
+  /** What a new online evaluation starts with, and whether the project can save a query. */
+  async defaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults> {
+    const { projectId, evaluatorId } = input;
+    const defaults = {
+      ...monitorQueryDefaultsOf(input.level),
+      isAvailable: await this.isEnabled(projectId),
+    };
+    if (!evaluatorId) return { ...defaults, evaluator: null };
+    const evaluator = await this.options.evaluators.findByIdWithFields({
+      id: evaluatorId,
+      projectId,
+    });
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorId);
+    const reads = monitorEvaluatorReadsOf(evaluator);
+    const missingVariables = missingMonitorVariablesOf({ reads, selected: defaults.variables });
+    return { ...defaults, evaluator: { ...reads, missingVariables } };
   }
 
   /**
@@ -356,15 +385,4 @@ function unavailable(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
     code: "query_fields_unavailable",
     message: "Online evaluation queries are not available on this project yet.",
   };
-}
-
-/** The plan of a draft with no statement to describe: nothing to match on. */
-function emptyPlanFor(state: MonitorQueryState): MonitorMatchPlan {
-  return deriveMonitorMatchPlan({
-    level: state.level,
-    conditions: [],
-    selections: [],
-    endRule: state.endRule,
-    endConditions: [],
-  });
 }

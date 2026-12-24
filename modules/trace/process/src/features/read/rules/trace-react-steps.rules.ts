@@ -19,6 +19,9 @@ const STEP_LABEL = new RegExp(
   ].join(""),
   "gimu",
 );
+/** What smolagents prints before the list of calls its model asked for. */
+export const PRINTED_CALL_LIST = /\bCalling tools:\s*(?=\[\s*\{)/g;
+
 const STEP_LABEL_KINDS = ["spoken", "input", "action", "observation"] as const;
 
 /** A word leading into a label on its line: "Corrective action:" is a heading, not a tool step. */
@@ -51,7 +54,7 @@ interface StepLabel {
 
 /** The labelled steps in all texts of a conversation: a call and its result can be two messages. */
 export interface ConversationSteps {
-  /** An agent asks for a tool. */
+  /** An agent asks for a tool, in labelled steps or in a printed list of calls. */
   asksForTool: boolean;
   /** A line opens with an `Observation:` label. */
   reportsResult: boolean;
@@ -130,7 +133,10 @@ const holdsObservationLine = (labels: readonly StepLabel[]): boolean =>
 export function readStepsInText(value: string): ConversationSteps {
   const labels = readStepLabels(value);
 
-  return { asksForTool: askForTool(labels), reportsResult: holdsObservationLine(labels) };
+  return {
+    asksForTool: value.search(PRINTED_CALL_LIST) >= 0 || askForTool(labels),
+    reportsResult: holdsObservationLine(labels),
+  };
 }
 
 /** Whether labels that are no steps by themselves are the call or the result of another message. */

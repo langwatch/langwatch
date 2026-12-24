@@ -33,12 +33,12 @@ import type {
   TraceLegacyReadRepository,
   TraceLegacyRow,
 } from "../repositories/trace-legacy-read.repository.ts";
-import { mapNormalizedSpansToSpans } from "../rules/trace-legacy-span-mapping.rules.ts";
-import { mapTraceSummaryToTrace } from "../rules/trace-legacy-summary-mapping.rules.ts";
 import {
   attachProtectedEvents,
   groupEvaluationsByTrace,
-} from "./legacy-trace-page-attachments.service.ts";
+} from "../rules/legacy-trace-page-attachments.rules.ts";
+import { mapNormalizedSpansToSpans } from "../rules/trace-legacy-span-mapping.rules.ts";
+import { mapTraceSummaryToTrace } from "../rules/trace-legacy-summary-mapping.rules.ts";
 
 type OccurredAtRange = { from: number; to: number };
 
