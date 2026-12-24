@@ -263,11 +263,11 @@ export type OrganizationSeatCheckoutRedirect = z.infer<
   typeof organizationSeatCheckoutRedirectSchema
 >;
 
-/** No generated code holds a control character, and Postgres refuses a zero byte outright. */
+/** No generated code holds a control character or lone surrogate; Postgres refuses a zero byte. */
 const inviteCodeSchemaDefinition = z
   .string()
   .min(1)
-  .regex(/^\P{Cc}*$/u, "Invitation code holds invalid characters");
+  .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Invitation code holds invalid characters");
 export interface InviteCodeSchema extends Named<typeof inviteCodeSchemaDefinition> {}
 export const inviteCodeSchema: InviteCodeSchema = inviteCodeSchemaDefinition;
 
