@@ -181,7 +181,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
       topics: input.topics ?? MemoryEvaluationTopicsChannel.create(),
-      models: { findModelForFeature: async () => null },
+      models: { findModelToCall: async () => null },
       dispatch: async (data) => {
         sent.push(data);
       },

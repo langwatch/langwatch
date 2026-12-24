@@ -70,10 +70,16 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
 
   @unit
   Scenario: A provider budget of either model stops a topic window before anything is embedded
-    Given a spent blocking budget for the provider of the project's embeddings or naming model
+    Given a spent blocking budget for the provider of the embeddings or naming model the grouping would call
     When the window runs
     Then the topic module is not asked and the window reads capped
-    And no check that finds room ends the stop while the other model's budget is spent
+
+  @unit
+  Scenario: The budgets are asked for the model the grouping would call
+    Given a project whose topic naming call resolves to a model
+    When the model whose budget is asked is looked up
+    Then it is the model the call resolves to, not the project's saved default
+    And there is none when no model is set, or none that the feature may use
 
   @unit
   Scenario: A project with no topic models still has its other budgets asked

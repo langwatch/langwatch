@@ -185,7 +185,7 @@ describe("a batch window's run", () => {
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
       topics: MemoryEvaluationTopicsChannel.create(),
-      models: { findModelForFeature: async () => null },
+      models: { findModelToCall: async () => null },
       dispatch: async (data) => {
         sent.push(data);
       },

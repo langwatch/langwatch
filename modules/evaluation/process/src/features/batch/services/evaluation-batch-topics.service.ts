@@ -34,7 +34,7 @@ type EvaluationBatchTopicsDeps = Readonly<{
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   topics: EvaluationTopics;
   /** The project's embeddings and naming models, whose providers' budgets are asked. */
-  models: Pick<EvaluationModelCascadeService, "findModelForFeature">;
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
 }>;
 
@@ -130,10 +130,7 @@ export class EvaluationBatchTopicsService {
     };
   }
 
-  /**
-   * Whether a budget stops the window, asked for each model it may call. Only the last check may
-   * end an earlier stop, once the budgets of the model before it have room too.
-   */
+  /** Whether a budget stops the window, asked with both models it may call. */
   private async isStopped({
     data,
     monitor,
@@ -142,24 +139,15 @@ export class EvaluationBatchTopicsService {
     monitor: MonitorWithEvaluator;
   }): Promise<boolean> {
     const { projectId } = monitor;
-    const [naming, embeddings] = await Promise.all(
-      [NAMING_FEATURE_KEY, EMBEDDINGS_FEATURE_KEY].map((featureKey) =>
-        this.deps.models.findModelForFeature({ projectId, featureKey }),
-      ),
-    );
-    if (naming) {
-      const answer = await this.deps.budgets.check({
-        data,
-        monitor,
-        model: naming,
-        asksEveryBudget: false,
-      });
-      if (answer.kind === "stopped") return true;
-    }
+    const [embeddings, naming] = await Promise.all([
+      this.deps.models.findModelToCall({ projectId, featureKey: EMBEDDINGS_FEATURE_KEY }),
+      this.deps.models.findModelToCall({ projectId, featureKey: NAMING_FEATURE_KEY }),
+    ]);
     const answer = await this.deps.budgets.check({
       data,
       monitor,
       ...(embeddings ? { model: embeddings } : {}),
+      ...(naming ? { otherModels: [naming] } : {}),
     });
     return answer.kind === "stopped";
   }

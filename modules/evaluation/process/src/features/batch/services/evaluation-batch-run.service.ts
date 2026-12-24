@@ -102,7 +102,7 @@ type EvaluationBatchRunDeps = Readonly<{
   /** Groups a topic clustering window's texts (ADR-262). */
   topics: EvaluationTopics;
   /** The models a topic clustering window calls, whose providers' budgets are asked. */
-  models: Pick<EvaluationModelCascadeService, "findModelForFeature">;
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
