@@ -1,10 +1,12 @@
+import { LangWatchQLRateLimitedError } from "@langwatch/analytics-contract";
 import {
-  ONLINE_EVALUATION_BACKFILL_MAX_CHECKED,
   ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
   type OnlineEvaluationBackfill,
   OnlineEvaluationBackfillAmountRequiredError,
+  OnlineEvaluationBackfillChangedError,
   OnlineEvaluationBackfillNotFoundError,
   type OnlineEvaluationBackfillPreview,
+  OnlineEvaluationBackfillPreviewBusyError,
   type OnlineEvaluationBackfillPreviewInput,
   OnlineEvaluationBackfillRefusedError,
   OnlineEvaluationBackfillRunningError,
@@ -37,6 +39,7 @@ import {
   BACKFILL_PRICE_WINDOW_MS,
   backfillEligibilityOf,
   backfillRangeOf,
+  backfillRevisionOf,
   backfillSampleStep,
   type BackfillTarget,
   scaledBackfillCount,
@@ -120,22 +123,17 @@ export class EvaluationBackfillService {
     const { target, range } = await this.openedFor(input);
     const { projectId } = input;
     const storedTraces = await this.deps.traces.countTraceCandidates({ projectId, ...range });
-    const { traces, checked } = await this.checkedSample({ target, range, storedTraces });
+    const { traces, checked } = await this.countedSample({ target, range, storedTraces });
     const scaled = (found: number) =>
       scaledBackfillCount({ found, sampled: traces.length, storedTraces });
-    // Past the check limit the backfill reads the newest traces only, so it judges their share.
-    const readShare = Math.min(
-      1,
-      ONLINE_EVALUATION_BACKFILL_MAX_CHECKED / Math.max(1, storedTraces),
-    );
     const found = scaled(checked.toJudge.length);
-    const readable = Math.round(found.count * readShare);
-    const count = Math.min(readable, ONLINE_EVALUATION_BACKFILL_MAX_JUDGED);
+    const count = Math.min(found.count, ONLINE_EVALUATION_BACKFILL_MAX_JUDGED);
     const judge = await this.judgeOf(target);
     const pays = paysJudge(judge.engine);
     const costPerCallUsd = pays ? await this.costPerCall({ target, judge, by }) : 0;
     return {
       ...range,
+      revision: backfillRevisionOf(target.monitor),
       unit: target.byConversation ? "conversation" : "trace",
       storedTraces,
       toJudge: { count, precision: found.precision },
@@ -149,7 +147,7 @@ export class EvaluationBackfillService {
       paysJudge: pays,
       costPerCallUsd,
       estimatedCostUsd: costPerCallUsd === null ? null : costPerCallUsd * count,
-      isOverLimit: readShare < 1 || readable > ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
+      isOverLimit: found.count > ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
     };
   }
 
@@ -159,6 +157,9 @@ export class EvaluationBackfillService {
   ): Promise<OnlineEvaluationBackfill> {
     const { target, range } = await this.openedFor(input);
     const { projectId, monitorId, expected } = input;
+    if (input.revision !== backfillRevisionOf(target.monitor)) {
+      throw new OnlineEvaluationBackfillChangedError();
+    }
     const pays = paysJudge((await this.judgeOf(target)).engine);
     if (pays && input.limitUsd === null) throw new OnlineEvaluationBackfillAmountRequiredError();
     const id = generate(BACKFILL_KSUID_RESOURCE).toString();
@@ -220,6 +221,16 @@ export class EvaluationBackfillService {
     return { target, range: backfillRangeOf({ from, nowMs: this.now(), retentionDays, target }) };
   }
 
+  /** The sample, or a refusal in the preview's own words when the project counts too often. */
+  private async countedSample(input: Parameters<EvaluationBackfillService["checkedSample"]>[0]) {
+    try {
+      return await this.checkedSample(input);
+    } catch (error) {
+      if (!(error instanceof LangWatchQLRateLimitedError)) throw error;
+      throw new OnlineEvaluationBackfillPreviewBusyError();
+    }
+  }
+
   /** Every stored trace checked when they are few, else an even sample of them. */
   private async checkedSample({
     target,
@@ -242,7 +253,7 @@ export class EvaluationBackfillService {
             limit: BACKFILL_EXACT_LIMIT,
           });
     const ordered = traces.toSorted((left, right) => right.occurredAt - left.occurredAt);
-    const reads = this.deps.pages.openReads({ projectId });
+    const reads = this.deps.pages.openReads({ projectId, budget: "backfill_preview" });
     const pages: BackfillPageCheck[] = [];
     const span = BACKFILL_PAGE_SIZE * PREVIEW_PAGES_AT_ONCE;
     for (let start = 0; start < ordered.length; start += span) {

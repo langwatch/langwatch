@@ -15,6 +15,7 @@ import { chNumber, chString } from "./stored-span-row.mapper.ts";
 const candidateRowsSchema = z.array(
   z.object({ TraceId: chString, OccurredAtMs: chNumber, Conversation: z.string().nullable() }),
 );
+const blockedRowsSchema = z.array(z.object({ TraceId: chString }));
 const totalRowsSchema = z.array(z.object({ Total: chNumber }));
 
 /** A background read: it gives way to a member's page and never holds ClickHouse for long. */
@@ -34,14 +35,6 @@ const CANDIDATES = `
     AND Origin != ''
     AND toInt32OrZero(Attributes['${RESERVED_CAUSALITY_DEPTH}']) < 1
     AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}`;
-
-function candidatesOf(rows: unknown): TraceCandidate[] {
-  return candidateRowsSchema.parse(rows).map((row) => ({
-    traceId: row.TraceId,
-    occurredAt: row.OccurredAtMs,
-    conversationId: row.Conversation,
-  }));
-}
 
 /**
  * Reads `trace_analytics`, which is ordered by project, time and trace: a page reads itself, not
@@ -74,7 +67,7 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
       query: `
         SELECT ${SELECTED}
         ${CANDIDATES} ${before ? goesOn : ""}
-        ORDER BY OccurredAt DESC, TraceId DESC
+        ORDER BY OccurredAt DESC, TraceId DESC, UpdatedAt DESC
         LIMIT 1 BY TraceId
         LIMIT {limit:UInt32}
       `,
@@ -88,7 +81,7 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
       format: "JSONEachRow",
       clickhouse_settings: CANDIDATE_SETTINGS,
     });
-    return candidatesOf(await result.json());
+    return this.candidatesOf({ projectId, rows: await result.json() });
   }
 
   async count({ projectId, from, to }: TraceCandidateRange): Promise<number> {
@@ -115,7 +108,7 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
         SELECT ${SELECTED}
         ${CANDIDATES}
           AND cityHash64(TraceId) % {everyNth:UInt64} = 0
-        ORDER BY cityHash64(TraceId), TraceId, OccurredAt DESC
+        ORDER BY cityHash64(TraceId), TraceId, UpdatedAt DESC
         LIMIT 1 BY TraceId
         LIMIT {limit:UInt32}
       `,
@@ -123,6 +116,61 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
       format: "JSONEachRow",
       clickhouse_settings: CANDIDATE_SETTINGS,
     });
-    return candidatesOf(await result.json());
+    return this.candidatesOf({ projectId, rows: await result.json() });
+  }
+
+  private async candidatesOf({
+    projectId,
+    rows,
+  }: {
+    projectId: string;
+    rows: unknown;
+  }): Promise<TraceCandidate[]> {
+    const listed = candidateRowsSchema.parse(rows);
+    const traceIds = listed.map((row) => row.TraceId);
+    const blocked = await this.findBlockedWithoutOutput({ projectId, traceIds });
+    return listed.map((row) => ({
+      traceId: row.TraceId,
+      occurredAt: row.OccurredAtMs,
+      conversationId: row.Conversation,
+      isBlockedWithoutOutput: blocked.has(row.TraceId),
+    }));
+  }
+
+  /** Read from trace_summaries by id, as the analytics table holds neither the block nor text. */
+  private async findBlockedWithoutOutput({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<ReadonlySet<string>> {
+    if (traceIds.length === 0) return new Set();
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      query: `
+        SELECT DISTINCT TraceId
+        FROM trace_summaries
+        WHERE TenantId = {tenantId:String}
+          AND TraceId IN ({traceIds:Array(String)})
+          {{idBound:trace_summaries.TraceId:traceIds}}
+          AND BlockedByGuardrail
+          AND empty(ifNull(ComputedOutput, ''))
+          AND (TenantId, TraceId, UpdatedAt) IN (
+            SELECT TenantId, TraceId, max(UpdatedAt)
+            FROM trace_summaries
+            WHERE TenantId = {tenantId:String}
+              AND TraceId IN ({traceIds:Array(String)})
+              {{idBound:trace_summaries.TraceId:traceIds}}
+            GROUP BY TenantId, TraceId
+          )
+      `,
+      query_params: { tenantId: projectId, traceIds: [...traceIds] },
+      format: "JSONEachRow",
+      clickhouse_settings: CANDIDATE_SETTINGS,
+      // A trace the ready index has never seen has no summary, so it is not read as blocked.
+      idBound: { onMiss: "none" },
+    });
+    return new Set(blockedRowsSchema.parse(await result.json()).map((row) => row.TraceId));
   }
 }

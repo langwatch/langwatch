@@ -7,6 +7,7 @@
 import {
   LWQL_ALERT_SWEEP_PER_MINUTE,
   LWQL_BACKFILL_PER_MINUTE,
+  LWQL_BACKFILL_PREVIEW_PER_MINUTE,
   LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
@@ -159,6 +160,21 @@ describe("AnalyticsModule.executeLangWatchQL", () => {
 
       expect(await execute("project-free", "backfill")).toBe("lwql_rate_limited");
       expect(await execute("project-free")).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("given the previews of backfills' own budget", () => {
+    /** @scenario "A preview draws on its own limit and says so in its own words" */
+    it("still runs a preview while a backfill has used up its window, up to its own bound", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index <= LWQL_BACKFILL_PER_MINUTE; index++) {
+        await execute("project-free", "backfill");
+      }
+
+      for (let index = 0; index < LWQL_BACKFILL_PREVIEW_PER_MINUTE; index++) {
+        expect(await execute("project-free", "backfill_preview")).toBe("lwql_unavailable");
+      }
+      expect(await execute("project-free", "backfill_preview")).toBe("lwql_rate_limited");
     });
   });
 

@@ -28,8 +28,9 @@ describe("a backfill's run", () => {
       traceId: `trace-${10 + index}`,
       occurredAt: NOW - days * DAY_MS,
       conversationId: null,
+      isBlockedWithoutOutput: false,
     }));
-    const tooOld = { traceId: "trace-99", occurredAt: WEEK_AGO - 1, conversationId: null };
+    const tooOld = { ...older[0]!, traceId: "trace-99", occurredAt: WEEK_AGO - 1 };
     const harness = backfillHarness({ traces: [tooOld, ...older, ...today] });
     await harness.start(WEEK_AGO);
 
@@ -204,6 +205,23 @@ describe("a backfill's run", () => {
     expect(await harness.read()).toMatchObject({ status: "done", stopReason: "limit" });
   });
 
+  /** @scenario "A later backfill goes on past the traces judged before" */
+  it("sends the older traces after checking more than a million judged ones", async () => {
+    const harness = backfillHarness({ traces: storedTraces({ count: 3 }) });
+    await harness.start(WEEK_AGO);
+    await harness.backfills.advance({
+      ...(await harness.read()),
+      cursor: { occurredAt: NOW - 30 * MINUTE_MS, traceId: "" },
+      page: { ...NOTHING, checked: 1_500_000, matched: 1_500_000, alreadyJudged: 1_500_000 },
+      nowMs: NOW,
+    });
+
+    await harness.run();
+
+    expect(harness.sent).toHaveLength(3);
+    expect(await harness.read()).toMatchObject({ readAll: true, checked: 1_500_003, sent: 3 });
+  });
+
   /** @scenario "Traces that never settle do not hold a backfill open" */
   it("is done 45 minutes after the last trace settled", async () => {
     const harness = backfillHarness({ traces: storedTraces({ count: 2 }) });
@@ -220,7 +238,7 @@ describe("a backfill's run", () => {
   it("stops when nothing moved for 45 minutes with traces left to read", async () => {
     const harness = backfillHarness({ traces: storedTraces({ count: 2 }) });
     await harness.start(WEEK_AGO);
-    harness.state.isRateLimited = true;
+    harness.state.spentBudgets = ["backfill"];
     await harness.run();
     harness.state.now = NOW + 45 * MINUTE_MS;
 
@@ -258,12 +276,12 @@ describe("a backfill's run", () => {
   it("stays where it stood when the query limit refuses its read", async () => {
     const harness = backfillHarness({ traces: storedTraces({ count: 2 }) });
     await harness.start(WEEK_AGO);
-    harness.state.isRateLimited = true;
+    harness.state.spentBudgets = ["backfill"];
 
     await harness.run();
     expect(await harness.read()).toMatchObject({ status: "running", cursor: null, checked: 0 });
 
-    harness.state.isRateLimited = false;
+    harness.state.spentBudgets = [];
     await harness.run();
     expect(harness.sent).toHaveLength(2);
   });

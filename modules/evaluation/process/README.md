@@ -625,41 +625,42 @@ interface Input {
 type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:406
 
 // evaluations.getOnlineEvaluationBackfill
-// Input: onlineEvaluationBackfillStateInputSchema, ../contract/src/online-evaluation-backfill.ts:138
+// Input: onlineEvaluationBackfillStateInputSchema, ../contract/src/online-evaluation-backfill.ts:141
 interface Input {
   projectId: string;
   monitorId: string;
 }
-type Output = z.infer<typeof onlineEvaluationBackfillStateSchema>; // ../contract/src/online-evaluation-backfill.ts:182
+type Output = z.infer<typeof onlineEvaluationBackfillStateSchema>; // ../contract/src/online-evaluation-backfill.ts:185
 
 // evaluations.previewOnlineEvaluationBackfill
-// Input: onlineEvaluationBackfillPreviewInputSchema, ../contract/src/online-evaluation-backfill.ts:56
+// Input: onlineEvaluationBackfillPreviewInputSchema, ../contract/src/online-evaluation-backfill.ts:55
 interface Input {
   projectId: string;
   monitorId: string;
   from: number;
 }
-type Output = z.infer<typeof onlineEvaluationBackfillPreviewSchema>; // ../contract/src/online-evaluation-backfill.ts:95
+type Output = z.infer<typeof onlineEvaluationBackfillPreviewSchema>; // ../contract/src/online-evaluation-backfill.ts:96
 
 // evaluations.startOnlineEvaluationBackfill
-// Input: onlineEvaluationBackfillStartInputSchema, ../contract/src/online-evaluation-backfill.ts:111
+// Input: onlineEvaluationBackfillStartInputSchema, ../contract/src/online-evaluation-backfill.ts:114
 interface Input {
   projectId: string;
   monitorId: string;
   from: number;
   expected: number;
+  revision: string;
   limitUsd: number | null;
 }
-type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:169
+type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
 
 // evaluations.stopOnlineEvaluationBackfill
-// Input: onlineEvaluationBackfillStopInputSchema, ../contract/src/online-evaluation-backfill.ts:125
+// Input: onlineEvaluationBackfillStopInputSchema, ../contract/src/online-evaluation-backfill.ts:128
 interface Input {
   projectId: string;
   monitorId: string;
   backfillId: string;
 }
-type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:169
+type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
 
 // evaluations.listOnlineEvaluationTopics
 // Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:439

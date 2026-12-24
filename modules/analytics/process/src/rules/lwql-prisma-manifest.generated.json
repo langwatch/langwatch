@@ -8893,7 +8893,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "user, amount, budget, changed, errors, limit, off or removed"
+          "documentation": "user, amount, budget, changed, errors, limit, not_enabled, off, removed or stalled"
         },
         {
           "name": "stopDetail",
@@ -8902,7 +8902,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "The budget that stopped it"
+          "documentation": "The budget that stopped it by name, or the last error after 50 in a row"
         },
         {
           "name": "cursorAt",

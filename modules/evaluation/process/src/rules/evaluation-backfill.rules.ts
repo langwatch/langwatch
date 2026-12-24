@@ -9,7 +9,6 @@ import {
   EVALUATION_SPEND_SKIP_REASONS,
   type EvaluationResultColumns,
   type ExecuteEvaluationCommandData,
-  ONLINE_EVALUATION_BACKFILL_MAX_CHECKED,
   ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
   type OnlineEvaluationBackfillPrecision,
   type OnlineEvaluationBackfillRefusal,
@@ -45,6 +44,8 @@ export const BACKFILL_MAX_IN_FLIGHT = 100;
 /** Queue groups one backfill's traces wait in, so at most this many are judged at once. */
 export const BACKFILL_LANES = 4;
 export const BACKFILL_MAX_ERROR_STREAK = 50;
+/** Tries of a trace whose run throws, about ten minutes in all, before it counts as failed. */
+export const BACKFILL_MAX_ATTEMPTS = 8;
 /** How long a backfill may go without a page or a settled trace. */
 export const BACKFILL_STALLED_MS = 45 * MINUTE_MS;
 /** The newest traces a backfill leaves to the live evaluation. */
@@ -147,6 +148,24 @@ export function backfillRangeOf({
   return { from: Math.min(Math.max(from, oldestKept), to), to };
 }
 
+/** Names the evaluation as it is now, so a start is refused when it changed since its preview. */
+export function backfillRevisionOf(
+  monitor: Pick<MonitorWithEvaluator, "updatedAt" | "evaluator">,
+): string {
+  return `${monitor.updatedAt.getTime()}:${monitor.evaluator?.version ?? ""}`;
+}
+
+/** Whether a live run would find something to judge: not on a trace blocked before its answer. */
+export function isBackfillJudgeable({
+  target,
+  trace,
+}: {
+  target: Pick<BackfillTarget, "byConversation">;
+  trace: TraceCandidate;
+}): boolean {
+  return target.byConversation || !trace.isBlockedWithoutOutput;
+}
+
 /** Whether the evaluation's sample rate picks the trace, or its conversation at that level. */
 export function isBackfillSampled({
   target,
@@ -207,10 +226,7 @@ export function backfillStepOf({
   row: BackfillRecord;
   nowMs: number;
 }): BackfillStep {
-  const left = Math.min(
-    ONLINE_EVALUATION_BACKFILL_MAX_JUDGED - row.sent,
-    ONLINE_EVALUATION_BACKFILL_MAX_CHECKED - row.checked,
-  );
+  const left = ONLINE_EVALUATION_BACKFILL_MAX_JUDGED - row.sent;
   const inFlight = backfillInFlight(row);
   const hasStalled = nowMs - row.progressedAtMs >= BACKFILL_STALLED_MS;
   if (row.readAll || left <= 0) {

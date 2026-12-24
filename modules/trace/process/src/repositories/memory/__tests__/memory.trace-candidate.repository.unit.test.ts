@@ -71,7 +71,12 @@ describe("MemoryTraceCandidateRepository", () => {
     await removals.insertRows({ tenantId: projectId, rows: [row] });
 
     expect(await candidates.findPage({ ...range, limit: 9 })).toEqual([
-      { traceId: "kept", occurredAt: 1, conversationId: "chat-1" },
+      {
+        traceId: "kept",
+        occurredAt: 1,
+        conversationId: "chat-1",
+        isBlockedWithoutOutput: false,
+      },
     ]);
     expect(await candidates.count(range)).toBe(1);
   });

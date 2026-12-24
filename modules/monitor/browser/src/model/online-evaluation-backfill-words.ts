@@ -8,6 +8,7 @@ import {
   type OnlineEvaluationBackfillPreview,
   type OnlineEvaluationBackfillRefusal,
 } from "@langwatch/evaluation-contract";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { Temporal } from "@langwatch/time";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -19,8 +20,8 @@ const DAY_MS = 86_400_000;
 const ENDED_CARD_MS = 7 * DAY_MS;
 const DEFAULT_DAYS_BACK = 30;
 const RESULTS_REFRESH_MS = 10_000;
-/** How long after a backfill's end its last results may still arrive. */
-const RESULTS_SETTLE_MS = 60_000;
+/** How long after a backfill ends its last results may arrive: a judge call takes up to 2 min. */
+const RESULTS_SETTLE_MS = 3 * 60_000;
 
 type Unit = OnlineEvaluationBackfillPreview["unit"];
 
@@ -102,6 +103,11 @@ export function previewNotesOf(preview: OnlineEvaluationBackfillPreview): string
     );
   }
   return notes;
+}
+
+/** Whether a start was refused because the evaluation is no longer the one that was counted. */
+export function isChangedSincePreview(error: unknown): boolean {
+  return readHandledError(error)?.code === "online_evaluation_backfill_changed";
 }
 
 const REFUSALS: Record<OnlineEvaluationBackfillRefusal, string> = {
@@ -267,6 +273,8 @@ function endReasonOf({ stopReason, stopDetail }: OnlineEvaluationBackfill): stri
         : "50 in a row failed with an error. Check the latest results, then start another one.";
     case "limit":
       return "It reached the most one backfill judges. Start another one to go on.";
+    case "not_enabled":
+      return "Online evaluations were turned off for this project.";
     case "off":
     case "removed":
       return "The evaluation was paused. Resume it, then start another one.";

@@ -911,6 +911,8 @@ export class AiCallFailedError extends HandledError {
   readonly originalErrorMessage: string;
   /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
   readonly model: string | undefined;
+  /** What the call cost when the model answered and the answer was refused; for our own books. */
+  readonly costUsd: number | undefined;
 
   constructor({
     featureKey,
@@ -919,6 +921,7 @@ export class AiCallFailedError extends HandledError {
     originalErrorMessage,
     retryable = true,
     model,
+    costUsd,
     reasons,
   }: {
     featureKey: string;
@@ -928,6 +931,7 @@ export class AiCallFailedError extends HandledError {
     /** False when the provider refused the request itself (a 4xx): a retry gets the same answer. */
     retryable?: boolean;
     model?: string;
+    costUsd?: number;
     /** The wrapped failure, so a handled cause keeps its code on the chain. */
     reasons?: readonly Error[];
   }) {
@@ -948,6 +952,7 @@ export class AiCallFailedError extends HandledError {
     this.featureDisplayName = featureDisplayName;
     this.originalErrorMessage = originalErrorMessage;
     this.model = model;
+    this.costUsd = costUsd;
   }
 
   /** Never `originalErrorMessage`: a provider's text can echo a key, and the key may be ours. */

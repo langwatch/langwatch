@@ -81,7 +81,7 @@ describe("which evaluations and dates a backfill takes", () => {
     await expect(harness.preview(WEEK_AGO)).rejects.toMatchObject(refused);
     await expect(harness.start(WEEK_AGO)).rejects.toMatchObject(refused);
     await harness.run();
-    expect(await harness.read()).toMatchObject({ status: "stopped", stopReason: "off" });
+    expect(await harness.read()).toMatchObject({ status: "stopped", stopReason: "not_enabled" });
     expect(harness.sent).toEqual([]);
   });
 });
@@ -129,6 +129,53 @@ describe("a backfill's preview", () => {
       storedTraces: 120_000,
       toJudge: { count: 200, precision: "fewer_than" },
       alreadyJudged: 0,
+    });
+  });
+
+  /** @scenario "The preview counts past a million stored traces" */
+  it("counts the older traces when the newest million are judged", async () => {
+    const { preview } = backfillHarness({
+      traces: storedTraces({ count: 1_200_000, everyMs: 100 }),
+      judged: Array.from({ length: 1_000_000 }, (_, index) => ({
+        traceId: `trace-${index}`,
+        atVersion: true,
+        atOtherVersion: false,
+      })),
+    });
+
+    expect(await preview(WEEK_AGO)).toMatchObject({
+      storedTraces: 1_200_000,
+      toJudge: { count: 100_000, precision: "about" },
+      isOverLimit: true,
+    });
+  }, 60_000);
+
+  /** @scenario "Traces a guardrail blocked before an answer are not judged" */
+  it("leaves out blocked traces without an output, but not their conversation", async () => {
+    const traces = storedTraces({ count: 4, conversationId: "thread-1" }).map((trace, index) => ({
+      ...trace,
+      isBlockedWithoutOutput: index < 2,
+    }));
+    const byTrace = backfillHarness({ traces });
+    const byConversation = backfillHarness({ monitor: conversationMonitor(), traces });
+
+    expect((await byTrace.preview(WEEK_AGO)).toJudge.count).toBe(2);
+    await byTrace.start(WEEK_AGO);
+    await byTrace.run();
+    expect(byTrace.sent.map((item) => item.traceId)).toEqual(["trace-2", "trace-3"]);
+    expect((await byConversation.preview(WEEK_AGO)).toJudge.count).toBe(1);
+  });
+
+  /** @scenario "A preview draws on its own limit and says so in its own words" */
+  it("answers while the job's window is used up, and is refused past its own", async () => {
+    const harness = backfillHarness({ traces: storedTraces({ count: 3 }) });
+    harness.state.spentBudgets = ["backfill"];
+    expect((await harness.preview(WEEK_AGO)).toJudge.count).toBe(3);
+
+    harness.state.spentBudgets = ["backfill_preview"];
+    await expect(harness.preview(WEEK_AGO)).rejects.toMatchObject({
+      code: "online_evaluation_backfill_preview_busy",
+      retryable: true,
     });
   });
 
@@ -218,6 +265,22 @@ describe("starting and stopping a backfill", () => {
     const free = backfillHarness({ monitor: queryEngineMonitor() });
     expect(await free.preview(WEEK_AGO)).toMatchObject({ paysJudge: false, estimatedCostUsd: 0 });
     expect(await free.start(WEEK_AGO, null)).toMatchObject({ status: "running", limitUsd: null });
+  });
+
+  /** @scenario "A backfill is not started once its evaluation changed since the preview" */
+  it.each([
+    ["was edited", traceMonitor({ updatedAt: new Date(NOW) })],
+    ["got a new evaluator version", traceMonitor({ evaluator: { version: 4, config: {} } })],
+  ])("refuses a start when the evaluation %s since the preview", async (_, monitor) => {
+    const harness = backfillHarness({ traces: storedTraces({ count: 3 }) });
+    const { revision } = await harness.preview(WEEK_AGO);
+    harness.state.monitor = monitor;
+    const confirmed = { ...state, from: WEEK_AGO, expected: 3, revision, limitUsd: 5 };
+
+    await expect(harness.service.start(confirmed, MEMBER)).rejects.toMatchObject({
+      code: "online_evaluation_backfill_changed",
+    });
+    expect((await harness.service.getState(state, MEMBER)).backfill).toBeNull();
   });
 
   it("answers a stop of one that ended as it ended", async () => {

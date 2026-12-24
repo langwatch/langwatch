@@ -46,10 +46,10 @@ export function BackfillAction({
           isStarting={start.isPending}
           error={start.error}
           onClose={() => setOpen(false)}
-          onStart={(input) =>
+          onStart={(input, { onRefused }) =>
             start.mutate(
               { projectId: scope.projectId, monitorId: scope.monitorId, ...input },
-              { onSuccess: () => setOpen(false) },
+              { onSuccess: () => setOpen(false), onError: onRefused },
             )
           }
         />

@@ -2,6 +2,7 @@ import {
   LangWatchQLRateLimitedError,
   LWQL_ALERT_SWEEP_PER_MINUTE,
   LWQL_BACKFILL_PER_MINUTE,
+  LWQL_BACKFILL_PREVIEW_PER_MINUTE,
   LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
@@ -16,6 +17,10 @@ const BUDGET_WINDOWS: Readonly<
 > = {
   alert_sweep: { keyPrefix: "lwql-alert-sweep", requests: LWQL_ALERT_SWEEP_PER_MINUTE },
   backfill: { keyPrefix: "lwql-backfill", requests: LWQL_BACKFILL_PER_MINUTE },
+  backfill_preview: {
+    keyPrefix: "lwql-backfill-preview",
+    requests: LWQL_BACKFILL_PREVIEW_PER_MINUTE,
+  },
   insight_board_check: {
     keyPrefix: "lwql-insight-board-check",
     requests: LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,

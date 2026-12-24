@@ -25,6 +25,7 @@ const preview = (
 ): OnlineEvaluationBackfillPreview => ({
   from: NOW - 30 * DAY,
   to: NOW,
+  revision: "1:3",
   unit: "trace",
   storedTraces: 120_000,
   toJudge: { count: 30_000, precision: "about" },
@@ -130,6 +131,8 @@ describe("the card of a backfill that ended", () => {
       'The budget "Judges, monthly" is spent',
     );
     expect(reasonOf({ stopReason: "changed" })).toContain("The evaluation changed");
+    expect(reasonOf({ stopReason: "not_enabled" })).toContain("turned off for this project");
+    expect(reasonOf({ stopReason: "off" })).toContain("The evaluation was paused");
     expect(reasonOf({ stopReason: "errors" })).toContain("50 in a row failed");
     expect(reasonOf({ stopReason: "errors", stopDetail: "The key was rejected." })).toContain(
       "The last error: The key was rejected.",
@@ -137,10 +140,11 @@ describe("the card of a backfill that ended", () => {
   });
 
   /** @scenario "The results on the page follow a backfill" */
-  it("reads the results again while it runs and for a minute after", () => {
+  it("reads the results again while it runs and for three minutes after", () => {
     const refreshOf = (finishedAt: number | null) =>
       resultsRefreshMsOf({ backfill: { finishedAt }, nowMs: NOW });
-    expect([null, NOW - 30_000, NOW - 3_600_000].map(refreshOf)).toEqual([10_000, 10_000, false]);
+    const read = [null, NOW - 150_000, NOW - 3_600_000].map(refreshOf);
+    expect(read).toEqual([10_000, 10_000, false]);
     expect(resultsRefreshMsOf({ backfill: null, nowMs: NOW })).toBe(false);
   });
 

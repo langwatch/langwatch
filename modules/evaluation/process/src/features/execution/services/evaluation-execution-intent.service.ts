@@ -18,6 +18,7 @@ import type { EvaluationDependentPresenceService } from "../../dependent/service
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
+import { EvaluationExecutionFailureService } from "./evaluation-execution-failure.service.ts";
 import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcome.service.ts";
 import {
   EvaluationExecutionPreparationService,
@@ -41,20 +42,26 @@ export class EvaluationExecutionIntentService {
       erasedTraces,
       ...(deps.dependents ? { dependents: deps.dependents } : {}),
     });
+    const failures = EvaluationExecutionFailureService.create({
+      reportedEvents,
+      erasedTraces,
+      retries: deps.retries,
+      retryWindowMs: deps.retryWindowMs,
+      ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+    });
 
     return new EvaluationExecutionIntentService({
       preparation: EvaluationExecutionPreparationService.create(deps),
       outcome: EvaluationExecutionOutcomeService.create({
         executionReceipt: deps.executionReceipt,
         reportedEvents,
-        erasedTraces,
-        retries: deps.retries,
-        retryWindowMs: deps.retryWindowMs,
+        failures,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
         ...(deps.budgets ? { budgets: deps.budgets } : {}),
         ...(deps.backfills ? { backfills: deps.backfills } : {}),
       }),
+      failures,
       reportedEvents,
       erasedTraces,
       ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
@@ -66,6 +73,7 @@ export class EvaluationExecutionIntentService {
     private readonly parts: {
       preparation: EvaluationExecutionPreparationService;
       outcome: EvaluationExecutionOutcomeService;
+      failures: Pick<EvaluationExecutionFailureService, "handleBackfilled">;
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
@@ -97,7 +105,14 @@ export class EvaluationExecutionIntentService {
       const { details, reason } = BACKFILL_ENDED_SKIP;
       return this.reportSkip({ data, details, reason, resolved: undefined });
     }
-    const events = await this.run(data);
+    let events: EvaluationProcessingEvent[];
+    try {
+      events = await this.run(data);
+    } catch (error) {
+      const failed = await this.parts.failures.handleBackfilled({ data, error });
+      if (failed.kind === "retried") return [];
+      events = failed.events;
+    }
     await this.parts.backfills?.settle({ data, events });
     return events;
   }

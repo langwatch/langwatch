@@ -328,7 +328,12 @@ export type LangWatchQLRunContext = Readonly<{
 }>;
 
 /** The per-project windows a run may count against besides the members' one. */
-export const LWQL_RATE_BUDGETS = ["alert_sweep", "backfill", "insight_board_check"] as const;
+export const LWQL_RATE_BUDGETS = [
+  "alert_sweep",
+  "backfill",
+  "backfill_preview",
+  "insight_board_check",
+] as const;
 export type LangWatchQLRateBudget = (typeof LWQL_RATE_BUDGETS)[number];
 /** Statements the value alert sweep may run per project per minute, apart from members'. */
 export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
@@ -336,6 +341,8 @@ export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
 export const LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE = 30;
 /** Passes a backfill may run per project per minute, apart from members' and live ones. */
 export const LWQL_BACKFILL_PER_MINUTE = 30;
+/** Passes the previews of backfills may run per project per minute; one takes up to ten. */
+export const LWQL_BACKFILL_PREVIEW_PER_MINUTE = 60;
 
 /**
  * The door a run came in by, named by the server and never by the browser: the `caller` of its

@@ -13,6 +13,18 @@ Feature: The stored traces of a project are listed page by page for a background
     And the other project's trace is in none
 
   @integration
+  Scenario: A trace with several stored versions is read at its newest
+    Given a trace stored twice at the same time, the later version with a conversation
+    When it is listed and sampled
+    Then both reads name its conversation
+
+  @integration
+  Scenario: A listed trace says when a guardrail blocked it without an output
+    Given traces a guardrail blocked, with an output, without one, and with one that came later
+    When they are listed and sampled
+    Then only the blocked ones that have no output now are marked
+
+  @integration
   Scenario: The listing leaves out what the evaluation trigger does not judge
     Given a trace with no origin, a trace an evaluation's own run made and a removed trace
     When the project's traces are listed, counted and sampled

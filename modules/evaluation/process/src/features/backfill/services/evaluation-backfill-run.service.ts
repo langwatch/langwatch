@@ -60,7 +60,7 @@ export class EvaluationBackfillRunService {
 
   /** A failure keeps the backfill's place: the next minute reads the same page again. */
   async run(key: BackfillKey): Promise<void> {
-    const reads = this.deps.pages.openReads({ projectId: key.projectId });
+    const reads = this.deps.pages.openReads({ projectId: key.projectId, budget: "backfill" });
     try {
       for (let page = 0; page < BACKFILL_PAGES_PER_RUN; page += 1) {
         if (page > 0) await this.wait(BACKFILL_PAGE_PAUSE_MS);
@@ -114,7 +114,7 @@ export class EvaluationBackfillRunService {
     });
     if (!monitor) return gone("removed");
     if (!monitor.enabled) return gone("off");
-    if (!(await this.deps.flag.isOnStrictly(row.projectId))) return gone("off");
+    if (!(await this.deps.flag.isOnStrictly(row.projectId))) return gone("not_enabled");
     const isSame =
       monitor.updatedAt.getTime() === row.monitorRevisionMs &&
       (monitor.evaluator?.version ?? null) === row.evaluatorVersion;

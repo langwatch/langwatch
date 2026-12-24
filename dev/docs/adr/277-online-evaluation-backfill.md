@@ -54,10 +54,12 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    name a trace at an older time, so a listed trace is only a candidate. A page pass of the
    evaluation's conditions over those ids decides which match. The job never pages the statement.
 2. **One check for the preview and the job.** Both apply the sample rate, drop the traces already
-   judged, and run the same page pass, so the number a member confirms is counted by what judges it.
+   judged and, at trace level, those a guardrail blocked before they had an output, and run the same page pass, so the number a member confirms is counted by what judges it.
    Up to 5,000 traces in the range the preview checks all of them and the count is exact. Above it,
    a sample of about 2,000, spread by the hash of the trace id, is scaled up and reads "about". When
    fewer than 5 of the sample match, the preview gives an upper bound ("fewer than 200 of 120,000").
+   The preview names the evaluation's revision and version; a start is refused when they changed
+   since, and the dialog counts again.
 3. **Already judged.** A trace counts as judged when the evaluation's latest result on it, at the
    version that would judge it now, is a result or the evaluator's own skip. An error, a skip by
    what kept it from running (a spent cap or budget, an unconfirmed organisation, a provider not
@@ -78,9 +80,15 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    conversation level, so the live evaluation keeps the traces it has not judged yet.
    Its queries draw on a window of their own, 30 a minute per project, so a backfill never uses up
    the window of the live evaluation. A run the window refuses keeps its place for the next minute.
+   Previews have another, 60 a minute, so a running backfill does not refuse them.
+   A sent trace whose run throws, on which a live run leaves its job to its queue group, would hold
+   its quarter of the backfill there. It is sent again as a job of its own instead, 8 times over
+   about ten minutes, and then recorded as an error.
 7. **What stops it.** The member; the amount; a spent blocking budget, named, for good; 50 errors in
    a row; the evaluation edited, turned off, deleted or on a new version; the flag off; 100,000
-   traces sent or 1,000,000 checked; nothing read or settled for 45 minutes.
+   traces sent; nothing read or settled for 45 minutes. Traces only checked have no limit, so the
+   next backfill passes the ones judged before and reaches the older ones.
+   The spend counts every judge call that reports a cost, also one that gave no valid verdict.
    Each sent trace asks the row before its judge call, so a stop drops what still waits. Up to 4
    calls may be in flight when the amount is reached. A dropped trace is not counted as skipped.
 8. **The judged trace.** It is sent as `executeEvaluation` with `backfill: { id, monitorRevision }`,
@@ -109,7 +117,12 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
   amount can only stop the job early. A trace still waiting when the job reads as done is judged and
   counted all the same. If that trace spent the amount, its redelivery is refused: the call is
   charged and counted, and its result is lost.
-- "Last ran" is the time a result was written, so a rebuild of the projection moves it.
+- "Last ran" is the time a result was written, so a rebuild of the projection moves it. So does a
+  topic move that fills in the results of past windows, as those carry the origin `backfill` too.
+- A backfill checks at most 5,000 traces a minute, so passing a million already judged ones takes
+  over three hours. Its place is saved after each page.
+- A conversation is judged also when a guardrail blocked its last trace; only at trace level is a
+  blocked trace without an output left out.
 - The budget reading may be 10 seconds old, so a few calls can pass a budget as it is spent.
 - An evaluation moved from preconditions (ADR-274) still answers to them at its judge call, so a
   backfill of one can judge fewer traces than its preview counts.

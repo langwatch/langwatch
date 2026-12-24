@@ -9,6 +9,7 @@ import {
   getStaticModelCostRates,
   judgeMessageSchema,
   type JudgeMessage,
+  type JudgeUsage,
   ModelInputUnsupportedError,
   modelCostRatesOf,
   type ModelCost,
@@ -279,6 +280,7 @@ export class ModelProviderJudgeStructuredService {
           : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
+    const { usage, costUsd } = await this.priced({ projectId: input.projectId, model, answered });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
     if (verdict.kind !== "given") {
@@ -292,24 +294,35 @@ export class ModelProviderJudgeStructuredService {
         originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
         retryable: false,
         model,
+        ...(costUsd === null ? {} : { costUsd }),
       });
     }
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
     const object = verdict.object as z.infer<Schema>;
-
-    const usage = judgeUsageOf(answered.usage);
-    const projectRates = await this.projectRates(input.projectId);
-    const cost = projectRates.readable
-      ? judgeCostOf({
-          model,
-          usage,
-          cacheWrite1hTokens: answered.hourWrites,
-          projectRates: projectRates.rates,
-          catalogueRates: getStaticModelCostRates(),
-        })
-      : undefined;
-    const costUsd = cost?.priced ? cost.usd : null;
     return { object, model, usage, costUsd };
+  }
+
+  /** What the answered call used and cost, whether or not its verdict is valid. */
+  private async priced({
+    projectId,
+    model,
+    answered,
+  }: {
+    projectId: string;
+    model: string;
+    answered: Pick<JudgeAnswer, "usage"> & { hourWrites: ReturnType<typeof hourCacheWritesOf> };
+  }): Promise<{ usage: JudgeUsage; costUsd: number | null }> {
+    const usage = judgeUsageOf(answered.usage);
+    const projectRates = await this.projectRates(projectId);
+    if (!projectRates.readable) return { usage, costUsd: null };
+    const cost = judgeCostOf({
+      model,
+      usage,
+      cacheWrite1hTokens: answered.hourWrites,
+      projectRates: projectRates.rates,
+      catalogueRates: getStaticModelCostRates(),
+    });
+    return { usage, costUsd: cost.priced ? cost.usd : null };
   }
 
   /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */

@@ -2418,9 +2418,9 @@ model OnlineEvaluationBackfill {
   toAt             DateTime
   /// running, done or stopped
   status           String
-  /// user, amount, budget, changed, errors, limit, off or removed
+  /// user, amount, budget, changed, errors, limit, not_enabled, off, removed or stalled
   stopReason       String?
-  /// The budget that stopped it
+  /// The budget that stopped it by name, or the last error after 50 in a row
   stopDetail       String?
   /// The last trace read, newest first; null before the first page
   cursorAt         DateTime?

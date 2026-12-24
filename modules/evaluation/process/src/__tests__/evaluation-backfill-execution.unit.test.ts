@@ -13,7 +13,11 @@ import { EvaluationExecutionIntentService } from "../features/execution/services
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import type { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { MemoryEvaluationBackfillRepository } from "../repositories/memory/memory.evaluation-backfill.repository.ts";
-import { backfillEvaluationId, UNJUDGED_SKIP_REASONS } from "../rules/evaluation-backfill.rules.ts";
+import {
+  BACKFILL_MAX_ATTEMPTS,
+  backfillEvaluationId,
+  UNJUDGED_SKIP_REASONS,
+} from "../rules/evaluation-backfill.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -183,6 +187,26 @@ describe("a backfilled trace at the judge", () => {
     expect(await read()).toMatchObject({ status: "stopped", stopReason: "amount", judged: 1 });
   });
 
+  /** @scenario "A paid judge call without a valid verdict counts toward the amount" */
+  it("counts what a judge without a valid verdict cost, and stops at the amount", async () => {
+    const { intent, judgeCalls, read } = await executionOver({
+      limitUsd: 0.02,
+      executionResult: {
+        status: "error",
+        error: "The judge returned no verdict",
+        cost: { currency: "USD", amount: 0.01 },
+      },
+    });
+
+    await intent.handle(backfilled({ evaluationId: "evaluation-1" }));
+    expect(await read()).toMatchObject({ status: "running", failed: 1, spentUsd: 0.01 });
+    await intent.handle(backfilled({ evaluationId: "evaluation-2" }));
+
+    expect(await read()).toMatchObject({ status: "stopped", stopReason: "amount", failed: 2 });
+    await intent.handle(backfilled({ evaluationId: "evaluation-3" }));
+    expect(judgeCalls).toHaveBeenCalledTimes(2);
+  });
+
   /** @scenario "A spent blocking budget stops a backfill for good and is named" */
   it("is not judged past a spent blocking budget, which the backfill names", async () => {
     const { intent, judgeCalls, read } = await executionOver({
@@ -335,6 +359,43 @@ describe("a backfilled trace at the judge", () => {
       failed: 50,
     });
     expect(monitorErrorRates.observe).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A backfilled trace that cannot be read holds up no other" */
+  it("is sent again on its own when its run fails before the judge, and counted once", async () => {
+    const { intent, monitors, retries, read } = await executionOver();
+    vi.spyOn(monitors, "getById").mockRejectedValueOnce(new Error("the database did not answer"));
+
+    expect(await intent.handle(backfilled())).toEqual([]);
+
+    const [retry] = retries.retryEvaluation.mock.calls.map(([input]) => input);
+    expect(retry).toMatchObject({
+      delayMs: 5_000,
+      data: { attempt: 2, backfill: { id: BACKFILL } },
+    });
+    expect(await read()).toMatchObject({ judged: 0, skipped: 0, failed: 0 });
+
+    await intent.handle(backfilled(retry?.data));
+    expect(await read()).toMatchObject({ judged: 1, skipped: 0, failed: 0 });
+  });
+
+  /** @scenario "A backfilled trace that cannot be read holds up no other" */
+  it("counts as failed after its last try, while a live trace is left to its queue", async () => {
+    const { intent, monitors, retries, read } = await executionOver();
+    vi.spyOn(monitors, "getById").mockRejectedValue(new Error("the database did not answer"));
+
+    const events = await intent.handle(backfilled({ attempt: BACKFILL_MAX_ATTEMPTS }));
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "error", origin: "backfill" }),
+      }),
+    ]);
+    expect(retries.retryEvaluation).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({ failed: 1 });
+    await expect(intent.handle(buildExecuteCommand())).rejects.toThrow(
+      "the database did not answer",
+    );
   });
 
   /** @scenario "A backfill waits in four groups of the queue and a live trace in its own" */

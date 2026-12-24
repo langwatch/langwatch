@@ -45,7 +45,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given release_online_evaluations_editor is off for the project
     When a member previews or starts a backfill
     Then it is refused
-    And a backfill that was running stops, and says the evaluation is off
+    And a backfill that was running stops, and says it is turned off for the project
 
   # --- The preview ---
 
@@ -68,6 +68,27 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member previews a backfill
     Then it says fewer than 200 of the 120,000 traces will be judged
     And it says none already has a result
+
+  @unit
+  Scenario: The preview counts past a million stored traces
+    Given 1,200,000 stored traces since the date, of which the newest 1,000,000 have a result
+    When a member previews a backfill
+    Then it says 100,000 traces will be judged, the most one backfill judges
+    And it says the date range holds more than that
+
+  @unit
+  Scenario: Traces a guardrail blocked before an answer are not judged
+    Given matching traces of which some were blocked by a guardrail and have no output
+    When a member previews and starts a trace-level backfill
+    Then those are neither counted nor sent, as for arriving traces
+    And a conversation-level backfill still judges their conversation
+
+  @unit
+  Scenario: A preview draws on its own limit and says so in its own words
+    Given a running backfill used up the queries it may run in a minute
+    When a member previews a backfill
+    Then the preview is counted against a limit of its own
+    And a preview past that limit is refused as counted too often, to try again in a minute
 
   @unit
   Scenario: The preview prices the traces at what the evaluation cost per judged trace
@@ -107,6 +128,12 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member starts a backfill of an LLM judge without an amount
     Then it is refused
     And a backfill of an evaluation that reads its result from the query needs none
+
+  @unit
+  Scenario: A backfill is not started once its evaluation changed since the preview
+    Given a member previewed a backfill
+    When the evaluation is edited or gets a new evaluator version, and the member starts it
+    Then it is refused as changed, and nothing runs
 
   @unit
   Scenario: Stopping a backfill drops the traces still waiting
@@ -190,6 +217,12 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And once the sent traces settled it is done, and says it reached the limit
 
   @unit
+  Scenario: A later backfill goes on past the traces judged before
+    Given a backfill that checked over 1,000,000 traces, all judged before, and older ones left
+    When the job runs
+    Then the older ones are read and sent
+
+  @unit
   Scenario: Traces that never settle do not hold a backfill open
     Given every page was read and nothing settled for 45 minutes
     When the job runs
@@ -234,6 +267,13 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a waiting trace reaches the judge
     Then it is not judged
     And the backfill says it reached the amount
+
+  @unit
+  Scenario: A paid judge call without a valid verdict counts toward the amount
+    Given a judge that answers without a valid verdict, at a cost
+    When a backfilled trace is judged
+    Then the trace counts as failed and its cost as spent
+    And the backfill stops once such calls reached the amount
 
   @unit
   Scenario: A spent blocking budget stops a backfill for good and is named
@@ -281,6 +321,14 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Then they wait in four groups
     And one that is tried again waits in the same group as before
     And a live trace waits in its own group
+
+  @unit
+  Scenario: A backfilled trace that cannot be read holds up no other
+    Given a backfilled trace whose run fails before it reaches the judge
+    When it reaches the front of its queue group
+    Then it leaves the group and is sent again on its own, a little later
+    And after 8 tries it counts as failed, with an error result
+    And a live trace that fails the same way is still left to its own queue group
 
   @integration
   Scenario: New traces are judged as fast while a backfill runs

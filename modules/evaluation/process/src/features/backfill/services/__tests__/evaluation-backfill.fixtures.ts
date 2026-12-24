@@ -3,6 +3,7 @@ import {
   type AnalyticsApi,
   LangWatchQLRateLimitedError,
   type LangWatchQLPassInput,
+  type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
 import type {
   ExecuteEvaluationCommandData,
@@ -22,6 +23,7 @@ import type {
   JudgedTrace,
   OnlineEvaluationResultBucket,
 } from "../../../../repositories/online-evaluation-results.repository.ts";
+import { backfillRevisionOf } from "../../../../rules/evaluation-backfill.rules.ts";
 import { EvaluationBackfillPageService } from "../evaluation-backfill-page.service.ts";
 import { EvaluationBackfillRunService } from "../evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../evaluation-backfill.service.ts";
@@ -109,6 +111,7 @@ export function storedTraces({
     traceId: `trace-${index}`,
     occurredAt: newestMs - index * everyMs,
     conversationId,
+    isBlockedWithoutOutput: false,
   }));
 }
 
@@ -140,7 +143,8 @@ export function backfillHarness(input: HarnessInput = {}) {
     flag: true,
     now: NOW,
     monitor: (input.monitor ?? traceMonitor()) as MonitorWithEvaluator | undefined,
-    isRateLimited: false,
+    /** The windows of queries that are used up. */
+    spentBudgets: [] as LangWatchQLRateBudget[],
     /** Set, the next send fails, as when the process stops. */
     failsSend: false,
   };
@@ -157,8 +161,10 @@ export function backfillHarness(input: HarnessInput = {}) {
       canSeeCapturedInput: true,
       canSeeCapturedOutput: true,
     }),
-    assertLangWatchQLWithinBounds: async () => {
-      if (state.isRateLimited) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+    assertLangWatchQLWithinBounds: async ({ budget }) => {
+      if (budget && state.spentBudgets.includes(budget)) {
+        throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+      }
     },
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }) as never,
     executeLangWatchQLPass: async (pass) => {
@@ -224,9 +230,10 @@ export function backfillHarness(input: HarnessInput = {}) {
     },
   });
   const flag = { isOnStrictly: async () => state.flag };
+  const judged = new Map((input.judged ?? []).map((row) => [row.traceId, row]));
   const results = {
     findJudgedTraces: async ({ traceIds }: { traceIds: readonly string[] }) =>
-      (input.judged ?? []).filter((row) => traceIds.includes(row.traceId)),
+      traceIds.flatMap((traceId) => judged.get(traceId) ?? []),
     findBuckets: async () => input.buckets ?? [],
   };
   const wait = async (ms: number) => {
@@ -261,6 +268,7 @@ export function backfillHarness(input: HarnessInput = {}) {
     wait,
   });
   const key = { projectId: PROJECT, monitorId: MONITOR };
+  const revisionNow = () => backfillRevisionOf(state.monitor ?? traceMonitor());
   const read = async () => {
     const [row] = await backfills.findLatest(key);
     if (!row) throw new Error("no backfill was started");
@@ -278,7 +286,7 @@ export function backfillHarness(input: HarnessInput = {}) {
     read,
     preview: (from: number) => service.preview({ ...key, from }, MEMBER),
     start: (from: number, limitUsd: number | null = 5) =>
-      service.start({ ...key, from, expected: 1, limitUsd }, MEMBER),
+      service.start({ ...key, from, expected: 1, revision: revisionNow(), limitUsd }, MEMBER),
     run: async () => runner.run(await read()),
     /** Settles every sent trace, as the judge does. */
     settleAll: async () => {

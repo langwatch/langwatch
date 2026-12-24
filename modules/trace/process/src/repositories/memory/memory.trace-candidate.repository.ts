@@ -44,7 +44,7 @@ function textAttributesOf(span: SpanInsertData): Record<string, string> {
 
 /**
  * The candidates of a memory process: the traces its spans name, at their earliest span. The tier
- * folds no origin, so it lists a trace whatever its origin is.
+ * folds no origin and no guardrail, so it lists a trace whatever they are.
  */
 export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
   static create(deps: MemoryTraceCandidateDeps): MemoryTraceCandidateRepository {
@@ -89,6 +89,7 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
         traceId,
         occurredAt: Math.min(known?.occurredAt ?? Infinity, span.startTimeUnixMs),
         conversationId: known?.conversationId ?? (deriveTraceConversationId(attributes) || null),
+        isBlockedWithoutOutput: false,
       });
     }
     return [...traces.values()]

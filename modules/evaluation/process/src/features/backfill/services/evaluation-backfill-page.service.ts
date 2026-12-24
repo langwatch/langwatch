@@ -1,5 +1,6 @@
 import type {
   AnalyticsApi,
+  LangWatchQLRateBudget,
   LangWatchQLRunCaller,
   LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
@@ -13,6 +14,7 @@ import {
   BACKFILL_RESULT_LOOKAHEAD_MS,
   BACKFILL_TIME_SLACK_MS,
   type BackfillTarget,
+  isBackfillJudgeable,
   isBackfillSampled,
 } from "../../../rules/evaluation-backfill.rules.ts";
 import {
@@ -38,7 +40,7 @@ import {
 
 const logger = createLogger("langwatch:evaluation:backfill-page");
 
-/** One run's reads: who they read as, within the project's own backfill window of queries. */
+/** One run's reads: who they read as, within the project's own window for a job or a preview. */
 export type BackfillReads = Readonly<{
   /** The caller, once the window has room; `waits` waits for it, else its refusal is thrown. */
   admit: (input: { waits: boolean }) => Promise<LangWatchQLRunCaller>;
@@ -86,7 +88,13 @@ export class EvaluationBackfillPageService {
   private constructor(private readonly deps: EvaluationBackfillPageDeps) {}
 
   /** Opens one run's reads: the project's caller, read once, and the time spent waiting. */
-  openReads({ projectId }: { projectId: string }): BackfillReads {
+  openReads({
+    projectId,
+    budget,
+  }: {
+    projectId: string;
+    budget: Extract<LangWatchQLRateBudget, "backfill" | "backfill_preview">;
+  }): BackfillReads {
     let caller: Promise<LangWatchQLRunCaller> | undefined;
     let waitedMs = 0;
     const admit: BackfillReads["admit"] = async ({ waits }) => {
@@ -97,7 +105,7 @@ export class EvaluationBackfillPageService {
         try {
           await this.deps.analytics.assertLangWatchQLWithinBounds({
             projectId: resolved.project.id,
-            budget: "backfill",
+            budget,
           });
           return resolved;
         } catch (error) {
@@ -127,7 +135,9 @@ export class EvaluationBackfillPageService {
     range: Readonly<{ from: number; to: number }>;
     reads: BackfillReads;
   }): Promise<BackfillPageCheck> {
-    const sampled = traces.filter((trace) => isBackfillSampled({ target, trace }));
+    const sampled = traces.filter(
+      (trace) => isBackfillJudgeable({ target, trace }) && isBackfillSampled({ target, trace }),
+    );
     const matched = await this.matchedOf({ target, traces: sampled, range, reads });
     if (matched.length === 0) {
       return { matched: 0, alreadyJudged: 0, toJudge: [], judgedByAnotherVersion: 0 };

@@ -25,6 +25,7 @@ import {
   costText,
   dayIn,
   defaultBackfillDay,
+  isChangedSincePreview,
   previewNotesOf,
   startOfDay,
   suggestedAmountOf,
@@ -32,7 +33,12 @@ import {
 } from "../../model/online-evaluation-backfill-words.ts";
 
 /** What the member confirmed. */
-export type BackfillStart = Readonly<{ from: number; expected: number; limitUsd: number | null }>;
+export type BackfillStart = Readonly<{
+  from: number;
+  expected: number;
+  revision: string;
+  limitUsd: number | null;
+}>;
 
 export function BackfillDialog({
   projectId,
@@ -50,7 +56,7 @@ export function BackfillDialog({
   /** Why the last start was refused. */
   error: unknown;
   onClose: () => void;
-  onStart: (input: BackfillStart) => void;
+  onStart: (input: BackfillStart, options: { onRefused: (error: unknown) => void }) => void;
 }) {
   const [openedAt] = useState(nowEpochMs);
   const [day, setDay] = useState(() => defaultBackfillDay({ nowMs: openedAt, timeZone }));
@@ -77,11 +83,20 @@ export function BackfillDialog({
         event.preventDefault();
         setSubmitted(true);
         if (from === undefined || !preview || whyOff || needsAmount) return;
-        onStart({
-          from,
-          expected: preview.toJudge.count,
-          limitUsd: preview.paysJudge ? amount : null,
-        });
+        onStart(
+          {
+            from,
+            expected: preview.toJudge.count,
+            revision: preview.revision,
+            limitUsd: preview.paysJudge ? amount : null,
+          },
+          {
+            // Counted again at once, so what is confirmed next is the evaluation as it is now.
+            onRefused: (refusal) => {
+              if (isChangedSincePreview(refusal)) void read.refetch();
+            },
+          },
+        );
       }}
       primaryAction={{
         type: "submit",

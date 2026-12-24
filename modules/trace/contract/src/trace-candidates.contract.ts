@@ -12,6 +12,8 @@ export type TraceCandidate = Readonly<{
   occurredAt: number;
   /** Null when the trace belongs to no conversation. */
   conversationId: string | null;
+  /** A guardrail blocked it before it had an output, so there is no answer to judge. */
+  isBlockedWithoutOutput: boolean;
 }>;
 
 export type TraceCandidatePageInput = TraceCandidateRange &

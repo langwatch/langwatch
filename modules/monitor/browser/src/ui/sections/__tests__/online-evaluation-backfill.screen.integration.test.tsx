@@ -28,13 +28,25 @@ const { held, calls } = vi.hoisted(() => ({
     stateError: null as unknown,
     preview: null as unknown,
     started: null as unknown,
+    /** Set, a start is refused with it. */
+    startRefusal: null as unknown,
+    startError: null as unknown,
     stopped: null as unknown,
     listeners: new Set<() => void>(),
   },
-  calls: { preview: vi.fn(), start: vi.fn(), stop: vi.fn(), readAgain: vi.fn() },
+  calls: {
+    preview: vi.fn(),
+    countAgain: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+    readAgain: vi.fn(),
+  },
 }));
 
-type MutationOptions = { onSuccess?: (result: unknown) => void };
+type MutationOptions = {
+  onSuccess?: (result: unknown) => void;
+  onError?: (error: unknown) => void;
+};
 type Mutation = {
   useMutation: (options: MutationOptions) => {
     mutate: (input: unknown, options?: MutationOptions) => void;
@@ -76,10 +88,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (call: (input: unknown) => void, result: () => unknown): Mutation => ({
     useMutation: (options) => ({
       isPending: false,
-      error: null,
+      error: useSyncExternalStore(subscribe, () => (call === calls.start ? held.startError : null)),
       reset: () => {},
       mutate: (input, own) => {
         call(input);
+        if (call === calls.start && held.startRefusal) {
+          held.startError = held.startRefusal;
+          for (const listener of held.listeners) listener();
+          own?.onError?.(held.startRefusal);
+          return;
+        }
         options.onSuccess?.(result());
         own?.onSuccess?.(result());
       },
@@ -129,7 +147,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           previewOnlineEvaluationBackfill: {
             useQuery: (input, options) => {
               if (options.enabled) calls.preview(input);
-              return answered(options.enabled ? held.preview : undefined);
+              const answer = answered(options.enabled ? held.preview : undefined);
+              return { ...answer, refetch: calls.countAgain };
             },
           },
           startOnlineEvaluationBackfill: mutation(calls.start, () => held.started),
@@ -146,6 +165,7 @@ const preview = (
 ): OnlineEvaluationBackfillPreview => ({
   from: Date.now() - 30 * DAY,
   to: Date.now(),
+  revision: "1:3",
   unit: "trace",
   storedTraces: 4_000,
   toJudge: { count: 1_200, precision: "exact" },
@@ -214,6 +234,8 @@ beforeAll(() => {
 beforeEach(() => {
   holds({});
   held.stateError = null;
+  held.startRefusal = null;
+  held.startError = null;
   held.preview = preview();
   held.started = running({ reachedAt: null, sent: 0, judged: 0, spentUsd: 0 });
   held.stopped = running({ status: "stopped", stopReason: "user", finishedAt: Date.now() });
@@ -250,11 +272,35 @@ describe("given an evaluation of new traces", () => {
       monitorId: MONITOR_ID,
       from,
       expected: 1_200,
+      revision: "1:3",
       limitUsd: 2.5,
     });
     await waitFor(() => expect(screen.queryByTestId("backfill-dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("backfill-line")).toHaveTextContent("Starting");
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+  });
+
+  /** @scenario "A backfill of an evaluation that changed meanwhile is counted again" */
+  it("counts again and says so when the evaluation changed since the preview", async () => {
+    held.startRefusal = {
+      data: {
+        error: {
+          code: "online_evaluation_backfill_changed",
+          httpStatus: 409,
+          fault: "customer",
+          retryable: false,
+          meta: {},
+          reasons: [],
+        },
+      },
+    };
+    const { user, dialog } = await openBackfill();
+
+    await user.click(within(dialog).getByTestId("backfill-start"));
+
+    expect(calls.countAgain).toHaveBeenCalledTimes(1);
+    expect(dialog).toHaveTextContent("It was edited after its traces were counted.");
+    expect(within(dialog).getByTestId("backfill-start")).toBeEnabled();
   });
 
   /** @scenario "A member is told when most traces are judged again" */

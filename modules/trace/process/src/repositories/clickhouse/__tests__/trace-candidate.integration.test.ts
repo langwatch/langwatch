@@ -10,6 +10,7 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseTraceCandidateRepository } from "../clickhouse.trace-candidate.repository.ts";
+import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
@@ -28,6 +29,8 @@ const clock = (ms: number): string => new Date(ms).toISOString().replace("T", " 
 type Stored = {
   traceId: string;
   at: number;
+  /** When this version of the row was written; the trace's own time unless a test says. */
+  updatedAt?: number;
   origin?: string;
   attributes?: Record<string, string>;
   conversationId?: string;
@@ -42,7 +45,7 @@ async function store({ tenantId, traces }: { tenantId: string; traces: readonly 
       Version: "v1",
       OccurredAt: clock(trace.at),
       CreatedAt: clock(trace.at),
-      UpdatedAt: clock(trace.at),
+      UpdatedAt: clock(trace.updatedAt ?? trace.at),
       Origin: trace.origin ?? "application",
       ConversationId: trace.conversationId ?? null,
       Attributes: trace.attributes ?? {},
@@ -60,13 +63,15 @@ async function store({ tenantId, traces }: { tenantId: string; traces: readonly 
 async function rowsPlannedFor(input: TraceCandidatePageInput): Promise<number> {
   const asked: { query: string; query_params?: Record<string, unknown> }[] = [];
   const recording = ClickHouseTraceCandidateRepository.create({
-    resolveClient: async () =>
-      Object.assign(Object.create(ch), {
-        query: (statement: { query: string; query_params?: Record<string, unknown> }) => {
+    resolveClient: async (tenantId) => {
+      const client = await traceResolverFor(ch)(tenantId);
+      return {
+        query: (statement) => {
           asked.push(statement);
-          return ch.query({ ...statement, format: "JSONEachRow" });
+          return client.query(statement);
         },
-      }),
+      };
+    },
   });
   await recording.findPage(input);
   const [statement] = asked;
@@ -85,14 +90,16 @@ async function rowsPlannedFor(input: TraceCandidatePageInput): Promise<number> {
 describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real ClickHouse)", () => {
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
-    repo = ClickHouseTraceCandidateRepository.create({ resolveClient: async () => ch });
+    repo = ClickHouseTraceCandidateRepository.create({ resolveClient: traceResolverFor(ch) });
   }, 280_000);
 
   afterAll(async () => {
-    await ch?.command({
-      query: "ALTER TABLE trace_analytics DELETE WHERE endsWith(TenantId, {run:String})",
-      query_params: { run },
-    });
+    for (const table of ["trace_analytics", "trace_summaries"]) {
+      await ch?.command({
+        query: `ALTER TABLE ${table} DELETE WHERE endsWith(TenantId, {run:String})`,
+        query_params: { run },
+      });
+    }
   });
 
   describe("given five traces over two days and another project's trace", () => {
@@ -128,9 +135,92 @@ describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real Cli
         traceId: "t4",
         occurredAt: now - 2 * HOUR_MS,
         conversationId: "c1",
+        isBlockedWithoutOutput: false,
       });
       expect(first[1]?.conversationId).toBeNull();
       expect(await repo.count(range)).toBe(5);
+    });
+  });
+
+  describe("given a trace written twice at the same time", () => {
+    const projectId = `candidates-versions-${run}`;
+    const range = { projectId, from: now - DAY_MS, to: now };
+
+    /** @scenario "A trace with several stored versions is read at its newest" */
+    it("pages and samples the version written last", async () => {
+      const at = now - HOUR_MS;
+      const older = { at, updatedAt: at + 1_000 };
+      const newer = { at, updatedAt: at + 2_000, conversationId: "c-new" };
+      // Both orders of insertion, each version in a part of its own.
+      await store({ tenantId: projectId, traces: [{ traceId: "a", ...older }] });
+      await store({ tenantId: projectId, traces: [{ traceId: "a", ...newer }] });
+      await store({ tenantId: projectId, traces: [{ traceId: "b", ...newer }] });
+      await store({ tenantId: projectId, traces: [{ traceId: "b", ...older }] });
+
+      const paged = await repo.findPage({ ...range, limit: 10 });
+      const sampled = await repo.findSample({ ...range, everyNth: 1, limit: 10 });
+
+      expect(paged.map((row) => row.conversationId)).toEqual(["c-new", "c-new"]);
+      expect(sampled.map((row) => row.conversationId)).toEqual(["c-new", "c-new"]);
+    });
+  });
+
+  describe("given traces a guardrail blocked", () => {
+    const projectId = `candidates-blocked-${run}`;
+    const range = { projectId, from: now - DAY_MS, to: now };
+    const at = now - HOUR_MS;
+
+    /** One stored version of the trace's summary. */
+    const summary = (row: {
+      traceId: string;
+      blocked: boolean;
+      output: string | null;
+      updatedAt?: number;
+    }) => ({
+      ProjectionId: `projection-${row.traceId}`,
+      TenantId: projectId,
+      TraceId: row.traceId,
+      Version: "v1",
+      OccurredAt: clock(at),
+      CreatedAt: clock(at),
+      UpdatedAt: clock(row.updatedAt ?? at),
+      ComputedIOSchemaVersion: "v1",
+      ComputedOutput: row.output,
+      BlockedByGuardrail: row.blocked,
+      SpanCount: 1,
+    });
+
+    /** @scenario "A listed trace says when a guardrail blocked it without an output" */
+    it("marks only the ones that are blocked and have no output now", async () => {
+      const ids = ["answered", "blocked", "blocked-empty", "blocked-with-output", "later-answered"];
+      await store({ tenantId: projectId, traces: ids.map((traceId) => ({ traceId, at })) });
+      await ch.insert({
+        table: "trace_summaries",
+        values: [
+          summary({ traceId: "answered", blocked: false, output: "yes" }),
+          summary({ traceId: "blocked", blocked: true, output: null }),
+          summary({ traceId: "blocked-empty", blocked: true, output: "" }),
+          summary({ traceId: "blocked-with-output", blocked: true, output: "sorry" }),
+          summary({ traceId: "later-answered", blocked: true, output: null }),
+          summary({
+            traceId: "later-answered",
+            blocked: true,
+            output: "sorry",
+            updatedAt: at + 1_000,
+          }),
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+      });
+
+      const paged = await repo.findPage({ ...range, limit: 10 });
+      const sampled = await repo.findSample({ ...range, everyNth: 1, limit: 10 });
+
+      for (const listed of [paged, sampled]) {
+        expect(listed).toHaveLength(ids.length);
+        const blocked = listed.filter((row) => row.isBlockedWithoutOutput);
+        expect(blocked.map((row) => row.traceId).toSorted()).toEqual(["blocked", "blocked-empty"]);
+      }
     });
   });
 

@@ -19,6 +19,13 @@ Feature: A member backfills an online evaluation from its details page
     Then the backfill starts from that date, with that count and that amount
     And the card on the page says it is starting, with an empty bar
 
+  @integration
+  Scenario: A backfill of an evaluation that changed meanwhile is counted again
+    Given a member opened Backfill, and the evaluation was edited since
+    When they start it
+    Then nothing starts, and it says the evaluation changed
+    And the traces and the cost are counted again, to be confirmed as they are now
+
   @unit
   Scenario: A count from a sample does not read as exact
     When a preview counted from a sample
@@ -62,14 +69,16 @@ Feature: A member backfills an online evaluation from its details page
   @unit
   Scenario: A backfill that ended says why
     Given backfills that ended done, stopped, at the amount, at a budget, by an edit and by errors
+    And one whose evaluation was paused, and one whose project had online evaluations turned off
     When a member opens the page
     Then each card says why it ended, and the budget and the last error are named
 
   @unit
   Scenario: The results on the page follow a backfill
-    Given a backfill that runs, one that just ended and one that ended an hour ago
+    Given a backfill that runs, one that ended two and a half minutes ago and one an hour ago
     When the page reads its results
     Then it reads them again every ten seconds for the first two, and not for the third
+    And so a result whose judge call was still out when the backfill ended shows without a reload
 
   @integration
   Scenario: A backfill that cannot be read offers a retry

@@ -7,16 +7,14 @@ import { z } from "zod";
 
 /** The most traces one backfill sends to the judge. */
 export const ONLINE_EVALUATION_BACKFILL_MAX_JUDGED = 100_000;
-/** The most stored traces one backfill checks against the evaluation's query. */
-export const ONLINE_EVALUATION_BACKFILL_MAX_CHECKED = 1_000_000;
 
 export const onlineEvaluationBackfillStatusSchema = z.enum(["running", "done", "stopped"]);
 export type OnlineEvaluationBackfillStatus = z.infer<typeof onlineEvaluationBackfillStatusSchema>;
 
 /**
  * Why a backfill ended before the start date: a member, the confirmed amount, a spent budget, the
- * evaluation changed, errors in a row, the row limit, the evaluation turned off or deleted, or
- * nothing moved for a while.
+ * evaluation changed, errors in a row, the row limit, online evaluations turned off for the
+ * project, the evaluation turned off or deleted, or nothing moved for a while.
  */
 export const onlineEvaluationBackfillStopReasonSchema = z.enum([
   "user",
@@ -25,6 +23,7 @@ export const onlineEvaluationBackfillStopReasonSchema = z.enum([
   "changed",
   "errors",
   "limit",
+  "not_enabled",
   "off",
   "removed",
   "stalled",
@@ -68,6 +67,8 @@ const onlineEvaluationBackfillPreviewSchemaDefinition = z.object({
   /** The start asked for, moved up to the oldest trace the project keeps. */
   from: z.number().int(),
   to: z.number().int(),
+  /** The evaluation as it was counted; a start names it, and is refused once it changed. */
+  revision: z.string().min(1),
   /** What one judge call covers. */
   unit: z.enum(["trace", "conversation"]),
   /** The project's stored traces in the range, matching or not. */
@@ -85,7 +86,7 @@ const onlineEvaluationBackfillPreviewSchemaDefinition = z.object({
   paysJudge: z.boolean(),
   costPerCallUsd: z.number().nonnegative().nullable(),
   estimatedCostUsd: z.number().nonnegative().nullable(),
-  /** The range holds more than one backfill reads: it stops at the limit, newest traces first. */
+  /** The range holds more than one backfill judges: it stops at the limit, newest traces first. */
   isOverLimit: z.boolean(),
 });
 export interface OnlineEvaluationBackfillPreviewSchema extends Named<
@@ -100,7 +101,9 @@ const onlineEvaluationBackfillStartInputSchemaDefinition = z.object({
   monitorId: z.string().min(1),
   from: z.number().int().nonnegative(),
   /** The preview's count, which the progress is read against. */
-  expected: z.number().int().nonnegative().max(ONLINE_EVALUATION_BACKFILL_MAX_CHECKED),
+  expected: z.number().int().nonnegative().max(ONLINE_EVALUATION_BACKFILL_MAX_JUDGED),
+  /** The preview's revision. */
+  revision: z.string().min(1),
   /** The most it may spend; required when judging costs anything. */
   limitUsd: z.number().positive().max(1_000_000).nullable(),
 });
@@ -144,7 +147,7 @@ const onlineEvaluationBackfillSchemaDefinition = z.object({
   id: z.string(),
   status: onlineEvaluationBackfillStatusSchema,
   stopReason: onlineEvaluationBackfillStopReasonSchema.nullable(),
-  /** The budget that stopped it, by name. */
+  /** The budget that stopped it by name, or the last error after 50 in a row. */
   stopDetail: z.string().nullable(),
   from: z.number().int(),
   to: z.number().int(),

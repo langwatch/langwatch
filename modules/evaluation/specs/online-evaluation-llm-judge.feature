@@ -92,6 +92,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the error names the label field and the categories it had to pick from, never the judged content
 
   @unit
+  Scenario: A paid judge call without a valid verdict records its cost on the error
+    Given a judge whose model answers at a cost, without a valid verdict
+    When the LLM judge runs
+    Then the run records an error that carries the call's cost
+    And a call the provider refused records none
+
+  @unit
   Scenario: A judge with nothing to read is skipped without a call
     Given a trace whose mapped input, output and contexts are all empty
     When the LLM judge runs

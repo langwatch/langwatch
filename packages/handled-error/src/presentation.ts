@@ -3593,9 +3593,18 @@ const presentations = {
     title: "An amount is needed",
     describe: () => "Enter the most this backfill may spend, then start it again.",
   },
+  online_evaluation_backfill_changed: {
+    title: "The evaluation changed",
+    describe: () =>
+      "It was edited after its traces were counted. Check the new count and cost, then start it again.",
+  },
   online_evaluation_backfill_not_found: {
     title: "Backfill not found",
     describe: () => "This backfill does not exist. Reload the page to see the latest one.",
+  },
+  online_evaluation_backfill_preview_busy: {
+    title: "The traces were counted too often",
+    describe: () => "Wait a minute, then count them again.",
   },
   online_evaluation_backfill_refused: {
     title: "This evaluation cannot be backfilled",
