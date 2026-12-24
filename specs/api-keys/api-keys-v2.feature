@@ -87,6 +87,13 @@ Feature: API keys v2 - the secret is shown once, and a project key is minted, ne
       When a trace search is sent with that key
       Then the answer is 403 "permission_denied"
 
+    @regression @unit
+    Scenario: The key of a Langy team conversation reads its own project's traces
+      Given the key of a Langy team conversation, which no person owns, for project "alpha"
+      When a trace search is sent with that key
+      Then the traces of project "alpha" are read on an own-only proof
+      And the same key naming another project is refused
+
 
     # Alex 2026-10-06: never built. The legacy key still lives on Project.apiKey; no ApiKey row is backfilled.
     @unit @unimplemented

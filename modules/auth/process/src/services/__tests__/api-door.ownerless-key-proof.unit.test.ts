@@ -59,6 +59,10 @@ const tokens = new Map<string, ResolvedApiKeyCredential>([
   ["sk-lw-legacy-deleted", { type: "legacyProjectKey", project: DELETED_PROJECT }],
   ["sk-lw-ownerless-deleted", { ...projectKey("key-deleted"), project: DELETED_PROJECT }],
   ["sk-lw-unattended-run", { ...projectKey("key-run"), isUnattendedRunKey: true }],
+  [
+    "sk-lw-langy-team",
+    { ...projectKey("key-team"), isUnattendedRunKey: true, isLangyTeamKey: true },
+  ],
 ]);
 
 const refuseEverything = () => Promise.reject(new Error("this read asks nothing of it"));
@@ -239,6 +243,32 @@ describe("a trace search with a key created on main", () => {
 
       expect(response.status).toBe(403);
       expect(await response.text()).toContain("permission_denied");
+      expect(internal).toEqual([]);
+      expect(ran).toEqual([]);
+    });
+  });
+
+  describe("given the key of a Langy team conversation", () => {
+    /** @scenario "The key of a Langy team conversation reads its own project's traces" */
+    it("reads its own project's traces on an own-only proof", async () => {
+      const { response, internal, ran } = await search({
+        authorization: "Bearer sk-lw-langy-team",
+        "x-project-id": "project-1",
+      });
+
+      expect(response.status).toBe(200);
+      expect(internal).toEqual([expect.objectContaining(OWN_READ)]);
+      expect(ran).toEqual(["search"]);
+    });
+
+    /** @scenario "The key of a Langy team conversation reads its own project's traces" */
+    it("is refused at another project, and nothing is read", async () => {
+      const { response, internal, ran } = await search({
+        authorization: "Bearer sk-lw-langy-team",
+        "x-project-id": "project-2",
+      });
+
+      expect(response.status).toBe(401);
       expect(internal).toEqual([]);
       expect(ran).toEqual([]);
     });

@@ -559,6 +559,13 @@ Feature: Team and private Langy conversations
       And the key reaches no other project
       And no person owns the key
 
+    @regression @integration
+    Scenario: A team turn's key reads its project's traces and analytics
+      Given the key minted for a team conversation, which no person owns
+      When its turn reads the project's traces and asks for an analytics timeseries
+      Then both are answered from that project
+      And the same key naming another project is refused
+
     @unit
     Scenario: A team conversation's key names the conversation its cards show in
       When a team member sends messages in two team conversations of one project

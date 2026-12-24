@@ -325,8 +325,8 @@ export const OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH = "api.rest.ownerless-project
 
 /**
  * Whether the project door admitted, for `projectId`, a key that stands for nobody: a legacy
- * project key, or an API key with no owner. A run key minted for an unattended run acts as the
- * system instead, so it is not one.
+ * project key, or an API key with no owner. A key minted for an unattended run acts as the system
+ * and is not one, save a Langy team conversation's, which reads its project (ADR-232 decision 8).
  */
 export function admittedOwnerlessProjectKeyFor({
   request,
@@ -340,7 +340,9 @@ export function admittedOwnerlessProjectKeyFor({
   if (credential.type === "legacyProjectKey") return true;
 
   return (
-    credential.type === "apiKey" && credential.userId === null && !credential.isUnattendedRunKey
+    credential.type === "apiKey" &&
+    credential.userId === null &&
+    (!credential.isUnattendedRunKey || credential.isLangyTeamKey === true)
   );
 }
 
