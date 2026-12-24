@@ -35,6 +35,13 @@ Feature: Experiment runs keep no key text in their errors
     And the reachable tenant's result reads "[redacted]" in place of the key
 
   @integration
+  Scenario: A page of the stored-error cleanup reads one week from where the last page stopped
+    Given a project with experiment results in several weeks, each week far larger than a page
+    When the background step "experiment:redact-stored-evaluator-errors" reads the page after a key in the middle of a week
+    Then ClickHouse reads a small part of that week, and nothing of the other weeks
+    And page after page, every experiment result of every week is read once
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked experiment result with every column filled
     When the background step "experiment:redact-stored-evaluator-errors" runs

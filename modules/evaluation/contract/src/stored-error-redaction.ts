@@ -4,9 +4,8 @@ import { z } from "zod";
 const storedErrorRowSchema = z.object({ key: z.string(), traceIds: z.array(z.string()) });
 
 /**
- * Where a sweep stopped, and the rows written whose erasure check could not run yet. Counts add
- * up across runs; `keptRows` and `skippedTenants` name the first 100 rows no copy can replace and
- * tenants no route reaches; `unroutableErasureChecks` keeps every check of such a tenant, owed.
+ * Rows written whose erasure check could not run yet. A pending page's check is run first on
+ * retry; `unroutableErasureChecks` keeps every check of a tenant no route reaches, owed.
  */
 const pendingErasureCheckSchema = z.object({
   tenantId: z.string(),
@@ -14,9 +13,27 @@ const pendingErasureCheckSchema = z.object({
   writtenKeys: z.array(z.string()),
 });
 
+/** The last key swept in a tenant's week; a null `afterKey` means the whole week was. */
+const positionSchema = z.object({
+  tenantId: z.string(),
+  week: z.number(),
+  afterKey: z.string().nullable(),
+});
+type Position = z.infer<typeof positionSchema>;
+
+/**
+ * Where a sweep stopped: at `position`, else after `afterTenantId`. Counts add up across runs;
+ * `keptRows` and `skippedTenants` name the first 100 rows no copy can replace and tenants no
+ * route reaches.
+ */
 const storedErrorRedactionReportSchemaDefinition = z.object({
   afterTenantId: z.string(),
-  inTenant: z.object({ tenantId: z.string(), afterKey: z.string() }).nullable(),
+  /**
+   * An older release kept a key across all weeks here, which places no row in a week: its tenant
+   * is swept again from its first week. Always written null, so an older release does the same.
+   */
+  inTenant: z.null().catch(null),
+  position: positionSchema.nullable().default(null),
   tenants: z.number(),
   rowsSeen: z.number(),
   rowsRewritten: z.number(),
@@ -40,20 +57,35 @@ export interface StoredErrorRow {
   traceIds: readonly string[];
 }
 
-/** The stored rows a sweep walks: one owner's table, its tenants in order, each tenant's rows. */
+/** One page of a week: the newest version of each row, and the key the next page starts after. */
+export interface StoredErrorPage<Row extends StoredErrorRow> {
+  rows: Row[];
+  /** The last key the page looked at; null when the week holds no more. */
+  nextKey: string | null;
+}
+
+/**
+ * The stored rows a sweep walks: one owner's table, its tenants in order, each tenant's weeks
+ * (the table's partitions, as `toYearWeek`), each week's rows by the table's sort key.
+ */
 export interface StoredErrorRows<Row extends StoredErrorRow> {
   findTenantsWithSecretShapedErrors(params: {
     afterTenantId: string;
     limit: number;
   }): Promise<string[]>;
+  /** The weeks after `afterWeek` the tenant has rows in, in order. */
+  findWeeks(params: { tenantId: string; afterWeek: number }): Promise<number[]>;
+  /** The newest version in the week of each row holding a key-shaped text, after `afterKey`. */
   findRowsWithSecretShapedErrors(params: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<Row[]>;
-  /** Writes the row's texts as a new version (see `StoredErrorRewrite`). */
+  }): Promise<StoredErrorPage<Row>>;
+  /** Writes the row's texts as a new version in its week (see `StoredErrorRewrite`). */
   rewriteErrorTexts(params: {
     tenantId: string;
+    week: number;
     row: Row;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
@@ -62,19 +94,22 @@ export interface StoredErrorRows<Row extends StoredErrorRow> {
 }
 
 /**
- * What a rewrite did: wrote a newer version; found a newer version than the one read (read the
- * row again); or kept a row no copy can replace in place, which the sweep passes.
+ * What a rewrite did: wrote a newer version; found a newer version in the week than the one read
+ * (read the row again); or kept a row no copy can replace in place, which the sweep passes.
  */
 export type StoredErrorRewrite = "written" | "replaced" | "kept";
 
-const TENANT_PAGE = 100;
+/** Listing tenants scans every later tenant's texts whatever the limit: one list holds them all. */
+const TENANT_PAGE = 10_000;
 /** How often a page is read again for a row a newer version replaced while it was rewritten. */
 const STALE_REREADS = 3;
 const ROW_PAGE = 200;
+const BEFORE_FIRST_WEEK = 0;
 
 const EMPTY_REPORT: StoredErrorRedactionReport = {
   afterTenantId: "",
   inTenant: null,
+  position: null,
   tenants: 0,
   rowsSeen: 0,
   rowsRewritten: 0,
@@ -114,12 +149,14 @@ interface PageRewrite {
 async function rewriteAll<Row extends StoredErrorRow>({
   rows,
   tenantId,
+  week,
   changed,
   signal,
   written,
 }: {
   rows: StoredErrorRows<Row>;
   tenantId: string;
+  week: number;
   changed: Row[];
   signal: AbortSignal;
   written: Set<string>;
@@ -128,7 +165,7 @@ async function rewriteAll<Row extends StoredErrorRow>({
   let firstStaleKey: string | null = null;
   for (const row of changed) {
     signal.throwIfAborted();
-    const outcome = await rows.rewriteErrorTexts({ tenantId, row, signal });
+    const outcome = await rows.rewriteErrorTexts({ tenantId, week, row, signal });
     if (outcome === "written") written.add(row.key);
     if (outcome === "kept") kept.push(row.key);
     if (outcome === "replaced") firstStaleKey ??= row.key;
@@ -222,6 +259,7 @@ async function checkErasures<Row extends StoredErrorRow>({
 async function rewritePage<Row extends StoredErrorRow>({
   sweep: { rows, signal, save },
   tenantId,
+  week,
   changed,
   checkRows,
   progress,
@@ -229,6 +267,7 @@ async function rewritePage<Row extends StoredErrorRow>({
 }: {
   sweep: Pick<Sweep<Row>, "rows" | "signal" | "save">;
   tenantId: string;
+  week: number;
   changed: Row[];
   checkRows: NonNullable<StoredErrorRedactionReport["pendingErasureCheck"]>["rows"];
   progress: { current: StoredErrorRedactionReport };
@@ -246,26 +285,29 @@ async function rewritePage<Row extends StoredErrorRow>({
   progress.current = checkpoint();
   await save(progress.current);
   try {
-    return await rewriteAll({ rows, tenantId, changed, signal, written });
+    return await rewriteAll({ rows, tenantId, week, changed, signal, written });
   } catch (error) {
     progress.current = checkpoint();
     return saveThenRethrow({ save, report: progress.current, error });
   }
 }
 
-/** Where the next page starts: just before a replaced row, so its newest version is read again. */
-function nextCursor<Row extends StoredErrorRow>({
-  page,
-  cursor,
+/**
+ * Where the sweep is after a page: past it, or just before a replaced row, so that row's newest
+ * version is read again.
+ */
+function positionAfter<Row extends StoredErrorRow>({
+  page: { rows, nextKey },
+  from,
   staleKey,
 }: {
-  page: Row[];
-  cursor: string;
+  page: StoredErrorPage<Row>;
+  from: Position;
   staleKey: string | null;
-}): string {
-  if (staleKey === null) return page.at(-1)!.key;
-  const index = page.findIndex((row) => row.key === staleKey);
-  return index > 0 ? page[index - 1]!.key : cursor;
+}): Position {
+  if (staleKey === null) return { ...from, afterKey: nextKey };
+  const index = rows.findIndex((row) => row.key === staleKey);
+  return index > 0 ? { ...from, afterKey: rows[index - 1]!.key } : from;
 }
 
 /**
@@ -307,32 +349,63 @@ function withSkipped({
   };
 }
 
-/** One tenant's rows from `afterKey` on, a page at a time; a tenant no route reaches is passed. */
+/** One tenant's rows from `position` on, a week at a time; a tenant no route reaches is passed. */
 async function sweepTenant<Row extends StoredErrorRow>(params: {
   sweep: Sweep<Row>;
-  tenantId: string;
-  afterKey: string;
+  position: Position;
   report: StoredErrorRedactionReport;
 }): Promise<StoredErrorRedactionReport> {
+  const { tenantId } = params.position;
   const progress = { current: params.report };
   try {
-    return await sweepTenantPages({ ...params, progress });
+    return await sweepTenantWeeks({ ...params, progress });
   } catch (error) {
-    if (!isUnroutableTenant({ error, tenantId: params.tenantId })) throw error;
-    return withSkipped({ report: progress.current, tenantId: params.tenantId });
+    if (!isUnroutableTenant({ error, tenantId })) throw error;
+    return withSkipped({ report: progress.current, tenantId });
   }
 }
 
-/** One tenant's rows from `afterKey` on, a page at a time, saving after each page. */
-async function sweepTenantPages<Row extends StoredErrorRow>({
+/** The tenant's weeks in order, listed again at the end for one that started meanwhile. */
+async function sweepTenantWeeks<Row extends StoredErrorRow>({
+  sweep,
+  position: { tenantId, week, afterKey },
+  report,
+  progress,
+}: {
+  sweep: Sweep<Row>;
+  position: Position;
+  report: StoredErrorRedactionReport;
+  progress: { current: StoredErrorRedactionReport };
+}): Promise<StoredErrorRedactionReport> {
+  let current = report;
+  let afterWeek = week;
+  if (afterKey !== null) {
+    current = await sweepWeekPages({ sweep, tenantId, week, afterKey, report, progress });
+  }
+  for (;;) {
+    sweep.signal.throwIfAborted();
+    const weeks = await sweep.rows.findWeeks({ tenantId, afterWeek });
+    if (weeks.length === 0) return current;
+    for (const next of weeks) {
+      const from = { tenantId, week: next, afterKey: "" };
+      current = await sweepWeekPages({ sweep, ...from, report: current, progress });
+      afterWeek = next;
+    }
+  }
+}
+
+/** One week of a tenant from `afterKey` on, a page at a time, saving after each page. */
+async function sweepWeekPages<Row extends StoredErrorRow>({
   sweep: { rows, redact, findErasedTraceIds, dryRun, signal, save },
   tenantId,
+  week,
   afterKey,
   report,
   progress,
 }: {
   sweep: Sweep<Row>;
   tenantId: string;
+  week: number;
   afterKey: string;
   report: StoredErrorRedactionReport;
   /** The report as of the last finished page, for the caller when the tenant is passed. */
@@ -346,11 +419,14 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
     signal.throwIfAborted();
     const page = await rows.findRowsWithSecretShapedErrors({
       tenantId,
+      week,
       afterKey: cursor,
       limit: ROW_PAGE,
     });
-    if (page.length === 0) return current;
-    const changed = page.map(redact).filter((row, index) => !isSameRow(row, page[index]!));
+    const rowsSeen = current.rowsSeen + page.rows.length;
+    const changed = page.rows
+      .map(redact)
+      .filter((row, index) => !isSameRow(row, page.rows[index]!));
     let written = changed.length;
     let firstStaleKey: string | null = null;
     let kept: string[] = [];
@@ -359,6 +435,7 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
       const rewrite = await rewritePage({
         sweep: { rows, signal, save },
         tenantId,
+        week,
         changed,
         checkRows,
         progress,
@@ -368,8 +445,12 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
       kept = rewrite.kept;
       const afterPage = {
         ...current,
-        inTenant: { tenantId, afterKey: nextCursor({ page, cursor, staleKey: firstStaleKey }) },
-        rowsSeen: current.rowsSeen + page.length,
+        position: positionAfter({
+          page,
+          from: { tenantId, week, afterKey: cursor },
+          staleKey: firstStaleKey,
+        }),
+        rowsSeen,
         ...withKept({ report: current, tenantId, keys: kept }),
       };
       const pending = { tenantId, rows: checkRows, writtenKeys: [...rewrite.written] };
@@ -382,11 +463,15 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
     }
     rereads = firstStaleKey !== null && firstStaleKey === lastStaleKey ? rereads + 1 : 1;
     lastStaleKey = firstStaleKey;
-    cursor = nextCursor({ page, cursor, staleKey: firstStaleKey });
+    const position = positionAfter({
+      page,
+      from: { tenantId, week, afterKey: cursor },
+      staleKey: firstStaleKey,
+    });
     current = {
       ...current,
-      inTenant: { tenantId, afterKey: cursor },
-      rowsSeen: current.rowsSeen + page.length,
+      position,
+      rowsSeen,
       rowsRewritten: current.rowsRewritten + written,
       ...withKept({ report: current, tenantId, keys: kept }),
     };
@@ -395,6 +480,8 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
     if (firstStaleKey !== null && rereads > STALE_REREADS) {
       throw new StoredErrorRowKeptChangingError({ tenantId, key: firstStaleKey });
     }
+    if (position.afterKey === null) return current;
+    cursor = position.afterKey;
   }
 }
 
@@ -438,7 +525,7 @@ async function resumeErasureCheck<Row extends StoredErrorRow>({
         tenantId: pending.tenantId,
       }),
       afterTenantId: pending.tenantId,
-      inTenant: null,
+      position: null,
       tenants: report.tenants + 1,
     };
   }
@@ -534,9 +621,9 @@ function finished({
 }
 
 /**
- * Rewrites every stored row whose error text `redact` changes, tenant by tenant, saving after each
- * page. Counts only rows written; a dry run counts what it would rewrite and saves nothing.
- * Run twice, it rewrites nothing.
+ * Rewrites every stored row whose error text `redact` changes, tenant by tenant and week by week,
+ * saving after each page. Counts only rows written; a dry run counts what it would rewrite and
+ * saves nothing. Run twice, it rewrites nothing.
  */
 export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
   resumeFrom,
@@ -547,10 +634,10 @@ export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
 
   if (!sweep.dryRun) report = await runLeftErasureChecks({ sweep, report });
 
-  if (report.inTenant !== null) {
-    const { tenantId, afterKey } = report.inTenant;
-    report = await sweepTenant({ sweep, tenantId, afterKey, report });
-    report = { ...report, afterTenantId: tenantId, inTenant: null, tenants: report.tenants + 1 };
+  if (report.position !== null) {
+    const { tenantId } = report.position;
+    report = await sweepTenant({ sweep, position: report.position, report });
+    report = { ...report, afterTenantId: tenantId, position: null, tenants: report.tenants + 1 };
     if (!sweep.dryRun) await sweep.save(report);
   }
   for (;;) {
@@ -560,8 +647,9 @@ export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
     });
     if (tenants.length === 0) return finished({ report, dryRun: sweep.dryRun });
     for (const tenantId of tenants) {
-      report = await sweepTenant({ sweep, tenantId, afterKey: "", report });
-      report = { ...report, afterTenantId: tenantId, inTenant: null, tenants: report.tenants + 1 };
+      const position = { tenantId, week: BEFORE_FIRST_WEEK, afterKey: null };
+      report = await sweepTenant({ sweep, position, report });
+      report = { ...report, afterTenantId: tenantId, position: null, tenants: report.tenants + 1 };
       if (!sweep.dryRun) await sweep.save(report);
     }
   }

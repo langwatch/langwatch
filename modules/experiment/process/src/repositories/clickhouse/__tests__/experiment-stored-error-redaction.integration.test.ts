@@ -194,7 +194,6 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(report.rowsKept).toBe(1);
     expect(await rows.json()).toEqual([{ EvaluationDetails: LEAKED }]);
     expect(stored).toEqual(checkpoints);
-    expect(stored.some(({ inTenant }) => inTenant?.afterKey.includes("\n"))).toBe(true);
     expect(stored.at(-1)!.keptRows.map(({ key }) => key)).toEqual([
       expect.stringMatching(/\njudge_boundary$/),
     ]);
