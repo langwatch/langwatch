@@ -65,7 +65,7 @@ function searchedAcrossTexts({
 }): ReadonlySet<string> {
   const written = new Set(views.flatMap((view) => [...lowerCaseWordsOf(view)]));
   const isOrdinary = (word: string) => {
-    const lower = word.toLowerCase();
+    const lower = word.normalize("NFC").toLowerCase();
     return ORDINARY_NAME_WORDS.has(lower) || written.has(lower);
   };
   return new Set([...names].flatMap((name) => spreadFormsOf({ name, isOrdinary })));
@@ -85,7 +85,7 @@ function spreadFormsOf({
   }
   const written = trimmed.split(" ").filter((word) => /\p{L}/u.test(word));
   const isWhole = written.length > 1 && !written.every((word) => INITIALS.test(word));
-  const alone = searchedSpellingsOf(trimmed).filter((word) => !isOrdinary(word.normalize("NFC")));
+  const alone = searchedSpellingsOf(trimmed).filter((word) => !isOrdinary(word));
   const whole = [trimmed, trimmed.normalize("NFC"), trimmed.normalize("NFD")];
   return [...(isWhole ? whole : []), ...alone];
 }

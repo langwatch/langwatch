@@ -84,6 +84,16 @@ describe("withNamesAcrossTexts", () => {
     ]);
   });
 
+  /** @scenario "A lone name that is also an ordinary word stays in its own text" */
+  it.each(["Zorbe\u0301x", "Zorb\u00E9x"])(
+    "leaves %j where the batch writes it in lower case",
+    (word) => {
+      const texts = [`${word} starts`, `the ${word.toLowerCase()} is off`];
+
+      expect(masked({ texts, names: [`Mira ${word}`] })).toEqual(texts);
+    },
+  );
+
   /** @scenario "A whole name is found in the other texts however its words are spaced" */
   it.each([
     ["spaces", "Hope   Bakker"],

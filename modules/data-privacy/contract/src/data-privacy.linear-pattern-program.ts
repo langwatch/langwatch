@@ -12,11 +12,18 @@ import {
 /** Counted repeats are written out, so this bounds what a pattern of any length can become. */
 const MAX_STEPS = 5_000;
 
+/** Parts read while the steps are written: an empty group adds no step, however often it repeats. */
+const MAX_PARTS_READ = 100_000;
+
 export type Step =
   | { kind: "read"; atom: number; next: number }
   | { kind: "fork"; first: number; second: number }
   | { kind: "assert"; type: AssertionType; ignoreCase: boolean; next: number }
   | { kind: "found" };
+
+function tooLarge(): LinearPatternError {
+  return new LinearPatternError("The pattern is too large: shorten its counted repeats");
+}
 
 /** The steps of a pattern read in one direction, with where they start. */
 export class Program {
@@ -24,6 +31,7 @@ export class Program {
   readonly start: number;
   readonly #atoms: Map<PatternAtom, number>;
   readonly #isBackwards: boolean;
+  #partsRead = 0;
 
   constructor({
     node,
@@ -40,14 +48,14 @@ export class Program {
   }
 
   #add(step: Step): number {
-    if (this.steps.length >= MAX_STEPS) {
-      throw new LinearPatternError("The pattern is too large: shorten its counted repeats");
-    }
+    if (this.steps.length >= MAX_STEPS) throw tooLarge();
     return this.steps.push(step) - 1;
   }
 
   /** The step `node` starts at when `next` follows it. */
   #build(node: PatternNode, next: number): number {
+    this.#partsRead += 1;
+    if (this.#partsRead > MAX_PARTS_READ) throw tooLarge();
     switch (node.kind) {
       case "atom":
         return this.#add({ kind: "read", atom: this.#atomIndex(node.atom), next });

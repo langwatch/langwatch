@@ -56,6 +56,8 @@ describe("pii.readAround", () => {
     [String.raw`[😀]`, "rare characters"],
     [String.raw`a\\\uDE00`, "rare characters"],
     ["(?:(?:a{1,99}b){1,99}c){1,99}", "large"],
+    ["(?:(?:(?:(?:){1000}){1000}){1000}){1000}a", "large"],
+    ["(?:(?:(?:(?:){0,1000}){0,1000}){0,1000}){0,1000}a", "large"],
   ])("refuses %s", (pattern, problem) => {
     expect(piiPatternProblemsOf(pattern).join(" ")).toContain(problem);
     expect(messagesOf([custom(pattern)]).join(" ")).toContain(problem);

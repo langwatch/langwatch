@@ -53,7 +53,7 @@ organization.
 
 - **Billing.** Every batch the model answers is priced at 0.00005 dollars per 100 characters and
   recorded once, as a `gateway_spend` row of request type `pii_redaction`; a fallback is never
-  priced. Organizations with `release_pii_redaction_model_free`, and every call on a self-hosted install
+  priced. Organizations with `release_pii_redaction_model_free` until one of their admins accepts the price, and every call on a self-hosted install
   (`IS_SAAS` unset, which runs the model itself), are recorded at zero. Billing
   reports the month on `langwatch_pii_redaction_usd` only once Stripe holds that meter
   ([ADR-201](../../dev/docs/adr/201-pii-redaction-model-call-is-metered.md),
@@ -65,7 +65,8 @@ organization.
   ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
   `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`). Once its unpriced calls cost LangWatch over 30 USD in a UTC month
   (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict traces go to Presidio until the 1st, counted as
-  `financing_capped`, and billing posts one notice to the plan-limit Slack channel. A rule that
+  `financing_capped`, and billing posts at most one notice to the plan-limit Slack channel: the month is claimed before
+  it is sent, so a crash in between loses it. A rule that
   reads around patterns never asks Presidio: past the cap it masks likely names in those stretches
   locally, which can miss one (ADR-278 decision 9). The cap counts the calls the model answered;
   a call that timed out, failed or came back malformed is not counted, so the cost can run a
