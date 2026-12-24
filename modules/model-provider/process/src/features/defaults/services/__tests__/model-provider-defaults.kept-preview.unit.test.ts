@@ -49,6 +49,8 @@ const A = "openai/gpt-5-mini";
 const B = "openai/gpt-5-nano";
 const C = "openai/gpt-4.1-mini";
 const D = "openai/gpt-5.5";
+/** Stored before LANGY refused it: a Langy turn cannot call it. */
+const NOT_FOR_LANGY = "openai/gpt-5-pro";
 
 function stackOver() {
   const { defaults } = MemoryModelProviderRepositories.create();
@@ -194,6 +196,35 @@ describe("ModelProviderDefaultsService.getInheritedValues", () => {
 
         expect(inherited.FAST).toMatchObject({ model: C, scope: "organization" });
         expect(saved.config.FAST).toBeUndefined();
+      });
+    });
+  });
+
+  describe("given a project config holding a LANGY model no longer allowed for that role", () => {
+    describe("when a new config with only FAST is started on that project", () => {
+      /** @scenario "A kept role whose model that role no longer runs is dropped in the preview as in the save" */
+      it("previews LANGY without it and keeps DEFAULT, as saving does", async () => {
+        const { preview, writer, defaults } = stackOver();
+        await seed(writer, [{ scope: ORGANIZATION, config: { FAST: C } }]);
+        await defaults.save({
+          id: "legacy-project-config",
+          organizationId: ORGANIZATION_ID,
+          config: { DEFAULT: A, LANGY: NOT_FOR_LANGY },
+          scopes: [PROJECT],
+          authorId: null,
+        });
+
+        const { inherited } = await preview.getInheritedValues({
+          projectId: PROJECT.scopeId,
+          scopes: [PROJECT],
+        });
+        await writer.save({ config: { FAST: D }, scopes: [PROJECT] });
+        const saved = await defaults.getByScope(PROJECT);
+
+        expect(saved.config.LANGY).toBeUndefined();
+        expect(inherited.LANGY?.model).not.toBe(NOT_FOR_LANGY);
+        expect(inherited.DEFAULT).toMatchObject({ model: A, scope: "project" });
+        expect(saved.config.DEFAULT).toBe(A);
       });
     });
   });

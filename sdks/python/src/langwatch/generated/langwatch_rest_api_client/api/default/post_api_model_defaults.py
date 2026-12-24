@@ -108,7 +108,7 @@ def sync_detailed(
     LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
     the new one replaces it but keeps each key the old one set and this one leaves out (with several
     scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
-    scope.
+    scope. A kept key whose model that role or feature no longer allows is dropped.
 
     Args:
         body (PostApiModelDefaultsBody):
@@ -148,7 +148,7 @@ def sync(
     LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
     the new one replaces it but keeps each key the old one set and this one leaves out (with several
     scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
-    scope.
+    scope. A kept key whose model that role or feature no longer allows is dropped.
 
     Args:
         body (PostApiModelDefaultsBody):
@@ -182,7 +182,7 @@ async def asyncio_detailed(
     LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
     the new one replaces it but keeps each key the old one set and this one leaves out (with several
     scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
-    scope.
+    scope. A kept key whose model that role or feature no longer allows is dropped.
 
     Args:
         body (PostApiModelDefaultsBody):
@@ -220,7 +220,7 @@ async def asyncio(
     LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
     the new one replaces it but keeps each key the old one set and this one leaves out (with several
     scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
-    scope.
+    scope. A kept key whose model that role or feature no longer allows is dropped.
 
     Args:
         body (PostApiModelDefaultsBody):

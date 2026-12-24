@@ -133,6 +133,7 @@ export class ModelProviderDefaultsService {
           scopes: input.scopes,
           reference,
           excluded,
+          catalog: this.options.catalog,
         });
     const inherited = await this.resolveInherited({ projectId: input.projectId, ...preview });
 
@@ -149,12 +150,14 @@ export class ModelProviderDefaultsService {
     scopes,
     reference,
     excluded,
+    catalog,
   }: {
     configs: ModelDefaultConfig[];
     tiers: ModelDefaultScope[];
     scopes: ModelDefaultScope[];
     reference: ModelDefaultScope;
     excluded: Set<string>;
+    catalog: Pick<ModelProviderCatalog, "isAllowedDefault">;
   }): { configs: ModelDefaultConfig[]; tiers: ModelDefaultScope[] } {
     const held = scopes.map(
       (scope) =>
@@ -167,7 +170,11 @@ export class ModelProviderDefaultsService {
           .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0] ??
         null,
     );
-    const kept = keptOnTakeover({ held: held.map((config) => config?.config ?? null), config: {} });
+    const kept = keptOnTakeover({
+      held: held.map((config) => config?.config ?? null),
+      config: {},
+      allowed: (candidate) => catalog.isAllowedDefault(candidate),
+    });
     const [taken] = held;
     if (!taken || Object.keys(kept).length === 0) return { configs, tiers };
 

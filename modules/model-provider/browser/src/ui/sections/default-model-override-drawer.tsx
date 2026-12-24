@@ -453,6 +453,8 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     },
   );
   const inherited = inheritedQuery.data?.inherited ?? {};
+  const referenceScope = inheritedQuery.data?.referenceScope;
+  const pickedTier = referenceScope ? TIER_OF_SCOPE[referenceScope.scopeType] : undefined;
 
   const featuresByRole = groupFeaturesByRole(features);
 
@@ -605,6 +607,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
               features={featuresByRole[role]}
               roleInherit={roleInheritOption({ role, inherited, config, isHostedOffered })}
               inheritedForFeature={inherited}
+              pickedTier={pickedTier}
               expanded={expanded[role]}
               onToggleExpand={() => setExpanded((prev) => ({ ...prev, [role]: !prev[role] }))}
               modelOptions={modelOptionsByRole[role]}
@@ -634,6 +637,7 @@ function RoleRow({
   features,
   roleInherit,
   inheritedForFeature,
+  pickedTier,
   expanded,
   onToggleExpand,
   modelOptions,
@@ -650,6 +654,8 @@ function RoleRow({
   roleInherit: InheritOptionShape;
   /** Server's per-key cascade answers; used by feature rows below. */
   inheritedForFeature: Record<string, InheritedEntry>;
+  /** The picked scope's tier: an inherit entry there is one saving keeps. */
+  pickedTier?: InheritedTier;
   expanded: boolean;
   onToggleExpand: () => void;
   modelOptions: string[];
@@ -783,6 +789,7 @@ function RoleRow({
               roleLevelOverride={config[role] ?? ""}
               inheritedForFeature={inheritedForFeature[f.key] ?? null}
               roleInherit={roleInherit}
+              pickedTier={pickedTier}
               modelOptions={modelOptions}
               onSetOverride={onSetOverride}
               displayNames={displayNames}
@@ -801,6 +808,7 @@ function FeatureRow({
   roleLevelOverride,
   inheritedForFeature,
   roleInherit,
+  pickedTier,
   modelOptions,
   onSetOverride,
   displayNames,
@@ -813,6 +821,7 @@ function FeatureRow({
   inheritedForFeature: InheritedEntry;
   /** The feature's role's inherit entry (fallback chain). */
   roleInherit: InheritOptionShape;
+  pickedTier?: InheritedTier;
   modelOptions: string[];
   onSetOverride: (key: string, model: string | null) => void;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`. */
@@ -823,15 +832,12 @@ function FeatureRow({
   // pick in THIS config wins over the server's per-feature cascade, which
   // beats the role cascade — otherwise it would lag behind what the user
   // just typed in the role row above.
-  let inheritOption: InheritOptionShape;
-  if (roleLevelOverride) {
-    inheritOption = {
-      model: roleLevelOverride,
-      label: "Inherit (role default in this config)",
-    };
-  } else {
-    inheritOption = inheritHitOption(inheritedForFeature) ?? roleInherit;
-  }
+  const inheritOption = featureInheritOption({
+    roleLevelOverride,
+    inheritedForFeature,
+    roleInherit,
+    pickedTier,
+  });
   // As on the role row: an unset key already runs on this listed model, so it shows checked and
   // the inherit entry returns only to clear a stored value.
   const unsetDefault = inheritOption.isUnsetDefault ? inheritOption.model : undefined;
@@ -912,6 +918,33 @@ export function inheritHitOption(entry: InheritedEntry): InheritOptionShape | un
     model: entry.model,
     label: entry.scope ? `Inherit (from ${entry.scope})` : "Inherit",
   };
+}
+
+type InheritedTier = NonNullable<InheritedEntry>["scope"];
+const TIER_OF_SCOPE = { PROJECT: "project", TEAM: "team", ORGANIZATION: "organization" } as const;
+
+/**
+ * A feature row's inherit entry, as the resolver walks it: a role picked in this config wins,
+ * except over a feature model kept at the picked scope (only kept values carry that tier, see
+ * `getInheritedValues`), which runs at the same scope and beats its role.
+ */
+export function featureInheritOption({
+  roleLevelOverride,
+  inheritedForFeature,
+  roleInherit,
+  pickedTier,
+}: {
+  roleLevelOverride: string;
+  inheritedForFeature: InheritedEntry;
+  roleInherit: InheritOptionShape;
+  pickedTier?: InheritedTier;
+}): InheritOptionShape {
+  const keptHere =
+    inheritedForFeature?.source === "feature_override" && inheritedForFeature.scope === pickedTier;
+  if (roleLevelOverride && !keptHere) {
+    return { model: roleLevelOverride, label: "Inherit (role default in this config)" };
+  }
+  return inheritHitOption(inheritedForFeature) ?? roleInherit;
 }
 
 /**

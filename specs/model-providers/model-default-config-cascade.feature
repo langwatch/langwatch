@@ -471,3 +471,16 @@ Feature: Model default config cascade
     Given a project's saved config { "DEFAULT": "A", "FAST": "B" } under an organization whose config sets FAST "C"
     When that config is edited
     Then the Inherit entry for FAST shows "C" from the organization
+
+  @unit
+  Scenario: A kept role whose model that role no longer runs is dropped in the preview as in the save
+    Given a project's config stored LANGY "openai/gpt-5-pro" before LANGY refused that model
+    When a new config with only FAST is started on that project
+    Then the Inherit entry for LANGY does not show "openai/gpt-5-pro"
+    And saving the new config keeps no LANGY, as the preview showed
+
+  @unit
+  Scenario: A feature model the new config keeps at its scope wins over the role picked in it
+    Given a project's config sets the New prompt model to "X"
+    When a new config on that project picks DEFAULT "D" and leaves New prompt model on Inherit
+    Then the New prompt model row's Inherit entry shows "X", the model it will run on after saving

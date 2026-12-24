@@ -162,7 +162,11 @@ export class ModelProviderDefaultsWriteService {
     config: Record<string, string>;
   }): Promise<Record<string, string>> {
     const held = await Promise.all(scopes.map((scope) => this.heldOn(scope)));
-    return keptOnTakeover({ held, config });
+    return keptOnTakeover({
+      held,
+      config,
+      allowed: (candidate) => this.options.catalog.isAllowedDefault(candidate),
+    });
   }
 
   private async heldOn(scope: ModelDefaultScope): Promise<Record<string, string> | null> {
