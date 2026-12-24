@@ -205,7 +205,7 @@ export interface EvaluationApi {
   checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
   /**
    * Whether the project's REST and SDK guardrails answer within a deadline and never pass content
-   * their evaluator did not judge: `release_online_evaluations_editor` (ADR-281).
+   * their evaluator did not judge: `release_online_evaluations_editor` (ADR-282).
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
   /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */

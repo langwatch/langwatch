@@ -52,7 +52,7 @@ Feature: Guardrails Drawer
     And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
     Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
 
-  # The three scenarios below ride release_online_evaluations_editor (ADR-281).
+  # The three scenarios below ride release_online_evaluations_editor (ADR-282).
   Scenario: The snippets send the variables the evaluator reads
     Given release_online_evaluations_editor is on
     And I selected an LLM judge whose prompt names {{output}} and {{order}}

@@ -594,10 +594,10 @@ type EvaluatorCall = Readonly<{
   wait: EvaluationWait;
 }>;
 
-/** `failsClosed`: the guardrail passes only content its evaluator judged (ADR-281). */
+/** `failsClosed`: the guardrail passes only content its evaluator judged (ADR-282). */
 type SettlingCall = EvaluatorCall & Readonly<{ failsClosed: boolean }>;
 
-/** The call answered as it always was, or as a guardrail that fails closed (ADR-281). */
+/** The call answered as it always was, or as a guardrail that fails closed (ADR-282). */
 async function handleEvaluatorCall(call: EvaluatorCall): Promise<LegacyAnswer> {
   const { app, projectId, body, wait } = call;
   const isGuardrail = call.asGuardrail || Boolean(body.as_guardrail);
@@ -1173,7 +1173,7 @@ async function runAndReport({
   saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
-  /** Whether the guardrail answers a pass only for content its evaluator judged (ADR-281). */
+  /** Whether the guardrail answers a pass only for content its evaluator judged (ADR-282). */
   failsClosed: boolean;
   wait: EvaluationWait;
 }): Promise<LegacyAnswer> {

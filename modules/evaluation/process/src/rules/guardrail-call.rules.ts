@@ -1,5 +1,5 @@
 /**
- * A guardrail call over REST or an SDK while its project fails closed (ADR-281): the body it may
+ * A guardrail call over REST or an SDK while its project fails closed (ADR-282): the body it may
  * send, the variables its evaluator reads, and the answer of a call that judged nothing.
  * @see modules/evaluation/specs/guardrail-api.feature
  */

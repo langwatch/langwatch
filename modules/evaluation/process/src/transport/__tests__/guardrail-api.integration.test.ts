@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Guardrail calls while release_online_evaluations_editor is on (ADR-281), over the real router.
+ * Guardrail calls while release_online_evaluations_editor is on (ADR-282), over the real router.
  * @see ../../../../specs/guardrail-api.feature
  */
 import {

@@ -1,4 +1,4 @@
-# ADR-281: A guardrail passes only what its evaluator judged
+# ADR-282: A guardrail passes only what its evaluator judged
 
 **Date:** 2026-12-24
 

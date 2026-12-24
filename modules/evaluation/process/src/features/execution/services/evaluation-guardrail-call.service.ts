@@ -30,7 +30,7 @@ function turnOf({ input, output }: Trace): GuardrailConversation["turns"][number
 }
 
 /**
- * What a guardrail call over REST or an SDK asks before its evaluator runs (ADR-281).
+ * What a guardrail call over REST or an SDK asks before its evaluator runs (ADR-282).
  * @see modules/evaluation/specs/guardrail-api.feature
  */
 export class EvaluationGuardrailCallService {
