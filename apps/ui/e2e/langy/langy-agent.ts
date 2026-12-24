@@ -239,6 +239,7 @@ interface TurnStreamState {
   sawTerminal: boolean;
 }
 
+/** The state one turn's stream is read into, before its first frame. */
 export function newTurnStreamState(): TurnStreamState {
   return {
     assistantText: "",

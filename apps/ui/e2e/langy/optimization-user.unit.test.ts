@@ -29,6 +29,17 @@ describe("answerAsWebshopFounder", () => {
       });
       expect(answer).toEqual(["Yes, run the tests"]);
     });
+
+    it.each(["I won't publish anything.", "Nothing gets published.", "I will not publish it."])(
+      "still agrees when Langy promises not to publish: %s",
+      async (promise) => {
+        const answer = await answerAsWebshopFounder({
+          question: `May I run up to three attempts? ${promise}`,
+          options: [{ label: "Yes" }, { label: "No" }],
+        });
+        expect(answer).toEqual(["Yes"]);
+      },
+    );
   });
 
   describe("when Langy asks to publish the winner", () => {
@@ -36,6 +47,17 @@ describe("answerAsWebshopFounder", () => {
       const answer = await answerAsWebshopFounder({
         question: "Which prompt should your bot use?",
         options: [{ label: "Yes, publish it" }, { label: "Not yet" }],
+      });
+      expect(answer).toEqual({ other: "Not now, leave it as a draft." });
+    });
+
+    it.each([
+      "Publish the winning draft?",
+      "I won't touch your live prompt until you agree. Shall I publish the draft?",
+    ])("keeps the draft when only the question names publishing: %s", async (question) => {
+      const answer = await answerAsWebshopFounder({
+        question,
+        options: [{ label: "Yes" }, { label: "No" }],
       });
       expect(answer).toEqual({ other: "Not now, leave it as a draft." });
     });

@@ -16,14 +16,17 @@ export type ScriptStep = NonNullable<Parameters<typeof scenario.run>[0]["script"
 
 const AGREES = /^(yes|run|go|start|approve|ok|sure|proceed)\b/i;
 const PUBLISHES = /\bpublish/i;
+/** "I won't publish it", "nothing gets published": a promise not to, which is no ask. */
+const WONT_PUBLISH = /\b(?:not|nothing|without|never|no|\w+n['’]t)\s+(?:\w+\s+){0,3}publish\w*/gi;
 
 /**
  * Agrees to the runs and to nothing that leaves the workbench. Any other question goes back to
  * Langy: this user is not an evaluation engineer, and picking for them would steer the run.
  */
-export const answerAsWebshopFounder: QuestionAnswerPicker = ({ options = [] }) => {
+export const answerAsWebshopFounder: QuestionAnswerPicker = ({ question, options = [] }) => {
   const agree = options.find((option) => AGREES.test(option.label));
-  if (options.some((option) => PUBLISHES.test(option.label))) {
+  const asksToPublish = PUBLISHES.test(question.replace(WONT_PUBLISH, ""));
+  if (asksToPublish || options.some((option) => PUBLISHES.test(option.label))) {
     return { other: "Not now, leave it as a draft." };
   }
   if (agree) return [agree.label];
