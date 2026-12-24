@@ -6,6 +6,9 @@
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
+import { resolveUiFailureCopy } from "@langwatch/browser-host/feedback";
+import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
+import type { DashboardScope } from "@langwatch/dashboard-contract";
 import { toaster } from "@langwatch/design-system/toaster";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +17,7 @@ import {
   ALPHA,
   IN_VIEW,
   inputsTo,
+  type LibraryAnswers,
   PERSONAL,
   renderLibrary,
   row,
@@ -218,6 +222,158 @@ describe("the Dashboards library's board edits", () => {
         },
       ]);
       expect(inputsTo(calls, "boards.create")).toEqual([]);
+    });
+
+    /** Duplicates "Shop board" as "user-1", the server holding `dataFrom` for it. */
+    async function duplicateReading(
+      dataFrom: unknown,
+      { scope = "PROJECT", ...answers }: { scope?: DashboardScope } & LibraryAnswers = {},
+    ) {
+      const library = renderLibrary({
+        listed: [row({ id: "board-shop", name: "Shop board", scope })],
+        answers: { "boards.getById": { dataFrom }, ...answers },
+      });
+      await library.user.click(
+        await screen.findByRole("button", { name: "Actions for Shop board" }),
+      );
+      await library.user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+      return library;
+    }
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it.each([
+      ["a project", { kind: "project", projectId: "ops" }],
+      ["all my data", { kind: "all" }],
+      ["my own coding agents", { kind: "coding-agents", userId: "user-1" }],
+    ])("makes the copy at the board's scope and Data from: %s", async (_source, dataFrom) => {
+      const { host, calls } = await duplicateReading(dataFrom, { scope: "ORGANIZATION" });
+
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.getById")).toEqual([
+        { projectId: SHOP.id, dashboardId: "board-shop" },
+      ]);
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: IN_VIEW.id, name: "Shop board copy", scope: "ORGANIZATION", dataFrom },
+      ]);
+      expect(inputsTo(calls, "boards.setDataFrom")).toEqual([]);
+    });
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it.each(["ORGANIZATION", "PROJECT"] as const)(
+      "makes an Only me copy on my own coding agents of a colleague's %s board on theirs",
+      async (scope) => {
+        const theirs = { kind: "coding-agents", userId: "user-colleague" };
+        const { host, calls } = await duplicateReading(theirs, { scope });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          {
+            projectId: IN_VIEW.id,
+            name: "Shop board copy",
+            scope: "PRIVATE",
+            dataFrom: { kind: "coding-agents", userId: "user-1" },
+          },
+        ]);
+      },
+    );
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it.each([
+      [
+        "none on another member's coding agents, now my own",
+        { kind: "coding-agents", userId: "user-colleague" },
+        {},
+      ],
+      [
+        "its own on my coding agents",
+        { kind: "coding-agents", userId: "user-1" },
+        { projects: ["ops"] },
+      ],
+      ["its own on all my data", { kind: "all" }, { projects: ["ops"] }],
+      ["its own on a board never picked", null, { projects: ["ops"] }],
+    ])("has the copied widget name projects: %s", async (_source, dataFrom, named) => {
+      const query = { name: "main", sql: "SELECT 1" };
+      const widget = {
+        id: "widget-1",
+        dashboardId: "board-shop",
+        name: "Sessions",
+        graph: {
+          version: 1,
+          code: "export default () => null;",
+          queries: [{ ...query, projects: ["ops"] }],
+        },
+        gridColumn: 0,
+        gridRow: 0,
+        colSpan: 4,
+        rowSpan: 3,
+      };
+      const { host, calls } = await duplicateReading(dataFrom, {
+        "dashboardWidgets.list": [widget],
+        "dashboardWidgets.create": { id: "copy-widget-1" },
+      });
+
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "dashboardWidgets.create")).toEqual([
+        expect.objectContaining({ queries: [{ ...query, ...named }] }),
+      ]);
+    });
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it("sets none on the copy of a board never picked", async () => {
+      const { host, calls } = await duplicateReading(null);
+
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.create")).toEqual([
+        { projectId: IN_VIEW.id, name: "Shop board copy" },
+      ]);
+    });
+
+    /** Every write a copy made, by path: a refused one stops at the first, nothing to undo. */
+    const writes = (calls: readonly UiProcedureCall[]) =>
+      calls
+        .map(({ path }) => path)
+        .filter((path) => /^(boards|dashboardWidgets)\.(batch|create|delete|set|up)/.test(path));
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it("says why and leaves no copy when the server refuses the Data from", async () => {
+      const { host, calls } = await duplicateReading(
+        { kind: "project", projectId: "secret" },
+        { "boards.createAtScope": new UiProcedureRefusal("dashboard_data_from_refused", 403) },
+      );
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures.map((failure) => resolveUiFailureCopy(failure))).toEqual([
+        expect.objectContaining({
+          title: "You can't read that data",
+          description:
+            "You can't read the data this dashboard uses, so nothing was changed or copied.",
+        }),
+      ]);
+      expect(writes(calls)).toEqual(["boards.createAtScope"]);
+      expect(host.navigations).toEqual([]);
+    });
+
+    /** @scenario "Duplicating a board on a combined project makes no copy and says why" */
+    it("says to pick one project first, and leaves no copy", async () => {
+      const { host, calls } = await duplicateReading(
+        { kind: "project", projectId: "combined" },
+        {
+          "boards.createAtScope": new UiProcedureRefusal("dashboard_data_from_refused", 403, {
+            kind: "aggregate",
+          }),
+        },
+      );
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures.map((failure) => resolveUiFailureCopy(failure))).toEqual([
+        expect.objectContaining({
+          title: "Pick one project first",
+          description:
+            "This dashboard's Data from combines several projects. Someone who can edit it needs to choose one first.",
+        }),
+      ]);
+      expect(writes(calls)).toEqual(["boards.createAtScope"]);
+      expect(host.navigations).toEqual([]);
     });
   });
 });

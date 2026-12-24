@@ -132,6 +132,8 @@ function scopeServer({
     switch (call.path) {
       case "boards.getAll":
         return Promise.resolve(state.boards.map((board) => ({ ...board })));
+      case "boards.getById":
+        return Promise.resolve({ ...find(input.dashboardId) });
       case "boards.listStarred":
         return Promise.resolve(
           state.boards

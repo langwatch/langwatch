@@ -122,6 +122,8 @@ function libraryServer({
     }
     if (call.path === "boards.listInOrganization") return answerOf(listed);
     if (call.path === "boards.getAll") return Promise.resolve([]);
+    // A board read on its own, its Data from never picked; a test names another by `answers`.
+    if (call.path === "boards.getById") return Promise.resolve({ dataFrom: null });
     if (call.path === "boards.storeProjects") return answerOf(storeProjects);
     if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
     if (call.path === "boards.move") return Promise.resolve(movedRow({ listed, call }));

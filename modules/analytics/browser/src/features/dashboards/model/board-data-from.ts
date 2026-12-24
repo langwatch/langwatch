@@ -199,12 +199,13 @@ export type DataFromReads = Readonly<{ projects: readonly string[]; narrows: boo
 
 /**
  * How a reader stands to a board's Data from: what its widgets read, or why they read nothing:
- * another member's coding agents, no coding agents of my own yet, no project of mine at all, or
- * what I read failed to load. Waiting while what I read of my own is not known.
+ * another member's coding agents, a combined project, no coding agents of my own yet, no project
+ * of mine at all, or what I read failed to load. Waiting while what I read of my own is not known.
  */
 export type DataFromReading =
   | Readonly<{ kind: "reads"; reads: DataFromReads }>
   | Readonly<{ kind: "unreadable" }>
+  | Readonly<{ kind: "aggregate"; name: string }>
   | Readonly<{ kind: "no-coding-agents" }>
   | Readonly<{ kind: "no-readable-data" }>
   | Readonly<{ kind: "failed" }>
@@ -264,13 +265,20 @@ function codingAgentsReading({
 /** How I stand to a board's Data from, given what I read of my own. */
 export function dataFromReading({
   dataFrom,
+  aggregateName,
   userId,
   ...mine
-}: MyOwnData & { dataFrom: DashboardDataFrom; userId: string | undefined }): DataFromReading {
+}: MyOwnData & {
+  dataFrom: DashboardDataFrom;
+  /** The project's name where it is a combined one, which has no data of its own. */
+  aggregateName?: string | undefined;
+  userId: string | undefined;
+}): DataFromReading {
   switch (dataFrom.kind) {
     case "all":
       return yourProjectsReading({ ...mine, narrows: true });
     case "project":
+      if (aggregateName !== void 0) return { kind: "aggregate", name: aggregateName };
       return { kind: "reads", reads: { projects: [dataFrom.projectId], narrows: true } };
     case "coding-agents":
       return codingAgentsReading({ ...mine, owner: dataFrom.userId, userId });
@@ -294,6 +302,30 @@ export function boardReadSource({
   readsOrganization: boolean;
 }): DashboardDataFrom | undefined {
   return dataFrom ?? (readsOrganization ? { kind: "all" } : void 0);
+}
+
+/** What a copy reads, and whether that was switched to the copier's own coding agents. */
+export type CopiedDataFrom = Readonly<{
+  dataFrom: DashboardDataFrom | undefined;
+  isSwitched: boolean;
+}>;
+
+/**
+ * What a copy of a board reads: its source's Data from, with another member's coding agents
+ * becoming the copier's own. A board never picked leaves its copy unpicked.
+ */
+export function copiedDataFrom({
+  dataFrom,
+  userId,
+}: {
+  dataFrom: DashboardDataFrom | null | undefined;
+  userId: string | undefined;
+}): CopiedDataFrom {
+  // With no reader known it stays as it was, which the server refuses.
+  if (dataFrom?.kind !== "coding-agents" || !userId || dataFrom.userId === userId) {
+    return { dataFrom: dataFrom ?? void 0, isSwitched: false };
+  }
+  return { dataFrom: { kind: "coding-agents", userId }, isSwitched: true };
 }
 
 /** A run that names data past the board's Data from: nothing is read. */
