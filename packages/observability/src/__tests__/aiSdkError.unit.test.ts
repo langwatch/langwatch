@@ -136,6 +136,14 @@ const SHAPES: [string, Error][] = [
   ],
 ];
 
+/** The ways to log an error with no message of our own. */
+const CALLS: [string, (logger: Logger, error: Error) => void][] = [
+  ["the error alone", (logger, error) => logger.error(error)],
+  ["fields and no message", (logger, error) => logger.error({ err: error })],
+  ["a formatted message", (logger, error) => logger.error("failed: %s", error)],
+  ["a formatted message after fields", (logger, error) => logger.error({}, "failed: %s", error)],
+];
+
 describe("logging an AI SDK error", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -191,12 +199,7 @@ describe("logging an AI SDK error", () => {
   });
 
   /** @scenario "Errors around an AI error are logged without their text" */
-  it.each<[string, (logger: Logger, error: Error) => void]>([
-    ["the error alone", (logger, error) => logger.error(error)],
-    ["fields and no message", (logger, error) => logger.error({ err: error })],
-    ["a formatted message", (logger, error) => logger.error("failed: %s", error)],
-    ["a formatted message after fields", (logger, error) => logger.error({}, "failed: %s", error)],
-  ])("writes no text of it when a call gives %s", (_name, write) => {
+  it.each(CALLS)("writes no text of it when a call gives %s", (_name, write) => {
     for (const [, error] of SHAPES) {
       expect(logged((logger) => write(logger, error)).line).not.toContain(MARKER);
     }
