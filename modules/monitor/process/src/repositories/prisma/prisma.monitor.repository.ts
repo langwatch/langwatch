@@ -67,7 +67,11 @@ const guardrailSelect = {
 } as const;
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -343,6 +347,7 @@ export class PrismaMonitorRepository
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const { count } = await this.prisma.monitor.updateMany({
       where: {
@@ -355,6 +360,7 @@ export class PrismaMonitorRepository
         enabled: false,
         autoPausedAt: toDate(input.pausedAt),
         autoPausedReason: input.reason,
+        autoPausedCause: input.cause,
       },
     });
     return count === 1;

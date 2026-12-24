@@ -8561,6 +8561,15 @@
           "documentation": ""
         },
         {
+          "name": "autoPausedCause",
+          "columnName": "autoPausedCause",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "evaluatorLabel",
           "columnName": "evaluatorLabel",
           "type": "String",
@@ -8730,7 +8739,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "running, judged, capped, limited or failed"
+          "documentation": "running, judged, capped, limited, failed or crashed"
         },
         {
           "name": "matched",

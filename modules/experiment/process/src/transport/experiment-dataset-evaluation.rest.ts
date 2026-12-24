@@ -8,7 +8,7 @@ import {
   batchEvaluationInputSchema,
   evaluateErrorSchema,
   evaluateResponseSchema,
-  evaluatorFailureOf,
+  evaluatorResultFailureOf,
   legacySentenceErrorSchema,
   type BatchEvaluationRESTParams,
 } from "@langwatch/evaluation-contract";
@@ -169,7 +169,7 @@ function withFailureKind(
   result: Extract<DatasetEvaluationOutcome, { outcome: "evaluated" }>["result"],
 ): unknown {
   if (result.status !== "error") return result;
-  const { kind, hint } = evaluatorFailureOf(result.details);
+  const { kind, hint } = evaluatorResultFailureOf(result);
 
   return { ...result, kind, hint };
 }

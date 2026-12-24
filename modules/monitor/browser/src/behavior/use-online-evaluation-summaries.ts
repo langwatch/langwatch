@@ -16,6 +16,7 @@ type ListedMonitor = Pick<
   | "query"
   | "enabled"
   | "autoPausedReason"
+  | "autoPausedCause"
   | "executionMode"
   | "createdBy"
 > & {
@@ -51,6 +52,7 @@ export function useOnlineEvaluationSummaries({
     query: monitor.query,
     enabled: monitor.enabled,
     autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+    autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
     executionMode: monitor.executionMode,
     createdByName: monitor.createdBy?.name ?? null,
     createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,

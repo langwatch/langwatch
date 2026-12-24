@@ -1,4 +1,5 @@
 import { convertTo } from "@langwatch/dataset-contract";
+import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
 /**
  * The TypeScript LLM judge (ADR-238): one judge for pass/fail, score and category results. Turns
  * the evaluator's settings and the mapped trace data into one forced tool call, and reads the
@@ -306,7 +307,7 @@ export type LlmJudgeRequest =
       /** The stable block as sent, which a cache marker covers; empty when there is none. */
       stableText: string;
     }
-  | { kind: "skip"; details: string };
+  | { kind: "skip"; details: string; reason?: EvaluatorFailureCause };
 
 /** The system turn: the instructions, or a category judge's prompt alone (the task lists them). */
 function systemOf({
@@ -404,6 +405,7 @@ export function llmJudgeRequestOf({
       details: dropped
         ? `The maximum of ${budget} tokens leaves no room for the stable content`
         : "No content to evaluate",
+      reason: dropped ? "evaluator_input_too_large" : "evaluator_missing_field",
     };
   }
   const named = namedContentOf(settings.prompt);

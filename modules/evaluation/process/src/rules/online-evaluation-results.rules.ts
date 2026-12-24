@@ -58,6 +58,17 @@ export function rawFailureReasonsLimitOf({ shown }: { shown: number }): number {
   return Math.max(shown * 20, 100);
 }
 
+/** A skip's stored code as a field: none for another status, or a row older than the code. */
+export function skipCodeFieldOf({
+  status,
+  reason,
+}: {
+  status: string;
+  reason: string | null | undefined;
+}): { skipCode?: string } {
+  return status === "skipped" && reason ? { skipCode: reason } : {};
+}
+
 /**
  * Stored texts counted as the Results tab shows them: texts that read the same once redacted
  * and cut become one reason with their counts summed, the most frequent `limit` of each kind first.
@@ -73,8 +84,13 @@ export function shownFailureReasons({
   for (const reason of stored) {
     const message = failureReasonTextOf(reason.message);
     const key = `${reason.status}\u0000${message}`;
-    const count = (merged.get(key)?.count ?? 0) + reason.count;
-    merged.set(key, { status: reason.status, message, count });
+    const known = merged.get(key);
+    merged.set(key, {
+      status: reason.status,
+      message,
+      count: (known?.count ?? 0) + reason.count,
+      ...skipCodeFieldOf({ status: reason.status, reason: known?.skipCode ?? reason.skipCode }),
+    });
   }
   const byStatus = (status: FailureReason["status"]) =>
     [...merged.values()]

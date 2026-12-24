@@ -877,7 +877,13 @@ describe("given an evaluation that was paused automatically", () => {
     expect(calls.written).toHaveBeenCalledWith(
       "getById",
       { projectId: "proj-1", id: "mon_judge" },
-      { id: "mon_judge", enabled: true, autoPausedAt: null, autoPausedReason: null },
+      {
+        id: "mon_judge",
+        enabled: true,
+        autoPausedAt: null,
+        autoPausedReason: null,
+        autoPausedCause: null,
+      },
     );
   });
 });

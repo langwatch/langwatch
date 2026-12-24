@@ -70,7 +70,7 @@ describe("the batch clock", () => {
   });
 
   /** @scenario "The clock records a window stuck for over an hour even when no new window is due" */
-  it("records a window claimed over an hour ago as failed, and sends no run for it", async () => {
+  it("records a window claimed over an hour ago as crashed, and sends no run for it", async () => {
     const { clock, windows } = await clockOver({
       schedules: [scheduleOf("monitor-ran", "project-ran")],
       flagOn: new Set(["project-ran"]),
@@ -84,7 +84,7 @@ describe("the batch clock", () => {
     ).toEqual([
       expect.objectContaining({
         periodEndMs: LATEST_END,
-        status: "failed",
+        status: "crashed",
         error: BATCH_STALE_REASON,
       }),
     ]);

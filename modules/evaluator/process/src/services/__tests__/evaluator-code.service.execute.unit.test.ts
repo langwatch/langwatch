@@ -1,8 +1,13 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
-import { WorkflowExecutionFailedError, type StudioClientEvent } from "@langwatch/workflow-contract";
+import {
+  WorkflowExecutionFailedError,
+  type StudioClientEvent,
+  type WorkflowApi,
+} from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluatorRepository } from "../../repositories/evaluator.repository.ts";
@@ -131,6 +136,31 @@ describe("EvaluatorCodeService execute", () => {
 
       expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
       expect(started).toEqual([]);
+    });
+  });
+});
+
+describe("EvaluatorCodeService execute when the evaluator was archived", () => {
+  /** @scenario "A code evaluator that no longer exists is not filed as the customer's own error" */
+  it("answers an error result that names the missing evaluator as its cause", async () => {
+    const service = EvaluatorCodeService.create({
+      repository: createApiFixture<EvaluatorRepository>({ findById: async () => undefined }),
+      workflows: createApiFixture<WorkflowApi>(),
+      codeExecution: createApiFixture<EvaluatorCodeExecution>(),
+      generateId: () => "fixed-id",
+      logger: createTestLogger().logger,
+    });
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_archived",
+      data: {},
+    });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
+      reason: "evaluator_not_found",
     });
   });
 });

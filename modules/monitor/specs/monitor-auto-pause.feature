@@ -65,6 +65,21 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And a second pause at the same revision changes nothing
 
   @integration
+  Scenario: The cause of a pause is stored beside its reason
+    Given evaluation reports the most common error with its cause
+    When the monitor pauses itself
+    Then the monitor row stores that cause
+    And enabling the monitor again clears it with the reason
+    And a report from a release that names no cause stores none
+
+  @unit
+  Scenario: The pause notice is chosen by the stored cause, not by its text
+    Given a monitor paused with the cause evaluator_free_evals_used_up
+    Then the notice says the free evals are used up, whatever the reason's text says
+    And a code error whose text mentions a free budget reads as "Paused automatically"
+    And a monitor paused before the cause was stored reads its notice from the reason's text
+
+  @integration
   Scenario: The REST API shows why a monitor paused itself
     Given a monitor that paused itself
     When the monitor is read through the REST API

@@ -8,6 +8,7 @@ import {
 import {
   bucketStartOf,
   shownFailureReasons,
+  skipCodeFieldOf,
   sumCounts,
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
@@ -181,8 +182,13 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
       if (text === "") continue;
       const key = `${run.status}\u0000${text}`;
-      const count = (counts.get(key)?.count ?? 0) + 1;
-      counts.set(key, { status: run.status, message: text, count });
+      const known = counts.get(key);
+      counts.set(key, {
+        status: run.status,
+        message: text,
+        count: (known?.count ?? 0) + 1,
+        ...skipCodeFieldOf({ status: run.status, reason: known?.skipCode ?? run.reason }),
+      });
     }
     return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
   }
@@ -226,6 +232,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
             score: run.score ?? null,
             label: run.label ?? null,
             text: (status === "error" ? run.error : run.details) ?? null,
+            ...skipCodeFieldOf({ status, reason: run.reason }),
           },
         ];
       })

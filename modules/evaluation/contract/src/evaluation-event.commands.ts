@@ -189,6 +189,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   origin: evaluationOriginSchema.nullish(),
   /** The conversation the evaluated trace belongs to; an older worker drops it. */
   conversationId: z.string().min(1).nullish(),
+  /** An error's cause or a skip's code, when the sender knows it; an older worker drops it. */
+  reason: z.string().nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

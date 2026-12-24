@@ -3,7 +3,7 @@
  * Pure, so the evaluation service only decides when a guardrail ran and reads the verdict here.
  */
 
-import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import { evaluatorResultFailureOf } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 type GuardrailDecision = "allow" | "block" | "modify";
@@ -61,7 +61,7 @@ export function guardrailVerdictOf({
 }): GuardrailCheckVerdict {
   if (result.status === "error") {
     // The provider's message can quote the key it refused, so a block carries only the hint.
-    const { kind, hint } = evaluatorFailureOf(result.details);
+    const { kind, hint } = evaluatorResultFailureOf(result);
 
     return guardrailFailureVerdict({
       guardrail,

@@ -172,8 +172,9 @@ export function backfillHarness(input: HarnessInput = {}) {
         from: Date.parse(pass.timeWindow?.start ?? ""),
         to: Date.parse(pass.timeWindow?.end ?? ""),
       });
+      const wanted = new Set(traceIds);
       const asked = stored.filter(
-        (trace) => traceIds.includes(trace.traceId) && (input.matches?.(trace.traceId) ?? true),
+        (trace) => wanted.has(trace.traceId) && (input.matches?.(trace.traceId) ?? true),
       );
       // The conversations view has a row per conversation, on its last trace.
       const rows = conversationIds

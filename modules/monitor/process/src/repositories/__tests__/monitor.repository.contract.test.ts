@@ -370,6 +370,7 @@ function contractCases(backend: Backend): void {
 
   describe("when a monitor pauses itself at its current revision", () => {
     /** @scenario "The pause reason is stored on the monitor row" */
+    /** @scenario "The cause of a pause is stored beside its reason" */
     it("reads back disabled with its pause time and reason, and a second pause changes nothing", async () => {
       const written = await backend.repository().create(creation());
       const key = { id: written.id, projectId: backend.projectId() };
@@ -380,12 +381,14 @@ function contractCases(backend: Backend): void {
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(pausedAt),
         reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_credential_invalid",
       });
       const second = await backend.repository().autoPause({
         ...key,
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(new Date("2026-10-25T09:31:00.000Z")),
         reason: "a later reason",
+        cause: null,
       });
 
       expect([first, second]).toEqual([true, false]);
@@ -393,6 +396,27 @@ function contractCases(backend: Backend): void {
         enabled: false,
         autoPausedAt: pausedAt,
         autoPausedReason: "95% of evaluations failed in the last hour (114 of 120)",
+        autoPausedCause: "evaluator_credential_invalid",
+      });
+    });
+
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores no cause for a pause that names none", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+
+      await backend.repository().autoPause({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
+        reason: "every evaluation failed",
+        cause: null,
+      });
+
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        enabled: false,
+        autoPausedReason: "every evaluation failed",
+        autoPausedCause: null,
       });
     });
 
@@ -405,6 +429,7 @@ function contractCases(backend: Backend): void {
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
         reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_credential_invalid",
       });
 
       await backend.repository().setEnabled({ ...key, enabled: true });
@@ -413,6 +438,7 @@ function contractCases(backend: Backend): void {
         enabled: true,
         autoPausedAt: null,
         autoPausedReason: null,
+        autoPausedCause: null,
       });
     });
 
@@ -425,6 +451,7 @@ function contractCases(backend: Backend): void {
         revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
         pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
         reason: "stale",
+        cause: null,
       });
 
       expect(applied).toBe(false);

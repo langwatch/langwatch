@@ -14,7 +14,6 @@ import type { EvaluationCommandDispatcherService } from "../../../services/evalu
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
 import type { EvaluationBackfillProgressService } from "../../backfill/services/evaluation-backfill-progress.service.ts";
-import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
 import type { EvaluationDependentPresenceService } from "../../dependent/services/evaluation-dependent-presence.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
@@ -54,13 +53,11 @@ export class EvaluationExecutionIntentService {
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
         ...(deps.budgets ? { budgets: deps.budgets } : {}),
-        ...(deps.batches ? { batches: deps.batches } : {}),
         ...(deps.backfills ? { backfills: deps.backfills } : {}),
       }),
       reportedEvents,
       erasedTraces,
       ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
-      ...(deps.batches ? { batches: deps.batches } : {}),
       ...(deps.backfills ? { backfills: deps.backfills } : {}),
     });
   }
@@ -72,7 +69,6 @@ export class EvaluationExecutionIntentService {
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
-      batches?: Pick<EvaluationBatchResultsService, "observe">;
       backfills?: Pick<EvaluationBackfillProgressService, "admits" | "settle">;
     },
   ) {}
@@ -157,25 +153,12 @@ export class EvaluationExecutionIntentService {
       isBackfill: !!data.backfill,
       reason,
     });
-    const events = await this.parts.reportedEvents.emit(
-      resolved ? { ...data, evaluatorType } : data,
-      {
-        status: "skipped",
-        details,
-        evaluatorVersion: resolved?.evaluatorVersion ?? null,
-        ...(columns ? { columns } : {}),
-      },
-    );
-    // A batch item's monitor is its evaluator id: a reported skip counts toward its window too.
-    if (events.length > 0) {
-      await this.parts.batches?.observe({
-        data,
-        monitorId: data.evaluatorId,
-        status: "skipped",
-        reason: null,
-      });
-    }
-    return events;
+    return this.parts.reportedEvents.emit(resolved ? { ...data, evaluatorType } : data, {
+      status: "skipped",
+      details,
+      evaluatorVersion: resolved?.evaluatorVersion ?? null,
+      ...(columns ? { columns } : {}),
+    });
   }
 }
 
@@ -206,8 +189,6 @@ export interface ExecuteEvaluationCommandDeps {
   >;
   /** Asked before a judge call, for the monitor's daily cap and the budgets over it (ADR-275). */
   budgets?: Pick<OnlineEvaluationBudgetService, "check">;
-  /** Counts each batch item's outcome toward its window (ADR-261). */
-  batches?: Pick<EvaluationBatchResultsService, "observe">;
   /** Asked around each backfilled trace, and told how it settled (ADR-277). */
   backfills?: Pick<EvaluationBackfillProgressService, "admits" | "affords" | "settle">;
   /** Whether anything runs after a result, stamped on its reported event (ADR-254). */

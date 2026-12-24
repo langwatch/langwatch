@@ -1,7 +1,8 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
-import { evaluatorErrorTextOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import { evaluatorErrorTextOf } from "@langwatch/evaluation-contract";
 import {
   singleEvaluationResultSchema,
+  WORKFLOW_ERROR_TYPE,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -14,11 +15,6 @@ const workflowExecutionResponseSchema = z.object({
   error: z.unknown().optional(),
 });
 
-/** A workflow's own error answer as stored: its cause's plain sentence, else one plain line. */
-function workflowErrorTextOf(message: string): string {
-  return message.trim() ? evaluatorErrorTextOf(message) : "Workflow execution failed";
-}
-
 /** The message of a workflow's own error answer, a string or an object with a message. */
 function workflowErrorMessageOf(error: unknown): string {
   if (typeof error === "string") return error;
@@ -28,22 +24,26 @@ function workflowErrorMessageOf(error: unknown): string {
   return "";
 }
 
-/** A workflow's answer that did not succeed, as an error result naming its cause. */
+/** What a run that gives no message of its own reads as. */
+const WORKFLOW_FAILED = "Workflow execution failed";
+
+/** A workflow's answer that did not succeed, as an error result in the workflow's own words. */
 function workflowErrorAnswerOf(response: z.infer<typeof workflowExecutionResponseSchema>): {
   result: SingleEvaluationResult;
   status: ExecutionStatus;
 } {
   const result = response.result ?? {};
+  const message =
+    typeof result.details === "string" ? result.details : workflowErrorMessageOf(response.error);
   return {
     status: response.status,
     result: singleEvaluationResultSchema.parse({
       status: "error",
-      details: workflowErrorTextOf(
-        typeof result.details === "string"
-          ? result.details
-          : workflowErrorMessageOf(response.error),
-      ),
-      error_type: typeof result.error_type === "string" ? result.error_type : "WORKFLOW_ERROR",
+      // The workflow is the customer's own, so its message never decides a cause.
+      details: message.trim()
+        ? evaluatorErrorTextOf(message, { cause: "evaluator_error" })
+        : WORKFLOW_FAILED,
+      error_type: WORKFLOW_ERROR_TYPE,
       traceback: Array.isArray(result.traceback)
         ? result.traceback.filter((entry): entry is string => typeof entry === "string")
         : [],
@@ -103,15 +103,14 @@ export class WorkflowEvaluationService {
       // A pending run key is a wait, not a verdict, where the caller retries it itself.
       const pending = AuthzGrantNotConfirmedError.is(error) && error.retryable;
       if (pending && input.waitForPendingGrant === false) throw error;
-      // Only the named cause leaves the caught error: this result is served back to the
-      // browser, and its message or stack can carry absolute server paths.
-      const failure = evaluatorFailureOf(error instanceof Error ? error.message : String(error));
+      // Nothing of the caught error leaves: this result is served back to the browser, and its
+      // message or stack can carry absolute server paths.
       return {
         status: "error",
         result: singleEvaluationResultSchema.parse({
           status: "error",
-          details: failure.cause === "evaluator_error" ? "Workflow execution failed" : failure.hint,
-          error_type: "WORKFLOW_ERROR",
+          details: WORKFLOW_FAILED,
+          error_type: WORKFLOW_ERROR_TYPE,
           traceback: [],
         }),
       };
