@@ -8,7 +8,10 @@ type LangWatchMcpServer = {
   tool(...args: unknown[]): unknown;
 };
 
-export declare function createMcpServer(): LangWatchMcpServer;
+/** Who the tools run as; a signed-in `person` is offered no organization-wide tool. */
+export declare function createMcpServer(options?: {
+  caller?: "apiKey" | "person";
+}): LangWatchMcpServer;
 
 /** Only the documentation tools: no config, API key or project is read. */
 export declare function createDocsMcpServer(): LangWatchMcpServer;

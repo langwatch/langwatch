@@ -448,6 +448,15 @@ With an API key, the insight tools need a personal one: `platform_list_insights`
 
 `platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
+### LangWatch models
+
+| Tool | Description |
+|------|-------------|
+| `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) that you may call, with what each does and its price |
+| `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
+
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
+
 ### Organization Management (requires org-level API key)
 
 | Tool | Description |
@@ -462,7 +471,7 @@ With an API key, the insight tools need a personal one: `platform_list_insights`
 | `platform_revoke_api_key` | Revoke an API key |
 
 <Info>
-Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message.
+Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, so it is not offered these tools.
 </Info>
 
 ### Tool Details

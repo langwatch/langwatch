@@ -16,6 +16,7 @@ import {
   type GatewayResolvedBudget,
   effectiveBudgetPeriod,
   type GatewayBudgetResource,
+  type LangwatchModelList,
 } from "@langwatch/gateway-contract";
 /**
  * The wire shapes the Go data plane reads, and the pure mapping from control-plane rows onto them.
@@ -641,20 +642,7 @@ export function spendKeyOf(id: string): { virtualKeyId?: string } {
 }
 
 /** One LangWatch model a models-only key may call, as the gateway lists and prices it. */
-type HostedModelWire = {
-  id: string;
-  aliases: string[];
-  owned_by: "langwatch";
-  pricing:
-    | {
-        input_per_1m_tokens_usd: number;
-        output_per_1m_tokens_usd: number;
-        is_average: boolean;
-        pricing_version?: string;
-        tiers?: HostedPriceTierWire[];
-      }
-    | { per_1m_characters_usd: number; is_average: false };
-};
+type HostedModelWire = LangwatchModelList["data"][number];
 
 /** The config payload rows a managed model key carries; models-only is a resolve-key claim. */
 type LangwatchModelsBundleWire = {
@@ -680,12 +668,9 @@ export function langwatchModelsBundleWire({
 }
 
 /** One listed step of a tiered price, as the gateway reads it. */
-type HostedPriceTierWire = {
-  below_input_tokens?: number;
-  input_per_1m_tokens_usd: number;
-  pricing_version?: string;
-  charged_from?: string;
-};
+type HostedPriceTierWire = NonNullable<
+  Extract<HostedModelWire["pricing"], { input_per_1m_tokens_usd: number }>["tiers"]
+>[number];
 
 /**
  * A listed price as the gateway reads it. A tiered one keeps its first step as the flat input

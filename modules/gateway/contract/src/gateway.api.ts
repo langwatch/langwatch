@@ -97,6 +97,7 @@ import type {
   VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
+import type { LangwatchModelList } from "./langwatch-models-list.ts";
 import type { PlaygroundRunInput, PlaygroundRunResult } from "./langwatch-models-playground.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {
@@ -1068,6 +1069,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayLangWatchModelsUsage>;
   /** One Models Playground run through the models door, paid-only (ADR-276). */
   runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
+  /** The LangWatch models offered on the gateway with their prices; none while they are off. */
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {

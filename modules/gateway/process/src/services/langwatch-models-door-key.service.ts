@@ -1,13 +1,18 @@
 /**
  * A LangWatch API key (`sk-lw-`) resolved to its project's managed model key, which may call only
- * the LangWatch models. Spec: specs/ai-gateway/langwatch-models-api-key-door.feature.
+ * the LangWatch models, and the list that key is served. Specs:
+ * specs/ai-gateway/langwatch-models-api-key-door.feature, langwatch-models-list.feature.
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { GatewayVirtualKeyRecord } from "@langwatch/gateway-contract";
+import type { GatewayVirtualKeyRecord, LangwatchModelList } from "@langwatch/gateway-contract";
+import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 
-import { langwatchModelsKeyIdFor } from "../rules/gateway-config-wire.rules.ts";
+import {
+  langwatchModelsBundleWire,
+  langwatchModelsKeyIdFor,
+} from "../rules/gateway-config-wire.rules.ts";
 
 /** The project's managed model key: an upsert on the project's own id, so never a second. */
 export type LangwatchModelsManagedKeys = Readonly<{
@@ -68,6 +73,16 @@ export class LangwatchModelsKeyService {
       projectId: project.id,
     });
     return { ok: true, key };
+  }
+
+  /**
+   * The models a managed model key is served, priced, for a caller the door already asked
+   * models:call of: a signed-in person, whose access token the gateway does not take. None while
+   * the organization has LangWatch models off.
+   */
+  async listOffered({ organizationId }: { organizationId: string }): Promise<LangwatchModelList> {
+    if (!(await this.isReleased(organizationId))) return { data: [] };
+    return { data: langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }).hosted_models };
   }
 
   /** A key that verifies but resolves to no single project (team, organization or several). */

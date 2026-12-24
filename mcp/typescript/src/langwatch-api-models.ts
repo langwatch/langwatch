@@ -83,12 +83,32 @@ function gatewayErrorOf({ status, body }: { status: number; body: string }): Lan
   return new LangWatchApiError(lines.join("\n"), status, body, { code });
 }
 
-/** The LangWatch models this key can call, with their prices, from the gateway's `/v1/models`. */
+/** The access tokens a signed-in person's session runs on; the gateway takes only API keys. */
+const ACCESS_TOKEN_PREFIX = "lw_at_";
+
+/** The platform route that lists the same models to a signed-in person who may call them. */
+export const LANGWATCH_MODELS_PATH = "/api/gateway/v1/langwatch-models";
+
+/**
+ * The LangWatch models this caller can call, with their prices: an API key asks the gateway's
+ * `/v1/models`, a signed-in person's access token asks the platform, which checks their role.
+ */
 export async function listLangWatchModels(): Promise<LangWatchModel[]> {
+  const key = requireApiKey();
+  if (key.startsWith(ACCESS_TOKEN_PREFIX)) {
+    const answer = (await makeRequest("GET", LANGWATCH_MODELS_PATH)) as { data?: unknown };
+    if (Array.isArray(answer?.data)) return answer.data as LangWatchModel[];
+    throw new LangWatchApiError(
+      `${LANGWATCH_MODELS_PATH} answered without a list of models.\nCode: unexpected_response`,
+      200,
+      JSON.stringify(answer),
+      { code: "unexpected_response" },
+    );
+  }
   const config = getConfig();
   const gateway = resolveGatewayUrl({ gatewayUrl: config.gatewayUrl, endpoint: config.endpoint });
   const response = await fetch(`${gateway}/v1/models`, {
-    headers: { ...MCP_IDENTITY_HEADERS, Authorization: `Bearer ${requireApiKey()}` },
+    headers: { ...MCP_IDENTITY_HEADERS, Authorization: `Bearer ${key}` },
   });
   const body = await response.text();
   if (!response.ok) throw gatewayErrorOf({ status: response.status, body });

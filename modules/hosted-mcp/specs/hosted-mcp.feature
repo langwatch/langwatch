@@ -57,11 +57,19 @@ Feature: Hosted MCP answers main's root paths on the api process
     And the bearer is not resolved to any key
 
   @unit
-  Scenario: A person's MCP session is refused the organization's ingestion templates
+  Scenario: A person's MCP session is not offered the organization's ingestion templates
     Given an MCP session opened by a person, capped at one project
-    When it calls any governance ingestion template tool, the OTTL rules included
-    Then it is refused as "api_key_scope_violation" and no template is read or written
-    And the person's own ingestion-key tools still answer
+    When it lists its tools
+    Then no governance ingestion template tool is offered, the OTTL rules included
+    And the person's own ingestion-key tools are still offered
+
+  @unit
+  Scenario: A person's MCP session is not offered tools that act on the whole organization
+    Given an MCP session opened by a person who signed in, capped at one project
+    When it lists its tools
+    Then platform_get_credits and the project and API key tools are not offered
+    And platform_list_models and the project's tools are still offered
+    And a session opened with an API key still offers every tool
 
   @unit
   Scenario: An MCP authorization code is not issued while an operator acts as another member

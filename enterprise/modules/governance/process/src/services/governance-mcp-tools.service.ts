@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 // MCP governance toolset: mirrors the REST shape, dispatches in-process through the app.
 // RBAC at the tool layer; OAuth for writes, a project apiKey is enough for reads.
-// A person's MCP session is capped at its project: template tools are refused to it.
+// A person's MCP session is capped at its project: template tools are not offered to it.
 
-import { ApiKeyScopeViolationError } from "@langwatch/api-key-contract";
 import type { AuthzPermission } from "@langwatch/authorization";
 import {
   type GovernanceRestApi,
@@ -105,19 +104,12 @@ export class GovernanceMcpToolsService {
       resolved ??= this.resolveSession({ projectId, callerUserId });
       return resolved;
     };
-    // Templates are organization config (OTTL rules included); a person's own keys are not.
-    const organizationTier: SessionReader = async () => {
-      const current = await session();
-      if (current.callerUserId) {
-        throw new ApiKeyScopeViolationError(
-          "An MCP session is capped at its project and cannot reach the organization's ingestion templates",
-        );
-      }
-      return current;
-    };
-    this.registerTemplateReads(server, organizationTier);
-    this.registerTemplateWrites(server, organizationTier);
-    this.registerTemplateCopies(server, organizationTier);
+    // Templates are organization config (OTTL rules included): a person's session is not offered them.
+    if (callerUserId === undefined) {
+      this.registerTemplateReads(server, session);
+      this.registerTemplateWrites(server, session);
+      this.registerTemplateCopies(server, session);
+    }
     this.registerIngestionKeys(server, session);
   }
 

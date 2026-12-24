@@ -82,16 +82,51 @@ const modelSchema = z
   );
 
 /**
- * Creates a new McpServer instance with all LangWatch tools registered.
+ * Who a server's tools run as: an API key, or a person signed in with OAuth, whose access
+ * token is capped at one project (dev/docs/ARCHITECTURE.md, the hosted MCP sign-in ruling).
+ */
+export type McpCaller = "apiKey" | "person";
+
+/** Tools that act on the whole organization, so a signed-in person is never offered them. */
+export const ORGANIZATION_TOOLS: ReadonlySet<string> = new Set([
+  "platform_get_credits",
+  "platform_list_projects",
+  "platform_get_project",
+  "platform_create_project",
+  "platform_update_project",
+  "platform_archive_project",
+  "platform_list_api_keys",
+  "platform_create_api_key",
+  "platform_revoke_api_key",
+]);
+
+/**
+ * Creates a new McpServer instance with the LangWatch tools its caller can use.
  *
  * This is used both for stdio mode (single server) and HTTP mode (per-session servers).
  */
-export function createMcpServer(): McpServer {
+export function createMcpServer({ caller = "apiKey" }: { caller?: McpCaller } = {}): McpServer {
   const server = newLangWatchServer();
 
-  registerTools(server);
+  registerTools(caller === "person" ? withoutTools(server, ORGANIZATION_TOOLS) : server);
 
   return server;
+}
+
+/** The server as the registrars see it, with the named tools never registered. */
+function withoutTools(server: McpServer, names: ReadonlySet<string>): McpServer {
+  return new Proxy(server, {
+    get(target, property) {
+      if (property === "tool") {
+        return (name: string, ...rest: unknown[]) =>
+          names.has(name)
+            ? undefined
+            : (target.tool as (...args: unknown[]) => unknown).call(target, name, ...rest);
+      }
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
 }
 
 let docsEndpointFetcher: SharedDocumentationFetcher | undefined;
@@ -1326,7 +1361,7 @@ function registerModelProviderTools(server: McpServer): void {
 
   server.tool(
     "platform_list_models",
-    "List the models LangWatch hosts (langwatch/...) that this API key can call through the LangWatch gateway: each model's id, what it does, which routes answer it, and its price. The key must be bound to one project and hold models:call. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    "List the models LangWatch hosts (langwatch/...) that this API key or signed-in person can call through the LangWatch gateway: each model's id, what it does, which routes answer it, and its price. Needs models:call in the project; an API key must be bound to one project. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
     {},
     withToolLogging("platform_list_models", async () => {
       requireApiKey();

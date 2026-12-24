@@ -94,14 +94,17 @@ export class McpSessionService {
     return runWithConfig({ ...baseConfig, apiKey, hosted: true }, work);
   }
 
-  /** A fresh MCP server for one session, with the composing process's extra tools installed. */
+  /**
+   * A fresh MCP server for one session, with the composing process's extra tools installed. A
+   * signed-in person is capped at the project, so no organization-wide tool is offered.
+   */
   async connectServer(input: {
     transport: Transport;
     apiKey: string;
     projectId: string;
     userId: string | undefined;
   }): Promise<void> {
-    const server = createMcpServer();
+    const server = createMcpServer({ caller: input.userId === undefined ? "apiKey" : "person" });
     this.#collaborators.sessionTools?.registerMcpTools({
       server,
       projectId: input.projectId,

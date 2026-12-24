@@ -5,7 +5,7 @@ Feature: MCP tools for LangWatch models and credits
   So that I can pick a model and know whether a call will be paid for before I make it
 
   Background:
-    Given the MCP server is configured with a LangWatch API key
+    Given the MCP server is configured with a LangWatch API key, unless a scenario says otherwise
 
   Scenario: platform_list_models lists each LangWatch model with what it does and its price
     Given the gateway lists "langwatch/instant-preview" and "langwatch/pii-redaction-1" with their pricing
@@ -39,6 +39,17 @@ Feature: MCP tools for LangWatch models and credits
     Given the gateway refuses the key with 400 "project_required"
     When the agent calls platform_list_models
     Then the error names the status and the code "project_required"
+
+  Scenario: platform_list_models lists the models to a signed-in person through the platform
+    Given the MCP server runs on a signed-in person's access token
+    When the agent calls platform_list_models
+    Then the request goes to the platform's LangWatch models route with the token, not to the gateway
+    And the response names each model with its price
+
+  Scenario: platform_list_models explains a caller without models:call
+    Given the platform refuses the caller with "permission_denied"
+    When the agent calls platform_list_models
+    Then the response says models:call is needed in the project, for a person and for a key
 
   Scenario: platform_get_credits shows the balance, auto top-up and monthly limit
     Given the organization has credits with auto top-up on and a monthly limit
