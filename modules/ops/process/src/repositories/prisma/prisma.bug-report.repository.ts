@@ -4,11 +4,19 @@
  * the one the back office has always been served.
  */
 import { generate } from "@langwatch/ksuid";
-import type { BugReport, BugReportCreateInput } from "@langwatch/ops-contract";
+import {
+  BUG_REPORT_SCREENING_REASONS,
+  BUG_REPORT_SCREENING_VERDICTS,
+  type BugReport,
+  type BugReportCreateInput,
+  type BugReportScreeningReason,
+  type BugReportScreeningVerdict,
+} from "@langwatch/ops-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { Prisma } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate } from "@langwatch/time";
 
+import type { BugReportScreeningFact } from "../../rules/bug-report-screening.rules.ts";
 import type { BugReportRepository } from "../bug-report.repository.ts";
 
 /**
@@ -32,6 +40,10 @@ const bugReportRowSelect = {
   cliVersion: true,
   linkedProjectId: true,
   metadata: true,
+  screeningVerdict: true,
+  screeningReasons: true,
+  callerBucket: true,
+  titleFingerprint: true,
 } as const;
 
 export class PrismaBugReportRepository
@@ -41,7 +53,7 @@ export class PrismaBugReportRepository
   static readonly create = this.factory((prisma) => new PrismaBugReportRepository(prisma));
 
   async create({ data }: { data: BugReportCreateInput }): Promise<BugReport> {
-    return withInstantCreatedAt(
+    return toBugReport(
       await this.prisma.bugReport.create({
         data: {
           ...data,
@@ -71,25 +83,67 @@ export class PrismaBugReportRepository
       take: pageSize,
     });
 
-    return rows.map(withInstantCreatedAt);
+    return rows.map(toBugReport);
   }
 
   async findById({ id }: { id: string }): Promise<BugReport | null> {
     const row = await this.prisma.bugReport.findUnique({ where: { id } });
 
-    return row ? withInstantCreatedAt(row) : null;
+    return row ? toBugReport(row) : null;
   }
 
   count({ search }: { search?: string | undefined } = {}): Promise<number> {
     return this.prisma.bugReport.count({ where: findSearchWhere(search) });
   }
+
+  async findScreeningFacts({
+    since,
+    until,
+    limit,
+  }: {
+    since: number;
+    until: number;
+    limit: number;
+  }): Promise<BugReportScreeningFact[]> {
+    const rows = await this.prisma.bugReport.findMany({
+      where: { createdAt: { gte: new Date(since), lt: new Date(until) } },
+      select: {
+        screeningVerdict: true,
+        screeningReasons: true,
+        callerBucket: true,
+        titleFingerprint: true,
+        linkedProjectId: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    return rows.map(({ linkedProjectId, ...row }) => ({
+      ...row,
+      linked: linkedProjectId !== null,
+    }));
+  }
 }
 
-/** The one place a stored row's `createdAt` becomes the instant the contract declares. */
-function withInstantCreatedAt<TRow extends { createdAt: Date }>(
+/** A stored row as the contract declares it: an instant, and screening narrowed to its words. */
+function toBugReport<
+  TRow extends { createdAt: Date; screeningVerdict: string | null; screeningReasons: string[] },
+>(
   row: TRow,
-): Omit<TRow, "createdAt"> & { createdAt: Instant } {
-  return { ...row, createdAt: fromDate(row.createdAt) };
+): Omit<TRow, "createdAt" | "screeningVerdict" | "screeningReasons"> & {
+  createdAt: Instant;
+  screeningVerdict: BugReportScreeningVerdict | null;
+  screeningReasons: BugReportScreeningReason[];
+} {
+  const { createdAt, screeningVerdict: _verdict, screeningReasons: _reasons, ...rest } = row;
+  return {
+    ...rest,
+    createdAt: fromDate(createdAt),
+    screeningVerdict:
+      BUG_REPORT_SCREENING_VERDICTS.find((verdict) => verdict === row.screeningVerdict) ?? null,
+    screeningReasons: BUG_REPORT_SCREENING_REASONS.filter((reason) =>
+      row.screeningReasons.includes(reason),
+    ),
+  };
 }
 
 function findSearchWhere(search: string | undefined): Prisma.BugReportWhereInput | undefined {

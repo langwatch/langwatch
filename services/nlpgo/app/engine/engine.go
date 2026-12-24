@@ -31,6 +31,7 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/planner"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/template"
+	"github.com/langwatch/langwatch/services/nlpgo/app/jsonanswer"
 )
 
 // Engine wires the per-block executors together. It's the unit the
@@ -44,6 +45,7 @@ type Engine struct {
 	agentWorkflow    *agentblock.WorkflowRunner
 	langwatchBaseURL string
 	logger           Logger
+	evalRuns         *sync.Map // run id -> *evaluationRun in this process; shared by forRun copies
 }
 
 // Logger is the minimal logger interface the engine needs. Any *zap.Logger
@@ -82,6 +84,7 @@ func New(opts Options) *Engine {
 		agentWorkflow:    opts.AgentWorkflow,
 		langwatchBaseURL: strings.TrimRight(opts.LangWatchBaseURL, "/"),
 		logger:           opts.Logger,
+		evalRuns:         &sync.Map{},
 	}
 }
 
@@ -1009,7 +1012,7 @@ func jsonSchemaForField(f dsl.Field) map[string]any {
 func extractSignatureOutputs(content string, outputs []dsl.Field) (map[string]any, []string) {
 	out := make(map[string]any, len(outputs))
 
-	parsed, ok := recoverJSONObject(content)
+	parsed, ok := jsonanswer.Object(content)
 	if !ok {
 		// The completion wasn't a JSON object even after stripping a
 		// markdown ```json fence and extracting the first balanced {...}.
@@ -1031,32 +1034,6 @@ func extractSignatureOutputs(content string, outputs []dsl.Field) (map[string]an
 		}
 	}
 	return out, warnings
-}
-
-// recoverJSONObject parses an LLM completion into a JSON object, tolerating
-// the markdown ```json fence and surrounding prose that models (notably
-// Anthropic/Claude) emit even when a JSON response_format is requested.
-// Mirrors DSPy's JSONAdapter.parse, which strips the fence and extracts the
-// first balanced object before parsing. Tries, in order: the raw content,
-// the fence-stripped content, then the first balanced {...} object. Without
-// this, a fenced ```json{...}``` completion fails to parse and the whole
-// blob is dumped into the first output field instead of being split across
-// the declared fields.
-func recoverJSONObject(content string) (map[string]any, bool) {
-	candidates := []string{content}
-	if stripped := stripJSONFence(content); stripped != content {
-		candidates = append(candidates, stripped)
-	}
-	if obj, ok := extractFirstJSONObject(content); ok {
-		candidates = append(candidates, obj)
-	}
-	for _, c := range candidates {
-		var parsed map[string]any
-		if err := jsonUnmarshalRaw([]byte(c), &parsed); err == nil && parsed != nil {
-			return parsed, true
-		}
-	}
-	return nil, false
 }
 
 // runEvaluator dispatches an evaluator node to the LangWatch evaluator
@@ -1115,6 +1092,10 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		"status":  res.Status,
 		"details": res.Details,
 	}
+	// The failure's hint names its cause, so a reader never matches the message's text.
+	if res.Status == "error" && res.Hint != "" {
+		out["hint"] = res.Hint
+	}
 	if res.Score != nil {
 		out["score"] = *res.Score
 	}
@@ -1135,7 +1116,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	// The evaluator node may declare a subset of its VALUE outputs (e.g. a
 	// workflow that only wires `passed`). Restrict those to the declared
 	// set, but ALWAYS surface the EvaluationResultWithMetadata envelope
-	// (status / details / cost) regardless of what the node declares.
+	// (status / details / hint / cost) regardless of what the node declares.
 	//
 	// The envelope is evaluation metadata, not workflow data: the Studio
 	// result panel, the experiments-v3 SSE consumer (resultMapper reads
@@ -1149,7 +1130,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	if len(declared) == 0 {
 		return out, nil
 	}
-	envelopeKeys := []string{"status", "details", "cost"}
+	envelopeKeys := []string{"status", "details", "hint", "cost"}
 	filtered := make(map[string]any, len(declared)+len(envelopeKeys))
 	for _, name := range envelopeKeys {
 		if v, ok := out[name]; ok {

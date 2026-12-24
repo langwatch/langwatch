@@ -63,6 +63,7 @@ vi.mock("../../../../behavior/organization-api.ts", () => {
       joinRequests: 1,
       groups: 2,
       teams: 0,
+      personalWorkspaces: 0,
     },
     "invite.getOrganizationPendingInvites": [
       invite("ivy", "PENDING"),
@@ -97,7 +98,14 @@ vi.mock("../../../../behavior/organization-api.ts", () => {
   const answerFor = (path: string): unknown => {
     if (path === "organization.getDirectoryCounts" && state.counts === "unknown") return void 0;
     if (path === "organization.getDirectoryCounts" && state.counts === "zero") {
-      return { members: 0, openInvites: 0, joinRequests: 0, groups: 0, teams: 0 };
+      return {
+        members: 0,
+        openInvites: 0,
+        joinRequests: 0,
+        groups: 0,
+        teams: 0,
+        personalWorkspaces: 0,
+      };
     }
     if (path === "departments.list") return state.departments;
     if (path === "group.listAll") return [...(answers[path] as unknown[]), ...state.extraGroups];

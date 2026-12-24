@@ -634,8 +634,8 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 	}
 
 	service := readControlPlaneSource(t,
-		"modules", "gateway", "process", "src", "services",
-		"gateway-guardrail-evaluation.service.ts")
+		"modules", "gateway", "process", "src", "rules",
+		"gateway-guardrail-verdict.rules.ts")
 
 	// Both sides must name the verdict field "decision" and agree on the values
 	// it can carry. The Go struct read "action" once, which is absent from the

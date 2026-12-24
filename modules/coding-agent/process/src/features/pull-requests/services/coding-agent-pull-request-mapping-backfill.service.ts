@@ -2,6 +2,7 @@ import {
   codingAgentPullRequestMappingBackfillInputSchema,
   type CodingAgentPullRequestMappingBackfillInput,
   type CodingAgentSession,
+  type CodingAgentSessionBranchRepository,
 } from "@langwatch/coding-agent-contract";
 import type { GithubApi } from "@langwatch/github-contract";
 import { createLogger } from "@langwatch/observability";
@@ -103,6 +104,7 @@ export class CodingAgentPullRequestMappingBackfillService {
         fromMs: input.fromMs,
         toMs: input.toMs,
         limit: PULL_REQUEST_MAPPING_BACKFILL_SESSIONS_PER_PROJECT,
+        shouldIncludeRemoved: true,
       });
     } catch (error) {
       logger.warn(
@@ -120,37 +122,59 @@ export class CodingAgentPullRequestMappingBackfillService {
     targets: Map<string, PullRequestMappingTarget>;
   }): void {
     for (const session of input.sessions) {
-      if (input.targets.size >= PULL_REQUEST_MAPPING_BACKFILL_BRANCH_CAP) {
-        break;
-      }
+      for (const branch of this.branchesToMap(session)) {
+        if (input.targets.size >= PULL_REQUEST_MAPPING_BACKFILL_BRANCH_CAP) {
+          return;
+        }
 
-      if (!session.repositoryOwner || !session.repositoryName || !session.gitBranch) {
-        continue;
+        this.collectTarget({ projectId: input.projectId, branch, targets: input.targets });
       }
+    }
+  }
 
-      const repositoryHost = this.dependencies.github.normalizeRepositoryHost(
-        session.repositoryHost,
-      );
-      if (!this.dependencies.github.canMapRepositoryHost(repositoryHost)) {
-        continue;
-      }
-
-      const target = {
-        tenantId: input.projectId,
-        repositoryHost,
+  /** The session's own branch, then each one kept with its repository (a subagent's may differ). */
+  private branchesToMap(session: CodingAgentSession): CodingAgentSessionBranchRepository[] {
+    return [
+      {
+        repositoryHost: session.repositoryHost,
         repositoryOwner: session.repositoryOwner,
         repositoryName: session.repositoryName,
-        headBranch: session.gitBranch,
-      };
-      const key = [
-        target.repositoryHost,
-        target.repositoryOwner.toLowerCase(),
-        target.repositoryName.toLowerCase(),
-        target.headBranch,
-      ].join("\0");
-      if (!input.targets.has(key)) {
-        input.targets.set(key, target);
-      }
+        branch: session.gitBranch,
+      },
+      ...session.gitBranchRepositories,
+    ];
+  }
+
+  private collectTarget(input: {
+    projectId: string;
+    branch: CodingAgentSessionBranchRepository;
+    targets: Map<string, PullRequestMappingTarget>;
+  }): void {
+    const { branch } = input;
+    if (!branch.repositoryOwner || !branch.repositoryName || !branch.branch) {
+      return;
+    }
+
+    const repositoryHost = this.dependencies.github.normalizeRepositoryHost(branch.repositoryHost);
+    if (!this.dependencies.github.canMapRepositoryHost(repositoryHost)) {
+      return;
+    }
+
+    const target = {
+      tenantId: input.projectId,
+      repositoryHost,
+      repositoryOwner: branch.repositoryOwner,
+      repositoryName: branch.repositoryName,
+      headBranch: branch.branch,
+    };
+    const key = [
+      target.repositoryHost,
+      target.repositoryOwner.toLowerCase(),
+      target.repositoryName.toLowerCase(),
+      target.headBranch,
+    ].join("\0");
+    if (!input.targets.has(key)) {
+      input.targets.set(key, target);
     }
   }
 

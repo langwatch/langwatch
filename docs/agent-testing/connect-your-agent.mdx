@@ -177,7 +177,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans are stored in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -210,7 +210,7 @@ Give every property a default, or the run must supply a value for it. Keep the s
 
 valibot and arktype work the same way, and so does any other Standard Schema object that has a JSON Schema converter. `parameters` also takes a definition map for a project with no schema library (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`), or a plain JSON Schema object.
 
-Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a fixture id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
+Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a customer id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
 
 ### Session, when the agent mints its own conversation id
 
@@ -328,7 +328,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a trace link on each turn opening the agent's own spans, and judge reasoning that cites spans.
+With a connected agent, the run page shows the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can cite the spans behind its verdict.
 
 ## Plan Limits
 
@@ -366,10 +366,12 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, one trace per conversation turn. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
+This step belongs to the HTTP path only: the server adopts the `traceparent` header the platform sends on every call. If the server does not adopt it, criteria about tool calls and lookups come back inconclusive.
+
+Also check: [Linking your traces](https://langwatch.ai/docs/agent-testing/linking-your-traces).
 
 - If the service uses OpenTelemetry HTTP auto-instrumentation, adoption already happens. Verify it in the code and change nothing.
-- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans land in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
+- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans are stored in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
 
 **Python (ASGI middleware, e.g. FastAPI):**
 
@@ -432,7 +434,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 
@@ -607,7 +609,7 @@ The platform sends the same fields on every call. They describe the turn, and th
 | `thread_id` | `threadId` | The platform's conversation id, the same on every turn of one run |
 | `session` | `session` | What the function returned as `session` on the previous turn, empty on the first |
 | `state` | `state` | The scenario's state: what the [setup hook](/agent-testing/setup-and-teardown-hooks) returned, as the latest turn updated it, empty without one |
-| `trace_id` | `traceId` | The id of the turn's trace |
+| `trace_id` | `traceId` | The id of the run's trace, the same on every turn |
 
 In Python the SDK reads the signature once, at decoration, and passes exactly the names the function declares. A function that declares `messages` and `thread_id` receives those two. A function that declares `**kwargs` receives all of them. A first parameter annotated `langwatch.AgentCall` receives one object with every field and the parameter values:
 
@@ -629,7 +631,7 @@ The last user message then carries content parts instead of plain text. It holds
 
 ## Run parameters
 
-A run parameter is a value a run supplies, so one scenario covers several conditions: a model, a plan, a tenant, a fixture. The agent declares the parameters it accepts, and the platform offers them in the run dialog, in `--param` and in the API.
+A run parameter is a value a run supplies, so one scenario covers several conditions: a model, a plan, a tenant, a customer record. The agent declares the parameters it accepts, and the platform offers them in the run dialog, in `--param` and in the API.
 
 <Tabs>
   <Tab title="Python">
@@ -788,7 +790,9 @@ An agent that reads the whole `messages` list on every turn needs neither of the
 
 ## Test data for each run
 
-If a scenario needs data that exists before the conversation starts, such as a customer with an order to refund, declare a setup hook that creates it and a teardown hook that deletes it. Both run in this same process, and the agent receives what setup returned as `state` on every turn. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks).
+If a scenario needs data that exists before the conversation starts, such as a customer with an order to refund, declare a setup hook that creates it and a teardown hook that deletes it. Both run in this same process, and the agent receives what setup returned as `state` on every turn.
+
+The hooks read the scenario's test data as ordinary parameters: an object or list value, such as a `customer` record, arrives in `params` as JSON, next to the plain values. See [Test data](/agent-testing/best-practices/test-data) for the ways to create it, and [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for how hooks work.
 
 ## Environments and personal agents
 
@@ -828,7 +832,7 @@ During a rolling deploy the platform closes the connections after the request dr
 
 ## Tracing
 
-The platform passes the turn's trace context in the call, and the SDK adopts it before it calls the function. The spans your agent produces land in the turn's trace, and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
+The platform passes the run's trace context in the call, and the SDK adopts it before it calls the function, so the spans your agent produces are stored in the run's trace and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
 
 There is no middleware to add, and the SDK does this for a synchronous function and an asynchronous one alike.
 
@@ -840,7 +844,7 @@ The connection is **outbound only**. The process opens one TLS connection to Lan
 
 **No credentials are shared.** The only credential the SDK reads is the LangWatch API key. Model provider keys, database connections and internal API tokens stay inside your process and are never sent to LangWatch.
 
-**What LangWatch sends** in a call: the conversation, the values of the parameters you declared, the session value your function returned on the previous turn, and the turn's trace context. **What it cannot do**: it can only call the function you decorated, with the parameters you declared. An instance receives calls for the agents that instance registered, and for no other agent.
+**What LangWatch sends** in a call: the conversation, the values of the parameters you declared, the session value your function returned on the previous turn, and the run's trace context. **What it cannot do**: it can only call the function you decorated, with the parameters you declared. An instance receives calls for the agents that instance registered, and for no other agent.
 
 **What the key needs.** Connecting needs `scenarios:manage`, and starting a run needs `scenarios:create`. An ingestion key cannot connect. A personal API key never exceeds the permissions its owner has, so a person who cannot run suites cannot connect an agent that runs them. A personal development agent can be run by its owner only.
 
@@ -924,7 +928,7 @@ Environment variables, read by both SDKs:
 
 ## Read the first run
 
-Open the run in **Agent Testing > Results**. A connected setup shows the conversation transcript, a trace link on each turn, and judge reasoning that cites what the agent did.
+Open the run in **Agent Testing > Results**. With a connected agent, the run page shows the conversation transcript, a link to the run's trace, and the judge's reasoning, which can refer to what the agent did.
 
 <Frame>
 <img className="block" src="/images/agent-testing/run-detail-conversation.png" alt="The run detail with the conversation transcript and a View trace link on the turn" />

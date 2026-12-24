@@ -55,7 +55,7 @@ function resolveSenders(input: {
 }
 
 /**
- * The fifteen identity verbs, listed once. A list rather than a trusted read of whatever
+ * The sixteen identity verbs, listed once. A list rather than a trusted read of whatever
  * the registration happened to expose, so a command REMOVED from the packaged definition
  * fails this process's boot rather than one person's sign-in ceremony.
  */
@@ -75,6 +75,7 @@ const IDENTITY_COMMAND_NAMES = [
   "consumeBackupCode",
   "regenerateBackupCodes",
   "recordMfaVerificationFailure",
+  "recordSsoJoined",
 ] as const;
 
 /** The five verbs a join request has. `expireJoin` is the lifecycle's own. */

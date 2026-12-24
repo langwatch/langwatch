@@ -102,6 +102,8 @@ describe("RedisReplayMarkerChecker", () => {
     const markers = {
       cutoff: null as string | null,
       done: null as string | null,
+      lease: "1" as string | null,
+      doneAfterPipeline: null as string | null,
     };
     const hget = vi.fn<(key: string, field: string) => void>();
     const get = vi.fn<(key: string) => void>();
@@ -120,17 +122,33 @@ describe("RedisReplayMarkerChecker", () => {
       },
       exec,
     };
-    const redis = { pipeline: () => pipelineObj };
+    const leaseReads: string[] = [];
+    const redis = {
+      pipeline: () => pipelineObj,
+      get: async (key: string) => {
+        if (key.startsWith("projection-replay:done:")) return markers.doneAfterPipeline;
+        leaseReads.push(key);
+        return markers.lease;
+      },
+    };
     const checker = new RedisReplayMarkerChecker(redis);
-    const setMarkers = (opts: { cutoff?: string | null; done?: string | null }) => {
+    const setMarkers = (opts: {
+      cutoff?: string | null;
+      done?: string | null;
+      lease?: string | null;
+      doneAfterPipeline?: string | null;
+    }) => {
       markers.cutoff = opts.cutoff ?? null;
       markers.done = opts.done ?? null;
+      markers.doneAfterPipeline = opts.doneAfterPipeline ?? null;
+      markers.lease = opts.lease === undefined ? "1" : opts.lease;
     };
-    return { checker, hget, get, setMarkers };
+    return { checker, hget, get, setMarkers, leaseReads };
   }
 
   describe("when no marker exists", () => {
-    it("returns 'process'", async () => {
+    /** @scenario "Live events at or before the cutoff are skipped during replay" */
+    it("returns 'process', as after a failed replay cleared its markers", async () => {
       const { checker, hget, get } = createChecker();
 
       await expect(checker.check("traceSummary", makeEvent())).resolves.toBe("process");
@@ -155,7 +173,8 @@ describe("RedisReplayMarkerChecker", () => {
   });
 
   describe("when event is at or before cutoff", () => {
-    it("returns 'skip' (replay handles it)", async () => {
+    /** @scenario "Live events at or before the cutoff are skipped during replay" */
+    it("defers it until the replay has written it, so a failed replay cannot lose it", async () => {
       const { checker, setMarkers } = createChecker();
       // Cutoff: timestamp 1700000001000, eventId evt-010
       // Event:  timestamp 1700000000000, eventId evt-001 → before cutoff
@@ -163,7 +182,7 @@ describe("RedisReplayMarkerChecker", () => {
 
       await expect(
         checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
-      ).resolves.toBe("skip");
+      ).rejects.toThrow("deferring event covered by the cutoff");
     });
   });
 
@@ -195,13 +214,13 @@ describe("RedisReplayMarkerChecker", () => {
   });
 
   describe("when event has same timestamp and same eventId", () => {
-    it("returns 'skip' (at cutoff boundary)", async () => {
+    it("defers it as covered by the cutoff (at the boundary)", async () => {
       const { checker, setMarkers } = createChecker();
       setMarkers({ cutoff: "1700000000000:evt-001" });
 
       await expect(
         checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
-      ).resolves.toBe("skip");
+      ).rejects.toThrow("deferring event covered by the cutoff");
     });
   });
 
@@ -211,6 +230,7 @@ describe("RedisReplayMarkerChecker", () => {
   // genuinely newer events process live.
   describe("when a done marker exists (replay finished) and no active cutoff", () => {
     describe("and the event is at or before the cutoff", () => {
+      /** @scenario "Live events at or before the cutoff are skipped during replay" */
       it("returns 'skip' so a staged late job does not double-write", async () => {
         const { checker, setMarkers } = createChecker();
         setMarkers({ cutoff: null, done: "1700000001000:evt-010" });
@@ -229,6 +249,53 @@ describe("RedisReplayMarkerChecker", () => {
         await expect(
           checker.check("traceSummary", makeEvent({ createdAt: 1700000002000, id: "evt-999" })),
         ).resolves.toBe("process");
+      });
+    });
+  });
+
+  describe("when the cutoff names the run that wrote it", () => {
+    describe("and that run still holds its lease", () => {
+      it("defers the event, reading that run's lease", async () => {
+        const { checker, setMarkers, leaseReads } = createChecker();
+        setMarkers({ cutoff: "run-1|1700000001000:evt-010", lease: "1" });
+
+        await expect(
+          checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+        ).rejects.toThrow(ReplayDeferralError);
+        expect(leaseReads).toEqual(["projection-replay:live:traceSummary:run-1"]);
+      });
+    });
+
+    describe("and that run's lease lapsed", () => {
+      /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+      it("processes the event live instead of deferring it", async () => {
+        const { checker, setMarkers } = createChecker();
+        setMarkers({ cutoff: "run-1|1700000001000:evt-010", lease: null });
+
+        await expect(
+          checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+        ).resolves.toBe("process");
+      });
+
+      /** @scenario "Live events at or before the cutoff are skipped during replay" */
+      it("skips a covered event when the run finished after the marker reads", async () => {
+        const { checker, setMarkers } = createChecker();
+        setMarkers({
+          cutoff: "run-1|1700000001000:evt-010",
+          lease: null,
+          doneAfterPipeline: "1700000001000:evt-010",
+        });
+
+        await expect(
+          checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+        ).resolves.toBe("skip");
+      });
+
+      it("processes a pending marker's event live too", async () => {
+        const { checker, setMarkers } = createChecker();
+        setMarkers({ cutoff: "run-1|pending", lease: null });
+
+        await expect(checker.check("traceSummary", makeEvent())).resolves.toBe("process");
       });
     });
   });

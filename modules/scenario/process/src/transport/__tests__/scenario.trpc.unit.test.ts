@@ -27,7 +27,7 @@ const SCENARIO_ID = "scenario_1";
 /** The run door reaches `launchRun`, served here by the real launcher over the stubbed steps. */
 function harness(app: Partial<ScenarioApi>, permissions?: readonly AuthzPermission[]) {
   const steps = stubScenarioApi(app);
-  const launcher = ScenarioRunLaunchService.create(steps);
+  const launcher = ScenarioRunLaunchService.create({ steps });
   return scenarioTrpcCaller({
     declaration: scenarioTrpcTransport,
     app: stubScenarioApi({ ...app, launchRun: (input) => launcher.launch(input) }),
@@ -276,6 +276,30 @@ describe("the scenarios tRPC transport", () => {
         simulatorModel: "openai/gpt-5-mini",
         judgeModel: "openai/gpt-5",
       });
+    });
+  });
+
+  describe("given a run whose body carries a models pick", () => {
+    /** @scenario "A models pick sent over the tRPC wire never reaches the launcher" */
+    it("drops a models pick sent over the wire", async () => {
+      let received: object | undefined;
+      const { caller } = scenarioTrpcCaller({
+        declaration: scenarioTrpcTransport,
+        app: stubScenarioApi({
+          launchRun: async (input) => {
+            received = input;
+            return { scheduled: true } as never;
+          },
+        }),
+      });
+
+      await caller.run({
+        ...runInput,
+        models: { simulatorModel: "openai/gpt-5-nano", judgeModel: "openai/gpt-5-nano" },
+      } as never);
+
+      expect(received).toMatchObject({ projectId: PROJECT_ID, scenarioId: SCENARIO_ID });
+      expect(received).not.toHaveProperty("models");
     });
   });
 

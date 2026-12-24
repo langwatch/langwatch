@@ -175,7 +175,8 @@ not forced into RPC.
 
 Project identity comes from authenticated context. Public create and confirm
 require `project:update`, get requires `project:view`, and delete requires
-`project:manage`. Stored Objects does not persist a second audience-grant model;
+`project:manage`. In a closed personal project create, confirm and delete ask
+`project:view` as well (ADR-272). Stored Objects does not persist a second audience-grant model;
 feature-specific authorization remains with the feature resolving the object.
 
 #### Legacy id-only delivery owner resolution

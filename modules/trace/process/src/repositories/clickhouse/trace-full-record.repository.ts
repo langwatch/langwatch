@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-markers";
 import { EventUtils } from "@langwatch/eventing";
 import {
   EVENTREF_ATTR_PREFIX,
@@ -34,6 +35,9 @@ import type {
   TraceClickHouse,
 } from "./clickhouse.trace-member-client.repository.ts";
 import { chBoolean, chNumber, chString, chStringMap } from "./stored-span-row.mapper.ts";
+
+/** An archived or deleted trace reads as missing here too (ADR-217 §4). */
+const HIDES_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
 
 const PARTITION_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
 const MAX_SPANS = 10_000;
@@ -176,7 +180,7 @@ export class ClickHouseTraceFullRecordRepository extends TraceFullRecordReposito
     const result = await client.query({
       query: `SELECT TraceId, toUnixTimestamp64Milli(OccurredAt) AS OccurredAtMs FROM trace_summaries
         WHERE TenantId = {tenantId:String} AND Attributes['gen_ai.conversation.id'] = {threadId:String}
-        AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM trace_summaries
+        AND ${HIDES_REMOVED} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM trace_summaries
           WHERE TenantId = {tenantId:String} AND Attributes['gen_ai.conversation.id'] = {threadId:String} GROUP BY TenantId, TraceId)
         ORDER BY OccurredAt ASC, TraceId ASC LIMIT {limit:UInt32}`,
       query_params: {
@@ -214,7 +218,7 @@ export class ClickHouseTraceFullRecordRepository extends TraceFullRecordReposito
         TimeToFirstTokenMs, TotalDurationMs, TotalPromptTokenCount, TotalCompletionTokenCount, TotalCost, TokensEstimated,
         toUnixTimestamp64Milli(OccurredAt) AS OccurredAtMs, toUnixTimestamp64Milli(CreatedAt) AS CreatedAtMs,
         toUnixTimestamp64Milli(UpdatedAt) AS UpdatedAtMs FROM trace_summaries WHERE TenantId = {tenantId:String}
-        AND TraceId = {traceId:String} {{idBound:trace_summaries.TraceId:traceId}} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt)
+        AND TraceId = {traceId:String} {{idBound:trace_summaries.TraceId:traceId}} AND ${HIDES_REMOVED} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt)
           FROM trace_summaries WHERE TenantId = {tenantId:String} AND TraceId = {traceId:String} {{idBound:trace_summaries.TraceId:traceId}} GROUP BY TenantId, TraceId) LIMIT 1`,
       query_params: { tenantId: input.tenantId, traceId: input.traceId },
       format: "JSONEachRow",

@@ -124,6 +124,12 @@ function healthyDeps(overrides: Partial<CheckupFacts> = {}): CheckupFacts {
     modelProviderBudget: async () => undefined,
     testModelProvider: async () => ({ outcome: "verified" }),
     canary: async () => ({ status: 200, body: { status: 200 } }),
+    signUpScreeningKeys: async () => ({
+      modelRequested: true,
+      keys: { signUps: "valid", companies: "valid" },
+    }),
+    langWatchJudge: async () => "available",
+    langWatchManagedModels: async () => "available",
     ...overrides,
   };
 }
@@ -909,5 +915,151 @@ describe("CheckupService", () => {
       expect(verdict.outcome).toBe("unchecked");
       expect(verdict.detail).toContain("openai (no key stored)");
     });
+  });
+});
+
+describe("the sign-up screening keys row", () => {
+  const rowFor = async (check: Awaited<ReturnType<CheckupFacts["signUpScreeningKeys"]>>) => {
+    const { rows } = await CheckupService.create(
+      healthyDeps({ signUpScreeningKeys: async () => check }),
+    ).explicit({ checks: ["sign_up_screening_keys"] });
+    return rowOf(rows, "sign_up_screening_keys");
+  };
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("asks the gateway only when an administrator runs the connection checks", async () => {
+    let asked = 0;
+    const { rows } = await CheckupService.create(
+      healthyDeps({
+        signUpScreeningKeys: async () => {
+          asked++;
+          return { modelRequested: true, keys: { signUps: "valid", companies: "valid" } };
+        },
+      }),
+    ).cheap();
+
+    expect(rowOf(rows, "sign_up_screening_keys").outcome).toBe("unchecked");
+    expect(asked).toBe(0);
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("passes with a warning when only the company key is not set, as the runtime warns", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "valid", companies: "not_set" },
+    });
+
+    expect(verdict.outcome).toBe("verified");
+    expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is not set");
+    expect(verdict.detail).toContain("Company names get no model answer");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on an unset sign-up key even while the model is off, once the company key is set", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "not_set", companies: "valid" },
+    });
+
+    expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
+    expect(verdict.detail).toContain("SIGN_UP_SCREENING_GATEWAY_KEY");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("passes when both keys are valid", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "valid", companies: "valid" },
+    });
+
+    expect(verdict.outcome).toBe("verified");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails naming each key that is not set, refused or missing the model, with the runbook as the fix", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "not_set", companies: "no_model" },
+    });
+
+    expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
+    expect(verdict.detail).toContain("SIGN_UP_SCREENING_GATEWAY_KEY");
+    expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY");
+    expect(verdict.detail).toContain("sign-up-screening");
+    expect(verdict.outcome === "refused" && verdict.fix).toContain("traceContent structural");
+    expect(verdict.outcome === "refused" && verdict.docsPath).toBe(
+      "/self-hosting/configuration/environment-variables",
+    );
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on a key the gateway refused even when the model is not asked for", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "invalid", companies: "valid" },
+    });
+
+    expect(verdict.outcome).toBe("refused");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on a refused key even when the gateway did not answer for the other", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "invalid", companies: "unreachable" },
+    });
+
+    expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("reads not checked when the gateway did not answer", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "unreachable", companies: "valid" },
+    });
+
+    expect(verdict.outcome).toBe("unchecked");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("reads not checked when neither key is set and the screening model is not asked for", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "not_set", companies: "not_set" },
+    });
+
+    expect(verdict.outcome).toBe("unchecked");
+  });
+});
+
+describe("the LangWatch models rows", () => {
+  /** @scenario "The LangWatch Instant Evals judge row says whether this organization can judge with LangWatch's model, and the one reason it cannot" */
+  it("names the judge row and reads instant-eval's answer for it when the page opens", async () => {
+    const { rows } = await CheckupService.create(
+      healthyDeps({ langWatchJudge: async () => "ask_operator" }),
+    ).cheap();
+    const row = rows.find((entry) => entry.id === "langwatch_judge");
+
+    expect(row?.name).toBe("LangWatch Instant Evals judge");
+    expect(rowOf(rows, "langwatch_judge")).toMatchObject({
+      outcome: "unchecked",
+      fix: "Ask whoever runs the install to set the Instant Evals judge to LangWatch.",
+    });
+  });
+
+  /** @scenario "The LangWatch managed models row says whether this organization can use LangWatch's managed models, and the one reason it cannot" */
+  it("names the managed models row and reads licensing's answer for it when the page opens", async () => {
+    const { rows } = await CheckupService.create(
+      healthyDeps({ langWatchManagedModels: async () => "switched_off" }),
+    ).cheap();
+    const row = rows.find((entry) => entry.id === "langwatch_managed_models");
+
+    expect(row?.name).toBe("LangWatch managed models");
+    expect(rowOf(rows, "langwatch_managed_models")).toMatchObject({
+      outcome: "unchecked",
+      fix: "An admin can switch them back on in Settings, Connect.",
+    });
+    expect(rowOf(rows, "langwatch_judge")).toMatchObject({ outcome: "verified" });
   });
 });

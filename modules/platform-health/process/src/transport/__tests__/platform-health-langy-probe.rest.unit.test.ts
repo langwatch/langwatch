@@ -55,7 +55,7 @@ function probe(options: { getRestCaller?: () => Promise<LangyRestCaller> } = {})
       },
     }),
   });
-  const canary = LangyCanaryService.create({ langy });
+  const canary = LangyCanaryService.create({ langy, model: "openai/gpt-6-luna" });
   const authenticate = (input: { request: Request; permission: string }) => {
     const token = input.request.headers.get("x-auth-token");
     if (!token) throw new MissingCredentialError();

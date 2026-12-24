@@ -1,14 +1,8 @@
-// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-/**
- * @vitest-environment node
- * Nurturing's evaluation days as a peer map filled at deploy: the real replay engine over a seeded
- * evaluation log, the module's own step, memory repositories. Per-fact live delivery is the oracle.
- * Spec: enterprise/modules/nurturing/specs/project-usage.feature
- */
 import {
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
+  EVALUATION_REPORTED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
@@ -19,6 +13,14 @@ import {
   replayProjectionsOf,
   sealPipelineDefinition,
 } from "@langwatch/eventing";
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+/**
+ * @vitest-environment node
+ * Nurturing's evaluation days as a peer map filled at deploy: the real replay engine over a seeded
+ * evaluation log, the module's own step, memory repositories. Per-fact live delivery is the oracle.
+ * Spec: enterprise/modules/nurturing/specs/project-usage.feature
+ */
+import { IDLE_REPLAY_CLAIMS_INDEX } from "@langwatch/eventing/testing";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { isMigrationStep } from "@langwatch/upgrade/step";
 import { describe, expect, it, vi } from "vitest";
@@ -36,6 +38,7 @@ import {
 import { allNurturingOwnerStandIns } from "./nurturing-owner-stand-ins.test-helpers.ts";
 import {
   EVALUATION_DAYS_STEP,
+  EVALUATION_REPORTED_DAYS_STEP,
   nurturingReplayStepsOver,
 } from "./nurturing-replay-steps.test-helpers.ts";
 import { NurturingSeededLog } from "./nurturing-seeded-log.test-helpers.ts";
@@ -64,6 +67,24 @@ function evaluated(projectId: string, at: number): ReplayEvent {
   };
 }
 
+/** Evaluation's reported result for `projectId` at `at`, with no settled fact beside it. */
+function reportedOnly(projectId: string, at: number): ReplayEvent {
+  const n = ++sequence;
+  return {
+    id: `reported-${n}`,
+    aggregateId: `evaluation-reported-${n}`,
+    aggregateType: "evaluation",
+    tenantId: projectId,
+    createdAt: at,
+    timestamp: at,
+    occurredAt: at,
+    type: EVALUATION_REPORTED_EVENT_TYPE,
+    version: "2025-01-01",
+    idempotencyKey: `reported-${n}`,
+    data: { evaluationId: `evaluation-reported-${n}`, status: "processed" },
+  };
+}
+
 /** The usage sync's hooks, each counting its calls: a replay must make none. */
 function countingSync() {
   return {
@@ -74,7 +95,15 @@ function countingSync() {
 }
 
 /** A worker's deploy over the seeded log, with or without a Customer.io channel's sync. */
-function deploy({ events, syncs = true }: { events: ReplayEvent[]; syncs?: boolean }) {
+function deploy({
+  events,
+  syncs = true,
+  stepId = EVALUATION_DAYS_STEP,
+}: {
+  events: ReplayEvent[];
+  syncs?: boolean;
+  stepId?: string;
+}) {
   const repositories = MemoryNurturingRepositories.create();
   const sync = countingSync();
   const log = new NurturingSeededLog(events);
@@ -97,6 +126,7 @@ function deploy({ events, syncs = true }: { events: ReplayEvent[]; syncs?: boole
   });
   const replayer = projectionLaneReplayer({
     service: new ReplayService({
+      claims: IDLE_REPLAY_CLAIMS_INDEX,
       eventSource: log,
       redis: memoryRedisDouble({
         script: { hdel: async () => 0, hlen: async () => 0, lpush: async () => 0 },
@@ -107,8 +137,8 @@ function deploy({ events, syncs = true }: { events: ReplayEvent[]; syncs?: boole
       sealPipelineDefinition(pipeline),
     ]),
   });
-  const step = nurturingReplayStepsOver(replayer).find(({ id }) => id === EVALUATION_DAYS_STEP);
-  if (!step || !isMigrationStep(step)) throw new Error(`no step ${EVALUATION_DAYS_STEP}`);
+  const step = nurturingReplayStepsOver(replayer).find(({ id }) => id === stepId);
+  if (!step || !isMigrationStep(step)) throw new Error(`no step ${stepId}`);
   const run = ({ dryRun = false }: { dryRun?: boolean } = {}) =>
     step.run({
       log: { info: () => undefined, warn: () => undefined },
@@ -212,6 +242,27 @@ describe("given the step's fixed starting instant", () => {
     await worker.run();
 
     await expect(worker.days(["project-5"])).resolves.toEqual([day]);
+  });
+});
+
+describe("given evaluations that exist only as reported results", () => {
+  /** @scenario "The deploy replay restores a day known only from a reported evaluation" */
+  it("restores the day from the reported lane, which the settled lane's replay misses", async () => {
+    const at = RELEASE_MS - 5 * DAY_MS;
+    const day = { projectId: "project-7", day: utcDayOf(at) };
+    const settledOnly = deploy({ events: [reportedOnly("project-7", at)] });
+    await settledOnly.run();
+    await expect(settledOnly.days(["project-7"])).resolves.toEqual([]);
+
+    const worker = deploy({
+      events: [reportedOnly("project-7", at)],
+      stepId: EVALUATION_REPORTED_DAYS_STEP,
+    });
+    await worker.run();
+    await worker.run();
+
+    await expect(worker.days(["project-7"])).resolves.toEqual([day]);
+    for (const hook of Object.values(worker.sync)) expect(hook).not.toHaveBeenCalled();
   });
 });
 

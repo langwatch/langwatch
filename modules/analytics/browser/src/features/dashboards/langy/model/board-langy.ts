@@ -4,22 +4,30 @@
  * widget on it (AC120, AC140, AC142), and the editor's starting prompt. Pure.
  */
 
+import type {
+  WidgetAction,
+  WidgetButtonAction,
+  WidgetClickAction,
+} from "@langwatch/analytics-catalogue";
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { type LangyContextChip, LANGY_WIDGET_CHIP_LABEL_PREFIX } from "@langwatch/langy-contract";
 import { Temporal } from "@langwatch/time";
 
 import type {
   AnalyticsLangyAskRequest,
+  AnalyticsLangyChatStart,
   AnalyticsLangyContext,
   AnalyticsLangyDraftAbout,
 } from "../../../../model/analytics-host.ts";
 import {
   type BoardPeriod,
   type BoardPeriodRange,
+  boardCustomInShort,
   boardPeriodInWords,
   bucketInWords,
 } from "../../model/board-period.ts";
 import type { WidgetShape } from "../../model/widget-shape.ts";
+import { fittedSql, stripLwqlComments } from "./widget-lwql.ts";
 
 /** The rollout flag that gives a project Langy at all. */
 export const LANGY_RELEASE_FLAG = "release_langy_enabled";
@@ -35,9 +43,24 @@ export const SUGGESTED_QUESTIONS: readonly string[] = [
   "Is quality holding?",
 ];
 
+/**
+ * The chat a new board starts: named for it, about its data,
+ * offering the empty board's questions.
+ */
+export function newBoardChat({ name }: { name: string }): AnalyticsLangyChatStart {
+  return {
+    title: name,
+    intro: "I read this board, its data and its period.",
+    topic: "About this board",
+    questions: SUGGESTED_QUESTIONS,
+  };
+}
+
 /** Langy's own bounds on a context reference and its label. */
 const MAX_REF_LENGTH = 4_000;
 const MAX_LABEL_LENGTH = 200;
+/** Room a widget's reference leaves for a new board's stored id, longer than its `new`. */
+const STORED_ID_ROOM = 64;
 
 /** The board a question is asked from: the open one, and the widgets on it now. */
 export interface BoardSubject {
@@ -157,13 +180,20 @@ export function boardContextChip({
   range: BoardPeriodRange;
   period: BoardPeriod;
 }): LangyContextChip {
-  const shown = `${range === "live" ? "Live" : range} · ${shortGrainText(period.granularitySeconds)}`;
+  const shown = `${rangeInShort({ range, period })} · ${shortGrainText(period.granularitySeconds)}`;
   return {
     id: boardKey(board),
     kind: "dashboard",
     label: `dashboard: ${board.name} · ${shown}`.slice(0, MAX_LABEL_LENGTH),
     ref: boardAskContext({ board, period }).ref,
   };
+}
+
+/** The range as the chip names it: "Live", "7d", or a custom window's dates. */
+function rangeInShort({ range, period }: { range: BoardPeriodRange; period: BoardPeriod }) {
+  if (range === "live") return "Live";
+  if (range !== "custom") return range;
+  return boardCustomInShort({ from: period.periodStart, to: period.periodEnd });
 }
 
 /** What a question from a stored board's ask bar asks for: the answer as a widget on it. */
@@ -193,7 +223,7 @@ export function boardQuestion({
           key: boardKey(board),
         })
       : attached;
-  return { question: question.trim(), context: [asked] };
+  return { question: question.trim(), context: [asked], askedFrom: boardKey(board) };
 }
 
 /** Opens Langy with the board attached and nothing asked, for the reader to write in. */
@@ -239,72 +269,6 @@ export interface WidgetSubject {
   };
 }
 
-/** Index just past the string or quoted identifier that opens at `start`; doubled quotes escape. */
-function literalEnd({ sql, start }: { sql: string; start: number }): number {
-  const quote = sql[start];
-  let i = start + 1;
-  while (i < sql.length) {
-    if (sql[i] === quote) {
-      if (sql[i + 1] !== quote) return i + 1;
-      i += 2;
-    } else {
-      i += 1;
-    }
-  }
-  return sql.length;
-}
-
-/**
- * Drops `--` and block comments outside literals. The ref is collapsed to one line on the
- * server, so a line comment left in would swallow the query after it.
- */
-export function stripLwqlComments(sql: string): string {
-  let out = "";
-  let i = 0;
-  while (i < sql.length) {
-    const [ch, next] = [sql[i], sql[i + 1]];
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const end = literalEnd({ sql, start: i });
-      out += sql.slice(i, end);
-      i = end;
-    } else if (ch === "-" && next === "-") {
-      const newline = sql.indexOf("\n", i);
-      i = newline === -1 ? sql.length : newline;
-      out += " ";
-    } else if (ch === "/" && next === "*") {
-      const close = sql.indexOf("*/", i + 2);
-      i = close === -1 ? sql.length : close + 2;
-      out += " ";
-    } else {
-      out += ch;
-      i += 1;
-    }
-  }
-  return out;
-}
-
-function truncated({ sql, room }: { sql: string; room: number }): string {
-  if (sql.length <= room) return sql;
-  const marker = (cut: number) => ` -- [truncated: ${cut} more characters]`;
-  const kept = Math.max(room - marker(sql.length).length, 0);
-  return `${sql.slice(0, kept)}${marker(sql.length - kept)}`;
-}
-
-/** Each query's SQL within `room` in all: short ones whole, the rest share what is left. */
-function fittedSql({ sqls, room }: { sqls: readonly string[]; room: number }): string[] {
-  const byLength = sqls
-    .map((sql, index) => ({ sql, index }))
-    .toSorted((a, b) => a.sql.length - b.sql.length);
-  const fitted: string[] = [];
-  let left = room;
-  for (const [position, { sql, index }] of byLength.entries()) {
-    const share = Math.floor(left / (byLength.length - position));
-    fitted[index] = truncated({ sql, room: share });
-    left -= Math.min(sql.length, share);
-  }
-  return fitted;
-}
-
 /**
  * The widget as a `widget` chip: its board and id, its title, its description, how to answer it,
  * what was clicked, the period and each query's LangWatchQL, cut to fit the context's bound.
@@ -345,7 +309,7 @@ export function widgetContext({
     ].join("; ");
   // Comments go first: the ref is one line on the server, so a `--` would swallow what follows.
   const sqls = queries.map(({ sql }) => stripLwqlComments(sql).trim());
-  const room = MAX_REF_LENGTH - ref(queries.map(() => "")).length;
+  const room = MAX_REF_LENGTH - STORED_ID_ROOM - ref(queries.map(() => "")).length;
   return context({
     kind: "widget",
     ref: ref(fittedSql({ sqls, room })),
@@ -443,33 +407,6 @@ export function widgetMissingDataDraft({
     "it is, how I start sending it from my agent, and what the widget will show once it arrives.";
   return widgetDraft({ prompt, widget, board, period });
 }
-
-/** A button under a widget's chart (AC243), drafting its own prompt about the widget. */
-export interface WidgetButtonAction {
-  readonly kind: "investigate" | "propose-fix";
-  /** The button's words where "Investigate" or "Propose a fix" would read wrong. */
-  readonly label?: string;
-  /** "problem": only while the widget's code signals its problem (AC244); "always" otherwise. */
-  readonly shown: "problem" | "always";
-  /** With `{question}` and `{period}` to fill. */
-  readonly prompt: string;
-}
-
-/** What a click on one of a widget's values drafts (AC245): a prompt per kind of value. */
-export interface WidgetClickAction {
-  readonly kind: "click";
-  /** The kind of value the click names, as the widget's code sends it: "day", "model". */
-  readonly on: string;
-  /** Set when one kind has a prompt per raw value, as a field per field: the value it is for. */
-  readonly value?: string;
-  /** The placeholder the series under the pointer fills, as "outcome" in "{outcome} on {day}". */
-  readonly series?: string;
-  /** With `{question}`, `{period}`, `{<on>}` and `{<series>}` to fill. */
-  readonly prompt: string;
-}
-
-/** What a catalogue widget declares about asking Langy from its card. */
-export type WidgetAction = WidgetButtonAction | WidgetClickAction;
 
 const BUTTON_LABELS: Readonly<Record<WidgetButtonAction["kind"], string>> = {
   investigate: "Investigate",
@@ -836,7 +773,7 @@ export function askAboutStoredBoard({
   const { about } = request;
   const draftKey = boardKey({ id: draftId });
   const storedKey = boardKey({ id: dashboardId });
-  // Only the board's own context and the editor's name the board in their reference.
+  // The board's own context, the editor's and a widget's name the board in their reference.
   const namesBoard = (key: string) =>
     key === draftKey ||
     key.startsWith(`${draftKey}:editing:`) ||
@@ -846,10 +783,9 @@ export function askAboutStoredBoard({
     context: request.context.map((each) => ({
       ...each,
       ref: namesBoard(each.key)
-        ? each.ref.replace(
-            boardReference(draftId),
-            (_, named: string) => `${named}(id ${dashboardId})`,
-          )
+        ? each.ref
+            .replace(boardReference(draftId), (_, named: string) => `${named}(id ${dashboardId})`)
+            .slice(0, MAX_REF_LENGTH)
         : each.ref,
       key:
         each.key === draftKey || each.key.startsWith(`${draftKey}:`)
@@ -859,5 +795,8 @@ export function askAboutStoredBoard({
     ...(about === void 0
       ? {}
       : { about: about.ref === draftId ? { ...about, ref: dashboardId } : about }),
+    ...(request.askedFrom === void 0
+      ? {}
+      : { askedFrom: request.askedFrom === draftKey ? storedKey : request.askedFrom }),
   };
 }

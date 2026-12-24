@@ -17,10 +17,8 @@ import {
 } from "../errors.ts";
 import { BrowserOriginGuard } from "../policy/browser-origin.ts";
 import { registerRoutePolicy } from "../route-registry.ts";
+import { SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_INTERVAL_MS } from "../sse-keepalive.ts";
 import { isOutdatedClientInput } from "./client-outdated.ts";
-
-/** How often the channel writes a comment so an idle proxy keeps it open. */
-const SSE_KEEPALIVE_INTERVAL_MS = 25_000;
 
 /**
  * The caller a request's subscription is resolved on: a nested record whose
@@ -271,7 +269,7 @@ class SseChannel {
     private readonly controller: ReadableStreamDefaultController,
     private readonly logger: Logged,
   ) {
-    this.#ping = setInterval(() => this.#write(": ping\n\n"), SSE_KEEPALIVE_INTERVAL_MS);
+    this.#ping = setInterval(() => this.#write(SSE_KEEPALIVE_FRAME), SSE_KEEPALIVE_INTERVAL_MS);
   }
 
   get ended(): boolean {

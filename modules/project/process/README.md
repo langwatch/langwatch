@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ProjectApi`)
 
-Peers call these through the token, declared at `../contract/src/project.api.ts:96`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/project.api.ts:105`; nothing else in this package is public.
 
 #### `listPaths`
 
@@ -40,6 +40,22 @@ assignProjectDepartment(input: { organizationId: string; projectId: string; depa
 
 ```typescript
 findOrganizationId(projectId: string): Promise<string | undefined>;
+```
+
+#### `findOrganizationIds`
+
+Each of `projectIds` that exists, archived included, with its organisation.
+
+```typescript
+findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
+```
+
+#### `mayRunScheduledWork`
+
+Whether scheduled work may run for the project now, asked as it fires: false while nobody in its organisation stands (ADR-209, ADR-210) and for an unknown project. Throws when unreadable.
+
+```typescript
+mayRunScheduledWork(input: { projectId: string }): Promise<boolean>;
 ```
 
 #### `isPresenceEnabled`
@@ -95,7 +111,7 @@ findWithTeam(id: string): Promise<ProjectWithTeam | null>;
 #### `listByOrganization`
 
 ```typescript
-listByOrganization(input: { organizationId: string; page: number; limit: number; projectIds?: string[]; /** The organization's hidden governance project is left out unless this is true. */ includeGovernance?: boolean; /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */ hiddenKinds?: ProjectKind[]; }): Promise<PaginatedProjects>;
+listByOrganization(input: { organizationId: string; page: number; limit: number; projectIds?: string[]; /** The organization's hidden governance project is left out unless this is true. */ includeGovernance?: boolean; /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */ hiddenKinds?: ProjectKind[]; /** Leaves out personal workspaces of anyone but this user; absent lists them all. */ personalWorkspacesOf?: string; }): Promise<PaginatedProjects>;
 ```
 
 #### `listByTeam`
@@ -182,6 +198,14 @@ The live project a legacy `apiKey` column names, or nothing.
 
 ```typescript
 findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null>;
+```
+
+#### `revokeLegacyApiKeysForSuspension`
+
+Rotates each live legacy key of these projects to a value no door resolves, and answers the keys it retired (ADR-209). Already revoked and governance projects are skipped; idempotent.
+
+```typescript
+revokeLegacyApiKeysForSuspension(input: RevokeLegacyApiKeysForSuspensionInput): Promise<LegacyApiKeysRetired>;
 ```
 
 #### `markLegacyApiKeyUsed`
@@ -356,6 +380,14 @@ Every project with its LangWatchQL key, paged like `listAllIds`, for the key-map
 listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
 ```
 
+#### `findLwqlKeysByOrganization`
+
+An organisation's live (unarchived) projects with their LangWatchQL key, governance project included, ordered by id and read by keyset (`afterId`), never by offset. A short page is the last.
+
+```typescript
+findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
+```
+
 #### `findAggregate`
 
 ADR-177: the aggregate with this id, or nothing when no aggregate project has it.
@@ -425,7 +457,7 @@ Permission `project:view`. Declared at `src/transport/project.rest.ts:115`.
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-// Params: projectRestParamsSchema, ../contract/src/project.ts:395
+// Params: projectRestParamsSchema, ../contract/src/project.ts:419
 interface Params {
   id: string;
 }
@@ -452,8 +484,8 @@ Permission `project:update`. Declared at `src/transport/project.rest.ts:139`.
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
-// Body: projectRestUpdateSchema, ../contract/src/project.ts:391
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
+// Body: projectRestUpdateSchema, ../contract/src/project.ts:415
 interface Body {
   name?: string;
   language?: string;
@@ -473,7 +505,7 @@ Permission `project:delete`. Declared at `src/transport/project.rest.ts:168`.
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
 // Response: projectRestArchivedSchema, ../contract/src/project.responses.ts:127
 interface Response {
   id: string;
@@ -491,7 +523,7 @@ Authenticated: the base key is never handed to an API token, so there is no perm
 Answers at `/api/projects/:id/api-key`, `/api/v1/projects/:id/api-key`; also, undocumented, `/api/projects/2026-08-07/:id/api-key`, `/api/v1/projects/2026-08-07/:id/api-key`, `/api/projects/latest/:id/api-key`, `/api/v1/projects/latest/:id/api-key`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
 // Response: projectApiKeyRotationSchema, ../contract/src/project.responses.ts:56
 interface Response {
   apiKey: string;
@@ -507,8 +539,8 @@ Authenticated: the base key is never handed to an API token, so there is no perm
 Answers at `/api/projects/:id/regenerate-api-key`, `/api/v1/projects/:id/regenerate-api-key`; also, undocumented, `/api/projects/2026-08-07/:id/regenerate-api-key`, `/api/v1/projects/2026-08-07/:id/regenerate-api-key`, `/api/projects/latest/:id/regenerate-api-key`, `/api/v1/projects/latest/:id/regenerate-api-key`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
-// Body: projectRestRegenerateApiKeyInputSchema, ../contract/src/project.ts:403
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
+// Body: projectRestRegenerateApiKeyInputSchema, ../contract/src/project.ts:427
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof projectApiKeyRotationSchema>; // ../contract/src/project.responses.ts:56
 ```
@@ -517,7 +549,7 @@ type Response = z.infer<typeof projectApiKeyRotationSchema>; // ../contract/src/
 
 ### `project`
 
-Contract `../contract/src/project.trpc.ts:30`, router `src/transport/project.trpc.ts:95`.
+Contract `../contract/src/project.trpc.ts:32`, router `src/transport/project.trpc.ts:103`.
 
 | Procedure                           | Kind     | Gate                                                                                                                                                                                                                                                                | Input                                         | Output                                   |
 | ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------- |
@@ -530,6 +562,7 @@ Contract `../contract/src/project.trpc.ts:30`, router `src/transport/project.trp
 | `project.archiveById`               | mutation | Permission `project:delete`                                                                                                                                                                                                                                         | `projectArchiveByIdInputSchema`               | `projectArchivedSchema`                  |
 | `project.updateAggregateRule`       | mutation | Permission `organization:manage, via projectId`                                                                                                                                                                                                                     | `projectUpdateAggregateRuleInputSchema`       | `projectAggregateRuleUpdatedSchema`      |
 | `project.aggregateMemberCandidates` | query    | Permission `organization:manage`                                                                                                                                                                                                                                    | `projectAggregateMemberCandidatesInputSchema` | `projectAggregateMemberCandidatesSchema` |
+| `project.personalPrivacy`           | query    | Permission `organization:view`                                                                                                                                                                                                                                      | `projectPersonalPrivacyInputSchema`           | `projectPersonalPrivacySchema`           |
 
 ```typescript
 // project.create
@@ -627,6 +660,19 @@ type Output = {
     email: string | null;
   } | null;
 }[];
+
+// project.personalPrivacy
+// Input: projectPersonalPrivacyInputSchema, ../contract/src/project-trpc.schemas.ts:132
+interface Input {
+  organizationId: string;
+  projectId?: string;
+  projectSlug?: string;
+}
+// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:186
+interface Output {
+  areAdminsClosedOut: boolean;
+  isClosed: boolean;
+}
 ```
 
 ## Sockets

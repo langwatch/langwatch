@@ -81,6 +81,15 @@ function windowedFence(column: string, { own = true } = {}): string {
   return `(TenantId IN ({tenantScope_all:Array(String)}) AND ${picks})`;
 }
 
+/** The windowed fence with the removed-trace anti-join every trace-bearing marker carries. */
+function hidingFence(column: string): string {
+  return (
+    `(${windowedFence(column)} AND (TenantId, ifNull(TraceId, '')) NOT IN (SELECT TenantId, TraceId` +
+    ` FROM trace_removals WHERE TenantId IN ({tenantScope_removals:Array(String)})` +
+    ` GROUP BY TenantId, TraceId HAVING argMax(State, (State = 'deleted', UpdatedAt)) != 'restored'))`
+  );
+}
+
 /** The routed client over a driver spy; `sent` is each request the driver received. */
 function clientWith() {
   const execute = vi.fn<QueryDriver["execute"]>().mockResolvedValue({ rows: [] });
@@ -167,11 +176,12 @@ describe("AuthorizedClickHouse", () => {
 
         expect(resolveClient).toHaveBeenCalledWith(AGG);
         expect(sent().sql).toBe(
-          `SELECT TraceId FROM trace_summaries WHERE ${windowedFence("OccurredAt")} AND TraceId = {traceId:String}`,
+          `SELECT TraceId FROM trace_summaries WHERE ${hidingFence("OccurredAt")} AND TraceId = {traceId:String}`,
         );
         expect(sent().params).toEqual({
           traceId: "tr-1",
           tenantScope_all: [AGG, A, B],
+          tenantScope_removals: [AGG, A, B],
           tenantScope_own: [AGG],
           tenantScope_ids: [A, B],
           tenantScope_from: [NOW - 1000, 0],
@@ -388,7 +398,7 @@ describe("AuthorizedClickHouse", () => {
         const { query } = expand(
           `SELECT TenantId, TraceId FROM t WHERE ${tenantScope("OccurredAt")} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM t WHERE ${tenantScope("OccurredAt")} GROUP BY TenantId, TraceId)`,
         );
-        expect(query).toContain("SELECT TenantId, TraceId FROM t WHERE (TenantId IN");
+        expect(query).toContain("SELECT TenantId, TraceId FROM t WHERE ((TenantId IN");
       });
 
       it("still allows a join key that equates two tenant columns", () => {
@@ -684,6 +694,7 @@ describe("AuthorizedClickHouse", () => {
         expect(sent().tenantIds).toEqual([A]);
         expect(sent().params).toEqual({
           tenantScope_all: [A],
+          tenantScope_removals: [A],
           tenantScope_ids: [A],
           tenantScope_from: [NOW - 1000],
           tenantScope_until: [0],

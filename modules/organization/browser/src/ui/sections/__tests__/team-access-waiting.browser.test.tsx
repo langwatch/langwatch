@@ -1,9 +1,19 @@
+import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { renderWithOrganizationHost } from "../../../testing.tsx";
 import { TeamAccessWaiting } from "../team-access-waiting.tsx";
+
+/** The seat request procedures as the wire reaches them: one administrator to ask. */
+const answer = async ({ path }: UiProcedureCall): Promise<unknown> => {
+  if (path === "seatRequest.teamAccessContacts") {
+    return { supportContact: null, administrators: [{ name: "Ada Admin", email: null }] };
+  }
+  if (path === "seatRequest.requestTeamAccess") return { outcome: "sent" };
+  throw new Error(`the dialog called ${path}, which this backend does not answer`);
+};
 
 const screenshots = "../../../../../../../.claude/tmp/astra-identity";
 
@@ -21,7 +31,10 @@ describe("given a member waiting for team access", () => {
         document.documentElement.classList.add(mode);
         renderWithOrganizationHost(
           <TeamAccessWaiting organizationName="Local Dev Organization" onCheckAccess={vi.fn()} />,
+          void 0,
+          { answer },
         );
+        await screen.findByTestId("team-access-contacts");
         const dialog = screen.getByRole("dialog", { name: "Waiting for team access" });
         await waitFor(() => {
           const bounds = dialog.getBoundingClientRect();

@@ -81,7 +81,8 @@ describe("selfHostedClickHouseProvisioningStatements access-statement gating", (
 
     /** @scenario "In sql mode the converge runs the full DDL access path" */
     it("emits the restricted user, profile, grants, row policies and named collection", () => {
-      expect(sql.some((s) => s.includes("CREATE USER OR REPLACE langwatch_lwql"))).toBe(true);
+      expect(sql.some((s) => s.includes("CREATE USER IF NOT EXISTS langwatch_lwql"))).toBe(true);
+      expect(sql.some((s) => s.includes("ALTER USER langwatch_lwql"))).toBe(true);
       expect(sql.some((s) => s.includes("CREATE SETTINGS PROFILE"))).toBe(true);
       expect(sql.some((s) => s.includes("ROW POLICY"))).toBe(true);
       expect(sql.some((s) => s.startsWith("GRANT SELECT"))).toBe(true);

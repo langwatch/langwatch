@@ -72,7 +72,7 @@ done <<< "$discovered"
 # wildcard), and fail loudly rather than reporting a green tick over nothing.
 readonly CORPUS_ANCHOR="$CHARTS_DIR/langwatch/templates/NOTES.txt"
 
-if ! printf '%s\n' "${TEMPLATE_FILES[@]:-}" | grep -qxF "$CORPUS_ANCHOR"; then
+if ! grep -qxF "$CORPUS_ANCHOR" <<<"$(printf '%s\n' "${TEMPLATE_FILES[@]:-}")"; then
   echo "FAIL [no-corpus]: did not find ${CORPUS_ANCHOR}."
   echo "This guard scans by path, so an empty or wrong corpus makes it pass"
   echo "without checking anything. Has the script moved out of charts/*/tests/?"
@@ -130,7 +130,7 @@ scan() {
       echo "SCANNER ERROR: cannot read $file" >&2
       exit 2
     }
-    if printf '%s\n' "$flattened" | grep -qE "$pattern"; then
+    if grep -qE "$pattern" <<<"$flattened"; then
       printf '%s: lookup call split across lines\n' "$file"
     fi
   done

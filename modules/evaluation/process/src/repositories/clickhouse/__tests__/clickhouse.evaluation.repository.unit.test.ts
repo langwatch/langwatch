@@ -379,7 +379,7 @@ describe("ClickHouseEvaluationRepository", () => {
       }),
     ).resolves.toEqual({ tenantId: "org_1", inputs: { input: "hello", output: "world" } });
     expect(client.queries[0]).toContain("EvaluationId = {evaluationId:String}");
-    expect(client.queries[0]).not.toContain("TraceId");
+    expect(client.queries[0]).not.toMatch(/AND TraceId/);
     // The tenant comes from the proof's fence, never from the caller.
     expect(client.queryParams[0]).toMatchObject({ evaluationId: "evaluation_1" });
     expect(JSON.stringify(client.queryParams[0])).toContain("org_1");

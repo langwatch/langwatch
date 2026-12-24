@@ -1,4 +1,5 @@
 import {
+  organizationAreaBoardAt,
   ORGANIZATION_DASHBOARDS_FLAGS,
   ORGANIZATION_DASHBOARDS_FLAGS_STALE_TIME_MS,
   organizationDashboardsArea,
@@ -38,11 +39,14 @@ export function useOrganizationDashboardsFlags({
 }
 
 /**
- * Whether the organization's Dashboards area (the library and the pages under `/dashboards/`)
- * opens at this address, its flags asked of the organization; "elsewhere" asks nothing.
+ * Whether the organization's Dashboards area (the library, the pages under `/dashboards/` and
+ * each area's board addresses) opens at this address, its flags asked of the organization;
+ * "elsewhere" asks nothing.
  */
 export function useOrganizationDashboardsArea(): OrganizationDashboardsArea | "elsewhere" {
-  const isLibrary = isOrganizationDashboardsPath(useNavigationHost().pathname());
+  const pathname = useNavigationHost().pathname();
+  const isLibrary =
+    isOrganizationDashboardsPath(pathname) || organizationAreaBoardAt(pathname) !== null;
   const area = useOrganizationDashboardsFlags({ enabled: isLibrary });
   return isLibrary ? area : "elsewhere";
 }

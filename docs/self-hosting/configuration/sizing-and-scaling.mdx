@@ -57,9 +57,9 @@ For development, demos and small teams.
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
-- Redis: 50m/250m CPU, 64Mi/256Mi memory, 1Gi storage
+- Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~6.9 Gi RAM requests
+- Total: ~2.8 CPU, ~7.1 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -67,12 +67,21 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~6.8 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
 The smallest configuration the platform still boots in. Trims the app, NLP, PostgreSQL and Redis further, drops ClickHouse to 1Gi and turns off Prometheus.
 
+- LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
+- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
+- AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
+- Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
+- ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
+- PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
+- Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
 LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
@@ -115,7 +124,7 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.6 Gi RAM requests
+- Total: ~23.1 CPU, ~85.5 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -130,7 +139,9 @@ Both production overlays turn off the local-filesystem volume for stored objects
 
 ### PII redaction model
 
-The PII redaction model does the Strict PII level's analysis instead of Presidio. It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
+The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
+
+It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
 
 | Per replica | Value |
 | --- | --- |
@@ -143,7 +154,8 @@ The PII redaction model does the Strict PII level's analysis instead of Presidio
 
 - Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to Presidio without pausing the model for other batches.
 - At that rate a 1,000-character span takes 3 to 4 seconds, so one replica handles roughly 15 such spans a minute. Add replicas for more Strict traffic.
-- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to Presidio instead. After a timeout, that process sends every Strict batch to Presidio for 2 minutes.
+- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to Presidio instead.
+- After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to Presidio. A batch whose lines all have kept answers is cleared from them, with no call.
 - The model needs an Enterprise license: an organization without one stays on Presidio, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
 - With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on Presidio. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
 - If the model is down, Strict falls back to Presidio, so turning it off or losing a pod never stops redaction.
@@ -154,8 +166,8 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 
 | Profile | Accepts (spans per second) | Processes (spans per second) | Spans per day | Spans per month | ClickHouse disk per day | Redis memory limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 128Mi |
-| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 512Mi |
+| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 512Mi |
+| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 1Gi |
 | `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~60 GB | 3Gi |
 | `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~70 GB | 3Gi |
 
@@ -164,7 +176,7 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
 - Disk is an estimate at about 1 KB per span. `size-prod.yaml` gives ClickHouse 100Gi, which fills in under two days at full rate: give it more storage.
-- `size-dev.yaml` ships Redis at 256Mi. Raise `redis.master.resources.limits.memory` to 512Mi to reach its rate.
+- `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
 ### Changing `size-prod.yaml`
@@ -201,6 +213,35 @@ Each project gets a fair share of the workers, so one busy project can't slow do
 
 To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs`: the number of traces one project can have in progress at once (default `50`). At the default, one project on its own processes about 60 spans per second. Setting it to `0` turns the limit off and lets one project take every worker.
 
+### Background work and a busy PostgreSQL
+
+Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
+
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
+
+When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
+
+Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+
+Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
+
+The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
+
+Two settings in `workers.extraEnvs` control this:
+
+| Setting                             | Default   | What it does                                                                                           |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
+
+Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
+
+- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
+- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
+- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
+
+To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+
 ## Scaling Guidelines
 
 ### What to scale first
@@ -212,6 +253,7 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 | Trace ingestion is slow, each worker near one core | LangWatch Workers | Increase `workers.replicaCount` (about 350 spans per second each) |
 | One project falls behind while others keep up       | LangWatch Workers  | Raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs` (default `50`) |
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
+| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |

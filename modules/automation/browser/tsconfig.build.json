@@ -42,7 +42,13 @@
       "path": "../../monitor/contract/tsconfig.build.json"
     },
     {
+      "path": "../../monitor/client/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
+      "path": "../../evaluation/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/error-views/tsconfig.build.json"
@@ -70,6 +76,9 @@
     },
     {
       "path": "../../analytics/filters/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/client/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

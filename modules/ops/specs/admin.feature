@@ -89,6 +89,14 @@ Feature: Platform administration package boundary
     Then the queue-metrics writer contends for the snapshot lease
     And stopping the process hands the lease back before the stores close
 
+  # A tasks pass (`pnpm task upgrade` included) runs once and exits. Scanning every queue there
+  # held gigabytes of heap on a busy Redis and ran the upgrade out of memory.
+  @unit
+  Scenario: A tasks pass never runs the queue-metrics writer
+    Given Ops is installed in a tasks process
+    When the process starts
+    Then the queue-metrics writer never contends for the snapshot lease
+
   @unit
   Scenario: The daily usage report is one report for the whole install
     Given a self-hosted install carrying two organizations
@@ -201,6 +209,40 @@ Feature: Platform administration package boundary
     When they create a user through the Back office with a deactivation value
     Then the write is refused with validation_error
     And no user row is written and nothing is audited
+
+  # An organization holds one live Stripe-backed plan; billing owns the rule and Cloud admin asks it.
+  @unit @integration
+  Scenario: Cloud admin refuses a second live Stripe-backed plan for an organization
+    Given an organization with an active seat plan linked to Stripe
+    When an operator creates another linked plan for it as active, or reactivates a cancelled one
+    Then billing refuses the write and it is answered with ops_subscription_already_active naming the live plan
+    And nothing is written
+
+  @unit @integration
+  Scenario: The database refuses a second linked live plan the Cloud admin check missed
+    Given an organization whose linked plan goes live after billing answered the check
+    When the operator's second linked active plan for it reaches the database
+    Then billing is asked again and the write is refused with ops_subscription_already_active naming the plan that landed
+    And nothing is written
+
+  @unit @integration
+  Scenario: Cloud admin still edits an organization's live plan
+    Given an organization with an active seat plan linked to Stripe and a PENDING one
+    When an operator edits the active one's limits, or activates the PENDING one after cancelling the other
+    Then the write is saved
+
+  @unit @integration
+  Scenario: Cloud admin edits the tiered plan while the seat plan replacing it is live
+    Given an organization with an active seat plan and the active tiered plan it replaces, both linked to Stripe
+    When an operator edits the tiered plan
+    Then the write is saved, as billing and the database allow both live until the tiered plan is retired
+
+  @unit
+  Scenario: A bulk subscription edit that names no rows is refused
+    Given an organization with an active subscription and a PENDING one
+    When an operator sends a bulk subscription edit without explicit ids
+    Then the edit is refused as malformed, naming the ids field
+    And nothing is written
 
   @unit
   Scenario: Starting an impersonation is recorded on the shared audit log

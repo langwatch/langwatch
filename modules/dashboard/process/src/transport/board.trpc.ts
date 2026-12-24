@@ -1,7 +1,7 @@
 /**
  * The server half of `boards.*`, the Dashboards area's boards. Reading and starring take
- * `analytics:view`; creating `analytics:create`, editing, scope and moving `analytics:update`,
- * removing `analytics:delete`. The service asks for a scope change's author.
+ * `analytics:view`, own sidebars `organization:view`; creating `analytics:create`, editing,
+ * scope, Data from and moving `analytics:update`, removing `analytics:delete`.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { DashboardApi, boardTrpc } from "@langwatch/dashboard-contract";
@@ -71,10 +71,11 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         name: input.name,
         createdById: actor.id,
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
+        ...(input.starred === true ? { starred: true } : {}),
       }),
     )
 
-    // Making it and setting its scope, in one write: both grants, asked at the door.
+    // Making it and setting its scope and Data from, in one write: every grant those ask.
     .procedure("createAtScope")
     .withPermission(["analytics:create", "analytics:update"])
     .handle(async ({ app, input, actor }) =>
@@ -83,7 +84,9 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         name: input.name,
         createdById: actor.id,
         scope: input.scope,
+        ...(input.dataFrom === undefined ? {} : { dataFrom: input.dataFrom }),
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
+        ...(input.starred === true ? { starred: true } : {}),
       }),
     )
 
@@ -128,6 +131,29 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         projectId: input.projectId,
         dashboardId: input.dashboardId,
         scope: input.scope,
+        viewer: { userId: actor.id },
+      }),
+    )
+
+    // Asked of the organization like the library; the service names only what the member reads.
+    .procedure("dataFromSources")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.findDataFromSources({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+      }),
+    )
+
+    // An edit of the board, asked in its owning project; the service asks what depends on the
+    // source picked (ADR-003, decision 5).
+    .procedure("setDataFrom")
+    .withPermission("analytics:update")
+    .handle(async ({ app, input, actor }) =>
+      app.setBoardDataFrom({
+        projectId: input.projectId,
+        dashboardId: input.dashboardId,
+        dataFrom: input.dataFrom,
         viewer: { userId: actor.id },
       }),
     )
@@ -177,5 +203,60 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
     .withPermission("analytics:view")
     .handle(async ({ app, input, actor }) =>
       app.reorderStars({ projectId: input.projectId, userId: actor.id, stars: input.stars }),
+    )
+
+    // The member's own sidebar, so the organization floor every seat holds is enough.
+    .procedure("sidebarOrder")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.getSidebarOrder({
+        organizationId: input.organizationId,
+        userId: actor.id,
+        homeProduct: input.homeProduct,
+      }),
+    )
+
+    .procedure("reorderSidebar")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.setSidebarOrder({
+        organizationId: input.organizationId,
+        userId: actor.id,
+        homeProduct: input.homeProduct,
+        dashboardIds: input.dashboardIds,
+      }),
+    )
+
+    // Stars, Add existing and Remove from <area> change only the member's own sidebar (ADR-003);
+    // the service then asks that the member may see each board, as the library lists it.
+    .procedure("sidebarPlacements")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.getSidebarPlacements({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+      }),
+    )
+
+    .procedure("addToSidebar")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.addToSidebar({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+        sidebar: input.sidebar,
+        dashboardIds: input.dashboardIds,
+      }),
+    )
+
+    .procedure("removeFromSidebar")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.removeFromSidebar({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+        sidebar: input.sidebar,
+        dashboardId: input.dashboardId,
+      }),
     )
     .build();

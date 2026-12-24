@@ -1,5 +1,5 @@
 import { bindApiDoor } from "@langwatch/api/hosting";
-import { callerAddressOfRequest } from "@langwatch/api/rest";
+import { callerAddressOfRequest, callerCountryOfRequest } from "@langwatch/api/rest";
 import { bindTrpcMiddlewareContext, type TrpcRuntimeContext } from "@langwatch/api/trpc";
 import type { AuthApi, AuthServerConfig } from "@langwatch/auth-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
@@ -8,6 +8,7 @@ import { AuthModule } from "./app/auth.app.ts";
 import { authChannels } from "./channels/auth-channels.registry.ts";
 import { authLifecycleEventing } from "./eventing/auth-lifecycle.pipeline.ts";
 import { authEventing } from "./eventing/auth.pipeline.ts";
+import { impersonationExpiryEventing } from "./eventing/impersonation-expiry.pipeline.ts";
 import { authRepositories } from "./repositories/auth-repositories.registry.ts";
 import { ApiDoorService } from "./services/api-door.service.ts";
 import { ClearStalePendingSsoSetupTask } from "./tasks/clear-stale-pending-sso-setup.task.ts";
@@ -30,7 +31,11 @@ export const authProcessModule: PublishedProcessModule<"auth", AuthApi, AuthServ
     .withTransports(authTrpcTransport, signInSecurityTrpcTransport, authCliDeviceFlowRest, authRest)
     .withEventing(authEventing)
     .withEventing(authLifecycleEventing)
-    .provideMiddlewareContext({ callerAddress: callerAddressOfRequest })
+    .withEventing(impersonationExpiryEventing)
+    .provideMiddlewareContext({
+      callerAddress: callerAddressOfRequest,
+      callerCountry: callerCountryOfRequest,
+    })
     .withTasks(({ app, repositories, dependencies }) => [
       ClearStalePendingSsoSetupTask.create({
         candidates: repositories.pendingSsoSetup,
@@ -52,6 +57,8 @@ export const authProcessModule: PublishedProcessModule<"auth", AuthApi, AuthServ
           cliProjects: app,
           authz: dependencies.authz,
           organizations: dependencies.organizations,
+          users: dependencies.users,
+          mail: dependencies.notifications,
           entitlements: dependencies.entitlements,
           auditLog: dependencies.auditLog,
           featureFlags: dependencies.featureFlags,

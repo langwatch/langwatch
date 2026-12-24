@@ -10,6 +10,7 @@ import type { MigrationPassSummary, TenantMigrationRecord } from "@langwatch/sys
 import { describe, expect, it, vi } from "vitest";
 
 import type { SystemMigrationEnrollmentStore } from "../../../../rules/system-migration-support.rules.ts";
+import type { OldWritersState } from "../../../../services/old-writers-gone.service.ts";
 import { SystemMigrationsService } from "../system-migrations.service.ts";
 
 const MIGRATION = "team-user-backfill";
@@ -96,6 +97,7 @@ function serviceWith({
   enrollments = enrollmentStoreStub(),
   migrations = [migrationOf({ name: MIGRATION })],
   runTargetedPass = targetedPassStub(),
+  oldWritersState,
   privateDataplaneOrganizationIds = [],
 }: {
   record: TenantMigrationRecord | null;
@@ -112,6 +114,7 @@ function serviceWith({
   enrollments?: ReturnType<typeof enrollmentStoreStub>;
   migrations?: ReturnType<typeof migrationOf>[];
   runTargetedPass?: ReturnType<typeof targetedPassStub>;
+  oldWritersState?: () => Promise<OldWritersState>;
   privateDataplaneOrganizationIds?: string[];
 }) {
   const upserts: TenantMigrationRecord[] = [];
@@ -152,6 +155,7 @@ function serviceWith({
     requestPass: vi.fn(),
     hasTenantAwaitingRedrive: vi.fn(),
     runTargetedPass,
+    ...(oldWritersState ? { oldWritersState } : {}),
     ...(waitingReports ? { waitingReports } : {}),
     ...(rollbackEffects ? { rollbackEffects } : {}),
     ...(rollbackGuards ? { rollbackGuards } : {}),
@@ -707,7 +711,7 @@ describe("SystemMigrationsService enrollment", () => {
 
   describe("when a step's migrated is its steady state", () => {
     /** @scenario "A step that never finalizes by design keeps its users in step, not held" */
-    it("asks only for its parked tenants as needing attention, and says so", async () => {
+    it("asks only for its parked and held tenants as needing attention, and says so", async () => {
       const { service, state } = serviceWith({
         record: null,
         migrations: [
@@ -719,11 +723,19 @@ describe("SystemMigrationsService enrollment", () => {
       const overview = await service.getOverview();
 
       expect(state.findRecordsByStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ migrationName: "heal", statuses: ["parked"] }),
+        expect.objectContaining({
+          migrationName: "heal",
+          statuses: ["migrated", "parked"],
+          heldOnly: true,
+        }),
       );
       // A step that can genuinely hold a tenant still lists its held ones.
       expect(state.findRecordsByStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ migrationName: "backfill", statuses: ["migrated", "parked"] }),
+        expect.objectContaining({
+          migrationName: "backfill",
+          statuses: ["migrated", "parked"],
+          heldOnly: false,
+        }),
       );
       expect(overview.map(({ name, migratedIsSteady }) => ({ name, migratedIsSteady }))).toEqual([
         { name: "heal", migratedIsSteady: true },
@@ -1077,6 +1089,32 @@ describe("SystemMigrationsService.runForOrganization", () => {
       });
 
       expect(outcome).toEqual({ status: null, waiting: false });
+    });
+  });
+
+  describe("given a process of an older release may still be running", () => {
+    /** @scenario "An operator's run is refused with the reason while an older release may run" */
+    it("refuses with the time it waits until, and drives and audits nothing", async () => {
+      const enrollments = enrollmentStoreStub();
+      enrollments.isEnrolled.mockResolvedValue(true);
+      const { service, runTargetedPass, audit } = serviceWith({
+        record: null,
+        enrollments,
+        oldWritersState: async () => ({ status: "running", until: "2026-12-22T10:30:00Z" }),
+      });
+
+      await expect(
+        service.runForOrganization({
+          organizationId: TENANT,
+          migrationName: MIGRATION,
+          actorUserId: "user_alex",
+        }),
+      ).rejects.toMatchObject({
+        code: "migration_waits_for_older_release",
+        meta: { migrationName: MIGRATION, until: "2026-12-22T10:30:00Z" },
+      });
+      expect(runTargetedPass).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
     });
   });
 

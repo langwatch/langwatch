@@ -34,6 +34,7 @@ import type {
   GatewayInternalSpendPipeline,
   GatewaySpendCommandSender,
 } from "../../../services/gateway-internal-protocol.service.ts";
+import { GatewayServingProviderService } from "../../../services/gateway-serving-provider.service.ts";
 import type { GatewaySpendRating } from "./model-catalog-gateway-spend-rating.service.ts";
 
 const logger = createLogger("langwatch:gateway-internal");
@@ -55,6 +56,11 @@ export class GatewaySpendCommandIngestService {
   }
 
   private constructor(private readonly members: GatewaySpendCommandIngestMembers) {}
+
+  private servingProviderId(input: { projectId: string; model: string }): Promise<string> {
+    const { providerRows } = this.members;
+    return GatewayServingProviderService.create({ providerRows }).servingProviderIdOfSpend(input);
+  }
 
   async submitSpendCommands(
     records: GatewayInternalSpendCommandRecord[],
@@ -90,8 +96,8 @@ export class GatewaySpendCommandIngestService {
 
   /**
    * Appends one call LangWatch made with stored provider credentials. Rated here, at the same
-   * seam that prices a drained outcome, and attributed to the project's team and organization so
-   * the debit writer charges every budget it falls under (ADR-193).
+   * seam that prices a drained outcome, unless it carries the project's own price; attributed to
+   * the project's team and organization so the debit writer charges every budget (ADR-193).
    */
   async recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult> {
     const pipeline = this.members.spend;
@@ -106,7 +112,11 @@ export class GatewaySpendCommandIngestService {
       return { status: "unattributed" } as const;
     }
     const usage = spendUsageSchema.parse(input.usage);
-    const rated = pipeline.rating.rate({ model: input.model, usage });
+    // The project's own price is the run's price for the call (10986). Without one, an entry may
+    // sum a run's calls per model and cannot say one call's prompt: base rates.
+    const rated =
+      input.projectPrice ??
+      pipeline.rating.rate({ model: input.model, usage, promptTokensForTier: 0 });
     await sender.send(
       providerUsageCommandData({
         input,
@@ -119,28 +129,6 @@ export class GatewaySpendCommandIngestService {
     );
 
     return { status: "recorded" } as const;
-  }
-
-  /** The row the execution path would pick: the one serving the model, else the provider's. */
-  private async servingProviderId({ projectId, model }: GatewayProviderUsage): Promise<string> {
-    const rows = this.members.providerRows;
-    const [provider = "", ...rest] = model.split("/");
-    const modelName = rest.join("/");
-    if (!rows || !provider || !modelName) return "";
-    try {
-      const serving = await rows.findRowServingModel({
-        projectId,
-        provider,
-        model: modelName,
-      });
-      if (serving) return serving.id;
-      const providers = await rows.getExecutionProviders({ projectId });
-      return providers[provider]?.id ?? "";
-    } catch (error) {
-      // The spend still lands under every budget that covers all providers.
-      logger.warn({ projectId, model, error }, "provider usage could not name its provider row");
-      return "";
-    }
   }
 }
 

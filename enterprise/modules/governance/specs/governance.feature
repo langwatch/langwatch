@@ -236,6 +236,13 @@ Feature: Enterprise governance package boundary
       Then one governance_ocsf_events row keyed by the trace id is written
       And its severity is medium when the trace carries an anomaly alert id, informational otherwise
 
+    @integration
+    Scenario: A governance trace deleted forever loses its OCSF event and keeps its spend
+      Given a governance-origin trace that cost 0.25 USD
+      When it is deleted forever (GDPR) and the erasure job runs, once or again after a crash
+      Then its governance_ocsf_events row is gone
+      And the tenant's governance spend still counts its 0.25 USD exactly once
+
     @unit
     Scenario: A governance trace whose row write fails is written again without duplicate rows
       Given a governance-origin trace whose KPI row write fails
@@ -262,6 +269,20 @@ Feature: Enterprise governance package boundary
       Given an active spend_spike rule over an organization's governance tenant
       When governance-origin spend above the rule's ratio lands in governance_kpis
       Then the next evaluation fires one anomaly alert
+
+    @unit
+    Scenario: A suspended organization's spend spike rules are passed over
+      Given active spend_spike rules of an organization nobody stands in and of one somebody stands in
+      When the evaluation runs
+      Then no spend is read and no alert is fired for the first
+      And the second is evaluated in the same pass
+
+    @unit
+    Scenario: Spend spike rules wait when their organization's standing cannot be read
+      Given active spend_spike rules of an organization whose standing cannot be read and of another
+      When the evaluation runs
+      Then no spend is read and no alert is fired for the first until a later pass can read it
+      And the second is evaluated in the same pass
 
     @unit
     Scenario: Spend spike rules are evaluated every five minutes

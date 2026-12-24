@@ -35,6 +35,7 @@ const { api, state } = vi.hoisted(() => {
       delete: { useMutation: mutation },
     },
     authz: {
+      arePersonalProjectsOpen: { useQuery: () => ({ data: { isOpen: false } }) },
       listBillingMembers: {
         useQuery: () => ({ data: [{ userId: "user_pay" }], isLoading: false, isError: false }),
       },

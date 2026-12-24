@@ -27,6 +27,15 @@
       "path": "../../../../packages/plans/tsconfig.build.json"
     },
     {
+      "path": "../../../../modules/organization/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../modules/feature-flag/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../../modules/entitlement/contract/tsconfig.build.json"
     },
     {
@@ -58,6 +67,9 @@
     },
     {
       "path": "../../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../packages/test-harness/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

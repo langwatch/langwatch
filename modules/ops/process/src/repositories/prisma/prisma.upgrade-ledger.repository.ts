@@ -32,6 +32,7 @@ import {
   type UpgradeTargetSummary,
 } from "@langwatch/upgrade/reader";
 import { UpgradeRunnerRepository } from "@langwatch/upgrade/runner";
+import { type PreRosterHistory, PreRosterRepository } from "@langwatch/upgrade/serving-roster";
 
 import type { UpgradeLedgerRepository } from "../upgrade-ledger.repository.ts";
 
@@ -57,6 +58,7 @@ export class PrismaUpgradeLedgerRepository implements UpgradeLedgerRepository {
       reader: UpgradeReader;
       runner: UpgradeRunnerRepository;
       serving: ServingLedger;
+      preRoster: PreRosterRepository;
       version: UpgradeImageVersion;
     },
   ) {}
@@ -97,6 +99,7 @@ export class PrismaUpgradeLedgerRepository implements UpgradeLedgerRepository {
       }),
       runner: UpgradeRunnerRepository.create({ postgres }),
       serving: ServingLedger.create({ postgres }),
+      preRoster: PreRosterRepository.create({ postgres }),
       version,
     });
   }
@@ -143,5 +146,9 @@ export class PrismaUpgradeLedgerRepository implements UpgradeLedgerRepository {
 
   findLiveRoster({ staleAfterMs }: { staleAfterMs: number }): Promise<ServingRosterEntry[]> {
     return this.parts.serving.findLiveRoster({ staleAfterMs });
+  }
+
+  findPreRosterHistory(): Promise<PreRosterHistory> {
+    return this.parts.preRoster.findPreRosterHistory();
   }
 }

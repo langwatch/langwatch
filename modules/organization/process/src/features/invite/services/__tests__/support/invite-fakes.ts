@@ -525,6 +525,7 @@ export class FakeOrganizationInviteRepository implements OrganizationInviteRepos
   >("findPersonalTeamsInScopes");
   findListableInvites =
     unsupported<OrganizationInviteRepository["findListableInvites"]>("findListableInvites");
+  findAllInvites = unsupported<OrganizationInviteRepository["findAllInvites"]>("findAllInvites");
   revokeOpenInvite =
     unsupported<OrganizationInviteRepository["revokeOpenInvite"]>("revokeOpenInvite");
   async getInviteWithOrganization({
@@ -571,6 +572,9 @@ export class FakeOrganizationInviteRepository implements OrganizationInviteRepos
   findPendingInvitesForAddress = unsupported<
     OrganizationInviteRepository["findPendingInvitesForAddress"]
   >("findPendingInvitesForAddress");
+  findOpenInvitesForAddress = unsupported<
+    OrganizationInviteRepository["findOpenInvitesForAddress"]
+  >("findOpenInvitesForAddress");
   findOldestPendingInviteForAddress = unsupported<
     OrganizationInviteRepository["findOldestPendingInviteForAddress"]
   >("findOldestPendingInviteForAddress");

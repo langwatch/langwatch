@@ -126,6 +126,7 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
         config: input.config,
         actorUserId: actor.id,
         revealOnce: input.revealOnce === true,
+        requestedBy: { apiKeyId: null, userId: actor.id },
       });
 
       // The one moment the plaintext key exists on the wire.
@@ -154,6 +155,9 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
         scopes: input.scopes,
         traceProjectId: input.traceProjectId,
         guardrailAttachments: input.config?.guardrailAttachments,
+        routingPolicyId: input.routingPolicyId,
+        routingMode: input.routingMode,
+        config: input.config,
       });
       const updated = await app.updateVirtualKey({
         id: input.id,

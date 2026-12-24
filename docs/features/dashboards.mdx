@@ -89,6 +89,20 @@ To change one, open its **⋮** menu in the sidebar and pick **Duplicate to
 edit**. That makes your own dashboard, named after the template plus "(copy)", with the template's
 widgets and opens it. The dashboard's header has no such button.
 
+### Releases
+
+"Ready to ship?" compares production before and after your newest change. A
+change is a new release of your application, a new prompt version, or a model
+your traces start using.
+
+LangWatch reads the release from the version your application sends with each
+trace: the OpenTelemetry resource attribute `service.version`, else `version` in
+the trace metadata, else `app_version`. A release is marked at the first trace
+that carries its version.
+
+The widget counts only traces of the sources it reads, so a version or model
+that only Langy's own runs used is never a release of your application.
+
 ## Period and grain
 
 Every dashboard has a period, from Live (the last hour) up to one year, defaulting
@@ -306,6 +320,38 @@ Inside `code`, a global `LW` object gives the widget everything it needs:
 - `LW.error(err)`: report an error without throwing.
 - `LW.navigate(target, params?)`: navigate the host to an allowlisted target,
   such as a trace list or a single trace.
+- `LW.formatTime(value, options?)` / `LW.parseTime(value)`: write a time from
+  a query row on the reader's clock, such as "Nov 25, 4:00 PM", or read it as
+  a `Date`.
+
+### Time zones
+
+A widget follows each reader's browser time zone when its queries read that
+zone. ClickHouse returns times in UTC, so label them with `LW.formatTime` rather than cutting text out
+of the value.
+
+To bucket by the reader's day, read `{dashboard_context_timezone:String}` in
+the query. The dashboard fills it with the reader's IANA zone, or `UTC` when
+the browser names none:
+
+```sql
+SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day,
+  count() AS traces
+FROM trace_metrics
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime}
+  AND OccurredAt < {dashboard_context_period_end:DateTime}
+GROUP BY day ORDER BY day
+```
+
+The outer `toTimeZone(..., 'UTC')` keeps the value a UTC time, so
+`LW.formatTime` shows it at the reader's midnight. `POST /api/v1/query` takes
+the zone as `timeZone`; a run without one is bound to `UTC`.
+
+The `@langwatch/charts` components label axes and tooltips on the reader's
+clock when one of the widget's queries reads the zone, and on UTC when none
+does, so a widget that still buckets by UTC days keeps its dates.
+`LW.formatTime` does the same for a label that shows only a day; a label with
+the hour is always on the reader's clock.
 
 ### Missing data: the `completeness` report
 

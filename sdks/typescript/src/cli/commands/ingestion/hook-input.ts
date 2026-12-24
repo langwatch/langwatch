@@ -49,6 +49,24 @@ const hookInputSchema = z
     session_title: reportedText,
     // Grok's SubagentStart, which fires in the parent: the child's own session id.
     subagentId: reportedText,
+    // Claude's own transcript of the session, on every hook it runs.
+    transcript_path: reportedText,
+    // Claude Code's subagent id, on a hook fired from inside a subagent.
+    agent_id: reportedText,
+    // The tool call a PostToolUse(Failure) hook fires for; only a Bash command is read.
+    tool_input: z
+      .object({ command: z.string().optional().catch(undefined) })
+      .optional()
+      .catch(undefined),
+    // What that Bash call printed: the refs of the declarations it made.
+    tool_response: z
+      .object({ stdout: z.string().optional().catch(undefined) })
+      .optional()
+      .catch(undefined),
+    // PostToolUseFailure's account of a call that failed: its exit code, then what it printed.
+    error: reportedText,
+    // How long that call ran, so a ref is taken only by the call it was declared in.
+    duration_ms: z.number().nonnegative().optional().catch(undefined),
   })
   .transform(
     (
@@ -59,12 +77,22 @@ const hookInputSchema = z
       hookEventName?: string;
       sessionTitle?: string;
       subagentId?: string;
+      transcriptPath?: string;
+      agentId?: string;
+      toolCommand?: string;
+      toolOutput?: string;
+      toolDurationMs?: number;
     } => ({
       sessionId: payload.session_id ?? payload.sessionId,
       cwd: payload.cwd,
       hookEventName: payload.hook_event_name,
       sessionTitle: payload.session_title,
       subagentId: payload.subagentId,
+      transcriptPath: payload.transcript_path,
+      agentId: payload.agent_id,
+      toolCommand: payload.tool_input?.command,
+      toolOutput: payload.tool_response?.stdout ?? payload.error,
+      toolDurationMs: payload.duration_ms,
     }),
   );
 

@@ -8,11 +8,7 @@
  * into the real rollup store over ClickHouse. Spec: pulled-usage-cost-reporting.feature
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import {
   PULLED_USAGE_AGGREGATE_TYPE,
   PULLED_USAGE_EVENT_TYPES,
@@ -116,34 +112,10 @@ async function amountFor(day: string): Promise<number> {
 
 describe("given a read that recorded part of a period and then failed", () => {
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startMigratedTestClickHouse({
       suite: "governance-pulled-usage-rerun",
-      names: ["rerun"],
+      name: "rerun",
       environment: process.env,
-    });
-    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the rerun suite");
-    await migrateTestClickHouseOnce({
-      url: endpoint.url,
-      migrate: async () => {
-        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-        delete process.env.CLICKHOUSE_CLUSTER;
-        try {
-          await ClickHouseMigrateTask.createFromConfig({
-            config: {
-              buildTime: false,
-              sharedUrl: endpoint.url,
-              privateEndpoints: [],
-              settings: {
-                coldStorageEnabled: false,
-                hotDayOverrides: {},
-                childEnvironment: { PATH: process.env.PATH, HOME: process.env.HOME },
-              },
-            },
-          }).execute();
-        } finally {
-          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-        }
-      },
     });
     clickhouse = createClient({ url: endpoint.url });
     repository = ClickHouseGovernanceCostRollupRepository.create(async () => clickhouse);

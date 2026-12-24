@@ -248,6 +248,49 @@ describe("an ask made on a new board before it was stored", () => {
     expect(told.context[1]?.key).toBe("dashboard:board-9:widget:w-1");
     expect(told.context[0]?.ref).toContain('"Untitled dashboard 3" (id board-9)');
   });
+
+  /** @scenario "AC121h Ask Langy: the widget rides as a widget chip, its queries never in the text" */
+  it("keeps a widget's long reference within its bound, cut marker included", () => {
+    const board = boardSubject({ board: { id: "new", name: "Costs" }, widgets: [] });
+    const widget = {
+      id: "w-1",
+      name: "Traffic",
+      definition: { queries: [{ name: "q", sql: `SELECT ${"x, ".repeat(5_000)}1` }] },
+    };
+    const asked = widgetPromptDraft({ widget, board, period: PERIOD });
+
+    const told = askAboutStoredBoard({
+      request: asked,
+      draftId: "new",
+      dashboardId: "dashboard_0123456789abcdefghijk",
+    });
+
+    const ref = told.context[1]?.ref ?? "";
+    expect(ref.length).toBeLessThanOrEqual(4_000);
+    expect(ref).toContain('on dashboard "Costs" (id dashboard_0123456789abcdefghijk)');
+    expect(ref).toMatch(/-- \[truncated: \d+ more characters\]$/);
+  });
+});
+
+describe("a question asked from a board", () => {
+  /** @scenario "AC264d Langy follow-ups: a question from a board's ask bar names that board as where it came from" */
+  it("names that board as where it was asked", () => {
+    const board = boardSubject({ board: { id: "board-9", name: "Costs" }, widgets: [] });
+
+    expect(boardQuestion({ question: "Why?", board, period: PERIOD }).askedFrom).toBe(
+      "dashboard:board-9",
+    );
+  });
+
+  /** @scenario "AC264d Langy follow-ups: a question from a board's ask bar names that board as where it came from" */
+  it("names the stored board once a new board is stored", () => {
+    const board = boardSubject({ board: { id: "new", name: "Untitled dashboard 3" }, widgets: [] });
+    const asked = boardQuestion({ question: "Why?", board, period: PERIOD });
+
+    const told = askAboutStoredBoard({ request: asked, draftId: "new", dashboardId: "board-9" });
+
+    expect(told.askedFrom).toBe("dashboard:board-9");
+  });
 });
 
 describe("asking about the same board and widget twice", () => {

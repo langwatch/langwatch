@@ -59,15 +59,18 @@ const parseContexts = (contexts: unknown): string[] | undefined => {
   });
 };
 
+/** Workflow, custom and code evaluators read data as sent; built-ins read the canonical fields. */
+export const passesEvaluatorDataThrough = (checkType: string): boolean =>
+  checkType.startsWith("custom/") ||
+  checkType === "workflow" ||
+  checkType.startsWith(CODE_EVALUATOR_CHECK_PREFIX);
+
 /** A built-in evaluator reads the six canonical fields; a custom or code one its params as sent. */
 export const getEvaluatorDataForParams = (
   checkType: string,
   params: Record<string, unknown>,
 ): EvaluationDispatchData => {
-  const declaresOwnInputs =
-    checkType.startsWith("custom/") || checkType.startsWith(CODE_EVALUATOR_CHECK_PREFIX);
-
-  if (declaresOwnInputs) return { type: "custom", data: params };
+  if (passesEvaluatorDataThrough(checkType)) return { type: "custom", data: params };
 
   const data_ = defaultEvaluatorInputSchema.parse({
     ...params,

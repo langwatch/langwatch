@@ -1,4 +1,5 @@
 import {
+  llmModels,
   modelProviderExecutionSchema,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -39,12 +40,16 @@ function provider(overrides: Partial<ModelProviderExecution>): ModelProviderExec
 function service(
   providers: Record<string, ModelProviderExecution>,
   findRowServingModel: ModelProviderApi["findRowServingModel"] = async () => null,
+  call: Awaited<ReturnType<ModelProviderApi["prepareLangevalsExecution"]>> = {
+    parameters: { model: "openai/gpt-5-mini", api_key: "sk-test" },
+    headers: {},
+  },
 ) {
   return ModelProviderEvaluatorModelEnvService.create({
     modelProviders: createApiFixture<ModelProviderApi>({
       getExecutionProviders: async () => providers,
       findRowServingModel,
-      prepareExecution: async () => ({ model: "openai/gpt-5-mini", api_key: "sk-test" }),
+      prepareLangevalsExecution: async () => call,
     }),
     environment: {},
   });
@@ -95,7 +100,7 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
 
   describe("given a listed chat model with generation settings", () => {
     it("prefixes the parameters and clamps max_tokens to the custom ceiling", async () => {
-      const env = await service({
+      const { env } = await service({
         openai: provider({
           customModels: [{ id: "gpt-5-mini", label: "mini", type: "chat", maxTokens: 100 }],
         }),
@@ -117,7 +122,7 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
   describe("given an evaluator whose settings carry temperature 1, top_p 1 and max_tokens 64000", () => {
     /** @scenario Configured generation parameters reach the evaluator engine */
     it("carries the whitelisted parameters as configured and drops a key outside the whitelist", async () => {
-      const env = await service({ openai: provider({}) }).prepare({
+      const { env } = await service({ openai: provider({}) }).prepare({
         ...base,
         model: "openai/gpt-5-mini",
         settings: { temperature: 1, top_p: 1, max_tokens: 64000, unlisted_param: "leak" },
@@ -140,12 +145,14 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       name: "Vertex AI",
       models: ["gemini-2.5-pro", "my-tuned-endpoint"],
     });
-    const prepare = (model: string, maxTokens?: number) =>
-      service({ vertex_ai: vertex }).prepare({
-        ...base,
-        model,
-        settings: maxTokens === undefined ? {} : { max_tokens: maxTokens },
-      });
+    const prepare = async (model: string, maxTokens?: number) =>
+      (
+        await service({ vertex_ai: vertex }).prepare({
+          ...base,
+          model,
+          settings: maxTokens === undefined ? {} : { max_tokens: maxTokens },
+        })
+      ).env;
 
     /** @scenario "An evaluator's max tokens fits the model it runs on, Vertex AI included" */
     it("sends nothing when max tokens is not set, and a set value held to the model's limit", async () => {
@@ -154,7 +161,9 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       );
       expect(await prepare("vertex_ai/gemini-2.5-pro")).not.toHaveProperty("X_LITELLM_max_tokens");
       expect(await prepare("vertex_ai/gemini-2.5-pro", 128000)).toMatchObject({
-        X_LITELLM_max_tokens: "65536",
+        X_LITELLM_max_tokens: String(
+          llmModels.models["gemini/gemini-2.5-pro"]!.maxCompletionTokens,
+        ),
       });
       expect(await prepare("vertex_ai/my-tuned-endpoint", 4000)).toMatchObject({
         X_LITELLM_max_tokens: "4000",
@@ -164,7 +173,7 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
 
   describe("given an embeddings model", () => {
     it("prefixes with the embeddings namespace", async () => {
-      const env = await service({ openai: provider({}) }).prepare({
+      const { env } = await service({ openai: provider({}) }).prepare({
         ...base,
         embeddings: true,
         model: "openai/text-embedding-3-small",
@@ -173,6 +182,56 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       expect(env).toMatchObject({
         X_LITELLM_EMBEDDINGS_model: "openai/gpt-5-mini",
         X_LITELLM_EMBEDDINGS_api_key: "sk-test",
+      });
+    });
+  });
+
+  describe("given an embeddings model on an evaluator with generation settings", () => {
+    /** @scenario "An embeddings model is sent no generation parameters" */
+    it("sends the judge's settings to the judge only", async () => {
+      const settings = { max_tokens: 2048, temperature: 0.7, top_p: 1 };
+      const bedrock = provider({
+        provider: "bedrock",
+        models: ["anthropic.claude-haiku"],
+        embeddingsModels: ["amazon.titan-embed-text-v2:0"],
+      });
+
+      const embeddings = await service({ bedrock }).prepare({
+        ...base,
+        embeddings: true,
+        model: "bedrock/amazon.titan-embed-text-v2:0",
+        settings,
+      });
+      const judge = await service({ bedrock }).prepare({
+        ...base,
+        model: "bedrock/anthropic.claude-haiku",
+        settings,
+      });
+
+      expect(
+        Object.keys(embeddings.env).filter((key) => /max_tokens|temperature|top_p/.test(key)),
+      ).toEqual([]);
+      expect(judge.env).toMatchObject({
+        X_LITELLM_max_tokens: "2048",
+        X_LITELLM_temperature: "0.7",
+      });
+    });
+  });
+
+  describe("given a model call that goes through nlpgo's proxy", () => {
+    it("prefixes the proxied parameters and hands back the headers langevals needs", async () => {
+      const headers = { "X-LangWatch-Engine-Proxy": "http://nlp/go/proxy/v1" };
+      const result = await service({ openai: provider({}) }, undefined, {
+        parameters: { model: "openai/openai/gpt-5-mini", api_base: "http://nlp/go/proxy/v1" },
+        headers,
+      }).prepare({ ...base, model: "openai/gpt-5-mini" });
+
+      expect(result).toEqual({
+        env: {
+          X_LITELLM_model: "openai/openai/gpt-5-mini",
+          X_LITELLM_api_base: "http://nlp/go/proxy/v1",
+        },
+        headers,
       });
     });
   });

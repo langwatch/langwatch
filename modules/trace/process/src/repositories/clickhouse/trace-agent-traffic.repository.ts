@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import type { TraceAgentSeen } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -59,6 +59,7 @@ export class TraceAgentTrafficClickHouseRepository extends TraceAgentTrafficRepo
             max(StartTime) AS lastAt
           FROM stored_spans
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND StartTime >= fromUnixTimestamp64Milli({since:Int64})
             AND SpanAttributes['gen_ai.agent.name'] != ''
           GROUP BY agentName, seenId, seenModel

@@ -35,8 +35,10 @@ function authzFor({
       findApiKeyOwner: vi
         .fn()
         .mockResolvedValue(keyOwner ? { userId: keyOwner } : { userId: null }),
-      findProjectLineage: vi.fn().mockResolvedValue({ teamId: TEAM, organizationId: ORG }),
-      findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+      findProjectLineage: vi
+        .fn()
+        .mockResolvedValue({ teamId: TEAM, organizationId: ORG, isPersonal: false }),
+      findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
     }),
     listing: new StubAuthzListingRepository(),
     bindings: new StubAuthzManagedGrantRepository(),
@@ -136,7 +138,7 @@ describe("given a caller's own permissions bound what they may grant", () => {
   });
 
   describe("when an organization admin grants anything", () => {
-    it("finds only the platform permissions and the never-granted braid one beyond the admin", async () => {
+    it("finds only the platform permissions, the right given by name and the braid one beyond the admin", async () => {
       const authz = authzFor({ userBindings: [onOrganization("admin")], membership: "ADMIN" });
 
       const missing = await authz.findPermissionsBeyondCaller({
@@ -146,7 +148,18 @@ describe("given a caller's own permissions bound what they may grant", () => {
         permissions: [...ALL_PERMISSIONS],
       });
 
-      expect(missing.toSorted()).toEqual(["ops:manage", "ops:view", "spans:braided"]);
+      expect(missing.toSorted()).toEqual([
+        "ops:manage",
+        "ops:view",
+        "opsBanDomain:create",
+        "opsCopy:create",
+        "opsFeatureFlag:update",
+        "opsPlusDomain:manage",
+        "opsRead:view",
+        "opsSuspend:create",
+        "personalProjects:view",
+        "spans:braided",
+      ]);
     });
   });
 

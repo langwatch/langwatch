@@ -26,6 +26,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import type { RotatingColorSet } from "@langwatch/design-system/rotating-colors";
 import { TYPE_SCALE_PX } from "@langwatch/design-system/typography";
+import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
 import numeral from "numeral";
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -59,9 +60,11 @@ import type {
 import { analyticsApi } from "../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../behavior/use-analytics-period.ts";
 import { useDashboardRefetchInterval } from "../../behavior/use-dashboard-auto-refresh.ts";
+import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
+import { useMemoryRefusalStreak } from "../../features/dashboard-widget/behavior/use-memory-refusal-streak.ts";
 import type { FilterField } from "../../model/analytics-filter-definition.ts";
 import { useAnalyticsHost } from "../../model/analytics-host.ts";
 import { getGroup, getMetric } from "../../model/analytics-registry.ts";
@@ -75,13 +78,26 @@ import {
   isBarGraph,
   seriesColorIndex,
 } from "../../model/custom-graph-drill-down.ts";
+import {
+  REFRESH_PAUSED_STRIP,
+  widgetRefreshPaused,
+} from "../../model/dashboard-widget/widget-refresh-pause.ts";
 import { describeError } from "../../model/describe-error.ts";
-import { monitorPeriodLabel, summarizeMonitor } from "../../model/monitor-summary.ts";
-import { formatSeriesGroupName, formatSingleSeriesName } from "../../model/series-group-name.ts";
+import {
+  monitorPeriodLabel,
+  seriesOfRowKey,
+  summarizeMonitorSeries,
+  type MonitorSeriesSummary,
+} from "../../model/monitor-summary.ts";
+import { formatSeriesName } from "../../model/series-group-name.ts";
 import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
 import { ChartTooltip } from "../elements/chart-tooltip.tsx";
 import { SummaryMetric } from "../elements/summary-metric.tsx";
+import {
+  WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT,
+  WidgetRefreshPausedNotice,
+} from "../elements/widget-refresh-paused-notice.tsx";
 
 export type { CustomGraphInput };
 
@@ -273,7 +289,16 @@ function useGraphTimeseries({
   load: boolean;
 }) {
   const { filterParams, queryOpts } = useFilterParams();
-  const refetchInterval = useDashboardRefetchInterval();
+  const { period } = useAnalyticsPeriod();
+  const periodKey = `${period.startDate.epochMilliseconds}:${period.endDate.epochMilliseconds}`;
+  const dashboardInterval = useDashboardRefetchInterval();
+  const charted = useMemoryRefusalStreak();
+  const headline = useMemoryRefusalStreak();
+  const refreshPaused = widgetRefreshPaused({
+    streaks: [charted.refusals, headline.refusals],
+    refreshing: dashboardInterval !== false,
+  });
+  const refetchInterval = refreshPaused ? false : dashboardInterval;
   const query = {
     ...filterParams,
     filters: { ...filterParams.filters, ...filters },
@@ -306,7 +331,13 @@ function useGraphTimeseries({
       trpc: { context: { background: refetchInterval !== false } },
     },
   );
-  return { timeseries, monitorSummaryTimeseries, filterParams, freshness };
+  // Which read a streak belongs to: the graph, its scope and the picked period (whose instants
+  // stay put between renders, unlike a relative read's moving end).
+  const scope = { ...filterParams, startDate: undefined, endDate: undefined };
+  const graphKey = JSON.stringify({ queryInput, filters, timeScale, scope, period: periodKey });
+  charted.note({ queryKey: graphKey, outcome: timeseries });
+  headline.note({ queryKey: `${graphKey}:headline`, outcome: monitorSummaryTimeseries });
+  return { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused };
 }
 
 function isPassRateMonitor(input: CustomGraphInput): boolean {
@@ -386,20 +417,24 @@ function useSeriesNaming({
     ]),
   );
 
+  // Topics are clustered inside one project, so an aggregate has no names to read (ADR-177 v4.15).
+  const isAggregate = isAggregateProjectKind(useAnalyticsHost().project()?.kind);
+  const topicNames = useTopicNames({ enabled: input.groupBy === "topics.topics" && !isAggregate });
+
   const nameForSeries = useCallback(
     (aggKey: string) => {
       const { series, groupKey } = getSeries(seriesByKey, aggKey);
-      const groupName = formatSeriesGroupName({
+      return formatSeriesName({
+        seriesName: series?.name ?? aggKey,
+        seriesCount: input.series.length,
         groupBy: input.groupBy,
         groupKey,
         groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
         hideGroupLabel,
+        topicNames,
       });
-      const seriesName = series?.name ?? aggKey;
-      if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
-      return groupName ? formatSingleSeriesName(groupName) : seriesName;
     },
-    [seriesByKey, input.groupBy, input.series.length, hideGroupLabel],
+    [seriesByKey, input.groupBy, input.series.length, hideGroupLabel, topicNames],
   );
 
   return { seriesByKey, nameForSeries };
@@ -574,6 +609,20 @@ function StaleDataRetry({ timeseries }: { timeseries: ChartTimeseries }) {
       </Badge>
     </button>
   );
+}
+
+/**
+ * Whether the card already offers its own Retry: the failure in place of the chart, or the
+ * badge over a chart kept from an earlier answer. A summary draws neither when it has no data.
+ */
+function graphShowsOwnRetry({
+  graphType,
+  timeseries,
+}: {
+  graphType: CustomGraphInput["graphType"];
+  timeseries: ChartTimeseries;
+}): boolean {
+  return Boolean(timeseries.error) && (Boolean(timeseries.data) || graphType !== "summary");
 }
 
 /**
@@ -1015,7 +1064,7 @@ const CustomGraph_ = React.memo(
     onDataPointClick,
     emptyState,
   }: CustomGraphProps) {
-    const height_ = input.height ?? 300;
+    const fullHeight = input.height ?? 300;
     const { daysDifference } = useAnalyticsPeriod();
     const project = useAnalyticsHost().project();
     const { hiddenSeries, toggleSeries } = useSeriesVisibility(
@@ -1024,6 +1073,7 @@ const CustomGraph_ = React.memo(
     // Unique prefix for SVG gradient ids to avoid collisions across charts
     const uniqueId = useId();
     const handleDataPointClick = useDataPointClick({ input, onDataPointClick });
+    const retryFailedAnalytics = useRetryFailedAnalytics();
     // Compensations the stored graph JSON does not carry, shared with the scheduled-report
     // renderer so a panel on screen is not blank in a report email (#6716).
     const timeScale = useMemo(
@@ -1036,13 +1086,16 @@ const CustomGraph_ = React.memo(
       [input.graphType, input.timeScale, daysDifference],
     );
     const queryInput = useMemo(() => withGroupedPipeline(input), [input]);
-    const { timeseries, monitorSummaryTimeseries, filterParams, freshness } = useGraphTimeseries({
-      input,
-      queryInput,
-      timeScale,
-      filters,
-      load,
-    });
+    const { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused } =
+      useGraphTimeseries({
+        input,
+        queryInput,
+        timeScale,
+        filters,
+        load,
+      });
+    // A paused graph gives a row of its height to the notice, so its chart and Retry stay in view.
+    const height_ = refreshPaused ? fullHeight - WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT : fullHeight;
     // The query that was sent, not the input, so the keys match its answer.
     const graphRows = graphRowsOf({ input, queryInput, timeseries });
     const { seriesByKey, nameForSeries } = useSeriesNaming({ input, queryInput, hideGroupLabel });
@@ -1157,20 +1210,35 @@ const CustomGraph_ = React.memo(
         confirmed={freshness.confirmed}
         failed={Boolean(timeseries.error) && !timeseries.isFetching}
       >
-        <GraphContainer
-          graphType={input.graphType}
-          timeseries={timeseries}
-          isEmpty={graphIsEmpty({
-            graphType: input.graphType,
-            timeseries,
-            allValues: graphRows.allValues,
-            rows: graphRows.rows,
-          })}
-          height_={height_}
-          emptyState={emptyState}
-        >
-          {graph}
-        </GraphContainer>
+        {/* The paused notice takes a row of the card's height, so a fixed-height card shows it. */}
+        <Flex direction="column" width="full" height="full">
+          <Box flex="1" minHeight={0} width="full" overflow={refreshPaused ? "hidden" : void 0}>
+            <GraphContainer
+              graphType={input.graphType}
+              timeseries={timeseries}
+              isEmpty={graphIsEmpty({
+                graphType: input.graphType,
+                timeseries,
+                allValues: graphRows.allValues,
+                rows: graphRows.rows,
+              })}
+              height_={height_}
+              emptyState={emptyState}
+            >
+              {graph}
+            </GraphContainer>
+          </Box>
+          {refreshPaused && (
+            <WidgetRefreshPausedNotice
+              message={REFRESH_PAUSED_STRIP}
+              onRetryNow={
+                graphShowsOwnRetry({ graphType: input.graphType, timeseries })
+                  ? undefined
+                  : retryFailedAnalytics
+              }
+            />
+          )}
+        </Flex>
       </CachedView>
     );
   },
@@ -1208,32 +1276,8 @@ const pieChartPercentageLabel = (props: PieLabelRenderProps) => {
   );
 };
 
-const getSeries = (seriesByKey: Record<string, Series>, aggKey: string) => {
-  let groupKey: string | undefined;
-  let seriesKey = aggKey;
-
-  const parts = aggKey.split(">");
-  if (parts.length === 2) {
-    groupKey = parts[0];
-    seriesKey = parts[1]!;
-  }
-
-  // Try exact match first
-  let series = seriesByKey[seriesKey];
-
-  // If no exact match, try to find a series that starts with the seriesKey
-  // This handles cases where the aggKey doesn't include the series.key suffix
-  if (!series) {
-    const matchingKey = Object.keys(seriesByKey).find(
-      (key) => key.startsWith(seriesKey + "/") || key === seriesKey,
-    );
-    if (matchingKey) {
-      series = seriesByKey[matchingKey];
-    }
-  }
-
-  return { series, groupKey };
-};
+const getSeries = (seriesByKey: Record<string, Series>, aggKey: string) =>
+  seriesOfRowKey({ seriesByKey, rowKey: aggKey });
 
 const shapeDataForGraph = (input: CustomGraphInput, timeseries: TimeseriesQuery) => {
   const flattenCurrentPeriod =
@@ -1400,6 +1444,31 @@ const fillEmptyData = (
   return filledData;
 };
 
+/** One charted series' headline value; named only when the card charts several. */
+function MonitorSeriesHeadline({
+  summary,
+  name,
+}: {
+  summary: MonitorSeriesSummary;
+  name?: string;
+}) {
+  return (
+    <HStack gap={2}>
+      <Text fontSize={name ? "lg" : "2xl"} fontWeight="bold">
+        {!summary.hasLoaded && <Skeleton width="56px" height="36px" />}
+        {summary.hasLoaded && !summary.hasData && "-"}
+        {summary.hasLoaded &&
+          summary.hasData &&
+          numeral(summary.summaryValue).format(summary.isPassRate ? "0%" : "0.[00]")}
+      </Text>
+      <Text fontSize="xs">
+        {name ? `${name} ` : ""}
+        {summary.hasData ? summary.scoreLabel : "No data yet"}
+      </Text>
+    </HStack>
+  );
+}
+
 function MonitorGraph({
   input,
   seriesByKey,
@@ -1435,15 +1504,16 @@ function MonitorGraph({
   formatDate: (date: string) => string;
 }) {
   const firstKey = Object.keys(seriesByKey)[0] ?? "";
-  const name = nameForSeries(firstKey);
-  const { isPassRate, summaryValue, hasData, hasLoaded, colorSet, scoreLabel, maxValue } =
-    summarizeMonitor({
-      seriesKey: firstKey,
-      data: currentAndPreviousData,
-      filledData: currentAndPreviousDataFilled,
-      summary: summaryTimeseries,
-      disabled: !!input.monitorGraph?.disabled,
-    });
+  const headlineKeys = sortedKeys.length > 0 ? sortedKeys : [firstKey];
+  const { series, colorSet, maxValue } = summarizeMonitorSeries({
+    seriesKeys: headlineKeys,
+    configuredKeys: Object.keys(seriesByKey),
+    data: currentAndPreviousData,
+    filledData: currentAndPreviousDataFilled,
+    summary: summaryTimeseries,
+    disabled: !!input.monitorGraph?.disabled,
+    groupBy: input.groupBy,
+  });
   const gray400 = system.token.var("colors.fg.subtle");
 
   // Glow effect for dark mode based on colorSet
@@ -1483,19 +1553,25 @@ function MonitorGraph({
               Guardrail
             </Badge>
           )}
-          <Text fontSize="sm" fontWeight="medium" paddingBottom={1}>
-            {name}
-            {input.monitorGraph?.disabled && " (disabled)"}
-          </Text>
+          {series.length === 1 && (
+            <Text fontSize="sm" fontWeight="medium" paddingBottom={1}>
+              {nameForSeries(series[0]?.seriesKey ?? firstKey)}
+              {input.monitorGraph?.disabled && " (disabled)"}
+            </Text>
+          )}
+          {series.length > 1 && input.monitorGraph?.disabled && (
+            <Text fontSize="sm" fontWeight="medium" paddingBottom={1}>
+              (disabled)
+            </Text>
+          )}
         </HStack>
-        <HStack gap={2}>
-          <Text fontSize="2xl" fontWeight="bold">
-            {!hasLoaded && <Skeleton width="56px" height="36px" />}
-            {hasLoaded && !hasData && "-"}
-            {hasLoaded && hasData && numeral(summaryValue).format(isPassRate ? "0%" : "0.[00]")}
-          </Text>
-          <Text fontSize="xs">{hasData ? scoreLabel : "No data yet"}</Text>
-        </HStack>
+        {series.map((one) => (
+          <MonitorSeriesHeadline
+            key={one.seriesKey}
+            summary={one}
+            name={series.length > 1 ? nameForSeries(one.seriesKey) : undefined}
+          />
+        ))}
         <Text fontSize="xs">
           {filterParams.startDate &&
             filterParams.endDate &&

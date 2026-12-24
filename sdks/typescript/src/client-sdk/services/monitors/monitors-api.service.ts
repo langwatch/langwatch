@@ -6,7 +6,113 @@ import { scopedApiKey } from "@/internal/credentialContext";
 import { resolveEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
-export interface MonitorResponse {
+/** The levels an online evaluation runs at; `thread` is the older name of `conversation`. */
+export type MonitorLevel = "trace" | "conversation" | "thread" | "batch";
+
+/** When a conversation counts as ended: any one of the three. */
+export interface MonitorEndRule {
+  /** The span attribute `langwatch.conversation.ended` ends it. */
+  onEndedAttribute: boolean;
+  /** One LangWatchQL condition over `traces` that ends it when a trace matches. */
+  alsoEndsWhen: string | null;
+  /** Minutes with no new trace that end it. */
+  quietMinutes: number | null;
+}
+
+/** When a batch runs: a five-field cron in a time zone, over `windowDays` when sent. */
+export interface MonitorSchedule {
+  cron: string;
+  timezone: string;
+  windowDays?: number;
+}
+
+/** The query fields of an online evaluation; one left out of an update keeps what is saved. */
+export interface MonitorQueryFields {
+  query?: string | null;
+  endRule?: MonitorEndRule | null;
+  schedule?: MonitorSchedule | null;
+  dailyCapUsd?: number | null;
+}
+
+/** One reason a query cannot be saved or counted. */
+export interface MonitorQueryIssue {
+  field: string;
+  code: string;
+  message: string;
+  at?: { line: number; column: number };
+}
+
+/** The engine an estimate prices a draft as. */
+export interface MonitorEstimateEngine {
+  kind: string;
+  model?: string;
+  prompt?: string;
+  questions?: number;
+}
+
+/** The query and end rule the online evaluation editor starts with at a level. */
+export interface MonitorQueryDefaults {
+  level: string;
+  isAvailable: boolean;
+  query: string;
+  variables: string[];
+  endRule: MonitorEndRule | null;
+  evaluator: {
+    checkType: string;
+    variables: string[];
+    needsAll: boolean;
+    missingVariables: string[];
+    engine: MonitorEstimateEngine;
+  } | null;
+}
+
+export interface DescribeMonitorQueryBody {
+  level: string;
+  query: string;
+  endRule?: MonitorEndRule | null;
+  schedule?: MonitorSchedule | null;
+}
+
+export type MonitorQueryDescription =
+  | {
+      valid: true;
+      matchPlan: { mode: string; variables: { name: string }[] };
+      deterministicIssues?: MonitorQueryIssue[];
+    }
+  | { valid: false; issues: MonitorQueryIssue[] };
+
+export interface EstimateMonitorBody {
+  level: string;
+  query: string;
+  sample?: number;
+  engine: MonitorEstimateEngine;
+}
+
+interface MonitorDailyFigure {
+  perDay: number;
+  isAtLeast: boolean;
+}
+
+export type MonitorMatchedUnit = "trace" | "conversation";
+
+/** What a draft matches and costs a day: numbers and issues, never trace content. */
+export type MonitorEstimate =
+  | {
+      valid: true;
+      window: { days: number; start: string; end: string };
+      traces: MonitorDailyFigure;
+      matched: MonitorDailyFigure;
+      /** What `matched` counts; absent from an older LangWatch. */
+      matchedUnit?: MonitorMatchedUnit;
+      calls: MonitorDailyFigure;
+      costPerCallUsd: number | null;
+      costPerDayUsd: number | null;
+      countedAt: string;
+      isCached: boolean;
+    }
+  | { valid: false; issues: MonitorQueryIssue[] };
+
+export interface MonitorResponse extends MonitorQueryFields {
   id: string;
   name: string;
   slug: string;
@@ -22,20 +128,28 @@ export interface MonitorResponse {
   threadIdleTimeout: number | null;
   createdAt: string;
   updatedAt: string;
+  evaluatorLabel?: string | null;
+  platformUrl?: string;
 }
 
-export interface CreateMonitorBody {
+export interface CreateMonitorBody extends MonitorQueryFields {
   name: string;
   checkType: string;
   executionMode?: string;
   sample?: number;
   level?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string | null;
   preconditions?: unknown[];
   parameters?: Record<string, unknown>;
   mappings?: Record<string, unknown>;
 }
 
-export interface UpdateMonitorBody {
+export interface UpdateMonitorBody extends MonitorQueryFields {
+  checkType?: string;
+  level?: string;
+  evaluatorId?: string | null;
+  evaluatorLabel?: string | null;
   name?: string;
   enabled?: boolean;
   executionMode?: string;
@@ -55,6 +169,8 @@ export class MonitorsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "MonitorsApiError";
@@ -102,6 +218,7 @@ export class MonitorsApiService {
         `HTTP ${response.status}: ${message}`,
         options?.method ?? "GET",
         parsed,
+        response.status,
       );
     }
 
@@ -114,6 +231,32 @@ export class MonitorsApiService {
 
   async get(id: string): Promise<MonitorResponse> {
     return this.request<MonitorResponse>(`/api/v1/monitors/${encodeURIComponent(id)}`);
+  }
+
+  /** The query the editor starts with at a level, and what an evaluator reads from it. */
+  async getDefaults(params: {
+    level: string;
+    evaluatorId?: string;
+  }): Promise<MonitorQueryDefaults> {
+    const search = new URLSearchParams({ level: params.level });
+    if (params.evaluatorId) search.set("evaluatorId", params.evaluatorId);
+    return this.request<MonitorQueryDefaults>(`/api/v1/monitors/defaults?${search.toString()}`);
+  }
+
+  /** Checks a query without saving it: its match plan, or every issue. */
+  async describeQuery(body: DescribeMonitorQueryBody): Promise<MonitorQueryDescription> {
+    return this.request<MonitorQueryDescription>("/api/v1/monitors/describe-query", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Counts what a draft matches a day and what judging it costs. */
+  async estimate(body: EstimateMonitorBody): Promise<MonitorEstimate> {
+    return this.request<MonitorEstimate>("/api/v1/monitors/estimate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   }
 
   async create(body: CreateMonitorBody): Promise<MonitorResponse> {

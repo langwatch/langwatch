@@ -54,20 +54,20 @@ export interface LangWatchTracer extends Tracer {
   ): ReturnType<F>;
 
   /**
-   * LangWatch enhancement: creates and manages a span with automatic lifecycle and error
-   * handling — the span ends and any thrown error is recorded automatically, so no manual
-   * `span.end()` or try/catch is needed, unlike OpenTelemetry's `startActiveSpan`.
+   * Runs `fn` in a span it ends and marks failed on error. Arguments after `fn` are passed to it
+   * and recorded as the input, its result as the output, as `dataCapture` allows; input or
+   * output set with `setInput()`/`setOutput()` always wins.
    * @param name - The name of the span
    * @param fn - Function to execute with the managed span (can be sync or async)
-   * @returns A promise that resolves to the return value of the provided function
+   * @returns The return value of the provided function
    */
   withActiveSpan<F extends (span: LangWatchSpan) => unknown>(name: string, fn: F): ReturnType<F>;
 
   /**
    * @param name - The name of the span
-   * @param options - Span configuration options
+   * @param options - Span configuration options, including a per-span `dataCapture`
    * @param fn - Function to execute with the managed span (can be sync or async)
-   * @returns A promise that resolves to the return value of the provided function
+   * @returns The return value of the provided function
    */
   withActiveSpan<F extends (span: LangWatchSpan) => unknown>(
     name: string,
@@ -77,10 +77,10 @@ export interface LangWatchTracer extends Tracer {
 
   /**
    * @param name - The name of the span
-   * @param options - Span configuration options
+   * @param options - Span configuration options, including a per-span `dataCapture`
    * @param context - Context to use for extracting parent span information
    * @param fn - Function to execute with the managed span (can be sync or async)
-   * @returns A promise that resolves to the return value of the provided function
+   * @returns The return value of the provided function
    */
   withActiveSpan<F extends (span: LangWatchSpan) => unknown>(
     name: string,
@@ -88,6 +88,49 @@ export interface LangWatchTracer extends Tracer {
     context: Context,
     fn: F,
   ): ReturnType<F>;
+
+  /**
+   * @param name - The name of the span
+   * @param fn - Function to execute with the managed span and `args`
+   * @param args - Passed to `fn` after the span and recorded as input. In a JavaScript call
+   *   `(name, fn, { dataCapture })`, the 3.1 docs form, that object is read as span options
+   * @returns The return value of the provided function
+   */
+  withActiveSpan<A extends unknown[], R>(
+    name: string,
+    fn: (span: LangWatchSpan, ...args: A) => R,
+    ...args: A
+  ): R;
+
+  /**
+   * @param name - The name of the span
+   * @param options - Span configuration options, including a per-span `dataCapture`
+   * @param fn - Function to execute with the managed span and `args`
+   * @param args - Arguments passed to `fn` after the span, recorded as the span input
+   * @returns The return value of the provided function
+   */
+  withActiveSpan<A extends unknown[], R>(
+    name: string,
+    options: LangWatchSpanOptions,
+    fn: (span: LangWatchSpan, ...args: A) => R,
+    ...args: A
+  ): R;
+
+  /**
+   * @param name - The name of the span
+   * @param options - Span configuration options, including a per-span `dataCapture`
+   * @param context - Context to use for extracting parent span information
+   * @param fn - Function to execute with the managed span and `args`
+   * @param args - Arguments passed to `fn` after the span, recorded as the span input
+   * @returns The return value of the provided function
+   */
+  withActiveSpan<A extends unknown[], R>(
+    name: string,
+    options: LangWatchSpanOptions,
+    context: Context,
+    fn: (span: LangWatchSpan, ...args: A) => R,
+    ...args: A
+  ): R;
 
   /**
    * A no-op if no span is active.

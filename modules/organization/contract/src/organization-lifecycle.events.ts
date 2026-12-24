@@ -31,6 +31,8 @@ const nurturingSignUpDataSchemaDefinition = z
     utmMedium: optionalText,
     utmTerm: optionalText,
     utmContent: optionalText,
+    /** The person's PostHog id on langwatch.ai before signing up, joined to the account. */
+    websiteDistinctId: optionalText,
   })
   .passthrough();
 export interface NurturingSignUpDataSchema extends Named<

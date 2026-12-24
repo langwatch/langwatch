@@ -5,10 +5,12 @@
 import { describe, expect, it } from "vitest";
 
 import { authFailureMessage, ssoHandOffFailureMessage } from "../auth-failure-message.ts";
+import { explainErrorCode } from "../error-presentation.ts";
 import { frontDoorErrorCopy } from "../front-door-error-copy.ts";
 
+/** The title the screens render for a code: the front door's own copy, else the shared registry. */
 const registryCopy = (code: string): string => {
-  const explanation = frontDoorErrorCopy({
+  const explanation = explainErrorCode({
     code,
     httpStatus: 500,
     meta: {},
@@ -118,6 +120,24 @@ describe("authFailureMessage", () => {
     });
   });
 
+  describe("when a sign-up is refused for a disposable email address", () => {
+    /** @scenario "The sign-up screen asks for a permanent email address" */
+    it("asks for a permanent address, and never says something broke", () => {
+      const message = authFailureMessage({
+        code: "auth_sign_up_disposable_email",
+        message: "auth_sign_up_disposable_email",
+        status: 403,
+      });
+
+      expect(registryCopy("auth_sign_up_disposable_email")).toBe(
+        "Please use a permanent email address",
+      );
+      expect(message).toContain("Please use a permanent email address");
+      expect(message).not.toContain("auth_sign_up_disposable_email");
+      expect(message).not.toBe("Sign in did not go through. Please try again.");
+    });
+  });
+
   describe("when a passkey sign-up is refused for an address that must use its organization's sign-in", () => {
     it("says an account cannot be created here, and never that the passkey failed", () => {
       expect(
@@ -164,6 +184,15 @@ describe("ssoHandOffFailureMessage", () => {
     it("tells the person to wait", () => {
       expect(ssoHandOffFailureMessage({ status: 429 })).toBe(
         "Too many attempts. Wait a minute and try again.",
+      );
+    });
+  });
+
+  describe("when a Claude start is refused because Claude is held back", () => {
+    /** @scenario "With the flag off, a Claude sign-in or link started directly is refused" */
+    it("says Claude is not available and points at another way in", () => {
+      expect(ssoHandOffFailureMessage({ code: "CLAUDE_SIGN_IN_UNAVAILABLE", status: 403 })).toBe(
+        "Sign in with Claude isn't available here. Sign in another way.",
       );
     });
   });

@@ -199,6 +199,29 @@ Feature: Instant Evals decision model column in Default models
     And the Perplexity row is read once
 
   @unit
+  Scenario: A retired decision model is not offered for a new pick
+    Given the flag is on for the organization
+    And the project has enabled TypeSafe and OpenRouter rows with keys
+    When the project's pickable decision models are listed
+    Then no model running Jev is offered
+    And the OpenRouter models that are not retired are offered
+
+  @unit
+  Scenario: A judge already holding a retired decision model still runs
+    Given the flag is on for the organization
+    And the project's column holds TypeSafe's retired Jev model with a TypeSafe key
+    When the column is resolved
+    Then it runs on that model with the project's key
+
+  @unit
+  Scenario: The judge editor never shows a saved model it does not offer by its raw id
+    Given a judge saved on a decision model the picker does not offer
+    When the editor shows the decision model picker
+    Then a LangWatch model reads by its product name
+    And a model still offered but missing its key reads by its catalog name and "(needs a key)"
+    And a retired or unknown model reads "Model no longer offered"
+
+  @unit
   Scenario: A config row offers the models its own scope runs, not the page's project
     Given the flag is on for the organization
     And project "A" has an enabled OpenAI row with a key
@@ -315,7 +338,44 @@ Feature: Instant Evals decision model column in Default models
     When the provider answers 503 on every attempt
     Then the text is skipped as "classifier_provider_unavailable"
 
+  @unit
+  Scenario: A transcript past 64k tokens is cut to fit and judged, never skipped for its length
+    Given a conversation whose text runs past 64,000 tokens, its deciding reply last
+    When an own decision model judges it
+    Then one request is sent, within the text budget, keeping the first and the last turns
+    And the verdict is read, with the text marked as truncated
+
   # --- Metering ---
+
+  # ADR-223's gateway revision: the sign-up screening sends its decision model through
+  # LangWatch's own AI gateway, which already rate limits, budgets, prices and traces the call.
+
+  @unit
+  Scenario: A decision model the AI gateway meters is sent once and writes no spend row of its own
+    Given a classification on a decision model marked as metered by the gateway
+    When the gateway answers 429
+    Then the call is not retried and is skipped as rate limited
+    And when it answers, the judge writes nothing to the spend ledger, because the gateway already recorded it
+
+  @unit
+  Scenario: A gateway-metered decision model whose key budget is spent is skipped as rate limited
+    Given a classification on a decision model marked as metered by the gateway
+    When the gateway answers 402 with its own error type "budget_exceeded", the key's budget spent
+    Then the call is not retried and is skipped as rate limited, not as a refused key
+    But a 402 the gateway relays from the provider, with any other error type, is skipped as a refused key
+
+  @unit
+  Scenario: A gateway-metered decision model's 404 is a failure, not a model the account lacks
+    Given a classification on a decision model marked as metered by the gateway
+    When the gateway answers 404, a route or alias it does not serve
+    Then the call is skipped as failed, so its caller reports it, never as not configured
+
+  @unit
+  Scenario: A gateway-metered decision model sends its caller's trace context to the gateway
+    Given a classification on a decision model marked as metered by the gateway, with a traceparent and request metadata
+    When the judge sends it
+    Then the gateway call carries the traceparent and the metadata as X-LangWatch-Metadata, once
+    But a customer's own decision model never carries either header, even when the caller passed them
 
   @unit
   Scenario: An LLM judge on an own decision model is not metered or capped
@@ -351,6 +411,14 @@ Feature: Instant Evals decision model column in Default models
     When the page is judged
     Then the run fails with "instant_eval_decision_model_key_invalid"
     And nothing is written for that page
+
+  @unit
+  Scenario: A run whose own decision model was not found for every row fails
+    Given a run page whose own decision model's provider answered that the model or deployment does not exist, for every row
+    When the page is judged
+    Then the run fails with "instant_eval_decision_model_not_found"
+    And nothing is written for that page, so no later page is sent
+    But a page on LangWatch's judge with no classifier for every row is recorded as skips
 
   @integration
   Scenario: The search bar stays on LangWatch's classifier with an own decision model
@@ -405,6 +473,15 @@ Feature: Instant Evals decision model column in Default models
     Then the Instant Evals column reads "Not set", as the table does
     And it never reads "LangWatch Instant (preview)"
 
+  @integration
+  Scenario: Without LangWatch Instant (preview), the drawer says why and how to turn it on
+    Given a self-hosted install whose answer is not in the license, switched off, not connected, or off for the operator
+    When I edit the Instant Evals column
+    Then a line under the row says why LangWatch Instant (preview) is not offered and where to turn it on
+    And for an install whose license lacks it the line asks for a license that includes it, not for an admin to activate it
+    And no LangWatch Instant (preview) row is listed
+    And where it is one switch away, or the answer is a word with us, no line is shown
+
   @unit
   Scenario: LangWatch Instant (preview) is offered where it is released or one switch away
     Given what the server answers about Instant Evals for my project
@@ -412,6 +489,33 @@ Feature: Instant Evals decision model column in Default models
     And when my organization, or its admin, can switch Instant Evals on
     And not when the answer is a word with us or a self-hosted reason
     And while the answer is still loading it stays offered, so a released organization never sees it flicker
+
+  @integration
+  Scenario: The Instant Evals picker is wide enough to read LangWatch Instant (preview) whole
+    Given the Instant Evals column is set to LangWatch Instant (preview)
+    When I open the Default models drawer
+    Then the picker's trigger shows the whole name, not "LangWatch Instant (..."
+    # jsdom has no layout: the integration test guards the 340px container width only; the whole
+    # name is proven by the browser screenshot in the PR.
+
+  @integration
+  Scenario: A project with no model provider does not see the empty Default models table flash while the offer loads
+    Given my project has no model provider and no default model rule
+    When I open Settings, Model providers and the offer is still loading
+    Then the Default models table stays hidden until the answer arrives
+
+  @integration
+  Scenario: A project with no model provider still sees Default models where LangWatch Instant (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is released for my organization or one switch away
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change what runs Instant Evals
+    But where LangWatch Instant (preview) is not offered, the empty table stays hidden
+
+  @unit
+  Scenario: A decision model is described in a line a picker can show whole
+    When Gemini Decision 2 is listed in a picker
+    Then it reads as Gemini Decision 1 does, with no release date
 
   @unit
   Scenario: A decision model's full name opens with its provider
@@ -597,7 +701,7 @@ Feature: Instant Evals decision model column in Default models
     Given an evaluator whose model is stored as "langwatch/instant-preview"
     And the judge router flag is on for my organization
     When its model picker is shown
-    Then it reads "LangWatch Instant (preview)", since that judge is never routed
+    Then it reads "LangWatch Instant (preview)", since that judge is never sent the llm_judge route
 
   @integration
   Scenario: The judge picker waits for the judge router flag before naming a model
@@ -618,4 +722,4 @@ Feature: Instant Evals decision model column in Default models
     Given writes store the -preview ids
     When I open an LLM judge's model picker with the judge router flag on
     Then "LangWatch Instant (preview)" and "LangWatch Evals (preview)" are both listed
-    And a judge on LangWatch Instant (preview) is never routed
+    And a judge on LangWatch Instant (preview) is never sent the llm_judge route

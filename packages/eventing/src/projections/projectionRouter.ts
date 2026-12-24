@@ -1,9 +1,14 @@
-import { isQueueStagingClosed, type ExhaustedOutcome } from "@langwatch/group-queue";
+import {
+  isQueueStagingClosed,
+  isTenantBacklogFull,
+  type ExhaustedOutcome,
+} from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 
 import type { AggregateType } from "../domain/aggregateType.ts";
+import { createTenantId } from "../domain/tenantId.ts";
 import type { Event, Projection } from "../domain/types.ts";
 import {
   incrementEsFoldPostStoreFailure,
@@ -42,6 +47,7 @@ import type {
 } from "../subscribers/subscriber.types.ts";
 import { toError } from "../utils/errors.ts";
 import { EventUtils } from "../utils/event.utils.ts";
+import type { AggregateRefoldJob } from "./aggregateRefold.ts";
 import { appliedTokenOf } from "./appliedToken.ts";
 import { MAX_APPLIED_EVENT_IDS } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition, FoldStateRead } from "./foldProjection.types.ts";
@@ -393,6 +399,7 @@ export class ProjectionRouter<
           deduplication?: DeduplicationStrategy<EventType>;
           groupKeyFn?: (event: EventType) => string;
           coalesceMaxBatch?: number;
+          onExhausted?: ExhaustedOutcome;
           spanAttributes: (event: EventType) => Record<string, string | number | boolean>;
         };
       }
@@ -410,6 +417,7 @@ export class ProjectionRouter<
           deduplication: subscriber.options?.deduplication,
           groupKeyFn: subscriber.options?.groupKeyFn,
           coalesceMaxBatch: subscriber.options?.coalesceMaxBatch,
+          onExhausted: subscriber.options?.onExhausted,
           spanAttributes: (event) => ({
             "subscriber.name": name,
             "event.type": event.type,
@@ -476,6 +484,7 @@ export class ProjectionRouter<
           options: {
             disabled: subscriber.options?.disabled,
             delay: subscriber.options?.delay,
+            onExhausted: subscriber.options?.onExhausted,
             deduplication:
               subscriber.options?.deduplication ??
               (subscriber.options?.makeJobId
@@ -738,7 +747,73 @@ export class ProjectionRouter<
         );
       },
       onRebuild: (projectionName, missed, context) =>
+        this.rebuildFold({ projectionName, missed: [missed], context }),
+      onRebuildBatch: (projectionName, missed, context) =>
         this.rebuildFold({ projectionName, missed, context }),
+      onRefold: (projectionName, job) => this.refoldFold({ projectionName, job }),
+    });
+  }
+
+  /**
+   * Refolds these aggregates on every fold lane keyed by aggregate after an erasure (ADR-217 §12):
+   * queued, each runs in its aggregate's group behind the fold jobs already there; with no queues,
+   * inline. Keyed folds (many aggregates per row) are left; a lane with no loader refuses by name.
+   */
+  async refoldAggregates({
+    tenantId,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    if (aggregateIds.length === 0) return;
+    const jobs = aggregateIds.map((aggregateId) => ({
+      tenantId,
+      aggregateType: this.aggregateType,
+      aggregateId,
+    }));
+    for (const [projectionName, { definition: fold }] of this.foldProjections) {
+      if (fold.key || fold.options?.disabled) continue;
+      if (!fold.eventLoader) {
+        throw new ConfigurationError(
+          "ProjectionRouter.refoldAggregates",
+          `Fold "${projectionName}" has no event loader, so it cannot refold an aggregate.`,
+        );
+      }
+      const queue = this.queueManager.getRefoldQueue(projectionName);
+      if (queue) {
+        await queue.sendBatch(jobs);
+        continue;
+      }
+      for (const job of jobs) await this.refoldFold({ projectionName, job });
+    }
+  }
+
+  /** The refold job: the aggregate's remaining history, folded from init, or its row deleted. */
+  private async refoldFold({
+    projectionName,
+    job,
+  }: {
+    projectionName: string;
+    job: AggregateRefoldJob;
+  }): Promise<void> {
+    const retentionPolicy = await this.resolveRetention({
+      projectionName,
+      tenantId: job.tenantId,
+    });
+    const context: ProjectionStoreContext = {
+      aggregateId: job.aggregateId,
+      tenantId: createTenantId(job.tenantId),
+      retentionPolicy,
+    };
+    await this.getFoldProjection(projectionName).open(async (fold) => {
+      const { refolded } = await this.foldExecutor.refoldRemaining(fold, context);
+      this.logger.info(
+        { projectionName, tenantId: job.tenantId, aggregateId: job.aggregateId, refolded },
+        refolded === 0
+          ? "Deleted a folded state with no events left after an erasure"
+          : "Refolded an aggregate after an erasure",
+      );
     });
   }
 
@@ -844,10 +919,9 @@ export class ProjectionRouter<
     openMap: SealedMapProjection<EventType>["open"];
     events: EventType[];
   }): Promise<void> {
-    const toApply: EventType[] = [];
-    for (const event of events) {
-      if (!(await this.skippedForReplay(name, event))) toApply.push(event);
-    }
+    // Sent together, so a batch's marker reads share round trips instead of queueing.
+    const skipped = await Promise.all(events.map((event) => this.skippedForReplay(name, event)));
+    const toApply = events.filter((_, index) => !skipped[index]);
     if (toApply.length === 0) return;
 
     const firstContext = await this.buildStoreContext({ projectionName: name, event: toApply[0]! });
@@ -993,7 +1067,7 @@ export class ProjectionRouter<
       return;
     }
     const context = { tenantId: event.tenantId };
-    if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: event, context });
+    if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: [event], context });
     else await this.rebuildState({ projectionName: lane, missed: event, context });
   }
 
@@ -1015,26 +1089,28 @@ export class ProjectionRouter<
     return undefined;
   }
 
-  /** The fold rebuild job: the aggregate's whole history, folded from init. */
+  /** The fold rebuild job: one aggregate's whole history, folded from init for all it missed. */
   private async rebuildFold({
     projectionName,
     missed,
     context,
   }: {
     projectionName: string;
-    missed: EventType;
+    missed: EventType[];
     context: EventStoreReadContext<EventType>;
   }): Promise<void> {
     await this.getFoldProjection(projectionName).open(async (fold) => {
-      const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
-      if (kept.length === 0) return;
+      const kept = await this.withoutReplaySkipped({ projectionName, events: missed });
+      const events = kept.toSorted((a, b) => a.occurredAt - b.occurredAt);
+      const [first] = events;
+      if (!first) return;
       const storeContext = await this.buildStoreContext({
         projectionName,
-        event: missed,
+        event: first,
         deliveryAttempt: context.deliveryAttempt,
       });
-      const foldState = await this.foldExecutor.rebuild(fold, missed, storeContext);
-      await this.dispatchSubscribersAfterStore({ projectionName, events: [missed], foldState });
+      const foldState = await this.foldExecutor.rebuildBatch(fold, events, storeContext);
+      await this.dispatchSubscribersAfterStore({ projectionName, events, foldState });
     });
   }
 
@@ -1631,6 +1707,13 @@ export class ProjectionRouter<
       );
       return;
     }
+    if (isTenantBacklogFull(error)) {
+      this.logger.warn(
+        { ...fields, error, reason: "the tenant's queue backlog is full; kept for re-drive" },
+        message,
+      );
+      return;
+    }
     this.logger.error({ ...fields, error }, message);
   }
 
@@ -1797,13 +1880,12 @@ export class ProjectionRouter<
     projectionName: string;
     events: EventType[];
   }): Promise<EventType[]> {
-    if (!this.replayMarkerChecker) return events;
-    const kept: EventType[] = [];
-    for (const event of events) {
-      const decision = await this.replayMarkerChecker.check(projectionName, event);
-      if (decision !== "skip") kept.push(event);
-    }
-    return kept;
+    const checker = this.replayMarkerChecker;
+    if (!checker) return events;
+    const decisions = await Promise.all(
+      events.map((event) => checker.check(projectionName, event)),
+    );
+    return events.filter((_, index) => decisions[index] !== "skip");
   }
 
   private async processStateProjectionEvents<State>({

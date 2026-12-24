@@ -38,6 +38,13 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     Then the response is 422 with code instant_eval_query_invalid
     And the refusal names the policy violations
 
+  @unit
+  Scenario: A run is judged against the organization's route, and a route refusal is not rewritten
+    Given an organization whose statement is judged at the start of a run
+    When the query layer's placement gate or the route refuses the organization
+    Then the run is refused with that refusal, not instant_eval_query_invalid
+    And a refusal of the statement itself is still instant_eval_query_invalid
+
   @integration
   Scenario: A statement with no trace id is refused before anything runs
     Given a statement projecting only a judged column
@@ -231,6 +238,19 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     Then each read returns every judgement with that status
 
   @integration
+  Scenario: A run's results leave out archived and deleted traces
+    Given a run that judged a kept, an archived, a restored and a deleted trace
+    When its results are read page by page
+    Then only the kept and the restored trace's judgements are returned
+    And a removed trace takes no place on a page
+
+  @integration
+  Scenario: A run's sample is filled with traces that are neither archived nor deleted
+    Given a run whose only matches are on an archived and a deleted trace
+    When a sample of two traces is requested, matches first
+    Then both places go to the traces a person can still open
+
+  @integration
   Scenario: A sample re-reads the text that was judged without judging it again
     Given a finished run
     When a sample of five rows is requested
@@ -253,6 +273,12 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     When it is cancelled
     Then the response says cancellation was requested
     And the run stops before the next page
+
+  @integration
+  Scenario: A run that reads as stalled can still be cancelled
+    Given a run in progress whose row has not moved for the stall bound
+    When it is cancelled
+    Then the cancellation is requested, because its queued work may still run
 
   @integration
   Scenario: A finished run cannot be cancelled

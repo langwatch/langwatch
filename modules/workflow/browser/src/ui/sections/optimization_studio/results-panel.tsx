@@ -1,3 +1,4 @@
+import { readHintGap } from "@langwatch/browser-host/cache-tiers";
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { ExternalImage } from "@langwatch/design-system/external-image";
@@ -139,7 +140,7 @@ export function EvaluationResults({
     },
     {
       enabled: !!project && !!experiment.data && !!selectedRunId_,
-      // needs a read hint: batch evaluation run result recorded
+      meta: readHintGap({ gapMs: 3_000 }),
     },
   );
 

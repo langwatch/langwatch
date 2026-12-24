@@ -604,11 +604,44 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then verification fails with 401
       And no WARN log is emitted
 
-    Scenario: INTERNAL_SECRET follows the same dual-key pattern
-      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS is set
-      When a gateway→app internal call's HMAC signature verifies against either key
+  Rule: Internal secret rotation
+
+    # The control plane side, and the three-roll order, are in
+    # modules/gateway/specs/gateway-internal-secret-rotation.feature.
+
+    @unit
+    Scenario: the gateway accepts internal calls signed with the current or the previous internal secret
+      Given env LW_GATEWAY_INTERNAL_SECRET = "new-key"
+      And env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "old-key"
+      When a call to /internal/* arrives signed with "new-key" or "old-key"
       Then the request proceeds
-      Pair with LW_GATEWAY_JWT_SECRET_PREVIOUS rotate in a single operation for contract consistency
+
+    @unit
+    Scenario: the gateway refuses internal calls signed with any other secret during a rotation
+      Given env LW_GATEWAY_INTERNAL_SECRET = "new-key"
+      And env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "old-key"
+      When a call to /internal/* arrives signed with "random-other-key"
+      Then it is refused with 401 invalid_signature
+
+    @unit
+    Scenario: the gateway ignores a previous internal secret shorter than the minimum length
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "unset"
+      When a call to /internal/* arrives signed with "unset"
+      Then it is refused with 401 invalid_signature
+      And a call signed with LW_GATEWAY_INTERNAL_SECRET still proceeds
+
+    @unit
+    Scenario: the gateway refuses to boot with a previous secret shorter than the minimum length
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS or LW_GATEWAY_JWT_SECRET_PREVIOUS is set to fewer than 32 characters
+      When the gateway loads its config
+      Then it refuses to start and names the variable
+
+    @unit
+    Scenario: without a previous internal secret the gateway accepts the current one only
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS is unset
+      When a call to /internal/* arrives signed with any key other than LW_GATEWAY_INTERNAL_SECRET
+      Then it is refused with 401 invalid_signature
+      And the gateway keeps signing its own calls to the control plane with LW_GATEWAY_INTERNAL_SECRET
 
   Rule: Effective-config structured log on boot (iter 27, `d70adf6`)
 

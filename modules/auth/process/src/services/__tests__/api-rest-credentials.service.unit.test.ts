@@ -84,6 +84,7 @@ function doorOver(store: KeyStore): ApiRestCredentialsService {
       hasProjectPermission: () => Promise.reject(new Error("the key door asks no permission")),
       listApiKeyBindings: () => Promise.reject(new Error("the key door asks no permission")),
       getScope: () => Promise.reject(new Error("the key door reads no scope")),
+      findClosedPersonalProjects: async () => new Set(),
     },
     featureFlags: KEEPS_FULL_ACCESS,
     cliProjects: {
@@ -399,6 +400,7 @@ describe("the project door", () => {
         hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
         listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
         getScope: () => Promise.reject(new Error("no scope is read")),
+        findClosedPersonalProjects: async () => new Set(),
       },
       featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {
@@ -446,6 +448,39 @@ describe("the project door", () => {
       } finally {
         holdsAt.add("project-a");
       }
+    });
+
+    /** @scenario "A staff key that names no project is told no project names" */
+    it("lists no project for a staff access key, whose calls are trailed only past the gate", async () => {
+      const staffKey: OrganizationApiKeyResolution = {
+        ok: true,
+        resolved: { ...ORG_KEY.resolved, isStaffAccessKey: true },
+      };
+      const staffDoor = ApiRestCredentialsService.create({
+        apiKeys: new KeyStore(new Map(), new Map([["sk-lw-staff", staffKey]]), {
+          projects: new Map([["org-2", [{ id: "project-a", name: "A", teamId: "team-1" }]]]),
+          named: new Map([["sk-lw-staff@project-a", keyAt("project-a")]]),
+        }),
+        authz: {
+          hasApiKeyPermission: () => Promise.resolve(true),
+          getApiKeyProjectDecision: () => Promise.reject(new Error("asked through the ceiling")),
+          hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
+          listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
+          getScope: () => Promise.reject(new Error("no scope is read")),
+          findClosedPersonalProjects: async () => new Set(),
+        },
+        featureFlags: KEEPS_FULL_ACCESS,
+        cliProjects: {
+          getCliAccessProject: () => Promise.reject(new Error("no CLI session is read")),
+        },
+        organizations: { getSettings: () => Promise.reject(new Error("no organization is read")) },
+      });
+
+      const refusal = await refusalOf(
+        staffDoor.identify({ request: request({ authorization: "Bearer sk-lw-staff" }) }),
+      );
+
+      expect(refusal).toMatchObject({ code: "project_required", meta: { projects: [] } });
     });
 
     /** @scenario "A key asked no permission is told every project it reaches" */
@@ -529,6 +564,7 @@ describe("a project-bound CLI access token", () => {
         getApiKeyProjectDecision: () => Promise.reject(new Error("an access token asks no key")),
         listApiKeyBindings: () => Promise.reject(new Error("an access token lists no grants")),
         getScope: () => Promise.reject(new Error("an access token reads no scope")),
+        findClosedPersonalProjects: async () => new Set(),
         hasProjectPermission: (input) => {
           asked.push(input);
           return Promise.resolve(holds);
@@ -684,6 +720,7 @@ describe("given an API key whose ceiling does not hold the route's permission", 
         hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
         listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
         getScope: () => Promise.reject(new Error("no scope is read")),
+        findClosedPersonalProjects: async () => new Set(),
       },
       featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {

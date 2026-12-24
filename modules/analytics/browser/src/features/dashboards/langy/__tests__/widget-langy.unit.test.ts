@@ -74,7 +74,7 @@ describe("widgetPromptDraft", () => {
       expect(ref).toContain(`queries (LangWatchQL): series: ${SQL}`);
     });
 
-    /** @scenario "AC121c Ask Langy: the widget rides as a widget chip, its queries never in the text" */
+    /** @scenario "AC121h Ask Langy: the widget rides as a widget chip, its queries never in the text" */
     it("keeps the query out of the draft text, whatever the query holds", () => {
       const request = widgetPromptDraft({
         widget: widget({ prompt: PROMPT }),
@@ -117,6 +117,19 @@ describe("widgetPromptDraft", () => {
       });
 
       expect(request.context[1]?.ref).toContain("second: SELECT 'two' FROM trace_metrics");
+    });
+
+    /** @scenario "AC121h Ask Langy: the widget rides as a widget chip, its queries never in the text" */
+    it("keeps a quoted literal whole when an escaped quote and dashes sit inside it", () => {
+      const sql = String.raw`SELECT 'it\'s -- fine' AS label FROM trace_metrics`;
+      const request = widgetPromptDraft({
+        widget: widget({ queries: [{ name: "main", sql: `${sql} -- why` }] }),
+        board: BOARD,
+        period: PERIOD,
+      });
+
+      expect(request.context[1]?.ref).toContain(sql);
+      expect(request.context[1]?.ref).not.toContain("-- why");
     });
   });
 

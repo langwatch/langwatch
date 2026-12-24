@@ -89,6 +89,8 @@ const retentionPolicySnapshotSchemaDefinition = z.object({
    * Such a length is saved through `setBilledForScope`, which asks `subscription:manage`.
    */
   storageBilled: z.boolean(),
+  /** The longest retention this organization's plan may set; keep-forever is gated apart. */
+  maxRetentionDays: z.number().int(),
 });
 export interface RetentionPolicySnapshotSchema extends Named<
   typeof retentionPolicySnapshotSchemaDefinition

@@ -98,8 +98,11 @@ export function canonicalPayloadParts(args: {
   const attributes = canonicalAttributes(log.attributes);
   const flatAttributes = normalizeOtlpAttributeMap(log.attributes);
   const flatResourceAttributes = normalizeOtlpAttributeMap(resource.attributes);
+  // An exporter that writes every proto3 default sends an empty name beside the attribute.
   const eventName =
-    typeof log.eventName === "string" ? log.eventName : (flatAttributes["event.name"] ?? "");
+    typeof log.eventName === "string" && log.eventName !== ""
+      ? log.eventName
+      : (flatAttributes["event.name"] ?? "");
   const wireTraceId = normalizeId(log.traceId);
   const wireSpanId = normalizeId(log.spanId);
   const correlation = synthesizeCorrelation({

@@ -14,7 +14,6 @@ import {
 } from "@langwatch/authz-contract";
 import { LangySessionKeyScopeError } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Instant } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangySessionKeyMetrics } from "../../features/session-key/services/langy-session-key.service.ts";
@@ -30,7 +29,6 @@ import {
 
 class SessionKeyRepository extends LangySessionKeyRepository {
   key: LangySessionKeyRecord | null = null;
-  readonly revocations: { apiKeyId: string; revokedAt: Instant }[] = [];
 
   async getProjectScope() {
     return { teamId: "team-1", organizationId: "organization-1" };
@@ -39,10 +37,6 @@ class SessionKeyRepository extends LangySessionKeyRepository {
   async getById(input: { apiKeyId: string }): Promise<LangySessionKeyRecord> {
     if (!this.key) throw new ApiKeyNotFoundError(input.apiKeyId);
     return this.key;
-  }
-
-  async revoke(apiKeyId: string, revokedAt: Instant): Promise<void> {
-    this.revocations.push({ apiKeyId, revokedAt });
   }
 }
 
@@ -489,6 +483,7 @@ describe("LangySessionKeyService", () => {
       ).toBe(true);
       expect(
         engine.decideWithCeiling({
+          personalProject: null,
           keyGrants: earlierKey,
           ownerGrants: member.grants,
           permission: "traces:view",
@@ -496,6 +491,36 @@ describe("LangySessionKeyService", () => {
         }),
       ).toMatchObject({ allowed: false, denialReason: "owner-ceiling" });
     });
+  });
+
+  /** @scenario Langy revokes its session key through the API key module */
+  it("revokes a live session key through the API key module, in the project's organization", async () => {
+    const repository = new SessionKeyRepository();
+    repository.key = {
+      id: "key-1",
+      name: LANGY_SESSION_API_KEY_NAME,
+      revokedAt: null,
+      isScopedToProject: true,
+    };
+    const apiKeys: ApiKeyApi = Object.create(null);
+    const revokeSystemManagedKey = vi.fn<ApiKeyApi["revokeSystemManagedKey"]>(async () => true);
+    apiKeys.revokeSystemManagedKey = revokeSystemManagedKey;
+    const metrics = new SessionKeyMetrics();
+    const service = createService({
+      repository,
+      apiKeys,
+      authz: createApiFixture<AuthzApi>(),
+      metrics,
+    });
+
+    await expect(
+      service.revokeManaged({ apiKeyId: "key-1", projectId: "project-1" }),
+    ).resolves.toBe("revoked");
+    expect(revokeSystemManagedKey).toHaveBeenCalledWith({
+      apiKeyId: "key-1",
+      organizationId: "organization-1",
+    });
+    expect(metrics.record).toHaveBeenCalledWith({ operation: "revoked" });
   });
 
   it("refuses a non-Langy key", async () => {
@@ -554,6 +579,179 @@ describe("given a key minted for a conversation's turn", () => {
           ttlSeconds: 6 * 60 * 60,
         },
       ]);
+    });
+  });
+});
+
+describe("LangySessionKeyService held keys", () => {
+  function heldService({ created }: { created: boolean }) {
+    const released: { organizationId: string; holdKey: string }[] = [];
+    const apiKeys: ApiKeyApi = Object.create(null);
+    apiKeys.createHeld = async () => ({ token: "held-token", apiKeyId: "key-1", created });
+    apiKeys.releaseHeld = async (input) => {
+      released.push(input);
+    };
+    const authz: AuthzApi = createApiFixture<AuthzApi>();
+    authz.effectivePermissions = async () => ["traces:view"];
+    const metrics = new SessionKeyMetrics();
+    const service = createService({
+      repository: new SessionKeyRepository(),
+      apiKeys,
+      authz,
+      metrics,
+    });
+    return { service, metrics, released };
+  }
+  const mintInput = {
+    session: { user: { id: "user-1" } },
+    projectId: "project-1",
+    organizationId: "organization-1",
+    ceiling: "unattended" as const,
+    holdKey: "turn-1",
+  };
+
+  it("counts a mint only for the call that wrote the key", async () => {
+    const reused = heldService({ created: false });
+    const written = heldService({ created: true });
+
+    await reused.service.mint(mintInput);
+    await written.service.mint(mintInput);
+
+    expect(reused.metrics.record).not.toHaveBeenCalled();
+    expect(written.metrics.record).toHaveBeenCalledWith({ operation: "minted" });
+  });
+
+  it("drops the held entry when the key is revoked under its name", async () => {
+    const { service, released } = heldService({ created: true });
+
+    await service.revoke({ apiKeyId: "key-1", projectId: "project-1", holdKey: "turn-1" });
+
+    expect(released).toEqual([{ organizationId: "organization-1", holdKey: "turn-1" }]);
+  });
+});
+
+describe("LangySessionKeyService retired keys", () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const inMs = (offset: number) => new Date(Date.now() + offset);
+
+  function serviceOver(row: { revokedAt: Date | null; expiresAt: Date | null } | null) {
+    const apiKeys: ApiKeyApi = Object.create(null);
+    apiKeys.findById = async () => row && Object.assign(Object.create(null), row);
+    return createService({
+      repository: new SessionKeyRepository(),
+      apiKeys,
+      authz: createApiFixture<AuthzApi>(),
+      metrics: new SessionKeyMetrics(),
+    });
+  }
+
+  /** @scenario "A turn delivered again after its key was revoked runs on a fresh key" */
+  it.each([
+    { label: "revoked", row: { revokedAt: inMs(-HOUR_MS), expiresAt: inMs(HOUR_MS) } },
+    { label: "past its expiry", row: { revokedAt: null, expiresAt: inMs(-HOUR_MS) } },
+  ])("reads a key $label as retired", async ({ row }) => {
+    await expect(serviceOver(row).isRetired({ apiKeyId: "key-1" })).resolves.toBe(true);
+  });
+
+  /** @scenario "A key not known to be revoked is dispatched as it is" */
+  it.each([
+    { label: "a live key", row: { revokedAt: null, expiresAt: inMs(HOUR_MS) } },
+    { label: "a key with no expiry", row: { revokedAt: null, expiresAt: null } },
+    { label: "a key with no row yet", row: null },
+  ])("does not read $label as retired", async ({ row }) => {
+    await expect(serviceOver(row).isRetired({ apiKeyId: "key-1" })).resolves.toBe(false);
+  });
+});
+
+describe("LangySessionKeyService parents", () => {
+  type EffectivePermissions = Awaited<ReturnType<AuthzApi["effectivePermissions"]>>;
+
+  function parentedService({
+    person,
+    startingKey,
+  }: {
+    person: EffectivePermissions;
+    startingKey: EffectivePermissions;
+  }) {
+    const created: Parameters<ApiKeyApi["create"]>[0][] = [];
+    const apiKeys: ApiKeyApi = Object.create(null);
+    apiKeys.create = async (input) => {
+      created.push(input);
+      return { token: "token", apiKey: Object.assign(Object.create(null), { id: "key-1" }) };
+    };
+    const service = createService({
+      repository: new SessionKeyRepository(),
+      apiKeys,
+      authz: createApiFixture<AuthzApi>({
+        effectivePermissions: async ({ principal }) =>
+          principal.type === "apiKey" ? startingKey : person,
+      }),
+      metrics: new SessionKeyMetrics(),
+    });
+    return { service, created };
+  }
+  const mintInput = {
+    session: { user: { id: "user-1" } },
+    projectId: "project-1",
+    organizationId: "organization-1",
+  };
+
+  describe("given a turn an API key started", () => {
+    /** @scenario "A turn's session key names the API key that started the turn" */
+    it("names that key as parent only, never as the caller that bounds the grant", async () => {
+      const { service, created } = parentedService({
+        person: ["prompts:view"],
+        startingKey: ["prompts:view"],
+      });
+
+      await service.mint({ ...mintInput, requestingApiKeyId: "starting-key" });
+
+      expect(created).toEqual([
+        expect.objectContaining({ userId: "user-1", requestingApiKeyId: "starting-key" }),
+      ]);
+      expect(created[0]).not.toHaveProperty("callerApiKeyId");
+      expect(created[0]).not.toHaveProperty("parentApiKeyId");
+    });
+
+    /** @scenario "An API key that can only start turns still starts a private turn" */
+    it("keeps the person's permissions when that key holds only langy:create", async () => {
+      const { service, created } = parentedService({
+        person: ["prompts:view", "prompts:update"],
+        startingKey: ["langy:create"],
+      });
+
+      await service.mint({ ...mintInput, requestingApiKeyId: "starting-key" });
+
+      expect(created[0]?.permissions?.toSorted()).toEqual(["prompts:update", "prompts:view"]);
+      expect(created[0]).toMatchObject({ requestingApiKeyId: "starting-key" });
+    });
+
+    it("names the key for a mint asked for by user id too", async () => {
+      const { service, created } = parentedService({
+        person: ["prompts:view"],
+        startingKey: [],
+      });
+
+      await service.mintForUser({
+        userId: "user-1",
+        projectId: "project-1",
+        organizationId: "organization-1",
+        requestingApiKeyId: "starting-key",
+      });
+
+      expect(created[0]).toMatchObject({ requestingApiKeyId: "starting-key" });
+    });
+  });
+
+  describe("given a turn started in the app", () => {
+    /** @scenario "A turn started in the app has a session key with no parent" */
+    it("names no key", async () => {
+      const { service, created } = parentedService({ person: ["prompts:view"], startingKey: [] });
+
+      await service.mint(mintInput);
+
+      expect(created).toHaveLength(1);
+      expect(created[0]).not.toHaveProperty("requestingApiKeyId");
     });
   });
 });

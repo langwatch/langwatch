@@ -4,11 +4,18 @@
  * Who may open a board is not scripted: the dashboard module's own scope rules answer it.
  */
 
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsApi,
+  CustomChartPlaygroundNotEnabledError,
+  type LangWatchQLProtections,
+  type LangWatchQLQueryResult,
+} from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   type Board,
   type DashboardApi,
+  type DashboardDataFrom,
+  type DashboardHomeProduct,
   DashboardNotFoundError,
   type DashboardScope,
   dashboardStanding,
@@ -46,6 +53,7 @@ import {
   type LangyStartUnattendedTurnInput,
   type LangyTurnSettlementWait,
   type LangyTurnSettlementWaitInput,
+  LangyTurnsRateLimitedError,
   salvageLangyDerivedCard,
   splitLangyCardFences,
 } from "@langwatch/langy-contract";
@@ -75,7 +83,7 @@ import {
 import { INSIGHT_SCHEDULE_RECONCILE_INTENT } from "../../eventing/insight-daily-schedule-reconcile.intent.ts";
 import { INSIGHT_SCHEDULE_RECONCILE_PROCESS_NAME } from "../../eventing/insight-daily-schedule-reconcile.process.ts";
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
-import { installInsight, PROJECT } from "./insight.fixture.ts";
+import { installInsight, type InsightRunPeers, PROJECT } from "./insight.fixture.ts";
 
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
@@ -86,6 +94,16 @@ export const ORGANIZATION = "organization-1";
 export const PROTECTIONS: LangWatchQLProtections = {
   canSeeCosts: true,
   catalogue: { permissions: ["analytics:view", "traces:view"] },
+};
+
+/** What a widget's query answers the board check unless a test says otherwise: no rows. */
+const NO_ROWS: LangWatchQLQueryResult = {
+  columns: [],
+  rows: [],
+  statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: 0 },
+  diagnostics: [],
+  followsTimeWindow: true,
+  followsGranularity: true,
 };
 
 type Project = NonNullable<Awaited<ReturnType<ProjectApi["findById"]>>>;
@@ -105,7 +123,7 @@ type ScriptedWidget = {
 
 /**
  * A stored board. Left out, it is the run's own project's, at the scope Project, with no
- * author: what every board was before scope existed.
+ * author: what every board was before scope existed. It is homed in LLM Ops with no Data from.
  */
 type ScriptedBoard = {
   name: string;
@@ -114,6 +132,8 @@ type ScriptedBoard = {
   createdById?: string;
   projectId?: string;
   organizationId?: string;
+  homeProduct?: DashboardHomeProduct;
+  dataFrom?: DashboardDataFrom;
 };
 
 /** One finding as Langy writes it; a test adds or removes fields to make it good or bad. */
@@ -175,7 +195,15 @@ export function stampedParts(answer: string): LangyMessagePart[] {
   });
 }
 
-function project({ kind, archived }: { kind: string; archived: boolean }): Project {
+export function project({
+  kind,
+  archived,
+  firstMessage,
+}: {
+  kind: string;
+  archived: boolean;
+  firstMessage: boolean;
+}): Project {
   return {
     id: PROJECT,
     name: "Shop",
@@ -186,7 +214,7 @@ function project({ kind, archived }: { kind: string; archived: boolean }): Proje
     language: "en",
     framework: "other",
     kind,
-    firstMessage: true,
+    firstMessage,
     integrated: true,
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -253,6 +281,8 @@ export function refusal(code: string): Error {
 export function runWorld() {
   return {
     flagOn: true,
+    /** `release_insight_actions`, on top of `flagOn`. */
+    actionsOn: true,
     project: { kind: "application", archived: false } as { kind: string; archived: boolean } | null,
     /** Who exists; `true` marks a deactivated account. */
     users: new Map<string, { deactivated: boolean }>([
@@ -275,19 +305,38 @@ export function runWorld() {
         },
       ],
     ]),
-    /** Thrown by a board read when set, as the dashboard module refuses it. */
+    /** Thrown by a stored board's read when set, as the dashboard module refuses it. */
     boardReadError: null as Error | null,
+    /** Whether the project's dashboard widgets are open; closed, the widget check refuses. */
+    widgetsOpen: true,
     /** The queries the analytics module refuses, and its refusal to say what the person sees. */
-    lwql: { refused: new Set<string>(), protectionsError: null as Error | null },
+    lwql: {
+      refused: new Set<string>(),
+      protectionsError: null as Error | null,
+      /** What the board check's run of a widget's query is refused with, by statement. */
+      broken: new Map<string, Error>(),
+      /** What a statement answers the board check, by statement; any other answers no rows. */
+      answers: new Map<string, Pick<LangWatchQLQueryResult, "columns" | "rows">>(),
+      /** The missing attributes that alone empty a statement's result, by statement. */
+      unseen: new Map<string, string[]>(),
+    },
+    /** Whether the project ever took a trace; one that never did is told of no silence. */
+    hasReceivedTraces: true,
     /** Whether the project took any trace since a run's window began. */
     hasNewTraces: true,
     /** The origins of those traces; a read that leaves them all out finds none. */
     newTraceOrigins: ["application"] as string[],
+    /** The conversation Langy's traces among them belong to. */
+    newLangyConversationId: "conversation-of-a-person",
     /** The projects of the member's organisation, as the project module lists them. */
     organizationProjects: [PROJECT],
     langy: {
       /** Thrown by the start when set, as Langy refuses or fails it. */
       startError: null as Error | null,
+      /** The conversations Langy says a run started, or its failure to say. */
+      runConversations: [] as string[] | Error,
+      /** The project's unattended window is full: Langy refuses every turn it counts. */
+      isWindowFull: false,
       answer: answerWith([]),
       /** Replaces the settled answer when set: a failed turn, a question, a turn that hangs. */
       settle: null as
@@ -303,12 +352,22 @@ function scriptedLangy(world: RunWorld) {
   const starts: LangyStartUnattendedTurnInput[] = [];
   const waits: LangyTurnSettlementWaitInput[] = [];
   const stops: { conversationId: string; turnId: string; userId: string }[] = [];
+  const runConversationAsks: { projectId: string; since: number }[] = [];
   /** Langy's own idempotency: one turn per key, and a key reused for other words is refused. */
   const turns = new Map<string, { text: string; conversationId: string; turnId: string }>();
   const api = createApiFixture<LangyApi>({
+    findRunConversationIds: async ({ projectId, since }) => {
+      runConversationAsks.push({ projectId, since: since.epochMilliseconds });
+      const { runConversations } = world.langy;
+      if (runConversations instanceof Error) throw runConversations;
+      return runConversations;
+    },
     startUnattendedTurn: async (input) => {
       starts.push(input);
       if (world.langy.startError) throw world.langy.startError;
+      if (world.langy.isWindowFull && input.isExemptFromRateLimit !== true) {
+        throw new LangyTurnsRateLimitedError({ retryAfterSeconds: 60 });
+      }
       const known = turns.get(input.idempotencyKey);
       if (known && known.text !== input.text) throw new LangyIdempotencyMismatchError();
       const turn = known ?? {
@@ -339,7 +398,7 @@ function scriptedLangy(world: RunWorld) {
       stops.push({ conversationId, turnId, userId });
     },
   });
-  return { api, starts, waits, stops, turns };
+  return { api, starts, waits, stops, turns, runConversationAsks };
 }
 
 function storedBoard({ id, board }: { id: string; board: ScriptedBoard }): Board {
@@ -352,7 +411,8 @@ function storedBoard({ id, board }: { id: string; board: ScriptedBoard }): Board
     createdById: board.createdById ?? null,
     scope: board.scope ?? DEFAULT_DASHBOARD_SCOPE,
     organizationId: board.organizationId ?? null,
-    homeProduct: DEFAULT_DASHBOARD_HOME_PRODUCT,
+    homeProduct: board.homeProduct ?? DEFAULT_DASHBOARD_HOME_PRODUCT,
+    dataFrom: board.dataFrom ?? null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
   };
@@ -385,7 +445,7 @@ function boardReader(world: RunWorld) {
 
 type BoardReadRecord = { read: "board" | "widgets"; viewer: unknown; dashboardId?: string };
 
-function scriptedDashboard(world: RunWorld) {
+export function scriptedDashboard(world: RunWorld) {
   const boardReads: BoardReadRecord[] = [];
   const boards = boardReader(world);
   const widgetsOf = (found: Board & { board: ScriptedBoard }) =>
@@ -393,6 +453,10 @@ function scriptedDashboard(world: RunWorld) {
       widget({ boardId: found.id, projectId: found.projectId, at, scripted }),
     );
   const dashboard = createApiFixture<DashboardApi>({
+    // Insight's own double of the widget check: closed, it refuses as analytics' contract says.
+    assertDashboardWidgetsEnabled: async () => {
+      if (!world.widgetsOpen) throw new CustomChartPlaygroundNotEnabledError();
+    },
     getBoard: async ({ projectId, dashboardId, viewer }) => {
       boardReads.push({ read: "board", viewer });
       if (world.boardReadError) throw world.boardReadError;
@@ -417,17 +481,45 @@ function scriptedAnalytics(world: RunWorld) {
     source: string;
     since: number;
     excludeOrigins: readonly string[];
+    excludeConversationIds: readonly string[];
   }[] = [];
   const analytics = createApiFixture<AnalyticsApi>({
-    findLastOccurredAt: async ({ projectId, source, since, excludeOrigins = [] }) => {
-      traceAsks.push({ projectId, source, since: since.epochMilliseconds, excludeOrigins });
-      const counted = world.newTraceOrigins.filter((origin) => !excludeOrigins.includes(origin));
+    findLastOccurredAt: async ({
+      projectId,
+      source,
+      since,
+      excludeOrigins = [],
+      excludeConversationIds = [],
+    }) => {
+      traceAsks.push({
+        projectId,
+        source,
+        since: since.epochMilliseconds,
+        excludeOrigins,
+        excludeConversationIds,
+      });
+      const isExcludedConversation = excludeConversationIds.includes(world.newLangyConversationId);
+      const counted = world.newTraceOrigins.filter(
+        (origin) =>
+          !excludeOrigins.includes(origin) && !(origin === "langy" && isExcludedConversation),
+      );
       return world.hasNewTraces && counted.length > 0 ? [since.add({ hours: 1 })] : [];
     },
     resolveProtections: async (input) => {
       protectionAsks.push(input);
       if (world.lwql.protectionsError) throw world.lwql.protectionsError;
       return PROTECTIONS;
+    },
+    resolveRunCaller: async ({ projectId }) => ({
+      project: { id: projectId, lwqlKey: "" },
+      protections: PROTECTIONS,
+    }),
+    mightJudgeLangWatchQL: () => false,
+    findLangWatchQLUnseenAttributes: async ({ sql }) => world.lwql.unseen.get(sql) ?? [],
+    executeLangWatchQL: async ({ sql }) => {
+      const broken = world.lwql.broken.get(sql);
+      if (broken) throw broken;
+      return { ...NO_ROWS, ...world.lwql.answers.get(sql) };
     },
     validateLangWatchQL: ({ sql, protections, timeWindow }) => {
       validations.push({ sql, protections, timeWindow });
@@ -438,7 +530,7 @@ function scriptedAnalytics(world: RunWorld) {
   return { analytics, validations, protectionAsks, traceAsks };
 }
 
-function scriptedPeers(world: RunWorld) {
+export function scriptedPeers(world: RunWorld) {
   const user = createApiFixture<UserApi>({
     findById: async ({ id }) => {
       const known = world.users.get(id);
@@ -499,7 +591,13 @@ function intentContext({ attempt }: { attempt: number }): IntentContext {
   };
 }
 
-export async function installDailyRuns(world: RunWorld = runWorld()) {
+/** Who in the organisation confirmed, and how mail is sent; left out, no mail is sent. */
+type ConfirmationPeers = Pick<InsightRunPeers, "organization" | "notification">;
+
+export async function installDailyRuns(
+  world: RunWorld = runWorld(),
+  confirmation: ConfirmationPeers = {},
+) {
   const langy = scriptedLangy(world);
   const { dashboard, boardReads } = scriptedDashboard(world);
   const { analytics, ...lwql } = scriptedAnalytics(world);
@@ -507,13 +605,19 @@ export async function installDailyRuns(world: RunWorld = runWorld()) {
   const listedOrganizations: string[] = [];
   const installed = await installInsight({
     isEnabled: () => world.flagOn,
+    isActionsEnabled: () => world.actionsOn,
     peers: {
       ...scriptedPeers(world),
       dashboard,
       analytics,
       langy: langy.api,
+      ...confirmation,
       project: {
-        findById: async () => (world.project ? project(world.project) : null),
+        findById: async () =>
+          world.project
+            ? project({ ...world.project, firstMessage: world.hasReceivedTraces })
+            : null,
+        findOrganizationId: async (projectId) => (projectId === PROJECT ? ORGANIZATION : void 0),
         listIdsByOrganization: async ({ organizationId }) => {
           listedOrganizations.push(organizationId);
           return world.organizationProjects;
@@ -675,6 +779,17 @@ export async function installDailyRuns(world: RunWorld = runWorld()) {
         context: { tenantId: createTenantId(PROJECT) },
       });
       return events.map((event) => event.type);
+    },
+    /** The board each turn-on recorded on one schedule's stream, oldest first. */
+    configuredBoardsOf: async (scope: { userId?: string; board?: InsightRunBoard } = {}) => {
+      const events = await eventStore.getEvents({
+        aggregateId: scheduleIdOf(scope),
+        aggregateType: INSIGHT_DAILY_SCHEDULE_AGGREGATE_TYPE,
+        context: { tenantId: createTenantId(PROJECT) },
+      });
+      return events
+        .filter((event) => event.type === INSIGHT_DAILY_RUN_EVENT_TYPES.CONFIGURED)
+        .map(({ data }) => z.object({ board: z.unknown() }).parse(data).board);
     },
     /** Every outcome one schedule's stream holds, oldest first: the run, how and why. */
     outcomesOf: async (scope: { userId?: string; board?: InsightRunBoard } = {}) => {

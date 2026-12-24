@@ -41,6 +41,35 @@ function userWrite({ step, expectedVersion }: { step: number; expectedVersion?: 
 }
 
 describe("MemoryExperimentRepository", () => {
+  describe("given an active experiment, an archived one and one of another project", () => {
+    /** @scenario "Active experiments are listed by id and type alone" */
+    it("lists only the active experiment of the project, by id and type", async () => {
+      const repository = await createdWorkbench();
+      for (const other of [
+        { projectId, id: "archived" },
+        { projectId: "project-2", id: "elsewhere" },
+      ]) {
+        await repository.createWorkbenchState({
+          ...other,
+          slug: other.id,
+          name: other.id,
+          state: { step: 0 },
+          snapshot: { step: 0 },
+          actor: { userId: "user-1", label: "user" },
+          commitMessage: "first",
+        });
+      }
+      await repository.archiveActive({
+        projectId,
+        id: "archived",
+        archivedSlug: "gone",
+        archivedAt: nowInstant(),
+      });
+
+      expect(await repository.findKinds({ projectId })).toEqual([{ id, type: "EVALUATIONS_V3" }]);
+    });
+  });
+
   describe("when a write names a version the row has moved past", () => {
     it("refuses it as stale and keeps the current state", async () => {
       const repository = await createdWorkbench();

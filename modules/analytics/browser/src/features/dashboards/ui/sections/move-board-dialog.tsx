@@ -12,7 +12,7 @@ import {
   isDashboardAuthor,
 } from "@langwatch/dashboard-contract";
 import { Dialog } from "@langwatch/design-system/dialog";
-import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Alert, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { useState } from "react";
 
@@ -92,16 +92,12 @@ export function MoveBoardDialog({
           </Text>
         )}
         {note && (
-          <Text
-            textStyle="caption"
-            color="fg.muted"
-            background="orange.subtle"
-            borderRadius="md"
-            paddingX={3}
-            paddingY={2}
-          >
-            {note}
-          </Text>
+          <Alert.Root status="warning">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{note}</Alert.Description>
+            </Alert.Content>
+          </Alert.Root>
         )}
       </VStack>
     </Dialog>

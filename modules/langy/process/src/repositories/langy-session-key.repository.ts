@@ -16,6 +16,4 @@ export abstract class LangySessionKeyRepository {
 
   /** Throws `ApiKeyNotFoundError` when no key has this id. */
   abstract getById(input: { apiKeyId: string; projectId: string }): Promise<LangySessionKeyRecord>;
-
-  abstract revoke(apiKeyId: string, revokedAt: Instant): Promise<void>;
 }

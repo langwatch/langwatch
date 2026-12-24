@@ -11,7 +11,7 @@ import {
   type DashboardStanding,
   type DashboardViewer,
 } from "@langwatch/dashboard-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { isAggregateProjectKind, type ProjectApi } from "@langwatch/project-contract";
 
 import type {
   BoardReach,
@@ -145,15 +145,21 @@ export class DashboardAccessService {
     projectIds,
     viewer,
     permission = "analytics:view",
+    shouldSkipOthersPersonal = false,
   }: {
     organizationId: string | null;
     projectIds: string[];
     viewer?: DashboardViewer;
     /** What the viewer must hold there; reading, unless a caller names another. */
     permission?: "analytics:view" | "analytics:create";
+    /** Leaves out personal projects the viewer does not own, as a place to store a board. */
+    shouldSkipOthersPersonal?: boolean;
   }): Promise<DashboardProject[]> {
     if (projectIds.length === 0 || organizationId === null || !viewer) return [];
-    const projects = await this.#projects.listNamesByIds({ projectIds });
+    const named = await this.#projects.listNamesByIds({ projectIds });
+    const projects = shouldSkipOthersPersonal
+      ? named.filter(({ isPersonal, ownerUserId }) => !isPersonal || ownerUserId === viewer.userId)
+      : named;
     const decision = await this.#authz.canBatchByIds({
       principal: { type: "user", id: viewer.userId },
       permission,
@@ -164,6 +170,25 @@ export class DashboardAccessService {
     return projects
       .filter(({ id }) => decision.projects.get(id) === true)
       .map(({ id, name, slug }) => ({ id, name, slug }));
+  }
+
+  /** The aggregates among one organization's projects that the viewer reads: names, by id. */
+  async findAggregateNames({
+    projectIds,
+    viewer,
+  }: {
+    projectIds: string[];
+    viewer?: DashboardViewer;
+  }): Promise<ReadonlyMap<string, string>> {
+    if (projectIds.length === 0 || !viewer) return new Map();
+    const named = await this.#projects.listNamesByIds({ projectIds });
+    const aggregates = named.filter(({ kind }) => isAggregateProjectKind(kind));
+    const readable = await this.findProjects({
+      organizationId: aggregates[0]?.organizationId ?? null,
+      projectIds: aggregates.map(({ id }) => id),
+      viewer,
+    });
+    return new Map(readable.map(({ id, name }) => [id, name]));
   }
 
   /**

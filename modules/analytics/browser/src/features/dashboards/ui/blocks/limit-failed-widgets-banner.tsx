@@ -8,7 +8,7 @@ import { Banner } from "@langwatch/design-system/banner";
 const MIN_LIMIT_FAILURES = 2;
 
 const LIMIT_WORDS =
-  "LangWatch limits the memory and time a widget's query may use. This is not a problem with your data.";
+  "LangWatch limits how much time, memory and data a widget may use. Nothing is broken.";
 
 export function LimitFailedWidgetsBanner({ failed, total }: { failed: number; total: number }) {
   if (failed < MIN_LIMIT_FAILURES) return null;

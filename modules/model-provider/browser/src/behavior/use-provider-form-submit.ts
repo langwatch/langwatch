@@ -1,19 +1,26 @@
 import { describeError } from "@langwatch/browser-host/errors";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import {
   modelProviders,
   type ModelProviderEditorValue as MaybeStoredModelProvider,
   type CustomModelEntry,
+  type ModelImportOutcome,
 } from "@langwatch/model-provider-contract";
 import { useCallback, useState } from "react";
 import { type ZodError, z } from "zod";
 import { fromZodError } from "zod-validation-error";
 
 import {
-  filterMaskedApiKeys,
   hasUserEnteredNewApiKey,
   hasUserModifiedAnyCredential,
   hasUserModifiedNonApiKeyFields,
 } from "../model/model-provider-helpers.ts";
+import {
+  clearedSecretsFor,
+  headersForWire,
+  keysForValidation,
+  keysForWire,
+} from "../model/provider-secret-write.ts";
 import { api } from "./model-provider-api.ts";
 import {
   useModelProviderToaster,
@@ -61,6 +68,11 @@ export type FormSnapshot = {
   isUsingEnvVars: boolean | undefined;
   customKeys: Record<string, string>;
   initialKeys: Record<string, unknown>;
+  /** Stored secrets the user removed; nothing else ever removes one. */
+  removedSecrets: string[];
+  displayKeys: Record<string, unknown>;
+  /** Azure moved between its direct endpoint and its API gateway since the drawer opened. */
+  modeSwitched: boolean;
   providerKeysSchema: unknown;
   extraHeaders: ExtraHeader[];
   customModels: CustomModelEntry[];
@@ -92,6 +104,8 @@ export type UseProviderFormSubmitState = {
 export type UseProviderFormSubmitActions = {
   submit: () => Promise<void>;
   reset: () => void;
+  /** Drops the credential refusal shown beside the fields, once a credential changes. */
+  clearErrors: () => void;
 };
 
 export type UseProviderFormSubmitReturn = UseProviderFormSubmitState & UseProviderFormSubmitActions;
@@ -120,6 +134,71 @@ function optionalScopes(scopes: ProviderScope[] | undefined): ProviderScope[] | 
 }
 
 /** Empty is how the operator clears a name, and the server reads absence for that. */
+/** Tells the user what the save imported; nothing when there is no listing or no new model. */
+function modelImportToast({
+  modelImport,
+  providerName,
+}: {
+  modelImport: ModelImportOutcome | undefined;
+  providerName: string;
+}): ModelProviderToast | null {
+  if (!modelImport) return null;
+  if (modelImport.status === "failed") {
+    return {
+      title: "Could not list models from this provider",
+      description: "The provider was saved. Add its models by hand.",
+      type: "warning",
+      duration: 6000,
+    };
+  }
+  if (modelImport.status === "skipped") {
+    return {
+      title: "Models were not imported this time",
+      description:
+        "The provider was saved. Too many provider checks ran in the last minute. Save again in a minute to import its models.",
+      type: "info",
+      duration: 6000,
+    };
+  }
+  if (modelImport.added === 0) return null;
+  return {
+    title: `Imported ${modelImport.added} ${modelImport.added === 1 ? "model" : "models"} from ${providerName}`,
+    type: "success",
+    duration: 4000,
+  };
+}
+
+/** The save refusals about the base URL: the policy refused it, or it is not an http(s) URL. */
+const BASE_URL_REFUSALS = new Set(["endpoint_not_allowed", "endpoint_invalid_url"]);
+
+/** A save refused for its base URL or a missing key belongs beside the credential fields. */
+function isCredentialRefusal(error: unknown): boolean {
+  const handled = readHandledError(error);
+  if (handled?.code === "model_provider_credentials_required") return true;
+  if (handled?.code === "model_provider_key_required_for_new_endpoint") return true;
+  if (handled?.code !== "model_provider_invalid") return false;
+  return BASE_URL_REFUSALS.has(String(handled.meta?.reason));
+}
+
+/** A credential refusal is shown beside the credential fields; anything else is a toast. */
+function reportSaveFailure({
+  error,
+  setErrors,
+  showErrorToast,
+}: {
+  error: unknown;
+  setErrors: (errors: { customKeysRoot?: string }) => void;
+  showErrorToast: ReturnType<typeof useShowErrorToast>;
+}): void {
+  if (isCredentialRefusal(error)) {
+    setErrors({
+      customKeysRoot: describeError({ error, fallbackTitle: "That provider can't be saved" }),
+    });
+    return;
+  }
+  showErrorToast({ error, fallbackTitle: "Couldn't save the provider settings" });
+}
+
 function nameToSend(name: string | undefined): string | undefined {
   const trimmed = (name ?? "").trim();
 
@@ -228,55 +307,29 @@ function mismatchToast({
 }
 
 /**
- * The stored key shows masked; ignore placeholders when deciding if
- * anything changed, but send them as-is so the server keeps the credential
- * on file. An empty object would fail `keysSchema`, so it's sent as absence.
+ * The keys a save sends, or none when nothing changed: public fields as shown, a secret only
+ * when typed, so a stored secret never travels back (provider-configuration.feature).
  */
 function customKeysToSendFor({
   customKeys,
   hasNonApiKeyChanges,
   initialKeys,
   isUsingEnvVars,
+  clearing,
 }: {
   customKeys: Record<string, string>;
   hasNonApiKeyChanges: boolean;
   initialKeys: Record<string, unknown>;
   isUsingEnvVars: boolean | undefined;
+  clearing: boolean;
 }): Record<string, unknown> | undefined {
-  const userEnteredNewKey = hasUserEnteredNewApiKey(customKeys);
-  const keys = pickCustomKeys({
-    customKeys,
-    hasNonApiKeyChanges,
-    initialKeys,
-    isUsingEnvVars,
-    userEnteredNewKey,
-  });
-  if (keys && Object.keys(keys).length === 0) return undefined;
+  const changed = isUsingEnvVars
+    ? hasUserEnteredNewApiKey(customKeys) || hasNonApiKeyChanges
+    : hasUserModifiedAnyCredential({ customKeys, initialKeys });
+  if (!changed && !clearing) return undefined;
 
-  return keys;
-}
-
-function pickCustomKeys({
-  customKeys,
-  hasNonApiKeyChanges,
-  initialKeys,
-  isUsingEnvVars,
-  userEnteredNewKey,
-}: {
-  customKeys: Record<string, string>;
-  hasNonApiKeyChanges: boolean;
-  initialKeys: Record<string, unknown>;
-  isUsingEnvVars: boolean | undefined;
-  userEnteredNewKey: boolean;
-}): Record<string, unknown> | undefined {
-  if (!isUsingEnvVars) {
-    const hasRealChange = hasUserModifiedAnyCredential({ customKeys, initialKeys });
-
-    return hasRealChange ? { ...customKeys } : undefined;
-  }
-  if (!userEnteredNewKey && !hasNonApiKeyChanges) return undefined;
-
-  return userEnteredNewKey ? { ...customKeys } : filterMaskedApiKeys(customKeys);
+  const keys = keysForWire(customKeys);
+  return Object.keys(keys).length === 0 && !clearing ? undefined : keys;
 }
 
 /** The gateway and skip-permissions halves, each present only when its section rendered. */
@@ -410,6 +463,38 @@ async function reportRoleWriteFailures(writes: RoleWrite[]): Promise<ModelProvid
   };
 }
 
+/** The secret half of a save: typed secrets, the stored ones removed by name, and the headers. */
+function secretsToSend({
+  snapshot,
+  storedKeys,
+  hasNonApiKeyChanges,
+}: {
+  snapshot: FormSnapshot;
+  storedKeys: Record<string, unknown> | null | undefined;
+  hasNonApiKeyChanges: boolean;
+}) {
+  const { customKeys, initialKeys, isUsingEnvVars, removedSecrets, displayKeys, modeSwitched } =
+    snapshot;
+  const clearedSecrets = clearedSecretsFor({
+    storedKeys,
+    customKeys,
+    removed: removedSecrets,
+    displayKeys,
+    modeSwitched,
+  });
+  return {
+    customKeys: customKeysToSendFor({
+      customKeys,
+      hasNonApiKeyChanges,
+      initialKeys,
+      isUsingEnvVars,
+      clearing: clearedSecrets.length > 0,
+    }),
+    ...(clearedSecrets.length > 0 && { clearedSecrets }),
+    extraHeaders: headersForWire(snapshot.extraHeaders ?? []),
+  };
+}
+
 export function useProviderFormSubmit({
   getFormSnapshot,
   getAdvancedPayload,
@@ -451,8 +536,8 @@ export function useProviderFormSubmit({
       isUsingEnvVars,
       customKeys,
       initialKeys,
+      removedSecrets,
       providerKeysSchema,
-      extraHeaders,
       customModels,
       customEmbeddingsModels,
       useAsDefaultProvider,
@@ -469,8 +554,9 @@ export function useProviderFormSubmit({
     try {
       const hasNonApiKeyChanges = hasNonApiKeyEdits({ customKeys, initialKeys, isUsingEnvVars });
 
+      const storedKeys = provider.customKeys as Record<string, unknown> | null | undefined;
       const keysRefusal = findCustomKeysRefusal({
-        customKeys,
+        customKeys: keysForValidation({ customKeys, storedKeys, removed: removedSecrets }),
         hasNonApiKeyChanges,
         isUsingEnvVars,
         providerKeysSchema,
@@ -493,21 +579,6 @@ export function useProviderFormSubmit({
         return;
       }
 
-      const customKeysToSend = customKeysToSendFor({
-        customKeys,
-        hasNonApiKeyChanges,
-        initialKeys,
-        isUsingEnvVars,
-      });
-
-      // Headers are not credentials. They have their own column, their own masked-placeholder
-      // merge (`mergeExtraHeaders`), and both readers take them from there:
-      // `prepareLitellmParams` builds `extra_headers` from `modelProvider.extraHeaders`, and
-      // the gateway materialiser reads `mp.extraHeaders`.
-      const extraHeadersToSend = (extraHeaders ?? [])
-        .filter((h) => h.key?.trim())
-        .map(({ key, value }) => ({ key, value }));
-
       const advanced = readAdvancedPayload(getAdvancedPayload);
       if (advanced.refusal) {
         setIsSaving(false);
@@ -515,7 +586,7 @@ export function useProviderFormSubmit({
         return;
       }
 
-      await updateMutation.mutateAsync({
+      const saved = await updateMutation.mutateAsync({
         id: provider.id,
         projectId,
         organizationId,
@@ -525,10 +596,9 @@ export function useProviderFormSubmit({
         // handle. Leaving it out on a clear would keep the old one.
         routingHandle: (routingHandle ?? "").trim(),
         enabled: true,
-        customKeys: customKeysToSend,
+        ...secretsToSend({ snapshot, storedKeys, hasNonApiKeyChanges }),
         customModels,
         customEmbeddingsModels,
-        extraHeaders: extraHeadersToSend,
         scopes: optionalScopes(scopes),
         scopeType,
         scopeId,
@@ -562,13 +632,18 @@ export function useProviderFormSubmit({
         type: "success",
         duration: 3000,
       });
+      const importToast = modelImportToast({
+        modelImport: saved?.modelImport,
+        providerName:
+          nameToSend(name) ??
+          modelProviders[provider.provider as keyof typeof modelProviders]?.name ??
+          provider.provider,
+      });
+      if (importToast) toaster.create(importToast);
       onSuccess?.();
     } catch (err) {
       onError?.(err);
-      showErrorToast({
-        error: err,
-        fallbackTitle: "Couldn't save the provider settings",
-      });
+      reportSaveFailure({ error: err, setErrors, showErrorToast });
     } finally {
       setIsSaving(false);
     }
@@ -589,10 +664,13 @@ export function useProviderFormSubmit({
     setIsSaving(false);
   }, []);
 
+  const clearErrors = useCallback(() => setErrors({}), []);
+
   return {
     isSaving,
     errors,
     submit,
     reset,
+    clearErrors,
   };
 }

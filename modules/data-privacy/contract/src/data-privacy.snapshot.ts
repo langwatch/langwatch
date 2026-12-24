@@ -57,6 +57,15 @@ const dataPrivacyAudienceOptionsSchemaDefinition = z
      * organization without any sees the group control empty and disabled).
      */
     groups: z.array(namedScopeSchema),
+    /**
+     * ADR-208: the organization's live API keys a rule's audience may name, by the names their
+     * owners gave them. Empty for a caller who may edit no rule here.
+     */
+    apiKeys: z.array(namedScopeSchema),
+    /** Whether the caller may add a key a rule does not name yet: an organization admin. */
+    canAddApiKeys: z.boolean(),
+    /** Set when api-key could not list the keys: a key not in `apiKeys` may still be live. */
+    apiKeysUnavailable: z.literal(true).optional(),
   })
   .strict();
 export interface DataPrivacyAudienceOptionsSchema extends Named<
@@ -69,7 +78,8 @@ export type DataPrivacyAudienceOptions = z.infer<typeof dataPrivacyAudienceOptio
 /** Everything one render of the data-privacy settings page is built from. */
 const dataPrivacySnapshotSchemaDefinition = z
   .object({
-    projectId: z.string(),
+    /** The project the page was opened from; null for the organization read with no project. */
+    projectId: z.string().nullable(),
     /** The effective policy, every field populated by the cascade or the default. */
     effective: resolvedDataPrivacySchema,
     /**
@@ -78,6 +88,16 @@ const dataPrivacySnapshotSchemaDefinition = z
      * personal-account project that has no team or organization.
      */
     effectiveTeam: resolvedDataPrivacySchema.nullable(),
+    /**
+     * The same team baseline for every team the caller may write a rule in or under, by team
+     * id, so a rule picked for another team's project shows what it would inherit.
+     */
+    effectiveTeams: z.record(z.string(), resolvedDataPrivacySchema),
+    /**
+     * What a rule at each project the caller may write in inherits, by project id: its own
+     * cascade above the PROJECT tier, department and personal-project rules included.
+     */
+    effectiveProjects: z.record(z.string(), resolvedDataPrivacySchema),
     /**
      * The organization-wide baseline: only ORGANIZATION rules and the platform
      * defaults. Null for a personal-account project that has no organization.
@@ -89,6 +109,12 @@ const dataPrivacySnapshotSchemaDefinition = z
     available: dataPrivacyScopeAvailableSchema,
     /** Choices for the restrict-audience picker. */
     audienceOptions: dataPrivacyAudienceOptionsSchema,
+    /**
+     * Whether an organization admin accepted the PII Redaction Model's price. Until then a priced
+     * Cloud organization's Strict runs the rule-based detector, unbilled (ADR-201 decision 15).
+     * False for a personal-account project, which has no organization to accept it.
+     */
+    piiRedactionModelAccepted: z.boolean(),
   })
   .strict();
 export interface DataPrivacySnapshotSchema extends Named<

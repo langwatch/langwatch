@@ -16,8 +16,28 @@ export type EvaluationRunProofLookup = Omit<EvaluationRunLookup, "tenantId"> &
 export type EvaluationRunFloorLookup = EvaluationRunProofLookup &
   Readonly<{ retention: EvaluationRetentionLookup }>;
 
+/** An offloaded inputs object a run's marker names, by its key and content hash (ADR-172). */
+export type OffloadedInputObject = Readonly<{ key: string; sha256: string }>;
+
+export interface TraceRunsErasure {
+  tenantId: string;
+  traceIds: readonly string[];
+  /** Runs known to be of these traces, erased even when no read finds them yet. */
+  evaluationIds?: readonly string[] | undefined;
+}
+
 /** Private persistence port for the Evaluation server package. */
 export abstract class EvaluationRunRepository {
+  /** Erases every run of these traces and its events (ADR-217); safe to repeat, throws to retry. */
+  abstract eraseTraces(input: TraceRunsErasure): Promise<void>;
+  /**
+   * The offloaded inputs objects runs of these traces name and no run of another trace names: the
+   * objects are content-addressed, so the same inputs elsewhere keep theirs (ADR-217).
+   */
+  abstract findInputObjectsOnlyOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<OffloadedInputObject[]>;
   abstract upsert(input: {
     data: EvaluationRunData;
     tenantId: string;
@@ -28,14 +48,20 @@ export abstract class EvaluationRunRepository {
   ): Promise<void>;
   /** Throws `EvaluationNotFoundError` when no project the proof reads holds the run. */
   abstract getByEvaluationId(input: EvaluationRunFloorLookup): Promise<EvaluationRunData>;
+  /** Runs on the trace scheduled in the last `lookbackDays` (7 by default). */
   abstract findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]>;
-  /** The latest version of each run on any of the traces, unordered; absent traces add nothing. */
+  /**
+   * The latest version of each run on any of the traces, unordered; absent traces add nothing.
+   * `withoutInputs` leaves the heavy inputs out, for a read that needs only the verdicts.
+   */
   abstract findTraceEvaluations(input: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]>;
   /** Finished runs on a trace whose last event is at or after `sinceMs`, after the cursor. */
   abstract findOutcomesSince(input: {

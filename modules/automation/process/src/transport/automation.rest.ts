@@ -35,6 +35,7 @@ import {
   type Trigger,
   type TriggerFirePage,
   TriggerNotFoundError,
+  parseValueAlertRule,
 } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -43,6 +44,7 @@ import {
   replaceCredentialsWithPlaceholder,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
+import { setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
 
 const logger = createLogger("langwatch:api:triggers");
 
@@ -54,7 +56,8 @@ const logger = createLogger("langwatch:api:triggers");
 function automationWire(params: {
   app: AutomationApi;
   projectSlug: string;
-  trigger: Trigger;
+  /** The trigger with whether the evaluation it follows up on is paused right now. */
+  trigger: Trigger & { pausedWithEvaluation: boolean };
 }): AutomationRestResponse {
   const { trigger } = params;
   const { delivery } = splitStoredRuleFromDelivery(
@@ -72,8 +75,15 @@ function automationWire(params: {
     actionParams: delivery,
     graphAlert: graphAlert.success ? graphAlert.data : null,
     report: report.success ? report.data : null,
+    valueAlert:
+      trigger.matchPlan?.shape === "value"
+        ? (parseValueAlertRule(trigger.actionParams) ?? null)
+        : null,
     filters: trigger.filters,
     filterQuery: trigger.filterQuery,
+    query: trigger.query ?? null,
+    monitorId: trigger.monitorId ?? null,
+    pausedWithEvaluation: trigger.pausedWithEvaluation,
     kind: trigger.triggerKind,
     customGraphId: trigger.customGraphId,
     notificationCadence: trigger.notificationCadence,
@@ -162,7 +172,11 @@ export function createAutomationRest(): Readonly<{
         logger.info({ projectId: scope.id }, "Listing triggers");
         const triggers = await app.listAutomations({ projectId: scope.id });
         return triggers.map((trigger) =>
-          automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         );
       })
 
@@ -180,7 +194,11 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -214,6 +232,7 @@ export function createAutomationRest(): Readonly<{
       .withAudit("automation.create")
       .withInput(automationRestCreateInputSchema)
       .withPermission("triggers:create")
+      .sendsToUrl({ when: (input) => input.action === "SEND_WEBHOOK" })
       .withOutput(automationRestResponseSchema)
       .withStatus(201)
       .withDocs({
@@ -232,7 +251,11 @@ export function createAutomationRest(): Readonly<{
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
           input,
         });
-        return automationWire({ app, projectSlug: project.projectSlug, trigger });
+        return automationWire({
+          app,
+          projectSlug: project.projectSlug,
+          trigger,
+        });
       })
 
       .patch("/:triggerId", "patchApiTriggersById")
@@ -240,6 +263,7 @@ export function createAutomationRest(): Readonly<{
       .withParams(automationRestIdParamsSchema)
       .withInput(automationRestUpdateInputSchema)
       .withPermission("triggers:update")
+      .sendsToUrl({ when: setsWebhookDelivery })
       // An update that pauses the automation is a disable, and the disable route's click covers it.
       .withConfirmation(
         automationConfirmation({ action: "disable", when: (input) => input.active === false }),
@@ -265,7 +289,11 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -347,11 +375,10 @@ export function createAutomationRest(): Readonly<{
         };
       })
 
-      // Destruction deliberately stays at `:manage`.
       .delete("/:triggerId", "deleteApiTriggersById")
       .withAudit("automation.deleteById")
       .withParams(automationRestIdParamsSchema)
-      .withPermission("triggers:manage")
+      .withPermission("triggers:delete")
       .withConfirmation(automationConfirmation({ action: "delete" }))
       .responds({ 200: automationRestDeletedSchema, 404: badRequestSchema })
       .withDocs({ tags: ["Triggers"], description: "Delete (soft-delete) a trigger" })

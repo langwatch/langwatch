@@ -9,7 +9,15 @@ export const governanceAgentsTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(GovernanceRestApi, governanceAgentsTrpc)
   .procedure("list")
   .withPermission("governance:view")
-  .handle(({ app, input }) => app.governanceAgentsList(input))
+  .handle(({ app, input, actor }) =>
+    app.governanceAgentsList({
+      ...input,
+      reader:
+        actor.type === "user"
+          ? { type: "user", id: actor.id, impersonatorId: actor.impersonatorId ?? null }
+          : null,
+    }),
+  )
 
   .procedure("syncSources")
   .withPermission("governance:view")

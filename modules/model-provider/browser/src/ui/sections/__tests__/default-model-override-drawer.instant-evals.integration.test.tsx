@@ -164,6 +164,21 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(within(listbox).queryByText(/key in Model Providers/)).not.toBeInTheDocument();
     });
 
+    /** @scenario "The Instant Evals picker is wide enough to read LangWatch Instant (preview) whole" */
+    it("gives the picker room for the whole name, not a clipped 'LangWatch Instant (...'", () => {
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+
+      const picker = screen.getByTestId("role-row-instant_evals-picker");
+      expect(picker).toHaveTextContent("LangWatch Instant (preview)");
+      const style = getComputedStyle(picker);
+      // jsdom has no layout, so it cannot measure whether the text is cut off. This test guards the
+      // container width only: 340px on a wide screen, free to shrink so a phone-width drawer does
+      // not scroll sideways. The whole name and the 390px fit are proven by browser screenshots.
+      expect(style.width).toBe("340px");
+      expect(style.minWidth).toBe("0px");
+      expect(style.flexShrink).toBe("1");
+    });
+
     it("reads LangWatch Instant (preview) as the value when nothing is set", () => {
       renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
 
@@ -218,6 +233,55 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       const trigger = within(screen.getByTestId("role-row-instant_evals")).getByRole("combobox");
       expect(trigger).toHaveTextContent("Not set");
       expect(trigger).not.toHaveTextContent("LangWatch Instant (preview)");
+    });
+  });
+
+  describe("given a self-hosted install that cannot offer LangWatch Instant (preview)", () => {
+    beforeEach(() => {
+      flagsOn.add(OWN_MODEL_FLAG);
+      mockListDecisionModels.mockReturnValue({
+        data: [HOSTED, OPENAI_DECISIONS],
+        isLoading: false,
+      });
+    });
+
+    const noteFor = (offer: string) => {
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer },
+        isLoading: false,
+      });
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+      return screen.queryByTestId("role-row-instant_evals-hosted-unavailable");
+    };
+
+    /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
+    it.each([
+      ["not_in_license", "Settings, License"],
+      ["switched_off", "Settings, Connect"],
+      ["not_connected", "hoever runs the install"],
+      ["ask_operator", "whoever runs it"],
+    ])("says why %s and how to turn it on, under the Instant Evals row", (offer, how) => {
+      const note = noteFor(offer);
+
+      expect(note).toHaveTextContent("LangWatch Instant (preview)");
+      expect(note).toHaveTextContent(how);
+      expect(screen.getByTestId("role-row-instant_evals")).toContainElement(note);
+    });
+
+    /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
+    it("still lists no LangWatch Instant (preview) row and reads Not set", () => {
+      noteFor("not_in_license");
+
+      expect(within(instantEvalsListbox()).queryByText("LangWatch Instant (preview)")).toBeNull();
+      const trigger = within(screen.getByTestId("role-row-instant_evals")).getByRole("combobox");
+      expect(trigger).toHaveTextContent("Not set");
+    });
+
+    /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
+    it("says nothing where the model is one switch away or a word with us", () => {
+      expect(noteFor("ask_admin")).toBeNull();
+      cleanup();
+      expect(noteFor("contact_us")).toBeNull();
     });
   });
 

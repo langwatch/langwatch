@@ -163,6 +163,8 @@ function buildSimulationProcessingPipelineDefinition(
             `subscriber:traceSpanMetricsSync:${event.tenantId}:${String(event.aggregateId)}`,
           ttlMs: TRACE_SPAN_METRICS_SETTLE_MS,
         },
+        // Recomputes the run's metrics from the trace summary: order is not load-bearing (§9).
+        onExhausted: "dead-letter",
       },
       handle: (_data, context) =>
         traceSpanMetricsSync({
@@ -240,11 +242,13 @@ export const simulationProcessingEventing = defineEventingModule({
     app,
     participation,
     priorEvents,
+    eventStore,
     resources,
   }: EventingSetup<never, ScenarioModule, Pick<ResourceOwnership, "own">>) =>
     app.simulationPipeline({
       participation,
       ...(priorEvents ? { priorEvents } : {}),
+      ...(eventStore ? { eventStore } : {}),
       ...(resources ? { resources } : {}),
     }),
   connect: ({ app, commands }) => app.connectSimulationCommands(commands),

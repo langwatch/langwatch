@@ -104,9 +104,18 @@ function checkupService(): OpsCheckupService {
       ...world.peers(),
       organizationDirectory: createApiFixture<OrganizationApi>({
         listAllIds: async () => ({ ids: ["org-1", "org-2"], next: null }),
+        checkSignUpScreeningGatewayKeys: async () => ({
+          modelRequested: false,
+          keys: { signUps: "not_set", companies: "not_set" },
+        }),
       }),
+      instantEvals: {
+        ...world.peers().instantEvals,
+        getSelfHostedJudgeAccess: async () => "available",
+      },
       licensing: createApiFixture<LicensingApi>({
         findInstanceIdentity: async () => [],
+        getConnectServiceAccess: async () => "available",
         setUsageReportSwitches: async (input) => {
           switchWrites.push(input);
         },
@@ -153,6 +162,7 @@ function checkupService(): OpsCheckupService {
       usageReport: MemoryUsageReportChannel.create(),
       probes: MemoryCheckupProbeChannel.create(),
     },
+    gatewayInternalSecret: undefined,
   });
 }
 

@@ -8,7 +8,12 @@
       "@langwatch/stored-object-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts", "./src/repositories/clickhouse/stored-objects.repository.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/trace-media-over-memory.test-fakes.ts",
+    "./src/repositories/clickhouse/stored-objects.repository.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -54,22 +59,28 @@
       "path": "../../../packages/observability/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/plans/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {
       "path": "../../../packages/ksuid/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/eventing/tsconfig.build.json"
+      "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/handled-error/tsconfig.build.json"
+      "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
       "path": "../../../packages/egress/tsconfig.build.json"
     },
     {
       "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-retention/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/clickhouse-client/tsconfig.build.json"

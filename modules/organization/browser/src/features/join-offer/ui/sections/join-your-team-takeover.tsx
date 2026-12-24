@@ -1,6 +1,7 @@
 import { BrandedCard, BrandedCardPage } from "@langwatch/design-system/branded-card";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { Button, Text } from "@langwatch/design-system/primitives";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import type { JoinOfferProps } from "@langwatch/organization-client";
 import type { ReactNode } from "react";
 
@@ -37,12 +38,15 @@ export function JoinYourTeamTakeover({
         intro={`${invitation.inviterName ?? "An administrator"} has already invited you, with the ${seat} seat.`}
         testId="join-team-invitation"
       >
+        {offer.humanCheck ? (
+          <TurnstileChallenge key={offer.humanCheck.round} {...offer.humanCheck} />
+        ) : null}
         <Button
           colorPalette="orange"
           width="full"
           minHeight="44px"
           loading={offer.accepting}
-          onClick={() => offer.accept(invitation.inviteCode)}
+          onClick={() => void offer.accept(invitation.inviteCode)}
         >
           Accept the invitation to {invitation.organizationName}
         </Button>
@@ -71,16 +75,34 @@ export function JoinYourTeamTakeover({
     return (
       <Takeover title="Waiting for an administrator" testId="join-team-waiting">
         <Text textStyle="body" color="fg.muted" textAlign="center">
-          {view.organizationName === null
-            ? "Your request to join is with the administrators."
-            : `Your request to join ${view.organizationName} is with their administrators.`}{" "}
-          We will email you as soon as somebody answers, either way.
+          {waitingSentence(view.organizationNames)} We will email you as soon as somebody answers,
+          either way.
         </Text>
         <Button colorPalette="orange" width="full" minHeight="44px" onClick={checkAgain}>
           Check again
         </Button>
         <Button variant="outline" width="full" minHeight="44px" onClick={() => host.signOut()}>
           Sign out
+        </Button>
+      </Takeover>
+    );
+  }
+
+  if (view.kind === "company") {
+    return (
+      <Takeover
+        title="Your company signs in with single sign-on"
+        intro={`${view.organizationName}'s administrators decide who joins it. Ask one of them to add you.`}
+        testId="join-team-company"
+      >
+        <Button
+          variant="outline"
+          width="full"
+          minHeight="44px"
+          loading={dismissing}
+          onClick={() => dismiss(onDismissed)}
+        >
+          {dismissLabel}
         </Button>
       </Takeover>
     );
@@ -120,6 +142,14 @@ export function JoinYourTeamTakeover({
       </Text>
     </Takeover>
   );
+}
+
+/** Who the wait is on: every organization named, or "the administrators" when none can be. */
+function waitingSentence(names: readonly string[]): string {
+  if (names.length === 0) return "Your request to join is with the administrators.";
+  if (names.length === 1) return `Your request to join ${names[0]} is with their administrators.`;
+  const listed = `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `Your requests to join ${listed} are with their administrators.`;
 }
 
 /**

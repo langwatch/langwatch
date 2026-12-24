@@ -2,7 +2,7 @@ import { growthRetentionDaysSchema } from "@langwatch/data-retention-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { organizationIntentSchema } from "./organization.ts";
+import { directorySeatSchema, organizationIntentSchema } from "./organization.ts";
 
 /** Transport inputs: what callers must send to the tRPC surface. */
 
@@ -14,6 +14,16 @@ export interface OrganizationApiScopeSchema extends Named<
 export const organizationApiScopeSchema: OrganizationApiScopeSchema =
   organizationApiScopeSchemaDefinition;
 export type OrganizationApiScope = z.infer<typeof organizationApiScopeSchema>;
+
+/** The seat an administrator chooses for the organization's new directory members. */
+const organizationApiDirectorySeatSchemaDefinition = z
+  .object({ organizationId: z.string(), directorySeat: directorySeatSchema })
+  .strict();
+export interface OrganizationApiDirectorySeatSchema extends Named<
+  typeof organizationApiDirectorySeatSchemaDefinition
+> {}
+export const organizationApiDirectorySeatSchema: OrganizationApiDirectorySeatSchema =
+  organizationApiDirectorySeatSchemaDefinition;
 
 /** The docs playground switch an administrator saves for one organization. */
 const organizationApiSaveDocsPlaygroundPolicyInputSchemaDefinition = z
@@ -253,7 +263,19 @@ export type OrganizationSeatCheckoutRedirect = z.infer<
   typeof organizationSeatCheckoutRedirectSchema
 >;
 
-const organizationApiAcceptInviteInputSchemaDefinition = z.object({ inviteCode: z.string() });
+/** No generated code holds a control character or lone surrogate; Postgres refuses a zero byte. */
+const inviteCodeSchemaDefinition = z
+  .string()
+  .min(1)
+  .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Invitation code holds invalid characters");
+export interface InviteCodeSchema extends Named<typeof inviteCodeSchemaDefinition> {}
+export const inviteCodeSchema: InviteCodeSchema = inviteCodeSchemaDefinition;
+
+const organizationApiAcceptInviteInputSchemaDefinition = z.object({
+  inviteCode: inviteCodeSchema,
+  /** The Turnstile token, where the deployment set both keys (ADR-211 v5). */
+  captchaToken: z.string().max(2048).optional(),
+});
 export interface OrganizationApiAcceptInviteInputSchema extends Named<
   typeof organizationApiAcceptInviteInputSchemaDefinition
 > {}

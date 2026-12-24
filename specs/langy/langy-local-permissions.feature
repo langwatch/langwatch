@@ -50,6 +50,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And no permission card is rendered
       And a chain of those commands runs the same way
       And a path outside the folder, a redirect or a substitution is still judged on its own
+      And an option that is not named for the subcommand still asks
 
     @unit
     Scenario: Destructive git forms still ask
@@ -96,6 +97,82 @@ Feature: The CLI decides what Langy may run on the developer's machine
     Scenario: Only a bare command name can be read-only
       When Langy runs a read-only command by its path instead of its name
       Then the command asks for permission
+
+    # What runs without a card is read from the words the command line
+    # carries. A word the shell fills in when it runs is not one of them.
+    @unit
+    Scenario: A word the shell fills in when it runs asks
+      When Langy runs a command with a variable, a brace list, a $'...' quote, a tilde with a user name, or an unquoted here-document that fills in a value
+      Then the command asks for permission
+      And the reason says what it does is not known before it runs
+      And the same text in single quotes, or in a here-document with a plain quoted delimiter, is read as it is written
+      And a wildcard that is a whole word, starts with a dash or follows an empty string asks for git and for a read-only command that has options which write or run a program
+      And wc -l *.ts, du -sh *.log and ls *.py still run
+
+    # Only a command whose whole text fits a small plain grammar runs without a
+    # card, read in one pass. See dev/docs/adr/129-langy-local-control.md.
+    @unit
+    Scenario: A line is read where bash ends it
+      When Langy runs a command outside the plain forms, such as an unquoted or unusual here-document delimiter, a here-string, a comment, a lone ampersand, a subshell, or a quoted string holding a dollar, a backquote or a nested quote
+      Then the command asks for permission, under a session grant too
+      And the reason says it uses shell syntax outside the plain forms that run without asking
+      And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, and printf with a leading dash still run
+      And a very long line is decided at once
+
+    # Git runs without a card by subcommand and by option: each subcommand names
+    # the options it runs with, so an option git adds later asks until it is named.
+    @unit
+    Scenario: A git option that is not named for its subcommand asks
+      When Langy runs an ordinary git subcommand or a read-only command with an option that is not named for it, a shortened long option, a git option before the subcommand that is not named, or a value starting with a dash where git takes a value
+      Then the command asks for permission
+      And the session grant names the subcommand and the exact set of options that are not named, so it does not cover a line that adds another
+      And git config reads its options only up to the first operand
+      And git commit -F with a file in the folder, git stash list --format and git shortlog -sn still run at once
+
+    @unit
+    Scenario: Setting a git config value asks and reading one runs
+      When Langy sets, adds, unsets or edits a git config value in the folder
+      Then the command asks for permission, as a change to the repository
+      And reading a value, listing the values or showing where a value comes from runs at once
+
+    @unit
+    Scenario: A read-only command with an option that runs a program or writes asks
+      When Langy runs printf with -v, sort with a compress program or a temporary directory, tree writing its HTML pages, or file compiling a magic file
+      Then the command asks for permission
+      And an option that reads a list of file names from a file asks as well
+
+    @unit
+    Scenario: Writing under the git directory asks
+      When Langy writes or edits a file under .git, by that path in any letter case or through a link that resolves there
+      Then the write asks for permission
+      And a write inside a bare repository kept in the folder asks as well
+      And reading a file there runs as before, except the config, which may hold secrets
+      And a git command that names a path under .git, such as git mv into it, asks as well
+      And writing .gitattributes, .gitignore or a file under .husky runs at once
+
+    # A hook is a program the folder holds, and an edit runs without a card.
+    # Turning hooks off at the invocation keeps ordinary git cardless in a
+    # repository that has them. See dev/docs/adr/129-langy-local-control.md.
+    @unit
+    Scenario: Git that runs without a card leaves the repository's hooks and layout alone
+      When a git command runs without a card
+      Then it runs with the repository's hooks turned off
+      And a folder laid out as a bare repository is not read as one unless git is pointed at it
+      And an ext:: remote is refused
+      And a repository kept in a folder of this machine is not reached, whatever name the remote has
+      And a command I answered on the card runs the way my own git runs it
+      And so does every run a session grant covers, and every run while permission checks are off
+      And a command started in the background keeps the hooks turned off
+
+    @unit
+    Scenario: A command that runs without a card says which repository hooks it left out
+      Given the repository has a pre-commit hook installed
+      When a commit runs without a card
+      Then the terminal and the result Langy reads say, in one sentence, that git ran without the pre-commit hook
+      And the sentence names the hooks of the continue, amend, staged restore and worktree add forms, and leaves out what --no-verify and --ff-only never run
+      And when a checkout earlier in the command may have brought in hooks it says so, also when the command stops early
+      And a command that reads git settings is told they are the ones Langy set
+      And a commit I answered on the card runs the hook and carries no such sentence
 
   Rule: Anything else asks in the chat, and the answer resumes the same turn
 
@@ -476,6 +553,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When the conversation switches to a model that is not allowed to skip
       Then the next command asks again
 
+  # ADR-232 removes shared chats (decision 12, Decided, built once a second product owner confirms
+  # it) and proposes keeping folders out of team conversations (decision 14, Proposed); the folder
+  # rule is "A team conversation connects no local folder" in specs/langy/team-conversation.feature.
   Rule: A shared folder answers only to the owner of its conversation
 
     # A conversation shared with the project is readable by a teammate. The

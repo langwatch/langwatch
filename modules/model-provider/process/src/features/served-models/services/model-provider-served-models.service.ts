@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { nowInstant } from "@langwatch/time";
 
 import type { ModelProviderServedModelsRepository } from "../../../repositories/model-provider-served-models.repository.ts";
-import type { ModelProviderModelList } from "./http-model-provider-model-list.service.ts";
+import type {
+  ModelListCredential,
+  ModelProviderModelList,
+} from "./http-model-provider-model-list.service.ts";
 
-/** A provider credential whose model list is asked for. */
-type ServedModelsCredential = Readonly<{
-  provider: string;
-  customKeys: Record<string, unknown>;
-}>;
+/** A provider credential whose model list is asked for, with its organization's bindings. */
+type ServedModelsCredential = ModelListCredential;
 
 /** After this a held list is still answered, and asked again in the background. */
 const FRESH_MS = 6 * 60 * 60 * 1000;
@@ -20,13 +20,21 @@ const NO_ANSWER_TTL_SECONDS = 10 * 60;
 /** How long a read waits on a first listing before answering without it. */
 const FIRST_LIST_WAIT_MS = 2_500;
 
-/** The cache key: a hash of the credential, so a new key or endpoint is a new listing. */
-export function servedModelsKey({ provider, customKeys }: ServedModelsCredential): string {
+/**
+ * The cache key: a hash of the credential and the bindings it dials through, so a new key,
+ * endpoint or binding is a new listing.
+ */
+export function servedModelsKey({
+  provider,
+  customKeys,
+  privateEndpoints,
+}: ServedModelsCredential): string {
   const fields = Object.entries(customKeys)
     .filter((entry): entry is [string, string] => typeof entry[1] === "string")
     .toSorted(([left], [right]) => left.localeCompare(right));
+  const bound = privateEndpoints && privateEndpoints.length > 0 ? [privateEndpoints] : [];
   return createHash("sha256")
-    .update(JSON.stringify([provider, fields]))
+    .update(JSON.stringify([provider, fields, ...bound]))
     .digest("hex");
 }
 

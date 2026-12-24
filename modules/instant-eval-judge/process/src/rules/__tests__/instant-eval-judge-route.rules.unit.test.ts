@@ -5,23 +5,39 @@ import {
   INSTANT_EVAL_JUDGE_JOBS,
   INSTANT_EVAL_JUDGE_MODES,
   type InstantEvalJudgeRouteRequest,
+  instantEvalJudgeRoutePricingSchema,
+  instantEvalTextBudget,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  gatedRouteTable,
   syntheticRouteTable,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
+import { prepareInstantEvalText } from "../instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
-  instantEvalJudgeRouteBootIssues,
+  instantEvalJudgeRouteIssuesOf,
+  instantEvalJudgeRouteTableWithout,
 } from "../instant-eval-judge-route-boot.rules.ts";
-import { instantEvalJudgeCallCostOf } from "../instant-eval-judge-route-cost.rules.ts";
+import {
+  instantEvalJudgeCallCostOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+  instantEvalJudgeSpendAfterCall,
+} from "../instant-eval-judge-route-cost.rules.ts";
+import { instantEvalJudgeFirstSendLeadsOf } from "../instant-eval-judge-route-merge.rules.ts";
 import { instantEvalJudgeRoutePlanOf } from "../instant-eval-judge-route.rules.ts";
 import {
   instantEvalVerdictSurenessOf,
   isUnsureAnswer,
 } from "../instant-eval-judge-sureness.rules.ts";
+import { instantEvalLlmContentBudgetTokensOf } from "../instant-eval-llm-tool-call-wire.rules.ts";
+
+/** The route issues' messages, in order. */
+function routeMessagesOf(input: Parameters<typeof instantEvalJudgeRouteIssuesOf>[0]): string[] {
+  return instantEvalJudgeRouteIssuesOf(input).map((issue) => issue.message);
+}
 
 const table = syntheticRouteTable();
 const UPSET = yesNo("q", "is the user upset");
@@ -321,6 +337,250 @@ describe("a routed call's cost", () => {
   });
 });
 
+describe("a call's cost past a long-context bound that names no output rate", () => {
+  const pricing = instantEvalJudgeRoutePricingSchema.parse({
+    version: "test",
+    backends: {
+      llm: {
+        usdPerMillionInputTokens: 1.25,
+        usdPerMillionOutputTokens: 10,
+        longContext: { aboveInputTokens: 200_000, usdPerMillionInputTokens: 2.5 },
+      },
+    },
+  });
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("bills the output tokens at the base output rate, never at zero", () => {
+    const cost = instantEvalJudgeCallCostOf({
+      backend: "llm",
+      inputTokens: 200_001,
+      outputTokens: 10_000,
+      pricing,
+    });
+    // 200,001 input at 2.5 USD and 10,000 output at 10 USD per million.
+    expect(cost).toEqual({ outcome: "priced", costNanoUsd: 500_002_500 + 100_000_000 });
+  });
+});
+
+describe("a judgement's spend after one more call", () => {
+  const pricing = {
+    version: "test",
+    backends: { llm: { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 } },
+  };
+  const spend = { inputTokens: 1000, outputTokens: 5, costNanoUsd: 7 };
+
+  /** @scenario "A routed judgement is priced from the summed cost of every call" */
+  it("adds a priced call's tokens and cost", () => {
+    expect(
+      instantEvalJudgeSpendAfterCall({
+        spend,
+        backend: "llm",
+        inputTokens: 100,
+        outputTokens: 10,
+        pricing,
+      }),
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 150_007 },
+      isUnpriced: false,
+    });
+  });
+
+  /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
+  it("adds an unpriced call's tokens and no cost, and says it had no price", () => {
+    expect(
+      instantEvalJudgeSpendAfterCall({
+        spend,
+        backend: "other",
+        inputTokens: 100,
+        outputTokens: 10,
+        pricing,
+      }),
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 7 },
+      isUnpriced: true,
+    });
+  });
+
+  /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
+  it("changes nothing for a call that billed no tokens, priced or not", () => {
+    for (const backend of ["llm", "other"]) {
+      expect(
+        instantEvalJudgeSpendAfterCall({
+          spend,
+          backend,
+          inputTokens: 0,
+          outputTokens: 0,
+          pricing,
+        }),
+      ).toEqual({ spend, isUnpriced: false });
+    }
+  });
+
+  /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
+  it("counts a call that billed output tokens alone", () => {
+    expect(
+      instantEvalJudgeSpendAfterCall({
+        spend,
+        backend: "llm",
+        inputTokens: 0,
+        outputTokens: 10,
+        pricing,
+      }),
+    ).toEqual({
+      spend: { inputTokens: 1000, outputTokens: 15, costNanoUsd: 50_007 },
+      isUnpriced: false,
+    });
+  });
+});
+
+describe("a send's worst case", () => {
+  const ONE = yesNo("q", "is it");
+  const TWO = yesNo("r", "is it not");
+  const worstTable = syntheticRouteTable({
+    backends: {
+      dec: { kind: "decisions", model: "decision-model" },
+      jv: { kind: "jev" },
+      llm: { kind: "openai_responses", model: "llm-model" },
+      llmHigh: { kind: "openai_responses", model: "llm-model", reasoningEffort: "high" },
+      llmCapped: {
+        kind: "openai_responses",
+        model: "llm-model",
+        reasoningEffort: "high",
+        maxOutputTokens: 1_100,
+      },
+      ant: { kind: "anthropic_messages", model: "llm-model" },
+      gem: { kind: "gemini_generate_content", model: "llm-model" },
+    },
+  });
+  const llmPrice = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 };
+  const pricing = {
+    version: "test",
+    backends: {
+      dec: { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 0 },
+      jv: { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
+      llm: llmPrice,
+      llmHigh: llmPrice,
+      llmCapped: llmPrice,
+      ant: llmPrice,
+      gem: llmPrice,
+    },
+  };
+  const worst = ({
+    backend,
+    text = "abc",
+    questions = [ONE],
+    prices = pricing,
+  }: {
+    backend: string;
+    text?: string;
+    questions?: (typeof ONE)[];
+    prices?: typeof pricing | Record<string, unknown>;
+  }) =>
+    instantEvalJudgeSendWorstCaseNanoUsd({
+      backend,
+      table: worstTable,
+      pricing: prices as typeof pricing,
+      job: "search",
+      text,
+      questions,
+    });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("counts Jev once for all questions and Decisions once per question, a byte a token", () => {
+    // Jev: 3 text bytes + 107 bytes of both questions + 1,024 slack, at 0.05 per million.
+    expect(worst({ backend: "jv", questions: [ONE, TWO] })).toBe(56_700);
+    // Decisions: (3 + 52 + 1,024) and (3 + 56 + 1,024) tokens at 0.1 per million.
+    expect(worst({ backend: "dec", questions: [ONE, TWO] })).toBe(216_200);
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("reads UTF-8 bytes, not characters", () => {
+    expect(worst({ backend: "dec", text: "é" }) - worst({ backend: "dec", text: "e" })).toBe(100);
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("takes the dearer long-context rate even for a short text, and a decision model's output allowance", () => {
+    const prices = {
+      version: "test",
+      backends: {
+        dec: {
+          usdPerMillionInputTokens: 0.1,
+          usdPerMillionOutputTokens: 1,
+          longContext: {
+            aboveInputTokens: 100_000,
+            usdPerMillionInputTokens: 0.3,
+            usdPerMillionOutputTokens: 0,
+          },
+        },
+      },
+    };
+    // 1,079 tokens at the long 0.3, plus 256 output tokens at the base 1.0.
+    expect(worst({ backend: "dec", prices })).toBe(323_700 + 256_000);
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("adds an LLM's output cap per question, the reasoning cap where an effort is set", () => {
+    const plain = worst({ backend: "llm" });
+    // 32,000 against 8,000 output tokens at 5 per million.
+    expect(worst({ backend: "llmHigh" }) - plain).toBe(24_000 * 5 * 1_000);
+    expect(worst({ backend: "ant" })).toBe(plain);
+    expect(plain).toBeGreaterThan(8_000 * 5 * 1_000 + 1_024 * 1_000);
+    const both = worst({ backend: "llm", questions: [ONE, TWO] });
+    expect(both).toBeGreaterThan(2 * plain);
+    expect(both).toBeLessThan(2 * plain + 100 * 1_000);
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("counts a Gemini call as an LLM call that keeps a longer text", () => {
+    expect(worst({ backend: "gem" })).toBe(worst({ backend: "ant" }));
+    const long = `user: ${"the parcel came late again and nobody answered. ".repeat(42_000)}`;
+    const geminiFit = prepareInstantEvalText({
+      text: long,
+      budgetTokens: instantEvalLlmContentBudgetTokensOf("gemini_generate_content"),
+    }).text;
+    expect(worst({ backend: "gem", text: long })).toBe(worst({ backend: "gem", text: geminiFit }));
+    expect(worst({ backend: "gem", text: long })).toBeGreaterThan(
+      worst({ backend: "ant", text: long }),
+    );
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("adds a backend's own output cap where the table sets one", () => {
+    // 1,100 against 8,000 output tokens at 5 per million.
+    expect(worst({ backend: "llm" }) - worst({ backend: "llmCapped" })).toBe(6_900 * 5 * 1_000);
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("prices a long text as its channel fits it, never the bytes it cuts", () => {
+    const long = `user: ${"the parcel came late again and nobody answered. ".repeat(42_000)}`;
+    const llmFit = prepareInstantEvalText({
+      text: long,
+      budgetTokens: instantEvalLlmContentBudgetTokensOf("openai_responses"),
+    }).text;
+    const decisionFit = prepareInstantEvalText({
+      text: long,
+      budgetTokens: instantEvalTextBudget({ questions: [ONE] }),
+    }).text;
+    expect(llmFit.length).toBeLessThan(long.length / 4);
+    expect(decisionFit.length).toBeLessThan(llmFit.length);
+    expect(worst({ backend: "llm", text: long })).toBe(worst({ backend: "llm", text: llmFit }));
+    expect(worst({ backend: "dec", text: long })).toBe(
+      worst({ backend: "dec", text: decisionFit }),
+    );
+    expect(worst({ backend: "jv", text: long })).toBe(worst({ backend: "jv", text: decisionFit }));
+    // About 2 MB unfitted would hold 0.20 USD on Decisions; fitted it holds under a cent.
+    expect(worst({ backend: "dec", text: long })).toBeLessThan(10_000_000);
+  });
+
+  /** @scenario "A send's worst case bounds what it can bill" */
+  it("is infinite for a backend with no price or not in the table", () => {
+    expect(worst({ backend: "jv", prices: { version: "test", backends: {} } })).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+    expect(worst({ backend: "missing" })).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
 describe("the query hold rate", () => {
   const priced = (usdPerMillionInputTokens: number) => ({
     usdPerMillionInputTokens,
@@ -348,6 +608,52 @@ describe("the query hold rate", () => {
   });
 
   /** @scenario "A judged query is held at the dearest rate a route can reach" */
+  it("keeps an instant primary's enabled fallback when the primary is switched off", () => {
+    // Switched off at start, as boot does for a backend it cannot bill or call.
+    const off = instantEvalJudgeRouteTableWithout({
+      table: syntheticRouteTable(),
+      backends: ["decision-a", "llm-a", "llm-b"],
+    });
+    const hold = instantEvalJudgeQueryHoldPricingOf({
+      table: off,
+      pricing: {
+        version: "t",
+        backends: {
+          "decision-a": priced(0.1),
+          "decision-b": priced(7),
+          "llm-a": priced(9),
+          "llm-b": priced(2),
+        },
+      },
+    });
+    expect(hold.usdPerMillionInputTokens).toBe(7);
+  });
+
+  /** @scenario "A scenario route's backends never raise a judged query's hold" */
+  it("leaves out a backend only scenario judging can reach, and keeps a gate's", () => {
+    const pricing = {
+      version: "t",
+      backends: {
+        "gate-a": priced(3),
+        "decision-a": priced(0.1),
+        "llm-a": priced(9),
+        "llm-b": priced(2),
+      },
+    };
+    const scenarioOnLlmA = gatedRouteTable({ scenarioPrimary: "llm-a" });
+    const hold = instantEvalJudgeQueryHoldPricingOf({ table: scenarioOnLlmA, pricing });
+    expect(hold.usdPerMillionInputTokens).toBe(3);
+    // The boot check still asks a price for it: a scenario judgement is billed too.
+    const { "llm-a": _dear, ...withoutScenarioPrice } = pricing.backends;
+    expect(
+      routeMessagesOf({
+        table: scenarioOnLlmA,
+        pricing: { version: "t", backends: withoutScenarioPrice },
+      }),
+    ).toEqual(["backend llm-a: no price in the route pricing"]);
+  });
+
+  /** @scenario "A judged query is held at the dearest rate a route can reach" */
   it("holds at the classifier's published rate under the public table", () => {
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
@@ -357,31 +663,79 @@ describe("the query hold rate", () => {
   });
 });
 
+describe("a gated entry's plan", () => {
+  const gated = gatedRouteTable();
+  const planOn = (mode?: "instant") =>
+    instantEvalJudgeRoutePlanOf({
+      route: { job: "llm_judge", ...(mode ? { mode } : {}) },
+      text: "x",
+      questions: [UPSET],
+      table: gated,
+    });
+
+  /** @scenario "A gate sends an easy case to the primary alone and the rest to the escalation alone" */
+  it("carries the gate with the primary and the escalation, and no threshold", () => {
+    expect(planOn()).toMatchObject({
+      mode: "balanced",
+      primary: "decision-a",
+      escalateTo: "llm-b",
+      gate: { backend: "gate-a", question: "difficulty_v1", easyBelow: 1.5 },
+    });
+    expect(planOn().threshold).toBeUndefined();
+    expect(planOn("instant").gate).toBeUndefined();
+  });
+
+  /** @scenario "A gate sends an easy case to the primary alone and the rest to the escalation alone" */
+  it("never shares its first send with another plan, even one asking the same primary", () => {
+    const { gate: _gate, ...ungated } = planOn();
+    const leads = (plans: Parameters<typeof instantEvalJudgeFirstSendLeadsOf>[0]["plans"]) =>
+      instantEvalJudgeFirstSendLeadsOf({ plans, table: gated });
+    expect(leads([ungated, ungated])).toEqual([0, 0]);
+    expect(leads([planOn(), ungated])).toEqual([0, 1]);
+    expect(leads([ungated, planOn()])).toEqual([0, 1]);
+    expect(leads([planOn(), planOn()])).toEqual([0, 1]);
+  });
+
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("needs a price and a key for its gate backend too", () => {
+    const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
+    const issues = routeMessagesOf({
+      table: gated,
+      pricing: { version: "t", backends: { "decision-a": price, "llm-b": price } },
+      isHeld: ({ kind }) => kind !== "jev",
+    });
+    expect(issues).toEqual([
+      "backend gate-a: no price in the route pricing",
+      "backend gate-a: no jev key or channel on this install",
+    ]);
+  });
+});
+
 describe("the boot check", () => {
   const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("accepts the public table at the published rate without asking for keys", () => {
     expect(
-      instantEvalJudgeRouteBootIssues({
+      routeMessagesOf({
         table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
         pricing: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
       }),
     ).toEqual([]);
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("names every reachable backend with no price or no key, and skips switched-off ones", () => {
     const off = syntheticRouteTable({
       backends: { "llm-a": { kind: "anthropic_messages", model: "m", enabled: false } },
     });
-    const issues = instantEvalJudgeRouteBootIssues({
+    const issues = routeMessagesOf({
       table: off,
       pricing: {
         version: "t",
         backends: { "decision-a": price, "decision-b": price },
       },
-      isHeld: (kind) => kind !== "openai_responses",
+      isHeld: ({ kind }) => kind !== "openai_responses",
     });
     expect(issues).toEqual([
       "backend llm-b: no price in the route pricing",

@@ -68,3 +68,13 @@ export function detectVirtualKeyStatusRejection({
   }
   return null;
 }
+
+/** A key whose person is out of standing: disabled, and serving again once they stand (ADR-210). */
+export function personOutOfStandingRejection(): KeyAuthRejection {
+  return {
+    status: 403,
+    type: "virtual_key_disabled",
+    code: "virtual_key_disabled",
+    message: "virtual key is disabled while the person it belongs to is not active",
+  };
+}

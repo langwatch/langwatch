@@ -86,4 +86,17 @@ export class ProjectInternalService {
       framework: naming.framework,
     });
   }
+
+  /** The owner of a personal team's workspace, from its team or else its personal project. */
+  async findPersonalWorkspaceOwner(input: {
+    organizationId: string;
+    scopeId: string;
+  }): Promise<{ ownerUserId: string | null } | null> {
+    const [team] = await this.organizations.findPersonalTeamOwners({
+      organizationId: input.organizationId,
+      teamIds: [input.scopeId],
+    });
+    if (team) return { ownerUserId: team.ownerUserId };
+    return this.repository.findPersonalProjectOwner(input);
+  }
 }

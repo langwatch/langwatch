@@ -5,6 +5,7 @@ import {
   ExperimentTypeMismatchError,
   ExperimentVersionNotFoundError,
   type Experiment,
+  type ExperimentKind,
   type ExperimentType,
   type ExperimentUsageCount,
   type SaveExperimentInput,
@@ -110,6 +111,13 @@ export class MemoryExperimentRepository extends ExperimentRepository {
     });
   }
 
+  findKinds({ projectId, slug }: { projectId: string; slug?: string }): Promise<ExperimentKind[]> {
+    const kinds = this.active(projectId)
+      .filter((row) => slug === undefined || row.slug === slug)
+      .map(({ id, type }) => ({ id, type }));
+    return Promise.resolve(kinds.toSorted((left, right) => left.id.localeCompare(right.id)));
+  }
+
   findLatest(input: { projectId: string }): Promise<Experiment | null> {
     const latest = this.active(input.projectId).toSorted(
       (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
@@ -140,6 +148,12 @@ export class MemoryExperimentRepository extends ExperimentRepository {
       (await this.findById({ projectId: input.projectId, id: input.slugOrId }));
     if (!found) throw new ExperimentNotFoundError(input.slugOrId);
     return found;
+  }
+
+  touch(input: { projectId: string; id: string }): Promise<void> {
+    const row = this.owned(input);
+    if (row && !row.archivedAt) this.rows.set(row.id, { ...row, updatedAt: now() });
+    return Promise.resolve();
   }
 
   findRowState(input: { projectId: string; id: string }): Promise<ExperimentRowState | null> {

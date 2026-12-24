@@ -13,6 +13,7 @@ import type {
   ActivationAnswer,
   ConnectClassifyAnswer,
   ConnectDeploymentView,
+  ConnectServiceAccess,
   ConnectServiceState,
   ConnectStatus,
   ConnectUpstream,
@@ -22,6 +23,7 @@ import type {
 } from "./connect-install.ts";
 import type {
   ConnectService,
+  IssuedLicenseChain,
   IssuedLicensePage,
   IssuedLicenseSource,
   IssuedLicenseView,
@@ -48,6 +50,7 @@ import type {
   DomainClaimLicenseAuthority,
   LicenseStatus,
   PlatformLicenseAccess,
+  PlatformSsoLicence,
   RemoveLicenseResult,
   SsoGateStatus,
   StoreLicenseResult,
@@ -90,6 +93,11 @@ export interface LicensingApi {
   getSsoGateStatus(): Promise<SsoGateStatus>;
   /** Whether a signed license on this deployment permits platform single sign-on. */
   isPlatformSsoLicensed(): Promise<boolean>;
+  /**
+   * The same answer for a rule that refuses when it cannot tell (ADR-221).
+   * @throws when the licence store does not answer within the gate's timeout
+   */
+  getPlatformSsoLicence(): Promise<PlatformSsoLicence>;
   /** Whether the licence may prove a claimed single sign-on domain, and for whom. */
   getDomainClaimAuthority(): Promise<DomainClaimLicenseAuthority>;
   /** Validates a pasted key and stores it, answering the plan it grants. */
@@ -129,6 +137,7 @@ export interface LicensingApi {
     id: string;
     operatorId: string;
     reason: string;
+    unusedOnly?: boolean;
   }): Promise<IssuedLicenseView>;
   /** Signs a replacement for a license, held until the install presents it. */
   reissueLicense(input: {
@@ -156,6 +165,8 @@ export interface LicensingApi {
     operatorId: string;
   }): Promise<IssuedLicenseView>;
   getIssuedLicense(input: { id: string }): Promise<IssuedLicenseView>;
+  /** The reissue chain the license belongs to, the newest first. */
+  getIssuedLicenseChain(input: { id: string }): Promise<IssuedLicenseChain>;
   listIssuedLicenses(
     input: {
       page: number;
@@ -211,6 +222,11 @@ export interface LicensingApi {
     organizationId: string;
     service: ConnectService;
   }): Promise<ConnectServiceState>;
+  /** Available, or the one reason not: Connect first, then the license, then the switch. */
+  getConnectServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess>;
   /**
    * Judges one text on LangWatch for an install that holds a license. The
    * install has no judge key of its own, so the judgement happens there and is

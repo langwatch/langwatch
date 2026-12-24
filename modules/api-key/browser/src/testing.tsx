@@ -184,6 +184,10 @@ export class FakeApiKeyHost extends ApiKeyHostApi {
         credentialType: "device_session",
         management: false,
         client: null,
+        multiOrganization: false,
+        createdAt: nowInstant().epochMilliseconds,
+        requesterAddress: "203.0.113.7",
+        requesterCountry: "NL",
       },
     );
   }

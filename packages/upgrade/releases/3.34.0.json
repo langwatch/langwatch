@@ -1,0 +1,14 @@
+{
+  "release": "3.34.0",
+  "previous": "3.33.0",
+  "cutAt": "2026-12-07T15:21:29+01:00",
+  "steps": [
+    {
+      "id": "prisma:20261207120001_virtual_key_purpose_langwatch_models",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: virtual key purpose langwatch models"
+    }
+  ]
+}

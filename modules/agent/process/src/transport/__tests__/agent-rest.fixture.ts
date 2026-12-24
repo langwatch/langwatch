@@ -51,15 +51,18 @@ export async function buildAgentApps(
     /** What the service-side `agents:deploy` check answers; unset leaves it unconfigured. */
     canDeploy?: boolean;
     relayMaxPayloadMb?: number;
+    /** What authz answers a write that must see inside; unset lets every key through. */
+    authorizeContentPermission?: AuthzApi["authorizeContentPermission"];
   } = {},
 ) {
-  const { canDeploy } = options;
+  const { canDeploy, authorizeContentPermission = async () => {} } = options;
   const { app, repositories } = createAgentAppFixture({
     users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
-    ...(canDeploy === void 0
-      ? {}
-      : {
-          permissions: createApiFixture<AuthzApi>({
+    permissions: createApiFixture<AuthzApi>({
+      authorizeContentPermission,
+      ...(canDeploy === void 0
+        ? {}
+        : {
             getScope: async () => ({
               type: "project",
               id: PROJECT_ID,
@@ -68,7 +71,7 @@ export async function buildAgentApps(
             }),
             can: async ({ permission }) => permission === "agents:deploy" && canDeploy,
           }),
-        }),
+    }),
   });
   for (const agent of options.seed ?? []) {
     await repositories.agents.create({

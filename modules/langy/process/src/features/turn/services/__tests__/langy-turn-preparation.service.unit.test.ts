@@ -1,6 +1,8 @@
 import {
   LANGY_CONVERSATION_STATUS,
   LangyAgentUnavailableError,
+  LangyCredentialResolutionError,
+  type LangyConversationVisibility,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
   langyWorkerCredentialsSchema,
@@ -30,6 +32,7 @@ import { langyTurnHandoffSchema } from "../../../../repositories/langy-live-turn
 import { LangyMemoryStore } from "../../../../repositories/memory/langy-memory.store.ts";
 import { MemoryLangyPullRequestRepository } from "../../../../repositories/memory/memory.langy-pull-request.repository.ts";
 import { LangyGuidedKickoffService } from "../../../../services/langy-guided-kickoff.service.ts";
+import { LANGY_TEAM_READ } from "../../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
 import { LangyGithubPrPermitService } from "../../../github/services/langy-github-pr-permit.service.ts";
 import { LangyGithubPrQuotaService } from "../../../github/services/langy-github-pr-quota.service.ts";
@@ -129,6 +132,172 @@ describe("LangyTurnService.startConversationTurn", () => {
       expect(fixture.findByIdVisible).not.toHaveBeenCalled();
       expect(fixture.findPendingHandoff).not.toHaveBeenCalled();
       expect(fixture.dispatch).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+/**
+ * Spec: specs/langy/team-conversation.feature (ADR-232 decision 8)
+ */
+describe("LangyTurnService.startConversationTurn turn keys", () => {
+  function keyFixture({
+    visibility,
+    isTeamMember = true,
+    origin = "interactive",
+  }: {
+    visibility: LangyConversationVisibility;
+    isTeamMember?: boolean;
+    /** A run conversation's reply is a read-only turn. */
+    origin?: "interactive" | "run";
+  }) {
+    const dispatch = vi.fn<LangyWorker["dispatch"]>(async () => "accepted");
+    const probe = vi.fn<(input: LangyWorkerProbeInput) => Promise<boolean>>(async () => true);
+    const mint = vi.fn(async () => ({ token: "person-key", apiKeyId: "person-key-id" }));
+    // As the credential service does: the team key is minted only on a member's answer.
+    const mintTeamTurnKey = vi.fn(async ({ team }: { team: string }) => {
+      if (team !== "member") throw new LangyCredentialResolutionError("not on the team");
+      return { token: "team-key" };
+    });
+    const answer = isTeamMember ? LANGY_TEAM_READ.MEMBER : LANGY_TEAM_READ.NOT_MEMBER;
+    const { deps } = makeFixture({
+      teamGate: { ask: vi.fn(async () => answer) },
+      conversations: {
+        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false, visibility })),
+        findByIdVisible: vi.fn(async () =>
+          conversationDetail({ status: LANGY_CONVERSATION_STATUS.IDLE, visibility, origin }),
+        ),
+        findPendingHandoff: vi.fn(async () => null),
+        findRunToken: vi.fn(async () => "run-token"),
+        acceptTurn: vi.fn(async () => ({ turnId: "turn-1" })),
+        finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+      },
+      credentials: {
+        getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+        mintTeamTurnKey,
+      },
+      worker: { probe, dispatch, cancel: vi.fn(async () => undefined), warm: vi.fn() },
+      sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
+    });
+    const dispatchedKey = () => {
+      const dispatched = dispatch.mock.calls[0]?.[0];
+      return dispatched?.credentials as {
+        langwatchApiKey?: string;
+        langwatchApiKeyId?: string;
+        langwatchKeyRole?: string;
+      };
+    };
+
+    return { deps, dispatch, probe, mint, mintTeamTurnKey, dispatchedKey };
+  }
+
+  describe("when a team member sends a message in a team conversation", () => {
+    /** @scenario "A team turn runs on a key held to its project" */
+    it("runs on the project's team key, never borrowing a running worker's key", async () => {
+      const fixture = keyFixture({ visibility: "team" });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+        team: "member",
+      });
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.probe).not.toHaveBeenCalled();
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "team-key",
+        langwatchKeyRole: "team",
+      });
+      expect(fixture.dispatchedKey()).not.toHaveProperty("langwatchApiKeyId");
+    });
+  });
+
+  describe("when a read-only turn runs in a team conversation", () => {
+    /** The three ways a turn keeps the unattended ceiling (ADR-232 decision 8). */
+    const readOnlyTurns: {
+      trigger: string;
+      origin?: "run";
+      turn?: Partial<StartConversationTurnInput>;
+    }[] = [
+      { trigger: "a run's reply", origin: "run" },
+      {
+        trigger: "an unattended run",
+        turn: { unattended: { title: "Daily insights", countTurn: async () => undefined } },
+      },
+      {
+        trigger: "a CI follow-up",
+        turn: {
+          ciFollowUp: {
+            repositoryFullName: "acme/shop",
+            prNumber: 12,
+            headSha: "abc123",
+            countTurn: async () => undefined,
+          },
+        },
+      },
+    ];
+
+    /** @scenario "A read-only team turn keeps the read-only key" */
+    it.each(readOnlyTurns)(
+      "keeps the read-only key for $trigger and never mints the write-capable team key",
+      async ({ origin, turn }) => {
+        const fixture = keyFixture({ visibility: "team", ...(origin ? { origin } : {}) });
+
+        await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input, ...turn });
+
+        expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+        expect(fixture.probe).not.toHaveBeenCalled();
+        expect(fixture.mint).toHaveBeenCalledWith(
+          expect.objectContaining({ ceiling: "unattended" }),
+        );
+        expect(fixture.dispatchedKey()).toMatchObject({
+          langwatchApiKey: "person-key",
+          langwatchApiKeyId: "person-key-id",
+          langwatchKeyRole: "read_only",
+        });
+      },
+    );
+  });
+
+  describe("when someone off the team sends a message in a team conversation", () => {
+    it("refuses the turn before anything is dispatched", async () => {
+      const fixture = keyFixture({ visibility: "team", isTeamMember: false });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input),
+      ).rejects.toBeInstanceOf(LangyCredentialResolutionError);
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a team member sends a message in a private conversation", () => {
+    // Today's rule, ADR-047's one-project key. Not bound: no scenario states it, and decision 13
+    // ("A private turn runs on the person's own access") waits for sign-off.
+    it("runs on the person's own session key and never asks for the team key", async () => {
+      const fixture = keyFixture({ visibility: "private" });
+      fixture.probe.mockResolvedValue(false);
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
+      expect(fixture.mint).toHaveBeenCalledWith(
+        expect.objectContaining({ session: input.session, projectId: "project-1" }),
+      );
+      expect(fixture.mint).not.toHaveBeenCalledWith(
+        expect.objectContaining({ ceiling: "unattended" }),
+      );
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "person-key",
+        langwatchApiKeyId: "person-key-id",
+        langwatchKeyRole: "person",
+      });
     });
   });
 });

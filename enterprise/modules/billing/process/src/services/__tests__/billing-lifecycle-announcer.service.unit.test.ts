@@ -20,6 +20,8 @@ import type {
   RecordSeatCheckoutPaidCommandData,
   RecordSeatCheckoutsAbandonedCommandData,
   RecordOverPlanChangedCommandData,
+  RecordSeatInvoicePaidCommandData,
+  RecordCreditsPurchasedCommandData,
 } from "../../eventing/billing-lifecycle.events.ts";
 import type { BillingReportOrganizationLookup } from "../../repositories/billing-report-organization.repository.ts";
 import {
@@ -47,6 +49,7 @@ const billedLookup: BillingReportOrganizationLookup = {
     stripeCustomerId: "cus_1",
     subscriptions: [{ id: "sub-1" }],
     contract: "cloud",
+    growthSeatPeriods: [],
   },
 };
 
@@ -106,6 +109,8 @@ function announcerOver(input: {
     recordSeatCheckoutPaid: recorder<RecordSeatCheckoutPaidCommandData>([]),
     recordSeatCheckoutsAbandoned: recorder<RecordSeatCheckoutsAbandonedCommandData>([]),
     recordOverPlanChanged: recorder<RecordOverPlanChangedCommandData>([]),
+    recordSeatInvoicePaid: recorder<RecordSeatInvoicePaidCommandData>([]),
+    recordCreditsPurchased: recorder<RecordCreditsPurchasedCommandData>([]),
   });
   return { service, changed, started, checkouts, usageBilling, usageSends, pauses, lines };
 }
@@ -304,6 +309,8 @@ describe("BillingLifecycleAnnouncerService", () => {
       recordSeatCheckoutPaid: recorder<RecordSeatCheckoutPaidCommandData>([]),
       recordSeatCheckoutsAbandoned: recorder<RecordSeatCheckoutsAbandonedCommandData>([]),
       recordOverPlanChanged: recorder<RecordOverPlanChangedCommandData>([]),
+      recordSeatInvoicePaid: recorder<RecordSeatInvoicePaidCommandData>([]),
+      recordCreditsPurchased: recorder<RecordCreditsPurchasedCommandData>([]),
     });
 
     await expect(service.subscriptionActivated(activation)).resolves.toBeUndefined();

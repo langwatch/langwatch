@@ -46,13 +46,13 @@ class StubInvites implements Pick<OrganizationApi, "applyPendingInvite"> {
 class StubAnnouncements implements BetterAuthAnnouncements {
   readonly signUpNurturing = vi.fn();
   readonly reportError = vi.fn();
-  announceSignup(): never {
-    throw new Error("unused");
-  }
   ssoAutoAddNurturing(): never {
     throw new Error("unused");
   }
   sessionNurturing(): never {
+    throw new Error("unused");
+  }
+  sessionRenewalNurturing(): never {
     throw new Error("unused");
   }
 }

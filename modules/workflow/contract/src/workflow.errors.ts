@@ -27,6 +27,20 @@ export class WorkflowVersionNotFoundError extends Error {
   }
 }
 
+/** A commit asked for a version number this workflow already holds. */
+export class WorkflowVersionTakenError extends HandledError {
+  declare readonly code: "workflow_version_taken";
+
+  constructor(input: { workflowId: string; version: string }) {
+    super(
+      "workflow_version_taken",
+      `Workflow ${input.workflowId} already has a version ${input.version}. Commit with a version number it does not hold yet.`,
+      { httpStatus: 409, fault: "customer", meta: { ...input } },
+    );
+    this.name = "WorkflowVersionTakenError";
+  }
+}
+
 export class WorkflowNotPublishedError extends Error {
   readonly code = "workflow_not_published" as const;
   constructor(readonly workflowId: string) {
@@ -55,17 +69,40 @@ export class WorkflowVersionRequiredError extends HandledError {
   }
 }
 
-/** The execution engine rejected an otherwise valid Workflow dispatch. */
+/**
+ * The execution engine rejected an otherwise valid Workflow dispatch. `meta` names what the
+ * engine answered, read by the evaluator failure log lines.
+ */
 export class WorkflowExecutionFailedError extends HandledError {
   declare readonly code: "workflow_execution_failed";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
+  constructor(
+    options: {
+      reasons?: readonly Error[];
+      meta?: { upstreamStatus?: number; errorType?: string };
+    } = {},
+  ) {
     super("workflow_execution_failed", "The workflow failed to run.", {
       httpStatus: 502,
       fault: "platform",
       ...options,
     });
     this.name = "WorkflowExecutionFailedError";
+  }
+}
+
+/** The execution engine did not answer a synchronous dispatch before its deadline. */
+export class WorkflowExecutionTimedOutError extends HandledError {
+  declare readonly code: "workflow_execution_timed_out";
+
+  constructor(options: { timeoutMs: number; reasons?: readonly Error[] }) {
+    super("workflow_execution_timed_out", "The workflow did not finish in time.", {
+      httpStatus: 504,
+      fault: "platform",
+      meta: { timeoutMs: options.timeoutMs },
+      ...(options.reasons ? { reasons: options.reasons } : {}),
+    });
+    this.name = "WorkflowExecutionTimedOutError";
   }
 }
 

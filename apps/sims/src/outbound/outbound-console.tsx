@@ -1,28 +1,26 @@
 import { SimConsole, useSimPoll } from "@langwatch/sim-console";
-import { useState } from "react";
 
 import { DeliveriesView } from "./deliveries-view.tsx";
 import { FaultsView } from "./faults-view.tsx";
 import { fetchStatus } from "./outbound-api.ts";
 import { RecordsView } from "./records-view.tsx";
+import { useRoute, viewIds, type ViewId } from "./route.ts";
 import { SetupView } from "./setup-view.tsx";
+import { SlackView } from "./slack-view.tsx";
 
-const views = {
-  records: { label: "Records", view: RecordsView },
-  deliveries: { label: "Deliveries", view: DeliveriesView },
-  faults: { label: "Faults", view: FaultsView },
-  setup: { label: "Setup", view: SetupView },
-} as const;
+const labels = {
+  records: "Records",
+  deliveries: "Deliveries",
+  faults: "Faults",
+  slack: "Slack",
+  setup: "Setup",
+} as const satisfies Record<ViewId, string>;
 
-type ViewId = keyof typeof views;
-
-const viewIds = Object.keys(views).filter((id): id is ViewId => id in views);
-
-/** The outbound simulator's console: Slack, webhook and SQS records, deliveries, faults, setup. */
+/** The outbound simulator's console: records, deliveries, faults, Slack channels, setup. */
 export const OutboundConsole = () => {
   const status = useSimPoll({ fetch: fetchStatus });
-  const [active, setActive] = useState<ViewId>("records");
-  const View = views[active].view;
+  const { route, go } = useRoute();
+  const active = route.view;
 
   return (
     <SimConsole
@@ -31,18 +29,30 @@ export const OutboundConsole = () => {
       stackSlug={status.data?.stack ?? ""}
       tabs={viewIds.map((id) => ({
         id,
-        label: views[id].label,
+        label: labels[id],
         count: id === "records" ? status.data?.records : undefined,
       }))}
       activeTab={active}
-      onTab={(id) => setActive(viewIds.find((known) => known === id) ?? "records")}
+      onTab={(id) =>
+        go({ view: viewIds.find((known) => known === id) ?? "records", channel: "", thread: "" })
+      }
       status={
         status.error
           ? { tone: "error", text: status.error.message }
           : { tone: "ok", text: `Slack, webhooks and SQS at ${status.data?.baseUrl ?? "…"}` }
       }
     >
-      <View />
+      {active === "records" ? <RecordsView /> : null}
+      {active === "deliveries" ? <DeliveriesView /> : null}
+      {active === "faults" ? <FaultsView /> : null}
+      {active === "setup" ? <SetupView /> : null}
+      {active === "slack" ? (
+        <SlackView
+          channel={route.channel}
+          thread={route.thread}
+          onOpen={({ channel, thread }) => go({ view: "slack", channel, thread })}
+        />
+      ) : null}
     </SimConsole>
   );
 };

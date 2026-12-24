@@ -26,6 +26,15 @@ description = "Stripe catalog lookupKeys are public price handles, not credentia
 targetRules = ["generic-api-key"]
 paths = ['''enterprise/modules/billing/contract/src/stripe-catalog\.json''']
 
+# The vendored disposable email domain list (tools/disposabledomains) holds about 100k
+# domain names, and `generic-api-key` reads names like `y2key.anonbox.net` as a key. The
+# file is a JSON array of lowercase domains the generator validates, so it holds no
+# credential. Scoped to `generic-api-key` so every provider-specific rule still applies.
+[[allowlists]]
+description = "Vendored disposable email domains are domain names, not credentials"
+targetRules = ["generic-api-key"]
+paths = ['''^modules/organization/process/src/rules/disposable-email-domains\.generated\.json$''']
+
 # Two entries stood here and both are gone, because their subjects are.
 #
 # The first allowed the sequential-hex fixture `0123456789abcdef0123456789abcdef`
@@ -665,3 +674,14 @@ condition = "AND"
 targetRules = ["github-pat", "generic-api-key"]
 paths = ['''^services/aigateway/adapters/a2aproxy/scan_test\.go$''']
 regexes = ['''^ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5$''']
+
+# The sealed config answer fixture the Go gateway's test opens. Its X25519
+# private key was generated for this fixture alone by the control plane's own
+# sealer (write-sealed-fixture.ts beside the TS tests), opens only the envelope
+# in the same file, and no deployment holds it: a real gateway reads its key
+# from LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY. Scoped to `generic-api-key` and
+# to this one file.
+[[allowlists]]
+description = "Test-only X25519 key that opens the sealed config answer fixture beside it"
+targetRules = ["generic-api-key"]
+paths = ['''services/aigateway/adapters/controlplane/testdata/sealed_config_answer\.json$''']

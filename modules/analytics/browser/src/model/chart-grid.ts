@@ -2,6 +2,7 @@
  * The chart grid's own unit, shared by server-side layout validation and the
  * frontend `ChartGrid.tsx`: both must agree, or a layout valid on one side gets rejected.
  * @see specs/analytics/chart-grid-resize.feature
+ * @see modules/analytics/specs/dashboard-narrow-screens.feature
  */
 
 import { z } from "zod";
@@ -14,6 +15,35 @@ export const CHART_GRID_ROW_HEIGHT_PX = 100;
 
 /** The gap between cards, in px, on both axes. */
 export const CHART_GRID_MARGIN_PX = 16;
+
+/** The narrowest a card may render and stay readable, on every board and curated grid. */
+export const CHART_GRID_MIN_CARD_WIDTH_PX = 320;
+
+/**
+ * Below this grid width a half-row card, the default and the narrowest a template places,
+ * would render under the minimum, so the cards stack into one column instead.
+ */
+export const CHART_GRID_STACK_BELOW_PX = 2 * CHART_GRID_MIN_CARD_WIDTH_PX + CHART_GRID_MARGIN_PX;
+
+/** True when a grid this wide shows its cards as one full-width column. */
+export const chartGridStacks = (widthPx: number): boolean => widthPx < CHART_GRID_STACK_BELOW_PX;
+
+/**
+ * The cards as one full-width column, in reading order (top to bottom, then left to
+ * right), each keeping its own height. Display-only: never persisted.
+ */
+export const stackChartGridPlacements = <T extends Omit<ChartGridPlacement, "graphId">>(
+  cards: readonly T[],
+): T[] => {
+  let row = 0;
+  return cards
+    .toSorted((a, b) => a.gridRow - b.gridRow || a.gridColumn - b.gridColumn)
+    .map((card) => {
+      const stacked = { ...card, gridColumn: 0, gridRow: row, colSpan: CHART_GRID_COLUMNS };
+      row += card.rowSpan;
+      return stacked;
+    });
+};
 
 /**
  * The tallest a single card may be, in rows. Generous rather than exact —

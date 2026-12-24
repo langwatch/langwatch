@@ -44,6 +44,8 @@ class CapabilityInsightHost extends InsightHostApi {
     private readonly deps: {
       project: InsightHostProject | undefined;
       enabled: boolean | undefined;
+      actionsEnabled: boolean | undefined;
+      dashboardsEnabled: boolean | undefined;
       session: UiSession;
       route: UiRoute;
       navigation: UiNavigation;
@@ -60,6 +62,14 @@ class CapabilityInsightHost extends InsightHostApi {
 
   isEnabled(): boolean | undefined {
     return this.deps.enabled;
+  }
+
+  isActionsEnabled(): boolean | undefined {
+    return this.deps.actionsEnabled;
+  }
+
+  isDashboardsEnabled(): boolean | undefined {
+    return this.deps.dashboardsEnabled;
   }
 
   hasPermission(permission: string): boolean {
@@ -82,6 +92,10 @@ class CapabilityInsightHost extends InsightHostApi {
     this.deps.feedback.succeeded(notice);
   }
 
+  informed(notice: InsightSuccessNotice): void {
+    this.deps.feedback.informed(notice);
+  }
+
   failed(failure: InsightFailureNotice): void {
     this.deps.feedback.failed(failure);
   }
@@ -101,11 +115,15 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
   const { session, route, navigation, feedback } = useUiHostServices();
   const langy = useLentOperations(LangyAskToken);
   // Read as a primitive: the flags service hands a new object on every render.
-  const enabled = useUiFlags().flag(FrontendFlags.release_insights);
-  const scopeProject = session.snapshot().scope.project;
+  const flags = useUiFlags();
+  const enabled = flags.flag(FrontendFlags.release_insights);
+  const actionsEnabled = flags.flag(FrontendFlags.release_insight_actions);
+  const dashboardsEnabled = flags.flag(FrontendFlags.release_dashboards);
+  const { project: scopeProject, team: scopeTeam } = session.snapshot().scope;
   const projectId = scopeProject?.id;
   const projectSlug = scopeProject?.slug;
   const projectKind = scopeProject?.kind;
+  const isPersonal = scopeTeam?.isPersonal === true;
 
   const host = useMemo(
     () =>
@@ -116,16 +134,32 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
                 id: projectId,
                 slug: projectSlug,
                 ...(projectKind !== void 0 ? { kind: projectKind } : {}),
+                isPersonal,
               }
             : void 0,
         enabled,
+        actionsEnabled,
+        dashboardsEnabled,
         session,
         route,
         navigation,
         feedback,
         langy,
       }),
-    [projectId, projectSlug, projectKind, enabled, session, route, navigation, feedback, langy],
+    [
+      projectId,
+      projectSlug,
+      projectKind,
+      isPersonal,
+      enabled,
+      actionsEnabled,
+      dashboardsEnabled,
+      session,
+      route,
+      navigation,
+      feedback,
+      langy,
+    ],
   );
   return <InsightHostProvider value={host}>{children}</InsightHostProvider>;
 }

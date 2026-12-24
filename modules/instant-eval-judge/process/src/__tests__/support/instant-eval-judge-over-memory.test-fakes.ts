@@ -7,6 +7,7 @@ import type {
   InstantEvalJudgeApi,
   InstantEvalJudgeSpendPricedEventData,
 } from "@langwatch/instant-eval-judge-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
@@ -19,6 +20,7 @@ import {
   type InstantEvalJudgeSpendPipeline,
 } from "../../eventing/instant-eval-judge-spend.pipeline.ts";
 import type { InstantEvalJudgeSpendRow } from "../../repositories/instant-eval-judge-spend.repository.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeSpendRepository,
@@ -26,6 +28,7 @@ import {
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import type { InstantEvalJudgeUsageBillingFact } from "../../rules/instant-eval-judge-usage-billing.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import { MemoryInstantEvalClassifierChannel } from "./instant-eval-classifier.test-fakes.ts";
 import { publicInstantEvalJudgeRouter } from "./instant-eval-judge-router.test-fakes.ts";
@@ -65,6 +68,7 @@ export function instantEvalJudgeOverMemory({
     projects: MemoryInstantEvalJudgeProjectRepository.create({ rows: projectRows }),
     usageBilling: MemoryInstantEvalJudgeUsageBillingRepository.create({ rows: usageBillingRows }),
     spend: MemoryInstantEvalJudgeSpendRepository.create({ rows: spendRows }),
+    holds: MemoryInstantEvalJudgeHoldRepository.create(),
   };
   const facts = InstantEvalJudgeFactsService.create({ repositories });
   let sendPriced: ((fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>) | undefined;
@@ -87,6 +91,7 @@ export function instantEvalJudgeOverMemory({
       if (!sendPriced) throw new Error("connectSpend was not called");
       await sendPriced(fact);
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `instantevaljudge_${spendRows.size + 1}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(OCCURRED_AT),
   });
@@ -98,7 +103,8 @@ export function instantEvalJudgeOverMemory({
       copyLedgerSpend: (input) => facts.copyLedgerSpend(input),
     },
     factsPipeline: () => buildInstantEvalJudgeFactsPipeline({ facts }),
-    spendPipeline: () => buildInstantEvalJudgeSpendPipeline({ facts }),
+    spendPipeline: () =>
+      buildInstantEvalJudgeSpendPipeline({ facts, judge, pruneRecorded: async () => void 0 }),
     connectSpend: (send) => {
       sendPriced = send;
     },

@@ -11,6 +11,7 @@ import {
   deriveLangyChoicesLockState,
   githubProgressFromToolParts,
   isLangyCallStoppedText,
+  LANGY_IMAGE_CHIP_TEXT,
 } from "@langwatch/langy-contract";
 import { findGuidedKickoffParts } from "@langwatch/onboarding-contract";
 import type { UIMessage } from "ai";
@@ -34,6 +35,9 @@ import { githubPrsFromToolParts } from "../../../../model/shared/langy/github-pr
 import { LangyFailedCard } from "../../../../ui/elements/derived-cards/langy-failed-card.tsx";
 import { LangyGitHubProgressCard } from "../../../../ui/elements/github/langy-github-progress-card.tsx";
 import { LangyCardBoundary } from "../../../../ui/elements/langy-card-boundary.tsx";
+import { useLangyImageUrl } from "../../../composer/behavior/use-langy-image-url.ts";
+import { LangyInlineImageChip } from "../../../composer/ui/elements/langy-image-chip.tsx";
+import { LangyImageThumb } from "../../../composer/ui/elements/langy-image-thumb.tsx";
 import {
   type GuidedPullRequest,
   guidedPathCompletedIn,
@@ -68,7 +72,13 @@ import {
   type LangyTranscriptRun,
   langyTranscriptRuns,
 } from "../../../transcript/model/langy-transcript.ts";
+import {
+  type LangyTranscriptAuthors,
+  langyMessageAuthorFace,
+  type LangyMessageAuthorFace,
+} from "../../model/logic/langy-message-author.ts";
 import { LangyGitHubPrCard } from "../elements/github/langy-git-hub-pr-card.tsx";
+import { LangyMessageAuthor } from "../elements/langy-message-author.tsx";
 import { GuidedTourCard } from "./derived-cards/guided-tour-card.tsx";
 import { LangyDerivedCardView } from "./derived-cards/langy-derived-card-view.tsx";
 import { StreamingAnswerWithCards } from "./derived-cards/streaming-answer-with-cards.tsx";
@@ -158,6 +168,8 @@ type MessageContentProps = {
   hideGithubProgress?: boolean;
   /** The pull request a guided path opened (or the branch alone), drawn after the closing line. */
   guidedPullRequest?: GuidedPullRequest | null;
+  /** Who the transcript names, in a team conversation only. Absent or null: no names. */
+  authors?: LangyTranscriptAuthors | null;
 };
 
 function MessageContentImpl(props: MessageContentProps) {
@@ -165,8 +177,47 @@ function MessageContentImpl(props: MessageContentProps) {
   // A message from the developer, or a notice the platform wrote into the
   // transcript (ADR-129): plain text, so none of the assistant reading applies.
   if (message.role === "user" || message.role === "system")
-    return <PlainMessage message={message} organizationId={props.organizationId ?? null} />;
+    return (
+      <PlainMessage
+        message={message}
+        organizationId={props.organizationId ?? null}
+        author={langyMessageAuthorFace({ message, authors: props.authors ?? null })}
+      />
+    );
   return <AssistantMessage {...props} />;
+}
+
+/** One image a sent message carries, drawn from its signed URL once it is minted. */
+function SentImageThumb({ url, name }: { url: string; name: string }) {
+  const image = useLangyImageUrl({ url });
+  if (image.status === "failed") {
+    return <LangyImageThumb name={name} status="failed" error="This image can't be shown" />;
+  }
+  if (image.status === "pending") return <LangyImageThumb name={name} status="uploading" />;
+  return <LangyImageThumb name={name} src={image.url} status="ready" />;
+}
+
+/** The images a message carries as file parts, in order. */
+function messageImages(message: UIMessage): { url: string; filename: string }[] {
+  return message.parts.flatMap((part) =>
+    part.type === "file" && part.mediaType.startsWith("image/")
+      ? [{ url: part.url, filename: part.filename ?? "image" }]
+      : [],
+  );
+}
+
+/** The person's words with each image chip drawn where it was written. */
+function TextWithImageChips({ text }: { text: string }) {
+  const pieces: ReactNode[] = [];
+  let at = 0;
+  for (const match of text.matchAll(LANGY_IMAGE_CHIP_TEXT)) {
+    const start = match.index;
+    if (start > at) pieces.push(text.slice(at, start));
+    pieces.push(<LangyInlineImageChip key={`chip:${start}`} label={match[0]} />);
+    at = start + match[0].length;
+  }
+  if (at < text.length) pieces.push(text.slice(at));
+  return <>{pieces}</>;
 }
 
 /** The text parts of a message, one paragraph apart; `reasoning` never joins the answer. */
@@ -185,9 +236,12 @@ function messageText(message: UIMessage): string {
 function PlainMessage({
   message,
   organizationId,
+  author,
 }: {
   message: UIMessage;
   organizationId: string | null;
+  /** Who wrote it, named above the bubble in a team conversation. */
+  author: LangyMessageAuthorFace | null;
 }) {
   // The guided onboarding kickoff is a user message on the wire and the tour card on screen:
   // the brief it carries is for the model, never a bubble.
@@ -210,8 +264,24 @@ function PlainMessage({
       </Text>
     );
   }
+  const images = messageImages(message);
   return (
-    <Box alignSelf="flex-end" maxWidth="85%">
+    <Box
+      alignSelf="flex-end"
+      maxWidth="85%"
+      display="flex"
+      flexDirection="column"
+      alignItems="flex-end"
+      gap={1.5}
+    >
+      {author ? <LangyMessageAuthor face={author} /> : null}
+      {images.length > 0 ? (
+        <Box display="flex" gap={2} flexWrap="wrap" justifyContent="flex-end">
+          {images.map((image) => (
+            <SentImageThumb key={image.url} url={image.url} name={image.filename} />
+          ))}
+        </Box>
+      ) : null}
       <Box
         data-testid="langy-user-message"
         paddingX={3}
@@ -229,7 +299,7 @@ function PlainMessage({
         lineHeight="1.5"
         whiteSpace="pre-wrap"
       >
-        {text}
+        <TextWithImageChips text={text} />
       </Box>
     </Box>
   );

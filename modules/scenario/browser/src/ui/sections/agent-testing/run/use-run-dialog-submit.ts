@@ -1,4 +1,8 @@
-import { describeError, showErrorToast } from "@langwatch/browser-host/errors";
+import {
+  describeError,
+  isHandledByGlobalHandler,
+  showErrorToast,
+} from "@langwatch/browser-host/errors";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import type { EvaluatorAttachment } from "@langwatch/scenario-contract";
@@ -78,6 +82,8 @@ export type RunDialogSubmitInput = {
   /** The scenarios that scope holds right now. */
   scopedScenarioIds: string[];
   repeatCount: number;
+  /** The most runs in flight at once, null for no limit; saved on the plan. */
+  maxParallel: number | null;
   simulatorModel: string | null;
   judgeModel: string | null;
   /** The judge's trace wait in milliseconds; null leaves it to the scenario or project. */
@@ -126,6 +132,7 @@ function parameterErrorOf(error: unknown): ParameterFieldError | null {
 
 /**
  * Shows a coded refusal inside the dialog; anything else becomes a toast.
+ * A refusal a global handler already showed (the upgrade modal) stays quiet.
  */
 function useSurfaceRunError({
   setInlineError,
@@ -136,6 +143,7 @@ function useSurfaceRunError({
 }) {
   return useCallback(
     (error: unknown) => {
+      if (isHandledByGlobalHandler(error)) return;
       const parameterError = parameterErrorOf(error);
       if (parameterError) {
         setParameterError(parameterError);

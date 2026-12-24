@@ -194,11 +194,49 @@ func GeminiSurface() Surface {
 }
 
 // DecisionsSurface is POST /v1/decisions: OpenAI's Decisions API, relayed
-// to the provider as the caller wrote it apart from the resolved model. No
-// other vendor serves this wire, so only an OpenAI credential may receive
-// the body.
+// to the provider as the caller wrote it apart from the resolved model.
+// OpenAI and Azure OpenAI (at /openai/v1/decisions) serve this wire, so
+// only those credentials may receive the body.
 func DecisionsSurface() Surface {
-	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI}}
+	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
+}
+
+// GeminiDecisionsSurface is POST /v1beta/decisions: Google's Decisions API,
+// relayed to the provider as the caller wrote it apart from the resolved
+// model. Unlike the rest of /v1beta the model sits in the body, and Vertex
+// does not list the Gemini Decision models, so only a Gemini credential may
+// receive the body.
+func GeminiDecisionsSurface() Surface {
+	return Surface{Name: "/v1beta/decisions", Providers: []ProviderID{ProviderGemini}}
+}
+
+// SystemOneSurface is POST /v1/systemone: TypeSafe Jev's System One wire,
+// relayed to the provider as the caller wrote it apart from the resolved
+// model. Only a TypeSafe credential may receive the body.
+func SystemOneSurface() Surface {
+	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe}}
+}
+
+// LangWatchForwardSurface is a System One or Decisions call for one of
+// LangWatch's own models on a connected install: only the langwatch provider
+// slot may receive it, so it reaches LangWatch with the licence (ADR-271 d7).
+func LangWatchForwardSurface(route string) Surface {
+	return Surface{Name: route, Providers: []ProviderID{ProviderLangWatch}}
+}
+
+// IsSurfaceOnlyProvider reports a provider that answers its own raw-forward
+// route and no translated one, so its credentials never join another chain.
+func IsSurfaceOnlyProvider(p ProviderID) bool {
+	return SurfaceOnlyRoute(p).Name != ""
+}
+
+// SurfaceOnlyRoute is the one route a surface-only provider answers, or the
+// zero Surface for any other provider.
+func SurfaceOnlyRoute(p ProviderID) Surface {
+	if p == ProviderTypeSafe {
+		return SystemOneSurface()
+	}
+	return Surface{}
 }
 
 // RequestMetadata holds extracted fields for policy evaluation (guardrails, blocked patterns).

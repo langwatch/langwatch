@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import {
   check,
   closureOf,
+  excludedGlobs,
   isCovered,
   readLogs,
   suggestRow,
@@ -15,13 +16,27 @@ import {
   type Member,
 } from "./check-test-reads.ts";
 
+const repoRoot = resolve(import.meta.dirname, "../..");
+const { namedInputs: workspace } = JSON.parse(readFileSync(join(repoRoot, "nx.json"), "utf8"));
+const workspaceExcluded = (root: string) => excludedGlobs({ root, workspace });
+
 const members = new Map<string, Member>([
   ["@fix/app", { root: "modules/app/process", dependencies: ["@fix/lib", "vitest"] }],
-  ["@fix/lib", { root: "packages/lib", dependencies: ["@fix/time"] }],
-  ["@fix/time", { root: "packages/time", dependencies: [] }],
+  [
+    "@fix/lib",
+    {
+      root: "packages/lib",
+      dependencies: ["@fix/time"],
+      excluded: workspaceExcluded("packages/lib"),
+    },
+  ],
+  [
+    "@fix/time",
+    { root: "packages/time", dependencies: [], excluded: ["packages/time/examples/**/*"] },
+  ],
   ["@fix/harness", { root: "packages/harness", dependencies: [] }],
 ]);
-const directories = new Set(["docs", "docs/guides", "modules"]);
+const directories = new Set(["docs", "docs/guides", "modules", "packages/time/examples"]);
 const absent = new Set(["modules/pnpm-workspace.yaml"]);
 
 const run = ({
@@ -79,9 +94,46 @@ void describe("given the reads a package's cached tests made", () => {
   });
 
   void describe("when a test reads a dependency's test file", () => {
-    void it("fails, because ^production leaves test files out", () => {
+    void it("fails, because ^runtimeReads leaves test files out", () => {
       const errors = run({ paths: ["packages/lib/src/lib.test.ts"] });
       assert.equal(errors[1], '  "@fix/app": ["packages/lib/src/lib.test.ts"],');
+    });
+  });
+
+  void describe("when a test reads another file nx.json leaves out of a dependency's hash", () => {
+    for (const file of [
+      "README.md",
+      "src/__fixtures__/reply.json",
+      "src/__tests__/support.ts",
+      "src/card.stories.tsx",
+      "tsconfig.test.json",
+      "vitest.config.ts",
+    ]) {
+      /** @scenario "A test that reads a file outside its key declares it" */
+      void it(`fails for ${file}`, () => {
+        const path = `packages/lib/${file}`;
+        assert.equal(run({ paths: [path] })[1], `  "@fix/app": ["${path}"],`);
+      });
+    }
+  });
+
+  void describe("when a test lists a directory the dependency leaves out", () => {
+    const paths = ["packages/time/examples"];
+
+    /** @scenario "A test that reads a file outside its key declares it" */
+    void it("fails until the reader declares files in it", () => {
+      assert.notDeepEqual(run({ paths }), []);
+      assert.deepEqual(run({ paths, reads: { "@fix/app": ["packages/time/examples/**/*"] } }), []);
+    });
+  });
+
+  void describe("when a test reads a file the dependency's own runtimeReads leaves out", () => {
+    const paths = ["packages/time/examples/demo/main.ts"];
+
+    /** @scenario "A test that reads a file outside its key declares it" */
+    void it("fails until the reader declares it", () => {
+      assert.equal(run({ paths })[1], '  "@fix/app": ["packages/time/examples/demo/main.ts"],');
+      assert.deepEqual(run({ paths, reads: { "@fix/app": paths } }), []);
     });
   });
 
@@ -100,6 +152,21 @@ void describe("given the reads a package's cached tests made", () => {
   });
 });
 
+void describe("given a manifest's own named inputs", () => {
+  void it("follows runtimeReads through the inputs it names", () => {
+    const base = { production: ["!{projectRoot}/**/*.md"], runtimeReads: ["production"] };
+    const own = {
+      production: ["default", "!{projectRoot}/src/cli/**/*"],
+      runtimeReads: ["production", "!{projectRoot}/examples/**/*"],
+    };
+    assert.deepEqual(excludedGlobs({ root: "sdk", workspace: base, own }), [
+      "sdk/src/cli/**/*",
+      "sdk/examples/**/*",
+    ]);
+    assert.deepEqual(excludedGlobs({ root: "lib", workspace: base }), ["lib/**/*.md"]);
+  });
+});
+
 void describe("given the dependency graph", () => {
   void it("walks it transitively, skipping external packages", () => {
     assert.deepEqual([...closureOf({ name: "@fix/app", members })].toSorted(), [
@@ -115,7 +182,7 @@ void describe("given a directory read", () => {
       path: "docs",
       isDirectory: true,
       ownRoot: "packages/x",
-      dependencyRoots: [],
+      dependencies: [],
       globs: ["docs/pricing.mdx"],
     });
     assert.equal(covered, true);

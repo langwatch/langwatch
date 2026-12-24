@@ -9,7 +9,11 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { defaultClaudeSessionRegistryDir, readClaudeSessionName } from "../claude-session-registry";
+import {
+  defaultClaudeSessionRegistryDir,
+  readClaudeSessionName,
+  readClaudeSessionPid,
+} from "../claude-session-registry";
 
 const SESSION = "0199a1f4-2c5e-7a10-9f61-2d7f0a3b5c11";
 
@@ -51,6 +55,60 @@ describe("the claude session registry", () => {
       );
 
       expect(readClaudeSessionName({ sessionId: SESSION, registryDir })).toBe("lw-renamed-probe");
+    });
+  });
+
+  describe("given the placeholder claude makes up for an unnamed session", () => {
+    /** @scenario "Claude's placeholder name never names a session" */
+    it("answers null", () => {
+      writeFileSync(
+        join(registryDir, "83315.json"),
+        JSON.stringify(entry({ name: "langwatch-81", nameSource: "derived" })),
+      );
+
+      expect(readClaudeSessionName({ sessionId: SESSION, registryDir })).toBeNull();
+    });
+
+    it("answers an older real name over a newer placeholder", () => {
+      writeFileSync(
+        join(registryDir, "83000.json"),
+        JSON.stringify(
+          entry({ pid: 83000, name: "pr-reviewer", nameSource: "user", updatedAt: 1 }),
+        ),
+      );
+      writeFileSync(
+        join(registryDir, "83315.json"),
+        JSON.stringify(entry({ name: "langwatch-81", nameSource: "derived", updatedAt: 2 })),
+      );
+
+      expect(readClaudeSessionName({ sessionId: SESSION, registryDir })).toBe("pr-reviewer");
+    });
+
+    it.each(["user", "auto", "collision", "peer", "hook"])(
+      "keeps a name whose source is %s",
+      (nameSource) => {
+        writeFileSync(join(registryDir, "83315.json"), JSON.stringify(entry({ nameSource })));
+
+        expect(readClaudeSessionName({ sessionId: SESSION, registryDir })).toBe("probe-name-test");
+      },
+    );
+  });
+
+  describe("when reading the session's process", () => {
+    it("answers the pid of the newest entry", () => {
+      writeFileSync(
+        join(registryDir, "83000.json"),
+        JSON.stringify(entry({ pid: 83000, updatedAt: 1 })),
+      );
+      writeFileSync(join(registryDir, "83315.json"), JSON.stringify(entry({ updatedAt: 2 })));
+
+      expect(readClaudeSessionPid({ sessionId: SESSION, registryDir })).toBe(83315);
+    });
+
+    it("answers null for an entry with no usable pid", () => {
+      writeFileSync(join(registryDir, "83315.json"), JSON.stringify(entry({ pid: "83315" })));
+
+      expect(readClaudeSessionPid({ sessionId: SESSION, registryDir })).toBeNull();
     });
   });
 

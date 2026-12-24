@@ -107,7 +107,9 @@ describe("sso admission installation", () => {
           .admit({
             user: { id: "user_1", email: "someone@example.com", name: "Someone" },
             connectionId: "credential",
+            account: { providerId: "credential", accountId: "user_1" },
             domain: "example.com",
+            assertedEmail: null,
           }),
       ).resolves.toBeUndefined();
     } finally {

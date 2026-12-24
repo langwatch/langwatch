@@ -1,7 +1,7 @@
-# Always-run workflow with internal path gating and one aggregator (see #3223).
-# Branch protection can require `docs-site-complete` as a single check: it
-# runs on every event, and passes when the docs jobs passed or were skipped
-# because nothing they cover changed.
+# Path-filtered on pull requests, with internal path gating on top. No check
+# from this workflow is required, so a pull request outside the paths below
+# starts no run and still merges. The push to main and the merge queue are not
+# filtered by on.paths; `changes` gates the jobs there.
 #
 # Shape: `changes` gates; `verify` (typecheck, lint, unit tests) and `build` (the
 # site at the root and under /docs, uploaded once) run in parallel; the
@@ -16,6 +16,38 @@ on:
     # ready_for_review is not a default activity type; without it taking a PR
     # out of draft fires no event at all.
     types: [opened, synchronize, reopened, ready_for_review]
+    # The same paths as the `relevant` filter below: a pull request that
+    # touches none of them starts no run and takes no runner. No required check
+    # comes from this workflow, so a pull request with no run still merges.
+    # The push to main and the merge queue stay unfiltered.
+    paths:
+      - "docs/**"
+      - "apps/docs/**"
+      - "packages/design-system/**"
+      - "packages/design-system-internal/**"
+      - "packages/handled-error/**"
+      - "packages/observability/**"
+      - "packages/time/**"
+      - "packages/vitest-config/**"
+      - "sdks/typescript/**"
+      - ".github/actions/docs-media-encoders/**"
+      - ".github/actions/playwright-chromium/**"
+      - ".github/actions/apt-ubuntu-sources/**"
+      - "dev/tests/e2e-stack/**"
+      - "packages/oxlint-rules/**"
+      - "packages/architecture-enforcer/oxlint.architecture.jsonc"
+      - "packages/architecture-enforcer/oxlint-plugin.mjs"
+      - ".oxlintrc*.jsonc"
+      - "CHANGELOG.md"
+      - ".gitattributes"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/docs-site.yml"
+      - "cmd/docsdeploy/**"
+      - "tools/docsdeploy/**"
+      - ".github/actions/setup-pnpm-node/**"
+      - ".github/actions/nx-cache/**"
+      - ".github/actions/detect-changes/**"
   merge_group:
   workflow_dispatch:
 
@@ -29,21 +61,50 @@ concurrency:
 
 jobs:
   changes:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the last deploy, from this workflow's own runs
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
-      docs-site: ${{ steps.detect.outputs.docs-site }}
+      docs-site: ${{ steps.published.outputs.behind != 'true' && steps.site.outputs.docs-site || 'false' }}
     steps:
+      # The workspace's Go modules for docsdeploy; the rest of the tree stays out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          sparse-checkout: .github
-      - uses: ./.github/actions/detect-changes
-        id: detect
+          sparse-checkout: |
+            .github
+            cmd
+            tools
+            pkg
+            services
+            sdks/go
+            infra/clickhouse-serverless
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: github.event_name == 'push'
         with:
-          # A push to main is diffed too, so a merge that touches nothing the
-          # site shows neither rebuilds, audits nor redeploys it.
-          push-strategy: diff
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      # The commit of the newest deploy that ran: cancelled or failed runs before
+      # it ship with this push; a failed deploy, or any doubt, runs everything; a
+      # re-run of an older run leaves the newer site alone. Spec: specs/ci/docs-deploy.feature
+      - name: Find the commit the site was last published from
+        if: github.event_name == 'push'
+        id: published
+        # A failed build of the command leaves no base: the push runs in full.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./cmd/docsdeploy published-base -head "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/detect-changes
+        id: site
+        with:
+          # A push to main is diffed from the last published commit, so a merge
+          # that touches nothing the site shows since then skips the heavy jobs.
+          push-strategy: ${{ steps.published.outputs.sha != '' && 'diff' || 'force' }}
+          push-base: ${{ steps.published.outputs.sha }}
           filters: |
             # The heavy jobs (build, browser checks, audit, deploy): what the
             # site shows, the workspace packages its build reads (the app's
@@ -56,8 +117,17 @@ jobs:
               - 'packages/design-system/**'
               - 'packages/time/**'
               - '.github/workflows/docs-site.yml'
+              - '.github/actions/playwright-chromium/**'
+              - '.github/actions/apt-ubuntu-sources/**'
               - 'cmd/docsdeploy/**'
               - 'tools/docsdeploy/**'
+      # The cheap verify job checks each push on its own: a change it covers
+      # leaves the published commit where it is, so it must not repeat.
+      - uses: ./.github/actions/detect-changes
+        id: detect
+        with:
+          push-strategy: diff
+          filters: |
             relevant:
               - 'docs/**'
               - 'apps/docs/**'
@@ -71,6 +141,8 @@ jobs:
               - 'packages/vitest-config/**'
               - 'sdks/typescript/**'
               - '.github/actions/docs-media-encoders/**'
+              - '.github/actions/playwright-chromium/**'
+              - '.github/actions/apt-ubuntu-sources/**'
               - 'dev/tests/e2e-stack/**'
               - 'packages/oxlint-rules/**'
               - 'packages/architecture-enforcer/oxlint.architecture.jsonc'
@@ -155,20 +227,7 @@ jobs:
           restore-keys: |
             docs-site-${{ matrix.mount }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - uses: ./.github/actions/docs-media-encoders
-      - name: Read the Playwright version
-        id: playwright
-        run: |
-          version=$(grep -m1 -oE '^  playwright@[0-9][^:]*' pnpm-lock.yaml | cut -d@ -f2)
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache the Playwright browser
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
-      - name: Install build browser
-        timeout-minutes: 10
-        run: pnpm --filter @langwatch/docs-site exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright-chromium
       - name: Build the documentation
         env:
           # Signs the star count read, which GitHub refuses from shared runner addresses.
@@ -191,7 +250,7 @@ jobs:
   check:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -265,22 +324,8 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: apps/docs/dist
-      - name: Read the Playwright version
+      - uses: ./.github/actions/playwright-chromium
         if: matrix.browser
-        id: playwright
-        run: |
-          version=$(grep -m1 -oE '^  playwright@[0-9][^:]*' pnpm-lock.yaml | cut -d@ -f2)
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache the Playwright browser
-        if: matrix.browser
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
-      - name: Install the test browser
-        if: matrix.browser
-        run: pnpm --filter @langwatch/docs-site exec playwright install --with-deps chromium
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: matrix.haven
         with:
@@ -306,7 +351,7 @@ jobs:
   audit:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -327,19 +372,7 @@ jobs:
         with:
           name: docs-site-mounted
           path: apps/docs/dist
-      - name: Read the Playwright version
-        id: playwright
-        run: |
-          version=$(grep -m1 -oE '^  playwright@[0-9][^:]*' pnpm-lock.yaml | cut -d@ -f2)
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache the Playwright browser
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
-      - name: Install the audit browser
-        run: pnpm --filter @langwatch/docs-site exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright-chromium
       # Three runs per page, judged on the median, at two at a time on the
       # runner's four cores: one slow run neither passes nor fails a page.
       - name: Audit performance, accessibility, search and agent readiness
@@ -468,13 +501,3 @@ jobs:
           go run ./cmd/docsdeploy indexnow -live "$RUNNER_TEMP/live-sitemap.xml"
           -sitemap "$SITE/sitemap.xml" -key-file "$SITE/indexnow.txt"
           || echo "::warning::IndexNow did not accept this deploy's pages"
-
-  docs-site-complete:
-    needs: [changes, verify, build, check, audit, deploy]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
-        with:
-          jobs: ${{ toJSON(needs) }}
-          allowed-skips: verify, build, check, audit, deploy

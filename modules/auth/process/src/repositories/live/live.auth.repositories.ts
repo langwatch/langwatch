@@ -10,10 +10,12 @@ import {
   type AuthDatabase,
   PrismaBetterAuthStorageRepository,
 } from "../prisma/prisma.better-auth-storage.repository.ts";
+import { PrismaPasskeyRepository } from "../prisma/prisma.passkey.repository.ts";
 import { PrismaPendingSsoSetupRepository } from "../prisma/prisma.pending-sso-setup.repository.ts";
 import { RedisAuthRateLimitRepository } from "../redis/redis.auth-rate-limit.repository.ts";
 import { RedisAuthSessionCacheRepository } from "../redis/redis.auth-session-cache.repository.ts";
 import { RedisBetterAuthSecondaryStorageRepository } from "../redis/redis.better-auth-secondary-storage.repository.ts";
+import { RedisBlockedSignUpRepository } from "../redis/redis.blocked-sign-up.repository.ts";
 import { RedisCliDeviceSessionRepository } from "../redis/redis.cli-device-session.repository.ts";
 import { RedisCliRotationReplayRepository } from "../redis/redis.cli-rotation-replay.repository.ts";
 
@@ -41,11 +43,13 @@ export class LiveAuthRepositories {
       cliSessions: RedisCliDeviceSessionRepository.create(redis),
       cliRotations: RedisCliRotationReplayRepository.create({ redis, encryption }),
       rateLimits: RedisAuthRateLimitRepository.create({ limiter: rateLimiter }),
+      blockedSignUps: RedisBlockedSignUpRepository.create(redis),
       betterAuthStorage: PrismaBetterAuthStorageRepository.create({ prisma, encryption }),
       betterAuthSecondaryStorage: redis
         ? RedisBetterAuthSecondaryStorageRepository.create(redis)
         : MemoryBetterAuthSecondaryStorageRepository.create(),
       betterAuthHooks: PrismaBetterAuthHooksRepository.create(prisma),
+      passkeys: PrismaPasskeyRepository.create(prisma),
       directory: PrismaAuthDirectoryRepository.create(prisma),
       pendingSsoSetup: PrismaPendingSsoSetupRepository.create(prisma),
       sessionCache: RedisAuthSessionCacheRepository.create({ redis }),

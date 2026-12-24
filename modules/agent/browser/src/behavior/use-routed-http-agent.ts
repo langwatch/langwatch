@@ -6,7 +6,7 @@ import { useRef } from "react";
 
 import type { AgentBrowser } from "../model/agent-client.ts";
 import { useAgentManagementHost } from "../model/agent-management-host.ts";
-import { explainTestError } from "../model/http-test-error.ts";
+import { explainTestError, failedTestResult } from "../model/http-test-error.ts";
 import { agentApi } from "./agent-api.ts";
 import type { HttpAgentEditorOptions } from "./use-http-agent-editor.ts";
 import { useRefreshSavedAgent } from "./use-refresh-saved-agent.ts";
@@ -61,13 +61,18 @@ export function useRoutedHttpAgent({
       await refreshSavedAgent({ agentId: agent.id });
       return agent;
     },
-    onTest: async ({ templateVariables, ...request }): Promise<HttpTestResult> =>
-      test.mutateAsync({
-        ...request,
-        projectId,
-        templateVariables:
-          httpAgentTestInputSchema.shape.templateVariables.parse(templateVariables),
-      }),
+    onTest: async ({ templateVariables, ...request }): Promise<HttpTestResult> => {
+      try {
+        return await test.mutateAsync({
+          ...request,
+          projectId,
+          templateVariables:
+            httpAgentTestInputSchema.shape.templateVariables.parse(templateVariables),
+        });
+      } catch (error) {
+        return failedTestResult({ error });
+      }
+    },
     onSaveError: (failure) => host.failed(failure),
   };
   return { options, explainTestError };

@@ -24,6 +24,14 @@ Feature: Evaluator service boundary
     And both answer an absence with undefined rather than a refusal
     And neither answers with a row belonging to another project
 
+  @integration
+  Scenario: The project's evaluators are listed by name in natural order
+    Given evaluators named "10. Tone", "9. Toxicity", two named "2. Faithfulness", "Relevancy" and "relevancy"
+    When the project's evaluators are listed, on Postgres and on the memory twin
+    Then they come back by name ignoring case, numbers compared as numbers: "2.", "9.", "10.", then "Relevancy"
+    And names equal when case is ignored come back by id, so the list keeps one order on every load
+    And editing an evaluator does not move it in the list
+
   @unit
   Scenario: Evaluator persistence stays behind the server boundary
     Given an evaluator is loaded from Postgres
@@ -37,6 +45,13 @@ Feature: Evaluator service boundary
     When it needs the catalogue, code defaults, or a display name
     Then it imports that vocabulary from the evaluator contract
     And it does not duplicate that vocabulary in an application module
+
+  @unit
+  Scenario: A fixed model default is kept instead of the project chat model
+    Given the moderation evaluator, whose model default is "text-moderation-stable"
+    And the project's default chat model is "openai/gpt-5"
+    When its default settings are built
+    Then its model is "text-moderation-stable"
 
   @integration
   Scenario: Reusable evaluator UI remains browser-safe

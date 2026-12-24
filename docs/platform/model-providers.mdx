@@ -69,7 +69,23 @@ Bedrock, Vertex AI, Azure OpenAI, Azure Safety, Voyage AI and Codex cannot be te
 
 Scope is fixed after creation. To move a configuration to another scope, delete it and create it again at the new scope.
 
-Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
+Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key and never sends it back. Type a new value to replace the key, leave the field alone or empty to keep it, or click **Remove stored value** to delete it. A required key cannot be removed, only replaced.
+
+Extra header values work the same way, except that removing one means deleting its row with the trash button. Renaming a header keeps its value.
+
+## Set credentials from the CLI or API
+
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. `langwatch model-provider create` adds a further configuration of a provider you already have, such as a second Azure OpenAI resource, and leaves the existing one alone. Both commands read credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
+
+`POST /api/model-providers/organization/:provider` always adds a row, needs `organization:manage` too, and answers `201` with the new row's `id`. `scopes` lists everywhere it applies: the organization, teams or projects. Leave it out for the whole organization. The key must be allowed to write every scope it names. Edit an enabled team or project row later in the settings page, which does not list disabled rows.
+
+Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
+
+In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
+
+A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
 
 ## Custom models
 
@@ -94,6 +110,12 @@ The **Default Models** section on the same page sets the model each feature uses
 Click **Add config**, pick the scopes and the models. A project config beats a team config, which beats an organization config. A feature that no config names inherits from the wider scope.
 
 The **Instant Evals** column takes only decision models: LangWatch Instant (preview), the default, or one on your own key. See [Run Instant Evals on your own decision model](/features/instant-evals/own-model).
+
+The **Judge** column sets the model that judges scenario runs. Unset, it uses the **Default** model.
+
+Where LangWatch Judge (preview) is turned on for your organization on LangWatch Cloud, it is the first choice in this column and in the **Judge** picker of a scenario, a suite and a run. It is LangWatch's own scenario judge (`langwatch/judge-preview`) and needs no provider key. No other column takes it.
+
+LangWatch Judge (preview) is billed with Instant Evals: each turn decision that was paid for is one spend row, and the final verdict is one more. If it cannot reach a verdict, the run ends with an error, never with a made-up verdict. While a run's traces are still arriving, it waits for them once before it judges.
 
 <Frame>
 <img src="/images/platform/model-providers-default-models.png" alt="The Default Models section with one config and the Add config button" />

@@ -17,7 +17,7 @@ import { camelCaseToTitleCase, titleCase } from "@langwatch/design-system/string
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { EvaluatorDefinition, EvaluatorTypes } from "@langwatch/evaluator-contract";
-import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, takesProjectModel } from "@langwatch/evaluator-contract";
 import { allModelOptions } from "@langwatch/model-provider-contract";
 import React, { useMemo } from "react";
 import { Info, Plus, Trash2, X } from "react-feather";
@@ -439,9 +439,11 @@ function fieldDefaultValue<T extends EvaluatorTypes>(
   ctx: ZodFieldContext,
   { fieldName, evaluator }: ZodFieldArgs<T>,
 ): unknown {
+  const catalogueDefault = evaluator?.settings?.[fieldName]?.default;
+  if (!takesProjectModel({ default: catalogueDefault })) return catalogueDefault;
   if (fieldName === "model") return ctx.resolvedModels.model;
   if (fieldName === "embeddings_model") return ctx.resolvedModels.embeddingsModel;
-  return evaluator?.settings?.[fieldName]?.default;
+  return catalogueDefault;
 }
 
 type ChoiceSchema = z.ZodUnion | z.ZodLiteral | z.ZodString;

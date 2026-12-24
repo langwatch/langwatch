@@ -4,6 +4,7 @@ import { type GovernanceAgentRow } from "@langwatch/enterprise-governance-contra
 
 import {
   AGENT_NEVER_RUN,
+  AgentDetailsHidden,
   AgentEnvironment,
   AgentFigure,
   agentCostMissingReason,
@@ -11,6 +12,7 @@ import {
   formatAgentLastActive,
   formatAgentRequests,
 } from "./agent-figure";
+import { AgentPostureBadge } from "./agent-posture-badge";
 import type { AgentRowExtras } from "./agent-row-extras";
 import { AGENT_SOURCE_LABELS } from "./agent-rows";
 
@@ -36,6 +38,7 @@ export function AgentCard({
         <AgentEnvironment environment={agent.environment} />
         {added?.status}
         <Box flex="1" />
+        <AgentPostureBadge posture={agent.posture} />
         <Badge size="xs" variant="subtle" colorPalette="purple">
           {AGENT_SOURCE_LABELS[agent.source]}
         </Badge>
@@ -57,6 +60,7 @@ export function AgentCard({
             {agent.owner}
           </Text>
         )}
+        {agent.detailsHidden && <AgentDetailsHidden />}
         {agent.models.map((model) => (
           <Badge key={model} size="xs" variant="outline" colorPalette="gray">
             {model}

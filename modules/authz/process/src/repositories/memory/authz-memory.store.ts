@@ -67,6 +67,9 @@ type AuthzMemoryApiKeyRow = {
   name: string;
   userId: string | null;
   revokedAt: Instant | null;
+  isSystemManaged?: boolean;
+  createdByUserId?: string | null;
+  lineageApiKeyId?: string | null;
 };
 
 /** A TeamUser row; its organization is its team's. */
@@ -97,6 +100,8 @@ type AuthzMemoryProjectRow = {
   teamId: string;
   name: string;
   isPersonal: boolean;
+  /** Absent reads as null, as for a project that is nobody's own. */
+  ownerUserId?: string | null;
   apiKey: string;
   /** `Project.kind`; absent reads as "application", the column's default. */
   kind?: string;

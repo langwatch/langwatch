@@ -1,5 +1,5 @@
 import { generate } from "@langwatch/ksuid";
-import type { Instant } from "@langwatch/time";
+import { nowInstant, type Instant } from "@langwatch/time";
 
 import {
   GraphTriggerSentRepository,
@@ -94,6 +94,7 @@ export class MemoryGraphTriggerSentRepository extends GraphTriggerSentRepository
       projectId: params.projectId,
       customGraphId: params.customGraphId,
       source: undefined,
+      createdAt: nowInstant(),
       resolvedAt: null,
     };
     this.memory.graphTriggerSent.push(incident);

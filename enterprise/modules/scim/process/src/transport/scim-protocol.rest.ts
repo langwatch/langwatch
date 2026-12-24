@@ -152,7 +152,7 @@ const BEARER_IS_THE_WHOLE_GATE =
  */
 export const scimRestCredential = defineMiddlewareContext(
   "scimRestCredential",
-  z.object({ connectionId: z.string().nullable() }),
+  z.object({ connectionId: z.string().nullable(), tokenId: z.string() }),
 );
 
 const idParams = z.object({ id: z.string().min(1) });
@@ -808,13 +808,14 @@ export const scimProtocolRest = defineRestRouter(ScimApi)
       ...scimRefusals([INVALID_BODY, UNAUTHORIZED, PLAN_NOT_ENTITLED, GROUP_NOT_FOUND]),
     },
   })
-  .handle(async ({ app, input, raw, scope, response }, { connectionId }) =>
+  .handle(async ({ app, input, raw, scope, response }, { connectionId, tokenId }) =>
     scimJson({
       response,
       data: await app.replaceGroup({
         externalScimId: input.id,
         organizationId: scope.id,
         connectionId,
+        tokenId,
         body: raw,
       }),
     }),
@@ -839,13 +840,14 @@ export const scimProtocolRest = defineRestRouter(ScimApi)
       ...scimRefusals([INVALID_BODY, UNAUTHORIZED, PLAN_NOT_ENTITLED, GROUP_NOT_FOUND]),
     },
   })
-  .handle(async ({ app, input, raw, scope, response }, { connectionId }) =>
+  .handle(async ({ app, input, raw, scope, response }, { connectionId, tokenId }) =>
     scimJson({
       response,
       data: await app.updateGroup({
         externalScimId: input.id,
         organizationId: scope.id,
         connectionId,
+        tokenId,
         body: raw,
       }),
     }),

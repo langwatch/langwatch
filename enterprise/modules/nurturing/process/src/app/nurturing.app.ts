@@ -5,9 +5,6 @@ import {
   nurturingSecrets,
   type NurturingServerConfig,
   type NurturingSignal,
-  type TransactionalEmail,
-  type TransactionalEmailOutcome,
-  transactionalEmailSchema,
 } from "@langwatch/enterprise-nurturing-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -26,6 +23,7 @@ import type { NurturingRepositories } from "../repositories/nurturing.repositori
 import { NurturingCodingMilestonesService } from "../services/nurturing-coding-milestones.service.ts";
 import { NurturingCopiedProjectsService } from "../services/nurturing-copied-projects.service.ts";
 import { NurturingDeliveryService } from "../services/nurturing-delivery.service.ts";
+import { NurturingEmailVerifiedSyncService } from "../services/nurturing-email-verified-sync.service.ts";
 import { NurturingGatewayFactsService } from "../services/nurturing-gateway-facts.service.ts";
 import { NurturingGovernanceFactsService } from "../services/nurturing-governance-facts.service.ts";
 import { NurturingGuidedOnboardingBackfillService } from "../services/nurturing-guided-onboarding-backfill.service.ts";
@@ -33,7 +31,6 @@ import { NurturingMemberFactsService } from "../services/nurturing-member-facts.
 import { NurturingMilestonesService } from "../services/nurturing-milestones.service.ts";
 import { NurturingOrganizationCreatedService } from "../services/nurturing-organization-created.service.ts";
 import { NurturingOrganizationUsageService } from "../services/nurturing-organization-usage.service.ts";
-import { NurturingTransactionalEmailService } from "../services/nurturing-transactional-email.service.ts";
 import { NurturingUserErasureService } from "../services/nurturing-user-erasure.service.ts";
 import { NurturingService } from "../services/nurturing.service.ts";
 
@@ -58,7 +55,7 @@ export class NurturingModule implements NurturingApi {
   readonly #delivery: NurturingDeliveryService;
   readonly #organizationUsage: NurturingOrganizationUsageService | undefined;
   readonly #organizationCreated: NurturingOrganizationCreatedService | undefined;
-  readonly #transactionalEmail: NurturingTransactionalEmailService;
+  readonly #emailVerifiedSync: NurturingEmailVerifiedSyncService | undefined;
   #commands: EventingCommands<NurturingPipeline> | undefined;
 
   private constructor({
@@ -66,29 +63,30 @@ export class NurturingModule implements NurturingApi {
     delivery,
     organizationUsage,
     organizationCreated,
-    transactionalEmail,
+    emailVerifiedSync,
   }: Readonly<{
     pipeline: NurturingPipeline;
     delivery: NurturingDeliveryService;
     organizationUsage: NurturingOrganizationUsageService | undefined;
     organizationCreated: NurturingOrganizationCreatedService | undefined;
-    transactionalEmail: NurturingTransactionalEmailService;
+    emailVerifiedSync: NurturingEmailVerifiedSyncService | undefined;
   }>) {
     this.#pipeline = pipeline;
     this.#delivery = delivery;
     this.#organizationUsage = organizationUsage;
     this.#organizationCreated = organizationCreated;
-    this.#transactionalEmail = transactionalEmail;
+    this.#emailVerifiedSync = emailVerifiedSync;
   }
 
   static async create({
     channels,
+    config,
     dependencies,
     repositories,
     resources,
   }: NurturingSetup): Promise<NurturingModule> {
     const customerIo = channels.customerIo
-      ? NurturingService.create({ channel: channels.customerIo })
+      ? NurturingService.create({ channel: channels.customerIo, users: dependencies.users })
       : void 0;
     const { posthog } = channels;
     if (posthog) resources.own("Nurturing PostHog client", () => posthog.close());
@@ -178,6 +176,22 @@ export class NurturingModule implements NurturingApi {
           logger,
         })
       : void 0;
+    const customerIoChannel = channels.customerIo;
+    // A keyless channel drops each call unsent; a sync over it would count sends that never left.
+    const emailVerifiedSync = customerIoChannel?.isEnabled()
+      ? NurturingEmailVerifiedSyncService.create({
+          users: dependencies.users,
+          progress: repositories.emailVerifiedSync,
+          updatePerson: (input) => customerIoChannel.updatePersonOrThrow(input),
+          settings: config.emailVerifiedSync,
+          clock: { nowMs: () => nowInstant().epochMilliseconds },
+          failures: counter({
+            name: "nurturing_email_verified_sync_failures_total",
+            description: "Nurturing email verified sync sends that failed, by outcome",
+          }),
+          logger,
+        })
+      : void 0;
     const userErasure = NurturingUserErasureService.create({
       personalProjects: repositories.personalProjects,
       organizations: repositories.milestones,
@@ -187,6 +201,12 @@ export class NurturingModule implements NurturingApi {
     return new NurturingModule({
       pipeline: buildNurturingPipeline({
         deliver: (input) => delivery.deliver(input),
+        organizationMembers: async (organizationId) =>
+          (await dependencies.organizations.getAllMembers({ organizationId })).map(({ id }) => id),
+        projectOrganization: async (projectId) => {
+          const placement = await repositories.projects.getPlacement({ projectId });
+          return placement.outcome === "unknown" ? null : placement.organizationId;
+        },
         guidedTurnFailed: (data) => delivery.deliverGuidedTurnFailed(data),
         usageReportReceived: (input) => delivery.deliverUsageReport(input),
         evaluationsCompleted: (input) => milestones.evaluationsCompleted(input),
@@ -203,10 +223,7 @@ export class NurturingModule implements NurturingApi {
       delivery,
       organizationUsage,
       organizationCreated,
-      transactionalEmail: NurturingTransactionalEmailService.create({
-        channel: channels.customerIoTransactional,
-        users: dependencies.users,
-      }),
+      emailVerifiedSync,
     });
   }
 
@@ -217,6 +234,16 @@ export class NurturingModule implements NurturingApi {
    */
   syncsOrganizationUsage(): boolean {
     return this.#organizationUsage !== undefined;
+  }
+
+  /** Whether the email verified sync's schedule runs: only with a keyed Customer.io channel. */
+  syncsEmailVerified(): boolean {
+    return this.#emailVerifiedSync !== undefined;
+  }
+
+  /** One run of the email verified sync; it sends nothing while switched off. */
+  async syncEmailVerified(input: Readonly<{ now: number }>): Promise<void> {
+    await this.#emailVerifiedSync?.run(input);
   }
 
   /** A project's usage changed: its organization's traits go to Customer.io. */
@@ -264,10 +291,6 @@ export class NurturingModule implements NurturingApi {
       occurredAt: signal.occurredAt,
       signal,
     });
-  }
-
-  sendTransactionalEmail(email: TransactionalEmail): Promise<TransactionalEmailOutcome> {
-    return this.#transactionalEmail.send(transactionalEmailSchema.parse(email));
   }
 
   /** The nurturing pipeline this module registers, built once by {@link create}. */

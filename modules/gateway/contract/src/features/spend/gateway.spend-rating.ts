@@ -58,6 +58,9 @@ function pricesAnything(rule: ModelCostRate): boolean {
  */
 export const UNPRICED_RATE_VERSION_PREFIX = "unpriced:";
 
+/** The rate version of a row model-provider priced by the project's own cost rule (10986). */
+export const PROJECT_COST_RULE_RATE_VERSION = "project-cost-rule";
+
 export function isUnpricedRateVersion(rateVersion: string): boolean {
   return rateVersion.startsWith(UNPRICED_RATE_VERSION_PREFIX);
 }
@@ -72,10 +75,13 @@ export function rateSpendNanoUsd({
   model,
   usage,
   rateVersion,
+  promptTokensForTier,
 }: {
   model: string;
   usage: SpendUsage;
   rateVersion?: string;
+  /** One call's prompt size when `usage` sums calls; unset, the usage is one request's. */
+  promptTokensForTier?: number;
 }): { costNanoUsd: number; rateVersion: string } {
   const rate = findMatchingModelCost(model, getStaticModelCostRates())[0];
   const usd = rate
@@ -94,6 +100,7 @@ export function rateSpendNanoUsd({
         // The one conversion of the duration quantity: integer milliseconds everywhere else.
         audioSeconds: usage.audio_ms / 1000,
         webSearchRequests: usage.web_search_requests,
+        ...(promptTokensForTier === undefined ? {} : { promptTokensForTier }),
       })
     : 0;
   const costNanoUsd = Math.round((usd ?? 0) * NANO_USD_PER_USD);

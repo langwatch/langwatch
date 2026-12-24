@@ -33,8 +33,10 @@ export class OrganizationTeamAccessService {
 
   async listTeamAccess(input: ListOrganizationTeamAccessInput): Promise<OrganizationTeamAccess[]> {
     const parsed = listOrganizationTeamAccessInputSchema.parse(input);
+    // A personal workspace is its owner's alone: it is no team an administrator manages here.
     const teams = await this.deps.teams.findActive({
       organizationId: parsed.organizationId,
+      shouldSkipPersonal: true,
     });
     const teamIds = teams.map(({ id }) => id);
     const projectIds = parsed.projects.map(({ id }) => id);

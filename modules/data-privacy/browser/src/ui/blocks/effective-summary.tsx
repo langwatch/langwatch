@@ -29,45 +29,69 @@ export type EffectiveScopeSelection =
   | { kind: "specific"; scopeType: string; scopeId: string; name?: string };
 
 /**
- * The effective view follows the scope filter: org baseline for "All you
- * can see", team baseline for "This team", full cascade for a project.
- * Null team/org baselines (personal account) fall back to project policy.
+ * The effective view follows the scope filter: org baseline for "All you can see" or the
+ * organization, a team's baseline for a team, full cascade for the page's project. A scope
+ * the snapshot holds no policy for shows the page's own anchor, labelled as that anchor.
  */
 export function pickEffectiveForScope(
   snapshot: DataPrivacySnapshot,
   scopeFilter: EffectiveScopeSelection,
   currentTeamId: string | null,
 ): { effective: ResolvedDataPrivacy; scopeLabel: string } {
-  if (scopeFilter.kind === "all" && snapshot.effectiveOrganization) {
-    return {
-      effective: snapshot.effectiveOrganization,
-      scopeLabel: "this organization",
-    };
+  const organization = snapshot.effectiveOrganization
+    ? { effective: snapshot.effectiveOrganization, scopeLabel: "this organization" }
+    : null;
+  const picksOrganization =
+    scopeFilter.kind === "all" ||
+    (scopeFilter.kind === "specific" && scopeFilter.scopeType === "ORGANIZATION");
+  if (picksOrganization && organization) return organization;
+
+  const team = selectedTeam({ scopeFilter, currentTeamId });
+  if (team) {
+    const isCurrent = team.id === currentTeamId;
+    // The single team baseline is the page project's team; the organization read has none.
+    const current = isCurrent && snapshot.projectId !== null ? snapshot.effectiveTeam : null;
+    const effective = snapshot.effectiveTeams[team.id] ?? current;
+    if (effective) {
+      return { effective, scopeLabel: isCurrent ? "this team" : (team.name ?? "this team") };
+    }
   }
-  const isCurrentTeam =
-    scopeFilter.kind === "team-current" ||
-    (scopeFilter.kind === "specific" &&
-      scopeFilter.scopeType === "TEAM" &&
-      scopeFilter.scopeId === currentTeamId);
-  if (isCurrentTeam && snapshot.effectiveTeam) {
-    return { effective: snapshot.effectiveTeam, scopeLabel: "this team" };
-  }
+
+  if (snapshot.projectId === null && organization) return organization;
   return { effective: snapshot.effective, scopeLabel: "this project" };
+}
+
+function selectedTeam({
+  scopeFilter,
+  currentTeamId,
+}: {
+  scopeFilter: EffectiveScopeSelection;
+  currentTeamId: string | null;
+}): { id: string; name?: string } | null {
+  if (scopeFilter.kind === "team-current") return currentTeamId ? { id: currentTeamId } : null;
+  if (scopeFilter.kind === "specific" && scopeFilter.scopeType === "TEAM") {
+    return { id: scopeFilter.scopeId, name: scopeFilter.name };
+  }
+  return null;
 }
 
 /** With the model offered, Essential and Strict also say what runs them. */
 function piiLevelLabel({
   pii,
   piiRedactionModelOffered,
+  strictAwaitsAcceptance,
 }: {
   pii: ResolvedDataPrivacy["pii"];
   piiRedactionModelOffered: boolean;
+  strictAwaitsAcceptance: boolean;
 }): string {
   if (pii.level === "custom") {
     return `Custom (${pii.entities.length} ${pii.entities.length === 1 ? "type" : "types"})`;
   }
   if (piiRedactionModelOffered && pii.level === "strict") {
-    return `Strict · ${PII_REDACTION_MODEL_NAME}`;
+    return strictAwaitsAcceptance
+      ? "Strict · rule-based (Presidio)"
+      : `Strict · ${PII_REDACTION_MODEL_NAME}`;
   }
   if (piiRedactionModelOffered && pii.level === "essential") {
     return "Essential · standard detection";
@@ -80,17 +104,21 @@ export function EffectiveSummary({
   scopeFilter,
   currentTeamId,
   piiRedactionModelOffer = null,
+  strictAwaitsAcceptance = false,
 }: {
   snapshot: DataPrivacySnapshot;
   scopeFilter: EffectiveScopeSelection;
   currentTeamId: string | null;
   /** The Strict offer; null names levels as before. */
   piiRedactionModelOffer?: PiiRedactionModelOffer;
+  /** Until an organization admin accepts the price, Strict runs rule-based. */
+  strictAwaitsAcceptance?: boolean;
 }) {
   const { effective, scopeLabel } = pickEffectiveForScope(snapshot, scopeFilter, currentTeamId);
   const piiValue = piiLevelLabel({
     pii: effective.pii,
     piiRedactionModelOffered: piiRedactionModelOffer?.kind === "model",
+    strictAwaitsAcceptance,
   });
   const secretsValue = `${effective.secrets.enabled ? "On" : "Off"}${
     effective.secrets.customPatterns.length > 0

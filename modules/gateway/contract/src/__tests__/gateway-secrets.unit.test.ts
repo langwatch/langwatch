@@ -8,6 +8,7 @@ import {
   assertGatewaySecretsAllOrNone,
   GATEWAY_SECRET_MIN_LENGTH,
   GatewaySecretsConfigurationError,
+  isUsablePreviousGatewaySecret,
 } from "../gateway.config.ts";
 
 /** Long enough to clear the floor without writing a length into the literal. */
@@ -104,6 +105,61 @@ describe("given the AI Gateway secrets", () => {
       const refusal = refusalFor({ LW_GATEWAY_JWT_SECRET: "short" });
 
       expect(refusal.message).not.toContain("or none of them");
+    });
+  });
+});
+
+describe("given a previous gateway secret set for a rotation", () => {
+  const current = {
+    LW_GATEWAY_INTERNAL_SECRET: provisioned("internal"),
+    LW_GATEWAY_JWT_SECRET: provisioned("jwt"),
+    LW_VIRTUAL_KEY_PEPPER: provisioned("pepper"),
+  };
+
+  describe("when it is shorter than the floor", () => {
+    /** @scenario "A previous gateway secret shorter than the minimum length is refused" */
+    it("refuses a placeholder previous secret and names the variable", () => {
+      for (const env of [
+        "LW_GATEWAY_INTERNAL_SECRET_PREVIOUS",
+        "LW_GATEWAY_JWT_SECRET_PREVIOUS",
+      ] as const) {
+        const refusal = refusalFor({ ...current, [env]: "unset" });
+
+        expect(refusal.envs).toEqual([env]);
+        expect(refusal.message).toContain(`${GATEWAY_SECRET_MIN_LENGTH} characters`);
+      }
+    });
+
+    /** @scenario "A previous gateway secret shorter than the minimum length is refused" */
+    it("is not usable as a previous secret", () => {
+      expect(isUsablePreviousGatewaySecret("unset")).toBe(false);
+      expect(
+        isUsablePreviousGatewaySecret(`  ${"x".repeat(GATEWAY_SECRET_MIN_LENGTH - 1)}  `),
+      ).toBe(false);
+    });
+  });
+
+  describe("when it clears the floor", () => {
+    it("accepts the configuration and keeps the value usable", () => {
+      const previous = provisioned("previous");
+
+      expect(() =>
+        assertGatewaySecretsAllOrNone({
+          ...current,
+          LW_GATEWAY_INTERNAL_SECRET_PREVIOUS: previous,
+        }),
+      ).not.toThrow();
+      expect(isUsablePreviousGatewaySecret(previous)).toBe(true);
+    });
+  });
+
+  describe("when it is blank", () => {
+    it("reads it as unset", () => {
+      expect(() =>
+        assertGatewaySecretsAllOrNone({ ...current, LW_GATEWAY_INTERNAL_SECRET_PREVIOUS: "  " }),
+      ).not.toThrow();
+      expect(isUsablePreviousGatewaySecret("  ")).toBe(false);
+      expect(isUsablePreviousGatewaySecret(undefined)).toBe(false);
     });
   });
 });

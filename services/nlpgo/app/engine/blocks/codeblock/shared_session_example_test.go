@@ -32,6 +32,7 @@ import (
 
 // @scenario "The first row logs in and stores the session"
 func TestSharedSessionCodeAgent_FirstRowLogsInAndStoresTheSession(t *testing.T) {
+	t.Parallel()
 	password := fmt.Sprintf("p4ssw0rd-must-not-leak-%d", os.Getpid())
 	stubs := newSharedSessionStubs(t, password)
 	code := loadSharedSessionExample(t)
@@ -67,6 +68,7 @@ func TestSharedSessionCodeAgent_FirstRowLogsInAndStoresTheSession(t *testing.T) 
 
 // @scenario "A later row reuses the stored session"
 func TestSharedSessionCodeAgent_LaterRowReusesTheStoredSession(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	stubs.seedSession("session-from-an-earlier-row", time.Minute)
 
@@ -87,6 +89,7 @@ func TestSharedSessionCodeAgent_LaterRowReusesTheStoredSession(t *testing.T) {
 
 // @scenario "A row logs in again once the stored session has lapsed"
 func TestSharedSessionCodeAgent_RowLogsInAgainOnceTheEntryHasLapsed(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	// The lifetime is the only thing that decides freshness, so an entry
 	// written with a lifetime that has passed reads exactly as an absent one.
@@ -111,6 +114,7 @@ func TestSharedSessionCodeAgent_RowLogsInAgainOnceTheEntryHasLapsed(t *testing.T
 // a stub that had forgotten its sessions: every row sent the stored session,
 // took a 401, and failed the run. One refused row now costs one login.
 func TestSharedSessionCodeAgent_RowLogsInAgainWhenTheTargetRefusesTheSession(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	stubs.seedForgottenSession("session-the-target-has-ended")
 
@@ -134,6 +138,7 @@ func TestSharedSessionCodeAgent_RowLogsInAgainWhenTheTargetRefusesTheSession(t *
 
 // @scenario "A row reads a session stored after its own row started"
 func TestSharedSessionCodeAgent_RowReadsASessionStoredAfterItStarted(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	// The request is built first, so the row's snapshot is taken before the
 	// session exists. The cache gains it only afterwards, which is what an
@@ -158,6 +163,7 @@ func TestSharedSessionCodeAgent_RowReadsASessionStoredAfterItStarted(t *testing.
 // could only say "between one and one per row". The claim is what turns it
 // into a number.
 func TestSharedSessionCodeAgent_RowsThatStartTogetherLogInOnce(t *testing.T) {
+	t.Parallel()
 	const rows = 4
 
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
@@ -204,6 +210,7 @@ func TestSharedSessionCodeAgent_RowsThatStartTogetherLogInOnce(t *testing.T) {
 // which is inside the lifetime the example gives the claim, so the rows beside
 // the winner wait through it rather than logging in themselves.
 func TestSharedSessionCodeAgent_RowsThatStartTogetherLogInOnceOnASlowLogin(t *testing.T) {
+	t.Parallel()
 	const rows = 4
 
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
@@ -245,6 +252,7 @@ func TestSharedSessionCodeAgent_RowsThatStartTogetherLogInOnceOnASlowLogin(t *te
 // claim expires, the next tick takes it, and that row does the work, so the
 // worst case is the result every row gets with no claim at all.
 func TestSharedSessionCodeAgent_RowLogsInWhenTheClaimHolderStoresNothing(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	// Held by a row that stops before it stores a session. Two asks rather
 	// than the example's own lifetime, so the test observes the recovery
@@ -272,6 +280,7 @@ func TestSharedSessionCodeAgent_RowLogsInWhenTheClaimHolderStoresNothing(t *test
 
 // @scenario "A rejected login names the failure and keeps the password out of it"
 func TestSharedSessionCodeAgent_RejectedLoginFailsWithoutThePassword(t *testing.T) {
+	t.Parallel()
 	password := fmt.Sprintf("p4ssw0rd-must-not-leak-%d", os.Getpid())
 	stubs := newSharedSessionStubs(t, password)
 	stubs.rejectLogin = true
@@ -292,6 +301,7 @@ func TestSharedSessionCodeAgent_RejectedLoginFailsWithoutThePassword(t *testing.
 
 // @scenario "A row still answers when the session cannot be stored"
 func TestSharedSessionCodeAgent_RowStillAnswersWhenTheSessionCannotBeStored(t *testing.T) {
+	t.Parallel()
 	password := fmt.Sprintf("p4ssw0rd-must-not-leak-%d", os.Getpid())
 	stubs := newSharedSessionStubs(t, password)
 	stubs.rejectWrite = true
@@ -310,6 +320,7 @@ func TestSharedSessionCodeAgent_RowStillAnswersWhenTheSessionCannotBeStored(t *t
 
 // @scenario "A row still answers when the cache cannot be read"
 func TestSharedSessionCodeAgent_RowStillAnswersWhenTheCacheCannotBeRead(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	stubs.failCache = true
 
@@ -325,6 +336,7 @@ func TestSharedSessionCodeAgent_RowStillAnswersWhenTheCacheCannotBeRead(t *testi
 
 // @scenario "A cache failure never prints the run's credential"
 func TestSharedSessionCodeAgent_CacheFailureNeverPrintsTheCredential(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	stubs.failCache = true
 
@@ -343,6 +355,7 @@ func TestSharedSessionCodeAgent_CacheFailureNeverPrintsTheCredential(t *testing.
 
 // @scenario "A missing secret names the secret the project has to hold"
 func TestSharedSessionCodeAgent_MissingSecretIsNamed(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	request := stubs.rowRequest(loadSharedSessionExample(t))
 	delete(request.Secrets, "ACME_LOGIN_URL")
@@ -358,6 +371,7 @@ func TestSharedSessionCodeAgent_MissingSecretIsNamed(t *testing.T) {
 
 // @scenario "A run with no credential does its work once per row"
 func TestSharedSessionCodeAgent_NoCredentialMeansALoginPerRow(t *testing.T) {
+	t.Parallel()
 	stubs := newSharedSessionStubs(t, "p4ssw0rd")
 	code := loadSharedSessionExample(t)
 	executor := sharedSessionExec(t, stubs.cacheServer.URL)

@@ -25,7 +25,7 @@ import {
 import { openWorkbenchPage, type WorkbenchPage } from "./workbench-page";
 import { request } from "./workbench-rest";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 /**
  * Three agent turns, each of which may run the dataset, need the headroom;

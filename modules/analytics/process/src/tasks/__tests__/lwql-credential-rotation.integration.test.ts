@@ -25,6 +25,7 @@ import {
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
   writeNamedCollectionFile,
+  requireContainer,
 } from "../../langwatch-ql/__tests__/lwql-clickhouse-harness.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LwqlProvisioningDatabase } from "../../repositories/langwatch-ql-postgres.repository.ts";
@@ -90,7 +91,7 @@ describe("given a rendered install whose engine tables were built on the reader'
     // The deploy task's own client, so the probes' parameters travel as they do in production.
     openRepository: () =>
       ClickHouseLangWatchQLProvisioningRepository.open({
-        url: harness.container.getConnectionUrl(),
+        url: harness.connectionUrl,
       }),
   });
 
@@ -189,7 +190,12 @@ describe("given a rendered install whose engine tables were built on the reader'
       const rows = await result.json<{ line: string }>();
       return rows.map((row) => ({ log, line: row.line }));
     };
-    const file = await harness.container.exec(["tail", "-c", `+${since.bytes + 1}`, SERVER_LOG]);
+    const file = await requireContainer(harness).exec([
+      "tail",
+      "-c",
+      `+${since.bytes + 1}`,
+      SERVER_LOG,
+    ]);
     const lines = [
       ...(await read("query_log", "query")),
       ...(await read("text_log", "message")),
@@ -208,7 +214,7 @@ describe("given a rendered install whose engine tables were built on the reader'
       format: "JSONEachRow",
     });
     const [row] = await result.json<{ at: string }>();
-    const size = await harness.container.exec(["stat", "-c", "%s", SERVER_LOG]);
+    const size = await requireContainer(harness).exec(["stat", "-c", "%s", SERVER_LOG]);
     return { at: row?.at ?? "", bytes: Number(size.output.trim()) };
   }
 
@@ -268,9 +274,8 @@ describe("given a rendered install whose engine tables were built on the reader'
     it("waits for the new collection, then rebuilds every engine table on it, and an older worker rebuilds nothing", async () => {
       expect((await drift(FIRST_PASSWORD)).clickHouse).toEqual([]);
       const logsFrom = await markLogs();
-      // Pooled connections on the first password, which no rebuild may leave open.
+      // Tables close a connection on release, so none stays open on the first password.
       await answers();
-      expect(await readerBackendsStartedBefore(await postgresNow())).not.toEqual([]);
 
       // The deploy sets the role's new password; the collection file still holds the first one.
       await deploy(SECOND_PASSWORD);

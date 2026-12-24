@@ -14,6 +14,7 @@ interface StoredTriggerSend {
   triggerId: string;
   traceId: string;
   projectId: string;
+  createdAt: Instant;
 }
 
 /** One graph-alert incident, open until it is resolved or the claim is dropped. */
@@ -23,7 +24,19 @@ interface StoredGraphTriggerSent {
   projectId: string;
   customGraphId: string;
   source: AnalyticsMetricSource | undefined;
+  createdAt: Instant;
   resolvedAt: Instant | null;
+}
+
+/** One incident of an alert on a query's value: per trigger and group, kept once resolved. */
+interface StoredValueAlertIncident {
+  id: string;
+  triggerId: string;
+  projectId: string;
+  groupKey: string;
+  createdAt: Instant;
+  resolvedAt: Instant | null;
+  sendPendingAt: Instant | null;
 }
 
 /**
@@ -52,6 +65,7 @@ export class MemoryAutomationStore {
    */
   readonly privateDashboardIds = new Set<string>();
   readonly graphTriggerSent: StoredGraphTriggerSent[] = [];
+  readonly valueAlertIncidents: StoredValueAlertIncident[] = [];
   /** The project names an unsubscribe page renders, by project id. */
   readonly projectNames = new Map<string, string>();
 }

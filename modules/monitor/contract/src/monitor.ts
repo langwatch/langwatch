@@ -1,6 +1,23 @@
-import { checkEvaluatorLabel, evaluatorSchema } from "@langwatch/evaluator-contract";
+import { findPreconditionProblems } from "@langwatch/analytics-contract";
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
+import {
+  checkEvaluatorLabel,
+  evaluatorEngineSchema,
+  evaluatorModelsOf,
+  evaluatorSchema,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
+
+import {
+  monitorDailyCapUsdSchema,
+  monitorEndRuleSchema,
+  monitorLevelInputSchema,
+  monitorMatchPlanSchema,
+  monitorQueryStatementSchema,
+  monitorScheduleSchema,
+  monitorQueryWriteSchema,
+} from "./monitor-query.ts";
 
 export const monitorExecutionModeSchema = z.enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"]);
 export type MonitorExecutionMode = z.infer<typeof monitorExecutionModeSchema>;
@@ -48,6 +65,25 @@ export interface StructuredMonitorPreconditionsSchema extends Named<
 > {}
 export const structuredMonitorPreconditionsSchema: StructuredMonitorPreconditionsSchema =
   structuredMonitorPreconditionsSchemaDefinition;
+
+/** Refuses, by element, a precondition no run can apply, so it never silently judges nothing. */
+export function refusePreconditionsNoRunCanApply(
+  preconditions: unknown,
+  ctx: z.RefinementCtx,
+): void {
+  for (const problem of findPreconditionProblems(preconditions)) {
+    ctx.addIssue({ code: "custom", path: [...problem.path], message: problem.message });
+  }
+}
+
+/** The preconditions a monitor editor writes, each element one a run can apply. */
+const writtenMonitorPreconditionsSchemaDefinition =
+  structuredMonitorPreconditionsSchemaDefinition.superRefine(refusePreconditionsNoRunCanApply);
+export interface WrittenMonitorPreconditionsSchema extends Named<
+  typeof writtenMonitorPreconditionsSchemaDefinition
+> {}
+export const writtenMonitorPreconditionsSchema: WrittenMonitorPreconditionsSchema =
+  writtenMonitorPreconditionsSchemaDefinition;
 
 /**
  * What a monitor stores: any JSON list, as main's `/api/monitors` accepted, or
@@ -101,12 +137,34 @@ const monitorSchemaDefinition = z
     autoPausedAt: z.date().nullish(),
     /** Why it paused itself, in words a person reads. */
     autoPausedReason: z.string().nullish(),
+    /** The cause of its most common error; null when only the reason's text says it. */
+    autoPausedCause: z.string().nullish(),
     evaluatorLabel: z.string().nullish(),
     /** Null for monitors created before creators were recorded. */
     createdById: z.string().nullish(),
     updatedById: z.string().nullish(),
     createdBy: monitorPersonSchema.nullish(),
     updatedBy: monitorPersonSchema.nullish(),
+    /** The LangWatchQL statement the online evaluation runs on (ADR-235); null on older ones. */
+    query: monitorQueryStatementSchema.nullish(),
+    endRule: monitorEndRuleSchema.nullish(),
+    schedule: monitorScheduleSchema.nullish(),
+    dailyCapUsd: monitorDailyCapUsdSchema.nullish(),
+    /** When it runs again after a cap or budget stop (ADR-275); stopped while in the future. */
+    cappedUntil: z.date().nullish(),
+    /** Derived from the query on every write; never written by a caller. */
+    matchPlan: monitorMatchPlanSchema.nullish(),
+    /** Made by the system, not a member; its results are not billed (ADR-266). */
+    systemCreated: z.boolean().optional(),
+    /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
+    batchStartsAt: z.date().nullish(),
+    /** Since when it runs the evaluator it runs now; null since it was made. */
+    evaluatorSince: z.date().nullish(),
+    /**
+     * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
+     * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
+     */
+    preconditionsAfterQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -130,6 +188,10 @@ const monitorSummarySchemaDefinition = z
     name: z.string().min(1),
     threadIdleTimeout: z.number().int().positive().nullable(),
     evaluator: z.object({ name: z.string() }).nullable(),
+    /** A conversation-level query whose end rule is checked on each arriving trace (ADR-260). */
+    endsOnArrival: z.boolean().optional(),
+    /** A conversation-level query, whose quiet end waits on each trace of its own (ADR-260). */
+    runsConversationQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSummarySchema extends Named<typeof monitorSummarySchemaDefinition> {}
@@ -142,8 +204,16 @@ const enabledGuardrailMonitorSchemaDefinition = z
     evaluatorId: z.string().min(1),
     checkType: z.string().min(1),
     parameters: z.json(),
-    /** The evaluator's deploy label the guardrail runs; null runs the monitor's own settings. */
+    /** The evaluator's deploy label the guardrail runs; null runs the latest version. */
     evaluatorLabel: z.string().nullish(),
+    /** How the evaluator's variables map to the call; a guardrail reads only input and output. */
+    mappings: z.json().nullish(),
+    /** The saved workflow a workflow evaluator runs; null for every other evaluator. */
+    workflowId: z.string().nullish(),
+    /** The evaluator version the guardrail runs; null when its evaluator has no versions. */
+    evaluatorVersion: z.number().int().positive().nullish(),
+    /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+    verdictEngine: evaluatorEngineSchema.nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<
@@ -172,6 +242,8 @@ export const monitorSettingsSchema: MonitorSettingsSchema = monitorSettingsSchem
 
 const monitorCreateInputSchemaDefinition = z
   .object({
+    /** The id to create under, for a module caller that derives it; minted when left out. */
+    id: z.string().min(1).optional(),
     projectId: z.string().min(1),
     name: z.string().min(1),
     checkType: z.string().min(1),
@@ -179,14 +251,21 @@ const monitorCreateInputSchemaDefinition = z
     parameters: monitorSettingsSchema,
     mappings: z.unknown().optional(),
     sample: z.number().min(0).max(1),
+    /** Whether the monitor runs once created; true when left out. */
+    enabled: z.boolean().optional(),
     executionMode: monitorExecutionModeSchema,
     evaluatorId: z.string().min(1).optional(),
-    level: z.enum(["trace", "thread"]).optional(),
+    level: monitorLevelInputSchema.optional(),
     threadIdleTimeout: z.number().int().positive().nullable().optional(),
     /** The evaluator's deploy label this monitor runs; absent or null runs the latest. */
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    /** Set only by a module caller creating it for the system; no route takes it (ADR-266). */
+    systemCreated: z.boolean().optional(),
+    /** Where its first batch window starts; set only by a module caller (ADR-266). */
+    batchStartsAt: z.date().optional(),
+    ...monitorQueryWriteSchema.shape,
   })
   .strict();
 export interface MonitorCreateInputSchema extends Named<
@@ -209,12 +288,13 @@ const monitorUpdateInputSchemaDefinition = z
     enabled: z.boolean().optional(),
     executionMode: monitorExecutionModeSchema,
     evaluatorId: z.string().min(1).nullable().optional(),
-    level: z.enum(["trace", "thread"]).optional(),
+    level: monitorLevelInputSchema.optional(),
     threadIdleTimeout: z.number().int().positive().nullable().optional(),
     /** The evaluator's deploy label this monitor runs; absent or null runs the latest. */
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    ...monitorQueryWriteSchema.shape,
   })
   .strict();
 export interface MonitorUpdateInputSchema extends Named<
@@ -342,9 +422,10 @@ const monitorPatchInputSchemaDefinition = z
         mappings: z.unknown().optional(),
         sample: z.number().min(0).max(1).optional(),
         evaluatorId: z.string().min(1).nullable().optional(),
-        level: z.enum(["trace", "thread"]).optional(),
+        level: monitorLevelInputSchema.optional(),
         threadIdleTimeout: z.number().int().positive().nullable().optional(),
         evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+        ...monitorQueryWriteSchema.shape,
       })
       .strict(),
     /** The user writing the change, recorded as creator or last updater. */
@@ -365,3 +446,31 @@ export interface MonitorRunnableCheckInputSchema extends Named<
 export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
   monitorRunnableCheckInputSchemaDefinition;
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
+
+const settingsRecordSchema = z.record(z.string(), z.unknown());
+
+/** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
+export type MonitorModelSettings = {
+  evaluator?: { type?: string; config?: unknown } | null | undefined;
+  parameters?: unknown;
+};
+
+/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
+export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings): {
+  models: string[];
+  isOwn: boolean;
+} {
+  const type = evaluator?.type ?? "evaluator";
+  const { settings, source } = resolveEvaluatorEffectiveSettings({
+    config: settingsRecordSchema.safeParse(evaluator?.config).data,
+    parameters: settingsRecordSchema.safeParse(parameters).data,
+    evaluatorRecordType: type,
+  });
+  const models = evaluatorModelsOf({ type, config: settings });
+  return { models, isOwn: source === "monitor-parameters" };
+}
+
+/** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
+export function savedModelOfMonitor(monitor: MonitorModelSettings): string {
+  return monitorModelsOf(monitor).models[0] ?? "";
+}

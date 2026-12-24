@@ -4,6 +4,9 @@ import { z } from "zod";
 
 import { experimentRunExpectedCountsSchema } from "./experiment-run.ts";
 
+/** The run-state fold's projection name: an operator's replay of the run rows names it. */
+export const EXPERIMENT_RUN_STATE_PROJECTION_NAME = "experimentRunState";
+
 /**
  * Target configuration for experiment run commands and events.
  */
@@ -105,6 +108,8 @@ const recordEvaluatorResultCommandDataSchemaDefinition = z.object({
   duration: z.number().nullable().optional(),
   /** What a failed evaluator's frame showed (ARCHITECTURE §9): its error type, trace and code. */
   errorType: z.string().nullable().optional(),
+  /** Why it failed, when the place that failed said so. */
+  reason: z.string().nullable().optional(),
   traceback: z.array(z.string()).nullable().optional(),
   domainError: z
     .custom<SerializedHandledError>((value) => typeof value === "object" && value !== null)

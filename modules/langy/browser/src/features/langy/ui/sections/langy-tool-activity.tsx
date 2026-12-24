@@ -47,7 +47,9 @@ import {
 } from "../../../tools/model/langy-question-tool.ts";
 import { isSayToolPart } from "../../../tools/model/langy-say-tool.ts";
 import { isSecretSnippetToolPart } from "../../../tools/model/langy-secret-snippet-tool.ts";
+import { useLangyAwaitingApproval } from "../../behavior/use-langy-awaiting-approval.ts";
 import {
+  isAnsweredByGitHubConnectCard,
   isSandboxCredentialFault,
   type LangyToolErrorPresentation,
   presentLangyToolError,
@@ -571,6 +573,7 @@ export function LangyActivityParts({
   const turnProgress = useLangyStore((state) => state.turnProgress);
   const turnProgressSample = useLangyStore((state) => state.turnProgressSample);
   const turnPhase = useLangyStore((state) => state.turnPhase);
+  const awaitingApproval = useLangyAwaitingApproval();
   const view: PartsView = { parts };
   const groups = toActivityGroups(view);
   const runningGroups = groups.filter((group) => !group.done);
@@ -634,7 +637,14 @@ export function LangyActivityParts({
       order: group.order,
       node: (
         <VStack align="stretch" gap={2} as="ul">
-          <RunningActivityCard group={group} devMode={devMode} interrupted={!live} />
+          <RunningActivityCard
+            group={group}
+            devMode={devMode}
+            interrupted={!live}
+            awaitingApproval={
+              live && group.calls.some((call) => awaitingApproval.has(call.toolCallId ?? ""))
+            }
+          />
         </VStack>
       ),
     })),
@@ -804,6 +814,8 @@ function keepsItsCard({
   isLastStep: boolean;
 }): boolean {
   if (failure.call.state === "output-denied") return true;
+  // Not even as the step the turn ended on: the turn's connect card is that ask.
+  if (isAnsweredByGitHubConnectCard(failure.presentation)) return false;
   if (readerMustAct({ presentation: failure.presentation, toolName: failure.sourceToolName }))
     return true;
   if (isReaderDecision({ call: failure.call, presentation: failure.presentation })) return true;
@@ -1040,8 +1052,10 @@ function FailedActivityRow({ failure, devMode }: { failure: FailedToolCall; devM
   const { call, presentation } = failure;
   const described = describeToolCall({ name: call.name, input: call.input });
   const { message, detail } = presentation;
-  // Langy's own key failing prints CLI login steps; dev mode's raw data still has them.
-  const hidesOutput = isSandboxCredentialFault({ presentation, toolName: failure.sourceToolName });
+  // Langy's own key or the sandbox's gh failing prints login steps; dev mode's raw data has them.
+  const hidesOutput =
+    isSandboxCredentialFault({ presentation, toolName: failure.sourceToolName }) ||
+    isAnsweredByGitHubConnectCard(presentation);
   // Copy the raw block already carries (a plain error's own text) is not said twice. The block
   // shows the failure without colour codes, so it agrees with the presentation's raw.
   const raw = presentation.raw ?? toolResultText(call) ?? "";
@@ -1701,9 +1715,12 @@ function RunningActivityCard({
   group,
   devMode,
   interrupted = false,
+  awaitingApproval = false,
 }: {
   group: ActivityGroup;
   devMode: boolean;
+  /** A permission ask holds this call, so it waits on the reader instead of running. */
+  awaitingApproval?: boolean;
   /**
    * The turn ended while this call was still open — the user stopped it, or it
    * died. The card keeps the work it named and drops every claim of activity:
@@ -1721,6 +1738,7 @@ function RunningActivityCard({
     reduce || interrupted
       ? { ...langyThinkingShimmerStyles, animation: "none" }
       : langyThinkingShimmerStyles;
+  const label = runningCardLabel({ label: group.label, interrupted, awaitingApproval });
 
   return (
     <VStack
@@ -1750,9 +1768,9 @@ function RunningActivityCard({
         fontWeight="640"
         lineHeight="1.3"
         color={interrupted ? "fg.muted" : undefined}
-        css={interrupted ? undefined : shimmer}
+        css={interrupted || awaitingApproval ? undefined : shimmer}
       >
-        {interrupted ? group.label : `${group.label}…`}
+        {label}
       </Box>
 
       {detail ? (
@@ -1772,6 +1790,21 @@ function RunningActivityCard({
       ) : null}
     </VStack>
   );
+}
+
+/** What a running card says: the work, the wait it is held on, or plain once the turn ended. */
+function runningCardLabel({
+  label,
+  interrupted,
+  awaitingApproval,
+}: {
+  label: string;
+  interrupted: boolean;
+  awaitingApproval: boolean;
+}): string {
+  if (interrupted) return label;
+  if (awaitingApproval) return "Waiting for your approval";
+  return `${label}…`;
 }
 
 /** The card's top row: the state dot, what kind of work it is, the raw toggle. */

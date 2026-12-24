@@ -11,9 +11,9 @@ import {
 } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { customEvaluationAttributes } from "../../rules/langwatch-evaluation-custom.rules.ts";
 import {
   type CustomEvaluationSyncSubscriberDeps,
-  extractEvaluationsFromSpan,
   hasSyncableEvaluations,
 } from "../trace-custom-evaluation-sync.subscriber.ts";
 import { createCustomEvaluationSyncHandler } from "./trace-span-event.fixtures.ts";
@@ -147,24 +147,37 @@ function createContext(state: TraceSummaryData): TriggerContext<TraceSummaryData
   };
 }
 
-describe("extractEvaluationsFromSpan", () => {
+/** The canonical attributes of every older event on the span whose payload reads. */
+function canonicalAttributesOfSpan(span: OtlpSpan): Record<string, string>[] {
+  return span.events.flatMap((event) => {
+    const value = event.attributes.find((attr) => attr.key === "json_encoded_event")?.value;
+    const payload = value && "stringValue" in value ? value.stringValue : undefined;
+    return typeof payload === "string"
+      ? customEvaluationAttributes({ traceId: span.traceId, payload })
+      : [];
+  });
+}
+
+describe("customEvaluationAttributes", () => {
   describe("when span has evaluation events", () => {
-    it("extracts evaluation data from json_encoded_event attributes", () => {
+    /** @scenario "The older SDK event is rewritten into the standard event's attributes" */
+    it("rewrites the payload into gen_ai.evaluation.result attributes", () => {
       const span = makeOtlpSpan([{ name: "toxicity", score: 0.1, passed: true }]);
 
-      const result = extractEvaluationsFromSpan(span);
+      const result = canonicalAttributesOfSpan(span);
 
       expect(result).toHaveLength(1);
       expect(result[0]).toMatchObject({
-        name: "toxicity",
-        score: 0.1,
-        passed: true,
+        "gen_ai.evaluation.name": "toxicity",
+        "gen_ai.evaluation.score.value": "0.1",
+        "langwatch.evaluation.passed": "true",
+        "langwatch.evaluation.id": expect.stringMatching(/^eval_md5_[a-f0-9]{32}$/),
       });
     });
   });
 
   describe("when the SDK writes null for every field the caller left out", () => {
-    it("keeps the evaluation", () => {
+    it("keeps the evaluation and leaves the null fields out", () => {
       const span = makeOtlpSpan([
         {
           evaluation_id: "eval_1",
@@ -182,10 +195,19 @@ describe("extractEvaluationsFromSpan", () => {
         },
       ]);
 
-      const result = extractEvaluationsFromSpan(span);
+      const result = canonicalAttributesOfSpan(span);
 
-      expect(result).toHaveLength(1);
-      expect(result[0]).toMatchObject({ name: "correctness", passed: true, score: 1 });
+      expect(result).toEqual([
+        {
+          "gen_ai.evaluation.name": "correctness",
+          "gen_ai.evaluation.score.value": "1",
+          "gen_ai.evaluation.score.label": "correct",
+          "langwatch.evaluation.id": "eval_1",
+          "langwatch.evaluation.type": "custom",
+          "langwatch.evaluation.status": "processed",
+          "langwatch.evaluation.passed": "true",
+        },
+      ]);
     });
   });
 
@@ -194,11 +216,12 @@ describe("extractEvaluationsFromSpan", () => {
       const span = makeOtlpSpan([]);
       span.events = [];
 
-      expect(extractEvaluationsFromSpan(span)).toHaveLength(0);
+      expect(canonicalAttributesOfSpan(span)).toHaveLength(0);
     });
   });
 
   describe("when json_encoded_event is malformed", () => {
+    /** @scenario "An older SDK event whose payload does not parse is no evaluation" */
     it("skips the malformed event", () => {
       const span = {
         ...makeOtlpSpan([]),
@@ -211,15 +234,16 @@ describe("extractEvaluationsFromSpan", () => {
         ],
       };
 
-      expect(extractEvaluationsFromSpan(span)).toHaveLength(0);
+      expect(canonicalAttributesOfSpan(span)).toHaveLength(0);
     });
   });
 
   describe("when evaluation is missing name field", () => {
+    /** @scenario "An older SDK event whose payload does not parse is no evaluation" */
     it("filters it out", () => {
       const span = makeOtlpSpan([{ score: 0.5 }]);
 
-      expect(extractEvaluationsFromSpan(span)).toHaveLength(0);
+      expect(canonicalAttributesOfSpan(span)).toHaveLength(0);
     });
   });
 });

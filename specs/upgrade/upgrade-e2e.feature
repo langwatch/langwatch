@@ -70,6 +70,33 @@ Feature: The upgrade holds up end to end over live stores
     When a fresh install runs end to end
     Then no log line carries the password
 
+  # tasks#1354: the image's own goose history reader, over a live ClickHouse.
+  @integration
+  Scenario: A new private ClickHouse route on a live server is caught up
+    Given an installation upgraded to the image
+    And an empty database on the ClickHouse configured as a private route
+    When the upgrade runs again
+    Then the route's database holds goose's version table and every table the image ships
+    And its target rows are done
+    And the log says it was caught up because it held no goose history
+
+  @integration
+  Scenario: A dropped shared ClickHouse database is recreated and caught up
+    Given an installation upgraded to the image
+    And its shared ClickHouse database dropped
+    When the upgrade runs again
+    Then the shared database is back with every table the image ships
+    And its target rows are done
+    And the log says it was caught up because it held no goose history
+
+  @integration
+  Scenario: A private route the release apply leaves behind is caught up by goose alone
+    Given an installation upgraded to 3.20.1
+    And a private route unreachable while 3.21.0 applies, answering after
+    When the upgrade for 3.21.0 runs
+    Then 3.21.0 applies once and Prisma does not run again
+    And goose alone catches the route up to every version the image ships
+
   @unimplemented
   Scenario: A tampered ledger row refuses the upgrade
     Given the ledger holds a step id no release declares, or a row whose checksum drifted

@@ -112,6 +112,25 @@ describe("sessionContextFingerprint", () => {
       );
       expect(new Set([base, derived, declared]).size).toBe(3);
     });
+
+    it("never lets a name collide with the lineage fields", () => {
+      const placeholder = sessionContextFingerprint(
+        { repository },
+        { placeholderName: "review-81" },
+      );
+      const renamed = sessionContextFingerprint({ repository }, { name: "?review-81" });
+      const parented = sessionContextFingerprint({ repository }, { parentSessionId: "a" });
+      const named = sessionContextFingerprint({ repository }, { name: "^a" });
+
+      expect(placeholder).not.toBe(renamed);
+      expect(parented).not.toBe(named);
+    });
+
+    it("keeps a plain session's fingerprint as before", () => {
+      expect(sessionContextFingerprint({ repository }, { name: "pr-reviewer" })).toBe(
+        "github.com/langwatch/langwatch@#!~pr-reviewer",
+      );
+    });
   });
 
   describe("given a session outside any repository", () => {

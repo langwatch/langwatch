@@ -17,6 +17,7 @@ const unused = (name: string) => async (): Promise<never> => {
 function fakeFeatureFlags(isEnabledMock: FeatureFlagApi["isEnabled"]): FeatureFlagApi {
   return {
     isEnabled: isEnabledMock,
+    resolveEnabledState: unused("resolveEnabledState"),
     resolveFrontendFlags: unused("resolveFrontendFlags"),
     resolvePublicAnonymousFlags: unused("resolvePublicAnonymousFlags"),
     resolveExperimentCatalogue: unused("resolveExperimentCatalogue"),
@@ -32,6 +33,7 @@ function fakeFeatureFlags(isEnabledMock: FeatureFlagApi["isEnabled"]): FeatureFl
     listExperimentsForCaller: unused("listExperimentsForCaller"),
     setExperimentEnrolmentForCaller: unused("setExperimentEnrolmentForCaller"),
     setExperimentTenantPolicyForCaller: unused("setExperimentTenantPolicyForCaller"),
+    findEnabledFlagsForOrganization: unused("findEnabledFlagsForOrganization"),
   };
 }
 

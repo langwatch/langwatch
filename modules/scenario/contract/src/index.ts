@@ -45,6 +45,7 @@ export * from "./features/run/scenario-run-export.errors.ts";
 export * from "./scenario.responses.ts";
 export * from "./scenario-event.schemas.ts";
 export * from "./scenario-generate.schemas.ts";
+export * from "./judge-preview-chat.ts";
 export * from "./scenario-rest.schemas.ts";
 export * from "./features/simulation/simulation-run.schemas.ts";
 export * from "./evaluator-attachments.ts";
@@ -105,7 +106,8 @@ export {
   type RunEvaluatorDefinitionSchema,
 } from "./features/run/scenario-run-evaluators.ts";
 // The parent-child protocol of the scenario child: the environment codecs, the nlpgo error envelope
-// both sides read, and the voice IPC messages.
+// both sides read and the voice IPC messages. The judge trace-read IPC messages have their own
+// subpath export (./judge-trace-child-messages) to keep them out of the procedure type graph.
 export * from "./features/execution/child-egress-policy.ts";
 export * from "./features/execution/scenario-log-context.ts";
 export * from "./features/execution/nlpgo-error-envelope.ts";

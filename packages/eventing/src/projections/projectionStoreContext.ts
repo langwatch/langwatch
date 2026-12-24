@@ -82,4 +82,11 @@ export interface ProjectionStoreContext {
    * applied-event-id set must be extended, not replaced (#6578).
    */
   isDeliveryContinuation?: boolean;
+
+  /**
+   * True when a replay, not live delivery, writes this state, as on
+   * `SubscriberDispatchContext.isReplay`. A store's side effects on a commit
+   * (facts, stamps) belong to live delivery and skip a replay write.
+   */
+  isReplay?: boolean;
 }

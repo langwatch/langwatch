@@ -8,7 +8,7 @@ import { LangWatch } from "../../../../dist";
 export const NO_PROVIDER_REASON = "OPENAI_API_KEY not set";
 
 /** The model every leg asks for when it needs one. */
-export const JOURNEY_MODEL = "openai/gpt-5-mini";
+export const JOURNEY_MODEL = "openai/gpt-6-luna";
 
 /** How long a read of the platform waits before it is a failure, not a hang. */
 export const READ_BUDGET_MS = Number(process.env.E2E_POLL_TIMEOUT ?? "120000");

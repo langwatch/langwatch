@@ -116,6 +116,8 @@ export class AgentTestService {
       legacyDefaultModel: options.config.legacyDefaultModel,
       langwatchEndpoint: options.config.langwatchEndpoint,
       voiceTargets: null,
+      // An agent test never targets a connector agent (mapAgentTestTarget).
+      connectorTargets: null,
     });
 
     return new AgentTestService({
@@ -252,6 +254,8 @@ export class AgentTestService {
             startedByUserId: input.actor?.id,
             startedByApiKeyId: input.actor?.apiKeyId,
           }),
+        // The turn signs its own below, for the call it sends now.
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config: this.options.config,
     });
@@ -259,6 +263,13 @@ export class AgentTestService {
       throw new AgentTestRefusedError({ reason: prefetch.error });
     }
 
+    // Only a workflow agent's model calls honour bindings (ADR-203).
+    const privateEndpointsHeaders =
+      target.type === "workflow"
+        ? await this.options.modelProviders.privateEndpointsHeadersForProject({
+            projectId: input.projectId,
+          })
+        : {};
     const answer = await this.options.turns.run({
       job: {
         kind: "agent-test-turn",
@@ -268,6 +279,9 @@ export class AgentTestService {
         message: input.message,
         timeoutMs: this.options.maxCallTimeoutMs,
         nlpTimeouts: usableTimeouts(this.options.nlpTimeouts),
+        ...(Object.keys(privateEndpointsHeaders).length > 0
+          ? { privateEndpointsHeaders: { ...privateEndpointsHeaders } }
+          : {}),
       },
       environment: { labels: prefetch.data.scenario.labels, telemetry: prefetch.telemetry },
       logContext: { projectId: input.projectId, scenarioId: AGENT_TEST_SCENARIO_ID },
@@ -352,6 +366,8 @@ export class AgentTestService {
             startedByUserId: input.actor?.id,
             startedByApiKeyId: input.actor?.apiKeyId,
           }),
+        // Only checked here: the worker's prefetch signs the bindings for the run itself.
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config: this.options.config,
     });

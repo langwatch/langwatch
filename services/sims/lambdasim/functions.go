@@ -34,6 +34,7 @@ type function struct {
 	ImageURI         string            `json:"-"`
 	Tags             map[string]string `json:"-"`
 	lastInvoked      time.Time
+	reserved         *int // reserved concurrency; 0 throttles every invoke, as Lambda does
 }
 
 type environment struct {
@@ -220,6 +221,56 @@ func (s *Server) handleDeleteFunction(w http.ResponseWriter, r *http.Request) {
 		notFound(w, name)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// concurrencyBody is GetFunctionConcurrency's and PutFunctionConcurrency's shape.
+type concurrencyBody struct {
+	ReservedConcurrentExecutions *int `json:"ReservedConcurrentExecutions,omitempty"`
+}
+
+func (s *Server) handleGetConcurrency(w http.ResponseWriter, r *http.Request) {
+	fn := s.lookup(r.PathValue("name"))
+	if fn == nil {
+		notFound(w, r.PathValue("name"))
+		return
+	}
+	s.mu.Lock()
+	body := concurrencyBody{ReservedConcurrentExecutions: fn.reserved}
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) handlePutConcurrency(w http.ResponseWriter, r *http.Request) {
+	var req concurrencyBody
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	fn := s.lookup(r.PathValue("name"))
+	if fn == nil {
+		notFound(w, r.PathValue("name"))
+		return
+	}
+	if req.ReservedConcurrentExecutions == nil || *req.ReservedConcurrentExecutions < 0 {
+		writeAWSError(w, http.StatusBadRequest, "InvalidParameterValueException", "ReservedConcurrentExecutions must be 0 or more")
+		return
+	}
+	reserved := *req.ReservedConcurrentExecutions
+	s.mu.Lock()
+	fn.reserved = &reserved
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, concurrencyBody{ReservedConcurrentExecutions: &reserved})
+}
+
+func (s *Server) handleDeleteConcurrency(w http.ResponseWriter, r *http.Request) {
+	fn := s.lookup(r.PathValue("name"))
+	if fn == nil {
+		notFound(w, r.PathValue("name"))
+		return
+	}
+	s.mu.Lock()
+	fn.reserved = nil
+	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 

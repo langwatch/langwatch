@@ -6,9 +6,30 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { bedrockCatalogueIdsOf } from "../model-cost.ts";
 import llmModelsRaw from "./model-catalog.json" with { type: "json" };
 import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "json" };
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
+import { isShutDownModel } from "./model-shutdowns.ts";
+
+/**
+ * The rates a request is priced at once its prompt (fresh input, cache reads and cache writes)
+ * passes `promptTokensAbove`. A rate the tier leaves out stays at the base rate.
+ */
+const modelPricingTierSchemaDefinition = z
+  .object({
+    promptTokensAbove: z.number().int().positive(),
+    inputCostPerToken: z.number().optional(),
+    outputCostPerToken: z.number().optional(),
+    inputCacheReadPerToken: z.number().optional(),
+    inputCacheWritePerToken: z.number().optional(),
+    inputCacheWrite1hPerToken: z.number().optional(),
+    audioCostPerToken: z.number().optional(),
+  })
+  .strict();
+export interface ModelPricingTierSchema extends Named<typeof modelPricingTierSchemaDefinition> {}
+export const modelPricingTierSchema: ModelPricingTierSchema = modelPricingTierSchemaDefinition;
+export type LLMModelPricingTier = z.infer<typeof modelPricingTierSchema>;
 
 const modelPricingSchemaDefinition = z
   .object({
@@ -25,6 +46,7 @@ const modelPricingSchemaDefinition = z
     webSearchCostPerQuery: z.number().optional(),
     inputCostPerCharacter: z.number().optional(),
     inputCostPerSecond: z.number().optional(),
+    tiers: z.array(modelPricingTierSchema).optional(),
   })
   .strict();
 export interface ModelPricingSchema extends Named<typeof modelPricingSchemaDefinition> {}
@@ -94,7 +116,8 @@ export const llmModels: LLMModelRegistry = {
   models: mergedModels,
 };
 
-export function pickModelMetadata(modelId: string): {
+/** What the catalogue records about one model's parameters, limits, price and inputs. */
+export type ModelMetadata = {
   supportedParameters: string[];
   contextLength: number;
   maxCompletionTokens: number | null;
@@ -102,7 +125,10 @@ export function pickModelMetadata(modelId: string): {
   pricing: LLMModelEntry["pricing"];
   supportsImageInput: boolean;
   supportsAudioInput: boolean;
-} | null {
+  reasoningConfig?: LLMModelEntry["reasoningConfig"];
+};
+
+export function pickModelMetadata(modelId: string): ModelMetadata | null {
   const model = llmModels.models[modelId];
   if (model === undefined) {
     return null;
@@ -116,7 +142,24 @@ export function pickModelMetadata(modelId: string): {
     pricing: model.pricing,
     supportsImageInput: model.supportsImageInput,
     supportsAudioInput: model.supportsAudioInput,
+    ...(model.reasoningConfig ? { reasoningConfig: model.reasoningConfig } : {}),
   };
+}
+
+/**
+ * The catalogue id of the model a served id runs: the id itself, else the model behind a Bedrock
+ * inference profile, else the one an Azure deployment or a custom endpoint's model is named after
+ * (trusted for temperature and reasoning, never to refuse media). An unknown id answers itself.
+ */
+export function servedModelIdOf(modelId: string): string {
+  const [, provider, name] = /^(azure|custom)\/(.+)$/i.exec(modelId) ?? [];
+  const candidates = provider ? [`${name}`, `openai/${name}`] : bedrockCatalogueIdsOf(modelId);
+  return [modelId, ...candidates].find((id) => llmModels.models[id] !== undefined) ?? modelId;
+}
+
+/** The catalogue entry of the model a served id runs. */
+export function pickServedModelMetadata(modelId: string): ModelMetadata | null {
+  return pickModelMetadata(servedModelIdOf(modelId));
 }
 
 export function getAllModels(): Record<string, LLMModelEntry> {
@@ -124,6 +167,7 @@ export function getAllModels(): Record<string, LLMModelEntry> {
 }
 
 export function findModelById(modelId: string): LLMModelEntry[] {
+  if (!Object.hasOwn(llmModels.models, modelId)) return [];
   const entry = llmModels.models[modelId];
   return entry ? [entry] : [];
 }
@@ -138,6 +182,16 @@ export function getProviderModelOptions(
       const value = model.id.split("/").slice(1).join("/");
       return { value, label: value };
     });
+}
+
+/** The provider's catalogue models a reader may pick, leaving out the ids a call cannot name. */
+export function getPickableProviderModelOptions(
+  provider: string,
+  mode: "chat" | "embedding",
+): { value: string; label: string }[] {
+  return getProviderModelOptions(provider, mode).filter((option) =>
+    isPickableCatalogModel(`${provider}/${option.value}`),
+  );
 }
 
 export function getModelsForProvider(provider: string): LLMModelEntry[] {
@@ -184,7 +238,12 @@ const isUnservedOpenAITierPro = (modelId: string): boolean =>
 
 /** Whether a model picker may offer this catalog id: a call naming it reaches a real model. */
 export function isPickableCatalogModel(modelId: string): boolean {
-  return !hasVariantSuffix(modelId) && !isBatchTier(modelId) && !isUnservedOpenAITierPro(modelId);
+  return (
+    !hasVariantSuffix(modelId) &&
+    !isBatchTier(modelId) &&
+    !isUnservedOpenAITierPro(modelId) &&
+    !isShutDownModel(modelId)
+  );
 }
 
 /**

@@ -13,6 +13,10 @@ import type {
 import type { AggregateType } from "../../domain/aggregateType.ts";
 import type { CommandType } from "../../domain/commandType.ts";
 import type { Event } from "../../domain/types.ts";
+import {
+  type AggregateRefoldJob,
+  aggregateRefoldJobSchema,
+} from "../../projections/aggregateRefold.ts";
 import type {
   DeduplicationConfig,
   DeduplicationStrategy,
@@ -218,15 +222,20 @@ function validateCommandPayload<EventType extends Event, Payload extends TenantS
   });
 }
 
-/** A caller's per-send options, whose dedup id it computes over the payload it passed in. */
+/**
+ * A caller's per-send options, whose dedup id it computes over the payload it passed in. A send
+ * marked as owed work keeps its mark, so the backlog bound never refuses it.
+ */
 function sendOptionsOverRaw<Payload>(
   options: QueueSendOptions<Record<string, unknown>> | undefined,
   rawOf: (payload: Payload) => Record<string, unknown>,
 ): QueueSendOptions<Payload> | undefined {
-  const deduplication = options?.deduplication;
-  if (!deduplication) return options ? { delay: options.delay } : undefined;
+  if (!options) return undefined;
+  const { delay, exemptFromBacklogBound, deduplication } = options;
+  if (!deduplication) return { delay, exemptFromBacklogBound };
   return {
-    delay: options.delay,
+    delay,
+    exemptFromBacklogBound,
     deduplication: { ...deduplication, makeId: (payload) => deduplication.makeId(rawOf(payload)) },
   };
 }
@@ -329,6 +338,7 @@ export class QueueManager<EventType extends Event = Event> {
   private readonly globalJobRegistry?: Map<string, JobRegistryEntry>;
   private readonly parseEvent: (value: unknown) => EventType;
   private readonly eventQueues = new Map<string, EventSourcedQueueProcessor<EventType>>();
+  private readonly refoldQueues = new Map<string, JobSender<AggregateRefoldJob>>();
   private readonly projectionSubscriberQueues = new Map<
     string,
     EventSourcedQueueProcessor<ProjectionSubscriberJob<EventType>>
@@ -337,6 +347,7 @@ export class QueueManager<EventType extends Event = Event> {
     string,
     EventSourcedQueueProcessor<Record<string, unknown>>
   >();
+  private readonly commandDefaultDelays = new Map<string, number | undefined>();
   private readonly jobQueueClosers = new Map<string, () => Promise<void>>();
   private handlerCount = 0;
   private subscriberCount = 0;
@@ -480,6 +491,7 @@ export class QueueManager<EventType extends Event = Event> {
         queued: {
           delay: options?.delay ?? lane.delay,
           deduplication: deduplication ? routedDeduplication(deduplication) : undefined,
+          exemptFromBacklogBound: options?.exemptFromBacklogBound ?? lane.exemptFromBacklogBound,
         },
       };
     };
@@ -654,6 +666,8 @@ export class QueueManager<EventType extends Event = Event> {
     onEvent,
     onEventBatch,
     onRebuild,
+    onRebuildBatch,
+    onRefold,
     lane = { queueType: "projection", jobPath: "fold" },
   }: {
     projections: Record<
@@ -683,6 +697,14 @@ export class QueueManager<EventType extends Event = Event> {
       missed: EventType,
       context: EventStoreReadContext<EventType>,
     ) => Promise<void>;
+    /** Rebuilds one aggregate once for several events it missed, when the lane coalesces. */
+    onRebuildBatch?: (
+      projectionName: string,
+      missed: EventType[],
+      context: EventStoreReadContext<EventType>,
+    ) => Promise<void>;
+    /** Refolds one aggregate after an erasure; its job shares the aggregate's group. */
+    onRefold?: (projectionName: string, job: AggregateRefoldJob) => Promise<void>;
     lane?: {
       queueType: "projection" | "stateProjection";
       jobPath: "fold" | "state";
@@ -749,7 +771,15 @@ export class QueueManager<EventType extends Event = Event> {
 
       const facade = this.createFacade(lane.queueType, projectionName, jobLane);
       this.eventQueues.set(this.key(lane.queueType, projectionName), facade);
-      this.registerRebuildQueue({ queueType: lane.queueType, projectionName, jobLane, onRebuild });
+      this.registerRebuildQueue({
+        queueType: lane.queueType,
+        projectionName,
+        jobLane,
+        coalesceMaxBatch,
+        onRebuild,
+        onRebuildBatch,
+      });
+      this.registerRefoldQueue({ projectionName, lane, keyed: customGroupKeyFn, onRefold });
       if (lane.queueType === "stateProjection") {
         this.stateProjectionCount++;
       } else {
@@ -763,12 +793,17 @@ export class QueueManager<EventType extends Event = Event> {
     queueType,
     projectionName,
     jobLane,
+    coalesceMaxBatch = 1,
     onRebuild,
+    onRebuildBatch,
   }: {
     queueType: "projection" | "stateProjection";
     projectionName: string;
     jobLane: JobLane<EventType>;
+    /** The lane's own cap, so a lane that folds one event at a time rebuilds one at a time. */
+    coalesceMaxBatch: number | undefined;
     onRebuild: ProjectionQueueRequest<EventType>["onRebuild"];
+    onRebuildBatch: ProjectionQueueRequest<EventType>["onRebuildBatch"];
   }): void {
     if (!onRebuild) return;
     const rebuildType = queueType === "projection" ? "projectionRebuild" : "stateProjectionRebuild";
@@ -785,6 +820,19 @@ export class QueueManager<EventType extends Event = Event> {
           deliveryAttempt: delivery?.attempt,
         });
       },
+      // Each rebuild reads the whole history, so a backlog of missed events shares one read.
+      ...(onRebuildBatch && coalesceMaxBatch > 1
+        ? {
+            coalesceMaxBatch,
+            processBatch: (missed: EventType[], delivery?: JobDelivery) =>
+              withBatchTenant(missed, (tenantId) =>
+                onRebuildBatch(projectionName, missed, {
+                  tenantId,
+                  deliveryAttempt: delivery?.attempt,
+                }),
+              ),
+          }
+        : {}),
       spanAttributes: (missed: EventType) => ({
         "projection.name": projectionName,
         "projection.rebuild": true,
@@ -793,6 +841,53 @@ export class QueueManager<EventType extends Event = Event> {
       }),
     });
     this.eventQueues.set(this.key(rebuildType, projectionName), facade);
+  }
+
+  /**
+   * Registers a fold lane's refold job kind, grouped exactly as the lane groups its aggregate, so
+   * the refold runs behind every fold job of that aggregate already queued and before any later.
+   * A keyed fold and a state lane get none.
+   */
+  private registerRefoldQueue({
+    projectionName,
+    lane,
+    keyed,
+    onRefold,
+  }: {
+    projectionName: string;
+    lane: { queueType: "projection" | "stateProjection"; jobPath: string };
+    keyed: unknown;
+    onRefold: ((projectionName: string, job: AggregateRefoldJob) => Promise<void>) | undefined;
+  }): void {
+    if (!onRefold || keyed || lane.queueType !== "projection") return;
+    const jobPath = `${lane.jobPath}/${projectionName}`;
+    const getTenantId = (job: AggregateRefoldJob) => job.tenantId;
+    const facade = this.createFacade<AggregateRefoldJob>("projectionRefold", projectionName, {
+      parse: (payload) => aggregateRefoldJobSchema.parse(payload),
+      groupKeyFn: this.buildGroupKey({
+        jobPath,
+        getTenantId,
+        domainKeyFn: (job: AggregateRefoldJob) => `${job.aggregateType}:${job.aggregateId}`,
+      }),
+      getTenantId,
+      preflightGroupKey: this.buildPreflightGroupKey(jobPath),
+      scoreFn: () => nowEpochMs(),
+      exemptFromBacklogBound: true,
+      process: (job) => onRefold(projectionName, job),
+      spanAttributes: (job) => ({
+        "projection.name": projectionName,
+        "projection.refold": true,
+        "event.aggregate_id": job.aggregateId,
+      }),
+    });
+    this.refoldQueues.set(projectionName, facade);
+  }
+
+  /** The job lane that refolds one aggregate of a fold after an erasure, in its group. */
+  getRefoldQueue(
+    projectionName: string,
+  ): Pick<JobSender<AggregateRefoldJob>, "sendBatch"> | undefined {
+    return this.refoldQueues.get(projectionName);
   }
 
   // An arrow instance property, for the same reason as initializeProjectionQueues above.
@@ -887,6 +982,7 @@ export class QueueManager<EventType extends Event = Event> {
       this.registerPreflightAggregateTargets(identities),
     );
     this.commandQueues.set(this.key("command", cmdName), validatingFacade);
+    this.commandDefaultDelays.set(cmdName, lane.delay);
   }
 
   /** Builds the job lane (parse, group key, score, process/processBatch) for one command. */
@@ -1005,6 +1101,7 @@ export class QueueManager<EventType extends Event = Event> {
           disabled?: boolean;
           delay?: number;
           deduplication?: DeduplicationStrategy<FullSubscriberJob<EventType>>;
+          onExhausted?: ExhaustedOutcome;
         };
       }
     >,
@@ -1053,6 +1150,7 @@ export class QueueManager<EventType extends Event = Event> {
           });
         },
         delay: subscriberDef.options?.delay,
+        onExhausted: subscriberDef.options?.onExhausted,
         deduplication: dedupOverEitherBody({
           deduplication: resolveDeduplicationStrategy(
             subscriberDef.options?.deduplication,
@@ -1142,6 +1240,11 @@ export class QueueManager<EventType extends Event = Event> {
     return this.commandQueues.get(this.key("command", commandName)) as
       | EventSourcedQueueProcessor<Payload>
       | undefined;
+  }
+
+  /** The delay a command's lane applies when a send names none. */
+  getCommandDefaultDelay(commandName: string): number | undefined {
+    return this.commandDefaultDelays.get(commandName);
   }
 
   getCommandQueues(): Map<string, EventSourcedQueueProcessor<Record<string, unknown>>> {
