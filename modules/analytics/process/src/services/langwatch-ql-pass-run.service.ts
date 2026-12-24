@@ -72,18 +72,12 @@ function isTwinNotReady({ error, twin }: { error: unknown; twin: string }): bool
 }
 
 /**
- * The twin a refused read is sent as written for: one not readable yet, or a windowed one whose
+ * The twins a refused read is sent as written for: those not readable yet, or a windowed one whose
  * period names more traces than the memory limit holds.
  */
-function twinToSkip({
-  error,
-  twins,
-}: {
-  error: unknown;
-  twins: readonly string[];
-}): string | undefined {
-  if (error instanceof QueryMemoryExceededError) return twins.find(isWindowedViewName);
-  return twins.find((twin) => isTwinNotReady({ error, twin }));
+function twinsToSkip({ error, twins }: { error: unknown; twins: readonly string[] }): string[] {
+  if (error instanceof QueryMemoryExceededError) return twins.filter(isWindowedViewName);
+  return twins.filter((twin) => isTwinNotReady({ error, twin }));
 }
 
 /** A row's value in `column`, read without assuming its shape. */
@@ -181,8 +175,7 @@ export class LangWatchQLPassRunService {
   /**
    * Answers `pass` over `sql`. A key or sample pass that projects more than the ids sends two:
    * the page's row ids, then its keys over the twin cut by those traces; a page pass reads the
-   * twin cut by its own. Any other is one query. Dated reads go to the windowed twin, but a
-   * probe's: it returns no row, and the twin would read the period's traces to plan it.
+   * twin cut by its own. Any other is one query, dated ones over the windowed twin but a probe.
    */
   async run<Result extends LangWatchQLPassQueryResult>({
     sql,
@@ -257,7 +250,7 @@ export class LangWatchQLPassRunService {
     return single();
   }
 
-  /** Reads `cut`, or `asWritten` when it reads no twin or {@link twinToSkip} names one. */
+  /** Reads `cut`, or `asWritten` when it reads no twin or {@link twinsToSkip} names one. */
   async #readTwin<Result>({
     twins,
     cut,
@@ -274,7 +267,7 @@ export class LangWatchQLPassRunService {
   }): Promise<Result> {
     if (twins.length === 0) return query(asWritten);
     return query(cut).catch((error: unknown) => {
-      const twin = twinToSkip({ error, twins });
+      const [twin] = twinsToSkip({ error, twins });
       if (twin === undefined) throw error;
       const isTooLarge = error instanceof QueryMemoryExceededError;
       if (isTooLarge && period !== undefined) this.#rememberTooLarge(period);
