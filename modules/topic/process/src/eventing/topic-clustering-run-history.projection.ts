@@ -7,6 +7,7 @@ import {
   TOPIC_CLUSTERING_PROJECTION_VERSIONS,
   TOPIC_CLUSTERING_RUN_HISTORY_LIMIT,
   TOPIC_CLUSTERING_RUN_OUTCOME,
+  TOPIC_CLUSTERING_SKIP_REASON,
   TOPIC_CLUSTERING_TRIGGER,
 } from "@langwatch/topic-contract";
 import { z } from "zod";
@@ -215,18 +216,22 @@ export class TopicClusteringRunHistoryFoldProjection
             pages,
           };
         }
+        // A suspension ends a walk wherever it stands: skipped, with what earlier pages found.
+        const suspended =
+          data.skippedReason === TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED;
         const skippedWithoutWork = data.skippedReason != null && tracesProcessed === 0;
         return {
           ...entry,
           finishedAt: event.occurredAt,
-          outcome: skippedWithoutWork
-            ? TOPIC_CLUSTERING_RUN_OUTCOME.SKIPPED
-            : TOPIC_CLUSTERING_RUN_OUTCOME.COMPLETED,
-          mode: data.mode,
+          outcome:
+            suspended || skippedWithoutWork
+              ? TOPIC_CLUSTERING_RUN_OUTCOME.SKIPPED
+              : TOPIC_CLUSTERING_RUN_OUTCOME.COMPLETED,
+          mode: suspended ? (entry.mode ?? data.mode) : data.mode,
           skippedReason: data.skippedReason ?? null,
           tracesProcessed,
-          topicsCount: data.topicsCount,
-          subtopicsCount: data.subtopicsCount,
+          topicsCount: suspended ? entry.topicsCount : data.topicsCount,
+          subtopicsCount: suspended ? entry.subtopicsCount : data.subtopicsCount,
           pages,
         };
       },

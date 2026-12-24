@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { findModelById } from "../catalog/model-catalog.ts";
+import { findModelById, servedModelIdOf } from "../catalog/model-catalog.ts";
 import { getStaticModelCostRates, deriveCacheWrite1hRate } from "../catalog/static-model-costs.ts";
 import {
   computeCost as estimateCostUnderOneRate,
+  customRateAttributesOf,
+  estimateModelCost,
   findMatchingModelCost,
+  findMatchingOwnCostRule,
+  isModelCostUnpriced,
   normalizeBedrockModelId,
   normalizeModelName,
 } from "../model-cost.ts";
@@ -696,6 +700,135 @@ describe("matchModelCostWithFallbacks", () => {
           ...realCosts,
         ])?.model,
       ).toBe("bedrock/eu.anthropic.claude-sonnet-4-6");
+    });
+  });
+
+  describe("when the model is a Bedrock ARN (@regression)", () => {
+    const realCosts = getStaticModelCosts();
+    const profileArn =
+      "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-6-v1:0";
+
+    /** @scenario A Bedrock ARN that names a model costs the same as its plain id */
+    it.each([
+      [profileArn, "us.anthropic.claude-opus-5-6-v1:0"],
+      [`bedrock/${profileArn}`, "us.anthropic.claude-opus-5-6-v1:0"],
+      [
+        "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      ],
+      [
+        "arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      ],
+      [
+        "arn:aws-cn:bedrock:cn-north-1:123456789012:inference-profile/apac.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "apac.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      ],
+    ])("prices %s as %s", (arn, plain) => {
+      const priceOf = (model: string) =>
+        estimateModelCost(
+          { attrs: {}, model, promptTokens: 10_000, completionTokens: 2_000 },
+          realCosts,
+        );
+      expect(matchModelCostWithFallbacks(plain, realCosts)).toBeDefined();
+      expect(matchModelCostWithFallbacks(arn, realCosts)?.model).toBe(
+        matchModelCostWithFallbacks(plain, realCosts)?.model,
+      );
+      expect(priceOf(arn)).toBeGreaterThan(0);
+      expect(priceOf(arn)).toBe(priceOf(plain));
+    });
+
+    /** @scenario A Bedrock ARN that names no model has no price */
+    it.each([
+      "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6",
+      "bedrock/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/claude-opus-5-6",
+      "arn:aws:bedrock:us-east-1:123456789012:provisioned-model/claude-sonnet-4-5",
+      "arn:aws:bedrock:us-east-1:123456789012:custom-model/anthropic.claude-sonnet-4-5-20250929-v1:0/abc",
+      "arn:aws:bedrock:us-east-1:123456789012:imported-model/claude-sonnet-4-5",
+    ])("finds no price for %s and counts its usage as unpriced", (arn) => {
+      expect(findMatchingModelCost(arn, realCosts)).toEqual([]);
+      expect(
+        isModelCostUnpriced({
+          input: { attrs: {}, model: arn, promptTokens: 10_000, completionTokens: 2_000 },
+          staticCosts: realCosts,
+        }),
+      ).toBe(true);
+    });
+
+    /** @scenario A custom cost rule written on the full ARN still wins */
+    it("prefers a custom cost regex anchored on the full ARN over the registry", () => {
+      const customCost: ModelCostRate = {
+        model: profileArn,
+        regex: `^${profileArn.replace(/[.:/]/g, "\\$&")}$`,
+        inputCostPerToken: 0.000001,
+        outputCostPerToken: 0.000002,
+      };
+      expect(matchModelCostWithFallbacks(profileArn, [...realCosts, customCost])?.model).toBe(
+        profileArn,
+      );
+      const opaque = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2";
+      const opaqueCost: ModelCostRate = {
+        ...customCost,
+        model: opaque,
+        regex: "application-inference-profile/a1b2$",
+      };
+      expect(matchModelCostWithFallbacks(opaque, [...realCosts, opaqueCost])?.model).toBe(opaque);
+    });
+
+    /** @scenario A custom cost rule written on the full ARN still wins */
+    it.each([
+      profileArn,
+      "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2",
+    ])("lets a rule anchored on %s win when the span adds the bedrock/ prefix", (arn) => {
+      const rule: ModelCostRate = {
+        model: arn,
+        regex: `^${arn.replace(/[.:/]/g, "\\$&")}$`,
+        inputCostPerToken: 0.000001,
+        outputCostPerToken: 0.000002,
+      };
+      expect(matchModelCostWithFallbacks(`bedrock/${arn}`, [...realCosts, rule])?.model).toBe(arn);
+    });
+
+    /** @scenario A project's own cost rule on the last part of an ARN still matches */
+    it("lets a project's own rule on the profile id price an application profile ARN", () => {
+      const arn =
+        "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6";
+      const rule: ModelCostRate = {
+        model: "ACME profile",
+        regex: "^a1b2c3d4e5f6$",
+        inputCostPerToken: 0.000001,
+        outputCostPerToken: 0.000002,
+      };
+      for (const model of [arn, `bedrock/${arn}`]) {
+        expect(customRateAttributesOf({ model, rates: [rule] })).toEqual({
+          "langwatch.model.inputCostPerToken": 0.000001,
+          "langwatch.model.outputCostPerToken": 0.000002,
+        });
+      }
+      const provisioned =
+        "arn:aws:bedrock:us-east-1:123456789012:provisioned-model/claude-sonnet-4-5";
+      expect(findMatchingModelCost(provisioned, realCosts)).toEqual([]);
+    });
+
+    /** @scenario A project's own cost rule on the last part of an ARN still matches */
+    it("walks at most eight parts of a span's model name, however many slashes it holds", () => {
+      const rule: ModelCostRate = { model: "ACME", regex: "^target$", inputCostPerToken: 0.000001 };
+      const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile";
+      expect(findMatchingOwnCostRule(`${arn}/${"x/".repeat(6)}target`, [rule])[0]?.model).toBe(
+        "ACME",
+      );
+      expect(findMatchingOwnCostRule(`${arn}/${"x/".repeat(7)}target`, [rule])).toEqual([]);
+      expect(findMatchingModelCost(`${"x/".repeat(8)}target`, [rule])).toEqual([]);
+      const huge = `${arn}/${"x/".repeat(100_000)}target`;
+      expect(findMatchingOwnCostRule(huge, [...realCosts, rule])).toEqual([]);
+    });
+
+    /** @scenario A Bedrock ARN that names a model reads that model's catalogue entry */
+    it("reads the catalogue entry of the model an inference profile ARN names", () => {
+      expect(servedModelIdOf(`bedrock/${profileArn}`)).toBe(
+        servedModelIdOf("bedrock/us.anthropic.claude-opus-5-6-v1:0"),
+      );
+      expect(servedModelIdOf(`bedrock/${profileArn}`)).not.toBe(`bedrock/${profileArn}`);
     });
   });
 

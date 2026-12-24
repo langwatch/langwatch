@@ -1,12 +1,19 @@
 import { PRIVATE_ROUTE_ENV_PREFIX, RETIRED_ROUTE_ENV_PREFIX } from "@langwatch/clickhouse-client";
 import { Config, type ProcessConfigOf } from "@langwatch/config";
 import {
+  DATABASE_PRESSURE_MODES,
+  DEFAULT_DATABASE_PRESSURE_FLOOR_MS,
+  DEFAULT_DATABASE_PRESSURE_MODE,
+} from "@langwatch/eventing";
+import {
   credentialsSecret,
   credentialsSecretPrevious,
   Secret,
   sessionSecret,
 } from "@langwatch/secrets";
 import { z } from "zod";
+
+import { READER_ROUTE_ENV_PREFIX, WRITER_ROUTE_ENV_PREFIX } from "./clickhouse-routes.ts";
 
 /** Main's per-organisation S3 family prefix, parsed in object-storage-private-accounts.ts. */
 export const DATAPLANE_S3_ENV_PREFIX = "DATAPLANE_S3__";
@@ -35,11 +42,11 @@ function readLaneReserveShare(value: unknown): number | undefined {
   return undefined;
 }
 
+const blankAsUnset = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
 /** Blank means unset, so an empty chart value keeps the default instead of reading as 0. */
-const unsetWhenBlank = z.preprocess(
-  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
-  z.string().optional(),
-);
+const unsetWhenBlank = z.preprocess(blankAsUnset, z.string().optional());
 
 export const storesOwner = {
   name: "stores",
@@ -66,6 +73,23 @@ export const storesOwner = {
     queueGlobalBudget: c.env("LANGWATCH_DISPATCH_GLOBAL_BUDGET", unsetWhenBlank),
     /** Parked groups per tenant before a new group is refused (default 20000); "0" is off. */
     queueTenantBacklogBound: c.env("LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND", unsetWhenBlank),
+    /** How outbox work gives way to a busy Postgres; the floor is in milliseconds (ADR-279). */
+    outboxDatabasePressure: {
+      mode: c.env(
+        "OUTBOX_DATABASE_PRESSURE_GATE",
+        z.preprocess(
+          blankAsUnset,
+          z.enum(DATABASE_PRESSURE_MODES).default(DEFAULT_DATABASE_PRESSURE_MODE),
+        ),
+      ),
+      floorMs: c.env(
+        "OUTBOX_DATABASE_PRESSURE_FLOOR_MS",
+        z.preprocess(
+          blankAsUnset,
+          z.coerce.number().positive().default(DEFAULT_DATABASE_PRESSURE_FLOOR_MS),
+        ),
+      ),
+    },
     /** A file holding the shared ClickHouse password, re-read while running (ADR-198). */
     clickhousePasswordFile: c.env("CLICKHOUSE_PASSWORD_FILE", unsetWhenBlank),
     clickhousePool: {
@@ -78,6 +102,11 @@ export const storesOwner = {
       serverNodes: c.env("CLICKHOUSE_SERVER_NODES", z.coerce.number().optional()),
       clientsPerProcess: c.env("CLICKHOUSE_CLIENTS_PER_PROCESS", z.coerce.number().optional()),
     },
+    /** Share of app reader reads re-run on the enforcing reader (ADR-272 Rollout 3); 0 is off. */
+    clickhouseShadowSampleRate: c.env(
+      "CLICKHOUSE_SHADOW_SAMPLE_RATE",
+      z.coerce.number().min(0).max(1).default(0),
+    ),
     /** Each of reads and inserts keeps this share of the statement slots for itself. */
     clickhouseStatementLaneReserveShare: c.env(
       "CLICKHOUSE_STATEMENT_LANE_RESERVE_SHARE",
@@ -133,6 +162,16 @@ export const storesOwner = {
     clickhouseRoutes: Secret.family(PRIVATE_ROUTE_ENV_PREFIX),
     /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared. */
     clickhouseRetiredRoutes: Secret.family(RETIRED_ROUTE_ENV_PREFIX),
+    /** The app reader's credential on the shared server (ADR-272); absent keeps one identity. */
+    clickhouseReader: Secret.load("CLICKHOUSE_READER_URL", { optional: true }),
+    /** `CLICKHOUSE_READER_URL__<label>__<orgId>`: the app reader on each organization's server. */
+    clickhouseReaderRoutes: Secret.family(READER_ROUTE_ENV_PREFIX),
+    /** The insert-only writer on the shared server (ADR-272 Decided 12): the api's inserts. */
+    clickhouseWriter: Secret.load("CLICKHOUSE_WRITER_URL", { optional: true }),
+    /** `CLICKHOUSE_WRITER_URL__<label>__<orgId>`: the writer on each organization's server. */
+    clickhouseWriterRoutes: Secret.family(WRITER_ROUTE_ENV_PREFIX),
+    /** The shadow sampler's reader, enforcement pinned on; read only while sampling is on. */
+    clickhouseEnforcingReader: Secret.load("CLICKHOUSE_ENFORCING_READER_URL", { optional: true }),
     redis: Secret.load("REDIS_URL", { optional: true }),
     /** The previous release's cluster Redis: endpoints read instead of REDIS_URL when set. */
     redisClusterEndpoints: Secret.load("REDIS_CLUSTER_ENDPOINTS", { optional: true }),

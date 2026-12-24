@@ -2361,6 +2361,7 @@ model Monitor {
   updatedAt         DateTime                @default(now()) @updatedAt
   autoPausedAt      DateTime? // Set when the monitor paused itself because its evaluations mostly errored
   autoPausedReason  String? // Why it paused itself; cleared with autoPausedAt when enabled again
+  autoPausedCause   String? // The cause of the error it paused over; null when only its text says
   evaluatorLabel    String? // The evaluator's deploy label this monitor runs; null runs the latest
   createdById       String? // The user who created the monitor; null before creators were recorded
   updatedById       String? // The user who changed it last
@@ -2372,6 +2373,7 @@ model Monitor {
   matchPlan         Json? // Derived from query, level and endRule on every write
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
+  evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
@@ -2387,7 +2389,7 @@ model OnlineEvaluationBatchWindow {
   monitorId   String
   periodStart DateTime
   periodEnd   DateTime
-  /// running, judged, capped, limited or failed
+  /// running, judged, capped, limited, failed or crashed
   status      String
   matched     Int       @default(0)
   sent        Int       @default(0)

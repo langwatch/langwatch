@@ -8561,6 +8561,15 @@
           "documentation": ""
         },
         {
+          "name": "autoPausedCause",
+          "columnName": "autoPausedCause",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "evaluatorLabel",
           "columnName": "evaluatorLabel",
           "type": "String",
@@ -8660,6 +8669,15 @@
           "documentation": ""
         },
         {
+          "name": "evaluatorSince",
+          "columnName": "evaluatorSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "preconditionsAfterQuery",
           "columnName": "preconditionsAfterQuery",
           "type": "Boolean",
@@ -8730,7 +8748,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "running, judged, capped, limited or failed"
+          "documentation": "running, judged, capped, limited, failed or crashed"
         },
         {
           "name": "matched",

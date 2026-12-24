@@ -14,8 +14,11 @@
 # main runs 49086634082, 49074186768, 49064298770, 49057685066, 49049650316 (every shard green in each): the median of each script's
 # seconds, summed per package. Rerun it to refresh; do not edit by hand.
 # Scripts those runs only replayed from the cache are measured in runs 48993444983, 48982269132.
+# The platform-api and worker lines are estimates from local runs until the next refresh.
 
+@langwatch/platform-api  780
 @langwatch/analytics-process  685
+@langwatch/worker  450
 @langwatch/trace-process  247
 @langwatch/scenario-browser  246
 @langwatch/analytics-browser  244
@@ -186,4 +189,6 @@
 @langwatch/time  10
 
 # Scripts .github/package-suites.split divides, measured whole.
+@langwatch/platform-api  test:integration  780
 @langwatch/analytics-process  test:integration  517
+@langwatch/worker  test:integration  450

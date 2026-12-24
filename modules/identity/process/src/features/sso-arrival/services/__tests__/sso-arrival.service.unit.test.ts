@@ -201,7 +201,7 @@ function serviceOver({
   });
   let endings = 0;
   const endSessions = {
-    revokeAllBrowserSessions: async (input: { userId: string }) => {
+    revokeAllBrowserSessions: async (input: { userId: string; exceptSessionId?: string }) => {
       endings += 1;
       if (endings === failingEnding) throw new Error("the session store blinked");
       return sessions.sessions.revokeAllBrowserSessions(input);
@@ -1217,6 +1217,27 @@ describe("given an unconfirmed account somebody made on the address and stayed s
         liveAtMembership: parts.liveAtMembership,
         liveAfter: parts.sessions.liveSessionIds({ userId: account.id }),
       }).toEqual({ events: ["createMembership"], liveAtMembership: [[]], liveAfter: [] });
+    });
+  });
+
+  describe("when the sign-in's own session was committed before the arrival", () => {
+    /** @scenario "An SSO arrival that adopts an account keeps the session its own sign-in minted" */
+    it("ends the stranger's session and keeps the one this sign-in minted", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      parts.sessions.seedLiveSession({ userId: account.id });
+      const minted = parts.sessions.seedLiveSession({ userId: account.id });
+
+      await parts.service.admit({
+        ...arrivalOf(account),
+        domain: "acme.com",
+        mintedSessionId: minted,
+      });
+
+      expect({
+        liveAtMembership: parts.liveAtMembership,
+        liveAfter: parts.sessions.liveSessionIds({ userId: account.id }),
+      }).toEqual({ liveAtMembership: [[minted]], liveAfter: [minted] });
     });
   });
 
