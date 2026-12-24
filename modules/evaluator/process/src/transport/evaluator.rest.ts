@@ -9,6 +9,7 @@ import {
   documentedResponses,
   MANAGEMENT_API_VERSION,
   projectRequestContext,
+  requestValidationErrorFrom,
   type RestDoorCredential,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
@@ -35,6 +36,7 @@ import {
   evaluatorRestGetQuerySchema,
   evaluatorVersionListResponseSchema,
   evaluatorVersionsRestParamsSchema,
+  updatedEvaluatorConfigSchema,
   updateEvaluatorInputSchema,
 } from "@langwatch/evaluator-contract";
 import { createLogger } from "@langwatch/observability";
@@ -157,7 +159,13 @@ async function updateEvaluator(params: {
 
   const data: { name?: string; config?: Record<string, unknown> } = {};
   if (input.name !== void 0) data.name = input.name;
-  if (input.config !== void 0) data.config = { ...existingConfig, ...input.config };
+  if (input.config !== void 0) {
+    data.config = { ...existingConfig, ...input.config };
+    const checked = updatedEvaluatorConfigSchema.safeParse({ config: data.config });
+    if (!checked.success) {
+      throw requestValidationErrorFrom({ target: "json", error: checked.error, input });
+    }
+  }
 
   const updated = await app.update({
     id: input.id,

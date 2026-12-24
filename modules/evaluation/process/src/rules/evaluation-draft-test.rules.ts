@@ -9,7 +9,7 @@ import type {
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 import {
-  evaluatorErrorTextOf,
+  evaluatorResultErrorTextOf,
   redactedText,
   type EvaluationDispatchData,
   type OnlineEvaluationTestResult,
@@ -175,7 +175,7 @@ export function draftTestTraceOf({
       label: null,
       details:
         result.status === "error"
-          ? evaluatorErrorTextOf(result.details)
+          ? evaluatorResultErrorTextOf(result)
           : redactedText(result.details ?? null),
       costUsd,
     };

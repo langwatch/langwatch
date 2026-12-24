@@ -448,13 +448,17 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	settleChatSchema(bfReq, bedrockModelID(model, cred))
+	asked, err := settleChatSchema(bfReq, bedrockModelID(model, cred))
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
+	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
@@ -470,6 +474,8 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		}
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+
+	asked.liftChat(resp)
 
 	// /v1/messages callers (Anthropic SDK, claude-code, ...) expect the
 	// provider's native response shape — not Bifrost's OpenAI-normalized
@@ -870,7 +876,10 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	settleChatSchema(bfReq, bedrockModelID(model, cred))
+	asked, err := settleChatSchema(bfReq, bedrockModelID(model, cred))
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
@@ -878,6 +887,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
+	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {
@@ -888,7 +898,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 
-	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped}, nil
+	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped, asked: asked.chatStream()}, nil
 }
 
 // classifyRequestBuildError turns a request-build failure (buildChatRequest,
@@ -2461,6 +2471,8 @@ type bifrostStreamIterator struct {
 	paramsDropped []string
 	// cancel stops a stream the gateway reads itself (mistral_stream.go).
 	cancel context.CancelFunc
+	// asked reads the answer out of a schema tool the gateway sent itself.
+	asked *askedChatStream
 	// usageTail carries the unterminated remainder of the previous
 	// passthrough chunk. Bifrost's passthrough adapter forwards raw
 	// socket reads, not whole SSE events, so a usage-bearing frame can
@@ -2489,6 +2501,9 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 		return false
 	case chunk, ok := <-it.ch:
 		if !ok {
+			if it.showHeld(nil) {
+				return true
+			}
 			it.done = true
 			return false
 		}
@@ -2496,13 +2511,35 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 	}
 }
 
+// showHeld gives the words an asked schema tool still held when the stream ends
+// on an error, or on none. It keeps the error for the next call.
+func (it *bifrostStreamIterator) showHeld(failed *bfschemas.BifrostStreamChunk) bool {
+	held := it.asked.cut()
+	if held == nil {
+		return false
+	}
+	it.pending = failed
+	return it.show(&bfschemas.BifrostStreamChunk{BifrostChatResponse: held})
+}
+
 // take makes one received chunk the iterator's current one.
 func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool {
+	if chunk.BifrostError != nil && it.showHeld(chunk) {
+		return true
+	}
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
 		return false
 	}
+	if chunk.BifrostChatResponse != nil {
+		it.asked.take(chunk.BifrostChatResponse)
+	}
+	return it.show(chunk)
+}
+
+// show renders a chunk as the current one.
+func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool {
 	if chunk.BifrostChatResponse != nil {
 		it.ensureLeadingRoleDelta(chunk.BifrostChatResponse)
 		data := publicWireBody(chunk.BifrostChatResponse)
@@ -2553,33 +2590,38 @@ func (it *bifrostStreamIterator) takePassthrough(body []byte) {
 	}
 }
 
-// mergePassthroughUsage keeps the last non-zero value of each counter:
-// Anthropic states prompt and cache tokens once on message_start and output
-// tokens on each message_delta, so replacing per chunk would drop the former.
-// Gemini states the full usage on every chunk that has it.
+// mergePassthroughUsage adds one chunk's counts to the running usage.
 func (it *bifrostStreamIterator) mergePassthroughUsage(u domain.Usage) {
-	keepNonZero(&it.usage.PromptTokens, u.PromptTokens)
-	keepNonZero(&it.usage.CompletionTokens, u.CompletionTokens)
-	keepNonZero(&it.usage.CacheReadTokens, u.CacheReadTokens)
-	keepNonZero(&it.usage.CacheCreationTokens, u.CacheCreationTokens)
-	keepNonZero(&it.usage.CacheCreation1hTokens, u.CacheCreation1hTokens)
+	mergeStreamedUsage(&it.usage, u)
+}
+
+// mergeStreamedUsage keeps the last non-zero value of each counter: Anthropic
+// may state prompt and cache tokens on message_start only. The prompt never
+// falls, so a message_delta that leaves its cached tokens out keeps the larger
+// count. Gemini states the full usage on every chunk that has it.
+func mergeStreamedUsage(total *domain.Usage, u domain.Usage) {
+	total.PromptTokens = max(total.PromptTokens, u.PromptTokens)
+	keepNonZero(&total.CompletionTokens, u.CompletionTokens)
+	keepNonZero(&total.CacheReadTokens, u.CacheReadTokens)
+	keepNonZero(&total.CacheCreationTokens, u.CacheCreationTokens)
+	keepNonZero(&total.CacheCreation1hTokens, u.CacheCreation1hTokens)
 	// A chunk that reports no audio tokens must not clear an earlier count,
 	// or a streamed audio turn prices at the text rate.
-	keepNonZero(&it.usage.InputAudioTokens, u.InputAudioTokens)
-	keepNonZero(&it.usage.OutputAudioTokens, u.OutputAudioTokens)
-	keepNonZero(&it.usage.ReasoningTokens, u.ReasoningTokens)
-	keepNonZero(&it.usage.WebSearchRequests, u.WebSearchRequests)
+	keepNonZero(&total.InputAudioTokens, u.InputAudioTokens)
+	keepNonZero(&total.OutputAudioTokens, u.OutputAudioTokens)
+	keepNonZero(&total.ReasoningTokens, u.ReasoningTokens)
+	keepNonZero(&total.WebSearchRequests, u.WebSearchRequests)
 	// Prefer the parser's total: Gemini's totalTokenCount can exceed
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
-		it.usage.TotalTokens = u.TotalTokens
-	} else if it.usage.PromptTokens > 0 || it.usage.CompletionTokens > 0 {
-		it.usage.TotalTokens = it.usage.PromptTokens + it.usage.CompletionTokens
+		total.TotalTokens = u.TotalTokens
+	} else if total.PromptTokens > 0 || total.CompletionTokens > 0 {
+		total.TotalTokens = total.PromptTokens + total.CompletionTokens
 	}
 	// The two cache-write counters merge independently across
 	// chunks, so keep the running usage obeying the rule that the
 	// hour-long count is a portion of the total.
-	it.usage = it.usage.ReconcileCacheWrites()
+	*total = total.ReconcileCacheWrites()
 }
 
 func keepNonZero(dst *int, v int) {
@@ -2692,19 +2734,11 @@ func anthropicCacheCreation1h(body []byte) int {
 //	event: message_delta
 //	data: {"type":"message_delta","usage":{"output_tokens":N}}
 //
-// The `message_start` event has the only input-side counters; subsequent
-// `message_delta` events overwrite output_tokens as the response grows.
-// Returns (Usage{}, false) for any other event so the iterator keeps the
-// last-seen values (the final message_delta wins for completion tokens,
-// the message_start wins for prompt + cache tokens).
+// Input counts stand on message_start, and again on message_delta when the
+// answer read more on its way (a web search). Returns (Usage{}, false) for any
+// other event, so the iterator keeps what it has read.
 func parseAnthropicPassthroughUsage(body []byte) (domain.Usage, bool) {
-	if len(body) == 0 {
-		return domain.Usage{}, false
-	}
-	// SSE chunks may contain multiple `event: ... / data: ...` frames in
-	// one byte slice; scan all `data: {` lines so the message_start and
-	// any trailing message_delta in the same buffered chunk both update
-	// the running counters.
+	// One socket read may hold several `event: ... / data: ...` frames.
 	var usage domain.Usage
 	var matched bool
 	scan := body
@@ -2713,58 +2747,45 @@ func parseAnthropicPassthroughUsage(body []byte) (domain.Usage, bool) {
 		if i < 0 {
 			break
 		}
+		// gjson parses a leading object regardless of what follows it.
 		scan = scan[i+len("data: "):]
-		// Locate the JSON object's closing brace by scanning the
-		// {...} balanced span. gjson parses a leading object regardless
-		// of trailing garbage, so we hand it the slice from `{` onward.
-		ev := gjson.GetBytes(scan, "type").String()
-		switch ev {
-		case "message_start":
-			m := gjson.GetBytes(scan, "message.usage")
-			if m.Exists() {
-				usage.PromptTokens = int(m.Get("input_tokens").Int())
-				usage.CompletionTokens = int(m.Get("output_tokens").Int())
-				usage.CacheReadTokens = int(m.Get("cache_read_input_tokens").Int())
-				usage.CacheCreationTokens = int(m.Get("cache_creation_input_tokens").Int())
-				// How long those writes live, which decides their rate.
-				// Present only when the request asked for the extended
-				// TTL; absent leaves it zero and they price short-lived.
-				usage.CacheCreation1hTokens = int(m.Get("cache_creation.ephemeral_1h_input_tokens").Int())
-				usage.WebSearchRequests = int(m.Get("server_tool_use.web_search_requests").Int())
-				usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-				matched = true
-			}
-		case "message_delta":
-			u := gjson.GetBytes(scan, "usage")
-			if u.Exists() {
-				// message_delta only updates output_tokens; preserve the
-				// input-side counters captured at message_start (carried
-				// in the caller's it.usage via last-seen semantics).
-				// The searches run while the answer streams, so the
-				// running count arrives on message_delta.
-				if searches := int(u.Get("server_tool_use.web_search_requests").Int()); searches > 0 {
-					usage.WebSearchRequests = searches
-					matched = true
-				}
-				out := int(u.Get("output_tokens").Int())
-				if out > 0 {
-					usage.CompletionTokens = out
-					// PromptTokens/CacheRead/CacheCreation stay zero in
-					// this branch; the iterator's last-seen carry-over
-					// keeps the message_start values intact for the
-					// final Usage().
-					matched = true
-				}
-			}
+		if counts := anthropicEventUsage(scan); counts.Exists() {
+			mergeStreamedUsage(&usage, anthropicStreamedUsage(counts))
+			matched = true
 		}
 	}
-	if !matched {
-		return domain.Usage{}, false
+	// A message_delta alone holds no prompt, so the total is the iterator's
+	// to compute from the merged counts.
+	usage.TotalTokens = 0
+	return usage, matched
+}
+
+// anthropicEventUsage is the usage block of one Anthropic stream event.
+func anthropicEventUsage(event []byte) gjson.Result {
+	switch gjson.GetBytes(event, "type").String() {
+	case "message_start":
+		return gjson.GetBytes(event, "message.usage")
+	case "message_delta":
+		return gjson.GetBytes(event, "usage")
 	}
-	if usage.TotalTokens == 0 {
-		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	}
-	return usage, true
+	return gjson.Result{}
+}
+
+// anthropicStreamedUsage reads one Anthropic usage block. Anthropic states the
+// cached tokens beside input_tokens, and domain.Usage holds them inside
+// PromptTokens, as the lanes Bifrost decodes do.
+func anthropicStreamedUsage(counts gjson.Result) domain.Usage {
+	u := domain.Usage{
+		CompletionTokens:    int(counts.Get("output_tokens").Int()),
+		CacheReadTokens:     int(counts.Get("cache_read_input_tokens").Int()),
+		CacheCreationTokens: int(counts.Get("cache_creation_input_tokens").Int()),
+		// Present only when the request asked for the hour-long lifetime;
+		// absent leaves it zero and the writes price short-lived.
+		CacheCreation1hTokens: int(counts.Get("cache_creation.ephemeral_1h_input_tokens").Int()),
+		WebSearchRequests:     int(counts.Get("server_tool_use.web_search_requests").Int()),
+	}.ReconcileCacheWrites()
+	u.PromptTokens = int(counts.Get("input_tokens").Int()) + u.CacheReadTokens + u.CacheCreationTokens
+	return u
 }
 
 func (it *bifrostStreamIterator) RawFraming() bool { return it.rawFraming }

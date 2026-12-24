@@ -42,12 +42,19 @@ export interface MonitorQueryCheck {
 }
 
 type CountedEstimate = Extract<MonitorEstimate, { valid: true }>;
-type CheckedEstimate = Pick<CountedEstimate, "window" | "traces" | "matched" | "countedAt"> &
+type CheckedEstimate = Required<
+  Pick<CountedEstimate, "window" | "traces" | "matched" | "matchedUnit" | "countedAt">
+> &
   Partial<Pick<CountedEstimate, "calls" | "costPerCallUsd" | "costPerDayUsd">>;
 
-const checkedEstimateOf = (estimate: CountedEstimate, hasEvaluator: boolean): CheckedEstimate => {
+const checkedEstimateOf = (
+  estimate: CountedEstimate,
+  { level, hasEvaluator }: { level: string; hasEvaluator: boolean },
+): CheckedEstimate => {
+  const matchedUnit =
+    estimate.matchedUnit ?? (isConversationLevel(level) ? "conversation" : "trace");
   const { window, traces, matched, countedAt, calls, costPerCallUsd, costPerDayUsd } = estimate;
-  const counted = { window, traces, matched, countedAt };
+  const counted = { window, traces, matched, matchedUnit, countedAt };
   return hasEvaluator ? { ...counted, calls, costPerCallUsd, costPerDayUsd } : counted;
 };
 
@@ -72,33 +79,39 @@ const issuesOf = (
   return evaluator?.engine.kind === "query" ? (description.deterministicIssues ?? []) : [];
 };
 
+/** `traces` is counted over one day, whatever window the matches are counted over. */
+const TRAFFIC_DAYS = 1;
+
 /** A daily rate, or the count over the window when it comes to less than one a day. */
 const rate = (figure: { perDay: number; isAtLeast: boolean }, days: number): string => {
   if (figure.perDay < 1 && !figure.isAtLeast) {
     const count = Math.round(figure.perDay * days);
-    return `${count === 0 ? "none" : `about ${count}`} in ${days} days`;
+    return `${count === 0 ? "none" : `about ${count}`} in ${days === 1 ? "the last day" : `${days} days`}`;
   }
   const count = Math.round(figure.perDay).toLocaleString("en-GB");
   return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
 };
 
-const printEstimate = (estimate: CheckedEstimate, item: string): void => {
-  const { window, traces, matched, calls, costPerDayUsd } = estimate;
+const costOf = (costPerDayUsd: number | null | undefined): string => {
+  if (typeof costPerDayUsd !== "number") return "unknown";
+  if (costPerDayUsd > 0 && costPerDayUsd < 0.01) return "under 0.01 USD a day";
+  return `about ${costPerDayUsd.toFixed(2)} USD a day`;
+};
+
+const printEstimate = (estimate: CheckedEstimate): void => {
+  const { window, traces, matched, matchedUnit, calls, costPerDayUsd } = estimate;
+  const item = matchedUnit === "conversation" ? "Conversations" : "Traces";
+  const over = window.days === 1 ? "the last day" : `the last ${window.days} days`;
   console.log(
-    `  ${chalk.gray(`${item} matched:`)} ${rate(matched, window.days)}, counted over the last ${window.days} days`,
+    `  ${chalk.gray(`${item} matched:`)} ${rate(matched, window.days)}, counted over ${over}`,
   );
-  console.log(`  ${chalk.gray("Traces in the project:")} ${rate(traces, window.days)}`);
+  console.log(`  ${chalk.gray("Traces in the project:")} ${rate(traces, TRAFFIC_DAYS)}`);
   if (!calls) return;
-  console.log(`  ${chalk.gray("Judged:")}    ${rate(calls, window.days)}`);
-  const cost =
-    typeof costPerDayUsd === "number"
-      ? `about ${costPerDayUsd.toFixed(2)} USD a day`
-      : "unknown, as the evaluator's model has no price in LangWatch";
-  console.log(`  ${chalk.gray("Cost:")}      ${cost}`);
+  console.log(`  ${chalk.gray("Model calls:")} ${rate(calls, window.days)}`);
+  console.log(`  ${chalk.gray("Cost:")}      ${costOf(costPerDayUsd)}`);
 };
 
 const printCheck = (check: MonitorQueryCheck): void => {
-  const item = isConversationLevel(check.level) ? "Conversations" : "Traces";
   console.log();
   for (const line of check.query.split("\n")) console.log(`    ${line}`);
   console.log();
@@ -110,7 +123,7 @@ const printCheck = (check: MonitorQueryCheck): void => {
       `  ${chalk.yellow("Missing:")}   the evaluator reads ${missing}. Select ${check.missingVariables.length === 1 ? "it" : "them"} AS that name`,
     );
   }
-  if (check.estimate) printEstimate(check.estimate, item);
+  if (check.estimate) printEstimate(check.estimate);
   console.log();
 };
 
@@ -172,7 +185,7 @@ const checkQuery = async (
         ...found,
         valid: true,
         issues: [],
-        estimate: checkedEstimateOf(estimate, evaluator !== null),
+        estimate: checkedEstimateOf(estimate, { level, hasEvaluator: evaluator !== null }),
       }
     : { ...found, valid: false, issues: estimate.issues, estimate: null };
 };

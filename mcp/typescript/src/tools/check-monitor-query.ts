@@ -25,20 +25,23 @@ function issueLine(issue: MonitorQueryIssue): string {
   return `- ${issue.field}: ${issue.message}${place}`;
 }
 
+/** `traces` is counted over one day, whatever window the matches are counted over. */
+const TRAFFIC_DAYS = 1;
+
 /** A daily rate, or the count over the window when it comes to less than one a day. */
 function rate(figure: { perDay: number; isAtLeast: boolean }, days: number): string {
   if (figure.perDay < 1 && !figure.isAtLeast) {
     const count = Math.round(figure.perDay * days);
-    return `${count === 0 ? "none" : `about ${count}`} in ${days} days`;
+    return `${count === 0 ? "none" : `about ${count}`} in ${days === 1 ? "the last day" : `${days} days`}`;
   }
   const count = Math.round(figure.perDay).toLocaleString("en-GB");
   return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
 }
 
 function costLine(costPerDayUsd: number | null): string {
-  return costPerDayUsd === null
-    ? "- Cost: unknown, as the evaluator's model has no price in LangWatch"
-    : `- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`;
+  if (costPerDayUsd === null) return "- Cost: unknown";
+  if (costPerDayUsd > 0 && costPerDayUsd < 0.01) return "- Cost: under 0.01 USD a day";
+  return `- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`;
 }
 
 /** The names the evaluator reads that the query does not select. */
@@ -82,14 +85,16 @@ function issuesOf(
 
 function estimateLines(
   estimate: MonitorEstimate,
-  { item, isPriced }: { item: string; isPriced: boolean },
+  { isConversation, isPriced }: { isConversation: boolean; isPriced: boolean },
 ): string[] {
   if (!estimate.valid) return ["- It could not be counted:", ...estimate.issues.map(issueLine)];
-  const { matched, traces, window, calls, costPerDayUsd } = estimate;
+  const { matched, matchedUnit, traces, window, calls, costPerDayUsd } = estimate;
+  const unit = matchedUnit ?? (isConversation ? "conversation" : "trace");
+  const over = window.days === 1 ? "the last day" : `the last ${window.days} days`;
   return [
-    `- Matched: ${rate(matched, window.days)} (${item}), counted over the last ${window.days} days`,
-    `- Traces in the project: ${rate(traces, window.days)}`,
-    ...(isPriced ? [`- Judged: ${rate(calls, window.days)}`, costLine(costPerDayUsd)] : []),
+    `- Matched: ${rate(matched, window.days)} (${unit}s), counted over ${over}`,
+    `- Traces in the project: ${rate(traces, TRAFFIC_DAYS)}`,
+    ...(isPriced ? [`- Model calls: ${rate(calls, window.days)}`, costLine(costPerDayUsd)] : []),
   ];
 }
 
@@ -128,7 +133,7 @@ export async function handleCheckMonitorQuery(
         : "The query can be saved.",
       `- Variables: ${variableNames(selected) || "none"}`,
       ...estimateLines(estimate, {
-        item: isConversation ? "conversations" : "traces",
+        isConversation,
         isPriced: evaluator !== null,
       }),
       "```sql",

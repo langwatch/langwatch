@@ -28899,6 +28899,24 @@ func (e PostApiMonitorsEstimateJSONBodyLevel) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit.
+const (
+	PostApiMonitorsEstimate200JSONResponseBody0MatchedUnitConversation PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit = "conversation"
+	PostApiMonitorsEstimate200JSONResponseBody0MatchedUnitTrace        PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit = "trace"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit enum.
+func (e PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimate200JSONResponseBody0MatchedUnitConversation:
+		return true
+	case PostApiMonitorsEstimate200JSONResponseBody0MatchedUnitTrace:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiMonitorsEstimate200JSONResponseBody0PricingBasis.
 const (
 	DecisionRate PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "decision_rate"
@@ -40652,13 +40670,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
+	case Image:
 		return true
 	default:
 		return false
@@ -64851,7 +64869,7 @@ type PostApiMonitorsJSONBody struct {
 	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
 	DailyCapUsd *PostApiMonitorsJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
 
-	// EndRule When a conversation ends, at level conversation.
+	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults answers.
 	EndRule     *PostApiMonitorsJSONBody_EndRule `json:"endRule,omitempty"`
 	EvaluatorId *string                          `json:"evaluatorId,omitempty"`
 
@@ -65231,7 +65249,10 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 		IsAtLeast bool    `json:"isAtLeast"`
 		PerDay    float32 `json:"perDay"`
 	} `json:"matched"`
-	Pricing struct {
+
+	// MatchedUnit What matched counts: traces, or conversations.
+	MatchedUnit PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit `json:"matchedUnit"`
+	Pricing     struct {
 		Basis         PostApiMonitorsEstimate200JSONResponseBody0PricingBasis      `json:"basis"`
 		SizedFrom     *PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom `json:"sizedFrom"`
 		TokensPerCall *int                                                         `json:"tokensPerCall"`
@@ -65247,6 +65268,9 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 		Start string                                                   `json:"start"`
 	} `json:"window"`
 }
+
+// PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit string
 
 // PostApiMonitorsEstimate200JSONResponseBody0PricingBasis defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0PricingBasis string
@@ -65385,13 +65409,14 @@ type GetApiMonitorsById200JSONResponseBody_Query struct {
 
 // PatchApiMonitorsByIdJSONBody defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsByIdJSONBody struct {
+	// CheckType The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; GET /api/v1/monitors/defaults?evaluatorId= answers it.
 	CheckType *string `json:"checkType,omitempty"`
 
 	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
 	DailyCapUsd *PatchApiMonitorsByIdJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
 	Enabled     *bool                                     `json:"enabled,omitempty"`
 
-	// EndRule When a conversation ends, at level conversation.
+	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults answers.
 	EndRule     *PatchApiMonitorsByIdJSONBody_EndRule `json:"endRule,omitempty"`
 	EvaluatorId *string                               `json:"evaluatorId,omitempty"`
 

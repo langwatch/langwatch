@@ -57,6 +57,13 @@ Feature: Online evaluation results in the list and the Results tab
       And the second carries none
 
     @unit
+    Scenario: The list reads the code a skip was stored with beside its text
+      Given one evaluation whose skipped runs stored a code and one whose skipped runs are older than the code
+      When the list reads the week
+      Then the first carries its skip's code
+      And the second carries its skip's text and no code
+
+    @unit
     Scenario: A caller who may not read captured content reads no skip reason
       Given an evaluation that skipped all its runs this week
       And a caller whose captured content is hidden
@@ -297,6 +304,13 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then the error reasons read the first error 3 times, then the other once
       And the skip reasons read the one reason twice
+
+    @integration
+    Scenario: A skip reads the code it was stored with, and an older run's skip reads without one
+      Given an evaluation that skipped a run as nothing to judge before runs stored a code, and one after
+      When the Results tab reads the window
+      Then the two count as one skip reason with its code
+      And the latest results name the code of the newer run only
 
     @integration
     Scenario: A failure reason counts each result once, at its latest revision

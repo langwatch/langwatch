@@ -5,6 +5,10 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
+from ..models.post_api_monitors_estimate_response_200_type_0_matched_unit import (
+    PostApiMonitorsEstimateResponse200Type0MatchedUnit,
+)
+
 if TYPE_CHECKING:
     from ..models.post_api_monitors_estimate_response_200_type_0_calls import (
         PostApiMonitorsEstimateResponse200Type0Calls,
@@ -34,6 +38,8 @@ class PostApiMonitorsEstimateResponse200Type0:
         window (PostApiMonitorsEstimateResponse200Type0Window):
         traces (PostApiMonitorsEstimateResponse200Type0Traces):
         matched (PostApiMonitorsEstimateResponse200Type0Matched):
+        matched_unit (PostApiMonitorsEstimateResponse200Type0MatchedUnit): What matched counts: traces, or
+            conversations.
         calls (PostApiMonitorsEstimateResponse200Type0Calls):
         cost_per_call_usd (float | None):
         cost_per_day_usd (float | None):
@@ -46,6 +52,7 @@ class PostApiMonitorsEstimateResponse200Type0:
     window: PostApiMonitorsEstimateResponse200Type0Window
     traces: PostApiMonitorsEstimateResponse200Type0Traces
     matched: PostApiMonitorsEstimateResponse200Type0Matched
+    matched_unit: PostApiMonitorsEstimateResponse200Type0MatchedUnit
     calls: PostApiMonitorsEstimateResponse200Type0Calls
     cost_per_call_usd: float | None
     cost_per_day_usd: float | None
@@ -61,6 +68,8 @@ class PostApiMonitorsEstimateResponse200Type0:
         traces = self.traces.to_dict()
 
         matched = self.matched.to_dict()
+
+        matched_unit = self.matched_unit.value
 
         calls = self.calls.to_dict()
 
@@ -84,6 +93,7 @@ class PostApiMonitorsEstimateResponse200Type0:
                 "window": window,
                 "traces": traces,
                 "matched": matched,
+                "matchedUnit": matched_unit,
                 "calls": calls,
                 "costPerCallUsd": cost_per_call_usd,
                 "costPerDayUsd": cost_per_day_usd,
@@ -122,6 +132,8 @@ class PostApiMonitorsEstimateResponse200Type0:
 
         matched = PostApiMonitorsEstimateResponse200Type0Matched.from_dict(d.pop("matched"))
 
+        matched_unit = PostApiMonitorsEstimateResponse200Type0MatchedUnit(d.pop("matchedUnit"))
+
         calls = PostApiMonitorsEstimateResponse200Type0Calls.from_dict(d.pop("calls"))
 
         def _parse_cost_per_call_usd(data: object) -> float | None:
@@ -149,6 +161,7 @@ class PostApiMonitorsEstimateResponse200Type0:
             window=window,
             traces=traces,
             matched=matched,
+            matched_unit=matched_unit,
             calls=calls,
             cost_per_call_usd=cost_per_call_usd,
             cost_per_day_usd=cost_per_day_usd,

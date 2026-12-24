@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,12 +43,14 @@ func vertexClaudeBodies(t *testing.T, model, choice string) map[string]gjson.Res
 	}
 	bfCtx, bfReq, err := newLocalRouter(t).prepareTranslated(ctx, call)
 	require.NoError(t, err)
-	require.NoError(t, prepareOwnConverter(bfCtx, bfReq, call.cred))
+	_, err = prepareOwnConverter(bfCtx, bfReq, call.cred)
+	require.NoError(t, err)
 	responses := wire(bfanthropic.ToAnthropicResponsesRequest(bfCtx, bfReq))
 
 	chatReq, _, err := buildChatRequest(ctx, &domain.Request{Type: domain.RequestTypeChat, Model: model, Body: body(chatHistory + "," + chatLookTool + "," + chatWithSchema)}, bfschemas.Vertex, model)
 	require.NoError(t, err)
-	settleChatSchema(chatReq, model)
+	_, err = settleChatSchema(chatReq, model)
+	require.NoError(t, err)
 	chat := wire(bfanthropic.ToAnthropicChatRequest(bfschemas.NewBifrostContext(ctx, time.Time{}), chatReq))
 	return map[string]gjson.Result{"responses": responses, "chat": chat}
 }
@@ -61,8 +64,12 @@ func TestSchemaTool_ClaudeOnVertex(t *testing.T) {
 		want   string
 		tools  []string
 	}{
-		"none, a model that refuses a forced tool": {opus, `"tool_choice":"none",`, `{"type":"auto"}`, []string{schemaTool}},
-		"auto, a model that refuses a forced tool": {opus, `"tool_choice":"auto",`, `{"type":"auto"}`, []string{schemaTool, "look"}},
+		"none, a model that refuses a forced tool":  {opus, `"tool_choice":"none",`, `{"type":"auto"}`, []string{schemaTool}},
+		"auto, a model that refuses a forced tool":  {opus, `"tool_choice":"auto",`, `{"type":"auto"}`, []string{schemaTool, "look"}},
+		"unset, a model that refuses a forced tool": {opus, "", `{"type":"auto"}`, []string{schemaTool, "look"}},
+
+		"none, while thinking": {haiku, `"reasoning":{"effort":"low"},"tool_choice":"none",`, `{"type":"auto"}`, []string{schemaTool}},
+		"auto, while thinking": {haiku, `"reasoning":{"effort":"low"},"tool_choice":"auto",`, `{"type":"auto"}`, []string{schemaTool, "look"}},
 
 		"none":     {haiku, `"tool_choice":"none",`, `{"type":"tool","name":"bf_so_verdict"}`, []string{schemaTool}},
 		"auto":     {haiku, `"tool_choice":"auto",`, `{"type":"any"}`, []string{schemaTool, "look"}},
@@ -78,6 +85,7 @@ func TestSchemaTool_ClaudeOnVertex(t *testing.T) {
 					tools = append(tools, tool.String())
 				}
 				assert.ElementsMatch(t, tc.tools, tools, route)
+				assert.Equal(t, tc.model == opus, strings.Contains(sent.Get("system").Raw, schemaToolSpec{name: schemaTool}.instruction()), route)
 			}
 		})
 	}

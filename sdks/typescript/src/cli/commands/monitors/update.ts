@@ -1,7 +1,11 @@
 import chalk from "chalk";
 
 import { resolveControlPlaneUrl } from "@/cli/utils/governance/resolveEndpoint";
-import type { MonitorEndRule, MonitorQueryFields } from "@/client-sdk/services/monitors";
+import type {
+  MonitorEndRule,
+  MonitorQueryFields,
+  MonitorResponse,
+} from "@/client-sdk/services/monitors";
 import { MonitorsApiService } from "@/client-sdk/services/monitors";
 import { buildRequestHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
@@ -25,6 +29,7 @@ import {
   readLevel,
   readQuery,
   readSchedule,
+  refusal,
 } from "./queryFlags";
 
 type UpdatedMonitor = MonitorQueryRow & { id: string; name: string; enabled: boolean };
@@ -35,6 +40,8 @@ type UpdateMonitorFlags = MonitorQueryFlags & {
   executionMode?: string;
   sample?: string;
   evaluatorId?: string;
+  /** Read from the evaluator when left out. */
+  checkType?: string;
   evaluatorLabel?: string;
   parameters?: string;
 };
@@ -62,25 +69,38 @@ const plainFields = (options: UpdateMonitorFlags): Record<string, unknown> => ({
     : { evaluatorLabel: readEvaluatorLabel(options.evaluatorLabel) }),
 });
 
-/** The end rule and schedule a new level changes: defaulted, or cleared where it takes none. */
-const levelFields = ({
+/** Whether a conversation evaluation would be saved with a query and no end, so never judged. */
+const needsEndRule = ({
   level,
   query,
   saved,
-  defaultEnd,
 }: {
   level: string | undefined;
   query: string | undefined;
+  saved: MonitorResponse | null;
+}): boolean => {
+  if (level === undefined && query === undefined) return false;
+  if (!isConversationLevel(level ?? saved?.level) || saved?.endRule) return false;
+  // A new level drops the saved idle timeout; a new query alone keeps it.
+  if (level === undefined && saved?.threadIdleTimeout) return false;
+  return Boolean(query ?? saved?.query);
+};
+
+/** What a new level or query changes: the end rule defaulted, or what the level takes none of. */
+const levelFields = ({
+  level,
+  saved,
+  endRule,
+}: {
+  level: string | undefined;
   saved: MonitorQueryFields | null;
-  defaultEnd: MonitorEndRule | null | undefined;
+  endRule: MonitorEndRule | null | undefined;
 }): Pick<MonitorQueryFields, "endRule" | "schedule"> => {
-  if (level === undefined) return {};
+  const defaulted = endRule ? { endRule } : {};
+  if (level === undefined) return defaulted;
   const schedule = level !== "batch" && saved?.schedule ? { schedule: null } : {};
-  if (!isConversationLevel(level)) {
-    return { ...schedule, ...(saved?.endRule ? { endRule: null } : {}) };
-  }
-  const needsEnd = Boolean(query ?? saved?.query) && !saved?.endRule && defaultEnd;
-  return { ...schedule, ...(needsEnd ? { endRule: defaultEnd } : {}) };
+  const cleared = !isConversationLevel(level) && saved?.endRule ? { endRule: null } : {};
+  return { ...schedule, ...cleared, ...defaulted };
 };
 
 /** The query fields and evaluator to change, over the saved rules and the level's defaults. */
@@ -91,18 +111,25 @@ const queryFields = async (
 ): Promise<Record<string, unknown>> => {
   const { level, query, dailyCapUsd } = read;
   const { evaluatorId } = options;
-  const isConversation = isConversationLevel(level);
-  const saved = level !== undefined || needsSaved(options) ? await service.get(id) : null;
+  const readsSaved = level !== undefined || query !== undefined || needsSaved(options);
+  const saved = readsSaved ? await service.get(id) : null;
+  const needsEnd = needsEndRule({ level, query, saved });
   const defaults =
-    evaluatorId !== undefined || isConversation
-      ? await fetchDefaults(service, { level: level ?? "trace", evaluatorId })
+    evaluatorId !== undefined || needsEnd
+      ? await fetchDefaults(service, { level: level ?? saved?.level ?? "trace", evaluatorId })
       : null;
-  const checkType = defaults?.evaluator?.checkType;
+  const checkType = options.checkType ?? defaults?.evaluator?.checkType;
+  if (evaluatorId !== undefined && checkType === undefined) {
+    throw refusal(
+      "--check-type is required on this LangWatch: it could not be read from the evaluator",
+      ["checkType"],
+    );
+  }
   return {
     ...(level === undefined ? {} : { level }),
     ...(evaluatorId === undefined ? {} : { evaluatorId }),
     ...(checkType === undefined ? {} : { checkType }),
-    ...levelFields({ level, query, saved, defaultEnd: defaults?.endRule }),
+    ...levelFields({ level, saved, endRule: needsEnd ? defaults?.endRule : undefined }),
     ...definedFields({
       query,
       endRule: readEndRule(options, saved?.endRule ?? defaults?.endRule),
