@@ -121,13 +121,16 @@ describe("AnalyticsLangyKeyQueryService", () => {
       const repository = MemoryAnalyticsLangyKeyQueryRepository.create();
       const { service } = recorder(repository);
       const other = { ...LANGY_KEY, apiKeyId: "key-other", organizationId: "organization-2" };
-      const both = Promise.withResolvers<void>();
+      let release = () => {};
+      const both = new Promise<void>((resolve) => {
+        release = resolve;
+      });
 
-      const first = service.track({ reach: LANGY_KEY, run: () => both.promise });
+      const first = service.track({ reach: LANGY_KEY, run: () => both });
       const second = service.track({
         reach: other,
         run: async () => {
-          await both.promise;
+          await both;
           throw new Error("statement refused");
         },
       });
@@ -136,7 +139,7 @@ describe("AnalyticsLangyKeyQueryService", () => {
       await vi.waitFor(async () =>
         expect([...(await states()).values()]).toEqual([["started"], ["started"]]),
       );
-      both.resolve();
+      release();
       await settled;
 
       expect(await states()).toEqual(
