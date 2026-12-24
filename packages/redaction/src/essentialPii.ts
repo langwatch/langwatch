@@ -976,6 +976,8 @@ const GROUPED_VALUES: readonly { pattern: RegExp; validate: (raw: string) => boo
 ];
 /** More characters than any value in groups holds. */
 const LONGEST_VALUE = 64;
+/** The text around an index, marked with a bar, that may lie inside a value in groups. */
+const GROUPS_ON_BOTH_SIDES = /[\dA-Z][\s().-]{0,3}\|[\s().-]{0,3}[\dA-Z]/;
 /** Digit groups and what may stand between those of one phone number, up to the end of a text. */
 const DIGIT_GROUPS_BEFORE = /[+(\d][\d\s+().-]*$/;
 
@@ -990,8 +992,8 @@ export function valueAcross({
   view: string;
   index: number;
 }): { start: number; end: number } | undefined {
-  if (!/[\dA-Z][\s().-]{0,3}$/.test(view.slice(Math.max(0, index - 4), index))) return undefined;
-  if (!/^[\s().-]{0,3}[\dA-Z]/.test(view.slice(index, index + 4))) return undefined;
+  const beside = `${view.slice(Math.max(0, index - 4), index)}|${view.slice(index, index + 4)}`;
+  if (!GROUPS_ON_BOTH_SIDES.test(beside)) return undefined;
   for (let start = Math.max(0, index - LONGEST_VALUE); start < index; start++) {
     for (const { pattern, validate } of GROUPED_VALUES) {
       pattern.lastIndex = start;
