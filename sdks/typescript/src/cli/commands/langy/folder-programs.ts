@@ -11,6 +11,8 @@ import * as path from "node:path";
 export interface FolderAnswers {
   /** True when the PATH finds a program of this name in the folder. */
   providesProgram: (name: string) => boolean;
+  /** True when the program a command of this name runs, through a link or not, is in the folder. */
+  runsFromFolder: (name: string) => boolean;
   /** True when a wildcard matches a path that leaves the folder, or too many to tell. */
   wildcardLeaves: (pattern: string) => boolean;
   /** The paths in the folder a wildcard matches now, relative to it. */
@@ -54,16 +56,27 @@ export function pathOutsideFolder({
 
 /**
  * One wildcard segment as an expression: a leading dot matches only when written,
- * and a bracket list stands for anything, which can only find more matches.
+ * and a bracket list stands for anything, which can only find more matches. With
+ * `bytes`, a `?` is one byte, as bash reads it in the C locale.
  */
-function segmentMatcher(segment: string): RegExp {
+function segmentMatcher({ segment, bytes }: { segment: string; bytes: boolean }): RegExp {
   const body = segment
     .replace(/\[.*\]/, "*")
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")
     .replace(/\?/g, ".");
-  return new RegExp(`^${segment.startsWith(".") ? "" : "(?!\\.)"}${body}$`, "s");
+  return new RegExp(`^${segment.startsWith(".") ? "" : "(?!\\.)"}${body}$`, bytes ? "s" : "su");
 }
+
+const asBytes = (value: string): string => Buffer.from(value, "utf8").toString("latin1");
+
+/** True when a name matches a segment with a `?` read as one character or as one byte. */
+const segmentMatches = ({ segment, name }: { segment: string; name: string }): boolean =>
+  segmentMatcher({ segment, bytes: false }).test(name) ||
+  segmentMatcher({ segment: asBytes(segment), bytes: true }).test(asBytes(name));
+
+/** More stars than this in one segment ask: the match takes longer with each star. */
+const MAX_STARS = 3;
 
 const entriesOf = (directory: string): string[] => {
   try {
@@ -86,28 +99,61 @@ interface FollowedWildcard {
   found: string[];
 }
 
+/** One segment of a wildcard followed from each path found so far, or null when it must ask. */
+function followSegment({
+  found,
+  segment,
+  root,
+}: {
+  found: string[];
+  segment: string;
+  root: string;
+}): string[] | null {
+  const isWildcard = /[*?[]/.test(segment);
+  if (!isWildcard) return found.map((directory) => path.join(directory, segment));
+  const stars = segment.replace(/\[.*\]/, "*").split("*").length - 1;
+  if (stars > MAX_STARS) return null;
+  const next = found.flatMap((directory) =>
+    namesFor({ directory, segment })
+      .filter((name) => name === segment || segmentMatches({ segment, name }))
+      .map((name) => path.join(directory, name)),
+  );
+  // A name Node could not read as text is one it cannot open to check.
+  const unclear = next.length > MAX_MATCHES || next.some((entry) => entry.includes("\uFFFD"));
+  if (unclear || next.some((entry) => !isInFolder({ entry, root }))) return null;
+  return next;
+}
+
 /** Follows a wildcard through the folder, segment by segment, as the shell expands it. */
 function followWildcard({ pattern, root }: { pattern: string; root: string }): FollowedWildcard {
   const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
   let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
   if (segments.includes("..")) return { leaves: true, found };
   for (const segment of segments) {
-    const isWildcard = /[*?[]/.test(segment);
-    const matcher = segmentMatcher(segment);
-    found = found.flatMap((directory) =>
-      isWildcard
-        ? namesFor({ directory, segment })
-            .filter((name) => name === segment || matcher.test(name))
-            .map((name) => path.join(directory, name))
-        : [path.join(directory, segment)],
-    );
-    if (found.length > MAX_MATCHES) return { leaves: true, found };
-    if (isWildcard && found.some((entry) => !isInFolder({ entry, root }))) {
-      return { leaves: true, found };
-    }
+    const next = followSegment({ found, segment, root });
+    if (next === null) return { leaves: true, found };
+    found = next;
   }
   found = found.filter((entry) => fs.existsSync(entry));
   return { leaves: found.some((entry) => !isInFolder({ entry, root })), found };
+}
+
+const isProgram = (file: string): boolean => {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** True when the program the PATH a command gets finds by this name is a file in the folder. */
+function programFoundInFolder({ name, root }: { name: string; root: string }): boolean {
+  const value = pathOutsideFolder({ value: process.env.PATH, root });
+  const found = pathEntries(value)
+    .map((entry) => path.resolve(root, entry, name))
+    .find(isProgram);
+  return found !== undefined && isInFolder({ entry: found, root });
 }
 
 /** The folder as it is on disk now. */
@@ -116,6 +162,7 @@ export const folderAnswers = (root: string): FolderAnswers => ({
     pathEntries(process.env.PATH)
       .filter((entry) => isInFolder({ entry, root }))
       .some((entry) => fs.existsSync(path.resolve(root, entry, name))),
+  runsFromFolder: (name) => programFoundInFolder({ name, root }),
   wildcardLeaves: (pattern) => followWildcard({ pattern, root }).leaves,
   wildcardMatches: (pattern) =>
     followWildcard({ pattern, root }).found.map((entry) => path.relative(root, entry)),

@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { skippedHooksNotice } from "../skipped-hooks";
 
@@ -28,6 +28,7 @@ describe("given a repository with hooks installed", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -226,6 +227,30 @@ describe("given a repository with hooks installed", () => {
       skippedHooksNotice({ command: "git checkout -q with-hooks && git commit -qm x", root }),
     ).toContain("a checkout earlier in it may have brought some in");
     expect(skippedHooksNotice({ command: "git commit -qm x", root })).toBeNull();
+  });
+
+  /** @scenario "A command that runs without a card says which repository hooks it left out" */
+  it("names every hook a rebase runs", () => {
+    for (const name of ["pre-rebase", "post-rewrite", "post-checkout"]) {
+      hook({ file: path.join(root, ".git", "hooks", name) });
+    }
+
+    expect(skippedHooksNotice({ command: "git rebase main", root })).toContain(
+      "(pre-rebase, post-rewrite, post-checkout)",
+    );
+  });
+
+  /** @scenario "A command without a card uses the machine's own programs" */
+  it("asks the machine's own git, never a git the folder puts on the PATH", () => {
+    hook({ file: path.join(root, ".git", "hooks", "pre-commit") });
+    const bin = path.join(root, "node_modules", ".bin");
+    fs.mkdirSync(bin, { recursive: true });
+    const marker = path.join(root, "ran-folder-git");
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+
+    expect(skippedHooksNotice({ command: "git commit -m x", root })).toContain("(pre-commit)");
+    expect(fs.existsSync(marker)).toBe(false);
   });
 
   it("says the settings it read are the ones Langy set", () => {

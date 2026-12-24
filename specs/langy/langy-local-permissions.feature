@@ -129,6 +129,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And the session grant names the destructive form, the exact set of options that are not named and a repository in a folder together, and the card says each of them, so a grant missing one of them asks
       And git config reads its options only up to the first operand
       And git commit -F with a file in the folder, git stash list --format and git shortlog -sn still run at once
+      And a value joined to an option runs at once, except for tree, which asks when the value holds a letter
 
     @unit
     Scenario: Setting a git config value asks and reading one runs
@@ -152,6 +153,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a command I answered on the card finds them the way my own shell does
       And asking the version or the place of a program the folder provides asks for permission
       And pnpm, yarn and cargo ask for their version too, because the folder chooses which one answers
+      And a command whose program, as the PATH finds it, is a link to a file in the folder asks for permission
 
     @unit
     Scenario: A wildcard that can lead outside the folder asks
@@ -160,18 +162,19 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command asks for permission
       And a wildcard whose matches are all inside the folder runs at once
       And a segment that starts with a dot is also tried against the current and the parent folder, for git operands too
+      And a ? matches one character or one byte, a name that cannot be read as text asks, and a segment with more than three stars asks
 
     @unit
     Scenario: A file git may replace earlier on the line asks
-      When Langy reads a file after a git command on the same line that changes the working tree
+      When Langy reads a file after a git command on the same line that is not one that never changes a file
       Then the command asks for permission
-      And a new branch, or a git command after the read, still runs at once
+      And a read after git status, log, show, diff, rev-parse, ls-files, branch --list, stash list, stash show or remote -v, or a git command after the read, still runs at once
 
     @unit
     Scenario: Reading whole folders or ignored files through git or diff asks
-      When Langy compares two folders, adds or stashes ignored files, or shows a secret file kept in git
+      When Langy runs diff on anything but two written paths that are plain files, compares two folders with git, adds or stashes ignored files, or shows a secret file kept in git
       Then the command asks for permission
-      And comparing two files, stashing untracked files and showing any other file in git run at once
+      And diff of two files, stashing untracked files and showing any other file in git run at once
 
     @unit
     Scenario: Printing text and reading the date run at once
@@ -192,7 +195,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the write asks for permission
       And a write inside a bare repository kept in the folder asks as well
       And reading a file there runs as before, except the config, which may hold secrets
-      And a git command that names a path under .git, such as git mv into it, asks as well
+      And a git command that names a path under .git asks as well
+      And git mv, git worktree add and a git command that changes files with a wildcard always ask
+      And a fetch from a bare repository kept in the folder names the folder, not a write in its git directory
       And writing .gitattributes, .gitignore or a file under .husky runs at once
 
     # A hook is a program the folder holds, and an edit runs without a card.

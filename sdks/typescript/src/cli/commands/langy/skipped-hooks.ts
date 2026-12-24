@@ -17,7 +17,7 @@ import {
   parseCommand,
   readGitCommandLine,
   readGitOptions,
-  TREE_CHANGING_GIT_SUBCOMMANDS,
+  gitKeepsTheFiles,
 } from "./policy";
 
 const COMMIT_HOOKS = ["prepare-commit-msg", "commit-msg", "post-commit"];
@@ -324,9 +324,7 @@ export function skippedHooks({ command, root }: { command: string; root: string 
     if (found === null) return;
     const installed = installedHooks(found.directory);
     for (const hook of run.hooks) if (installed.has(hook)) skipped.add(hook);
-    const checkoutBefore = runs
-      .slice(0, index)
-      .some((earlier) => TREE_CHANGING_GIT_SUBCOMMANDS.has(earlier.subcommand));
+    const checkoutBefore = runs.slice(0, index).some((earlier) => !gitKeepsTheFiles(earlier));
     if (checkoutBefore && found.inWorkingTree) mayHaveMore = true;
   });
   const readsSettings = runs.some(

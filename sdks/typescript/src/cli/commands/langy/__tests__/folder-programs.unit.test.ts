@@ -150,7 +150,7 @@ describe("given a shared folder on disk", () => {
       ]);
       expectRun(["cat src/.?/app.ts", "ls src"]);
       expectAsk(["git add .en[v]", "git add .en?", "git stash push .en[v]"]);
-      expectRun(["git add src/*.ts", "git branch --list 'langy/*'"]);
+      expectRun(["git log -- src/*.ts", "git branch --list 'langy/*'"]);
     });
   });
 
@@ -158,13 +158,33 @@ describe("given a shared folder on disk", () => {
     /** @scenario "A file git may replace earlier on the line asks" */
     it("asks to read a file after it, and runs what names no file", () => {
       expectAsk(
-        ["git checkout main && cat src/app.ts", "git pull; env LC_ALL=C sort src/app.ts"],
+        [
+          "git checkout main && cat src/app.ts",
+          "git pull; env LC_ALL=C sort src/app.ts",
+          "git checkout -b langy/x && cat src/app.ts",
+          "git --no-pager merge side && cat src/app.ts",
+          "git commit -qm x && head src/app.ts",
+          "git branch -a && cat src/app.ts",
+        ],
         "This reads a file that git may replace earlier on the same line.",
       );
+      expectAsk([
+        "git mv src/app.ts src/b.ts && cat src/b.ts",
+        "git worktree add -q wt && cat wt/l",
+      ]);
       expectRun([
-        "git checkout -b langy/x && cat src/app.ts",
         "cat src/app.ts && git checkout main",
         "git pull && git status && ls",
+        "git status && cat src/app.ts",
+        "git log -1 && cat src/app.ts",
+        "git show HEAD && cat src/app.ts",
+        "git diff && cat src/app.ts",
+        "git rev-parse HEAD && cat src/app.ts",
+        "git ls-files && cat src/app.ts",
+        "git branch --list && cat src/app.ts",
+        "git stash list && cat src/app.ts",
+        "git stash show && wc -l src/app.ts",
+        "git remote -v && cat src/app.ts",
       ]);
     });
   });
@@ -175,6 +195,32 @@ describe("given a shared folder on disk", () => {
       expectAsk(["diff src docs", "git diff src docs", "env LC_ALL=C diff . src", "diff s* d*"]);
       expectAsk(["diff -r src docs", "diff -N src docs", "git diff --no-index src/app.ts README"]);
       expectRun(["diff src/app.ts src/app.ts", "git diff main src", "git diff --stat"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("runs diff only on two written paths that are plain files", () => {
+      fs.writeFileSync(path.join(root, "README.md"), "x\n");
+      fs.mkdirSync(path.join(root, "d1"));
+      fs.mkdirSync(path.join(root, "d2"));
+      expectRun(["diff src/app.ts README.md", "diff -u -U 3 src/app.ts README.md"]);
+      expectAsk(
+        [
+          "diff -U 3 d1 d2",
+          "diff -x node_modules src docs",
+          "diff --label x d1 d2",
+          "diff d?",
+          "diff src/app.ts",
+          "diff src/app.ts README.md src/app.ts",
+          "diff src/app.ts -",
+          "diff src/*.ts README.md",
+          "diff src/app.ts missing.txt",
+        ],
+        "This compares something other than two files, such as whole folders, which may hold secrets.",
+      );
+      expectAsk(["diff -r src/app.ts README.md", "diff -N src/app.ts README.md"]);
+      fs.writeFileSync(path.join(root, "src", "a*"), "x\n");
+      fs.writeFileSync(path.join(root, "-"), "x\n");
+      expectAsk(["diff src/a* README.md", "diff - README.md"]);
     });
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
@@ -232,6 +278,146 @@ describe("given a shared folder on disk", () => {
       expectAsk(["git commit -F mess*", "git checkout main && git commit -F note.txt"]);
       expect(bash("git commit -aF message").kind).toBe("refuse");
       expectRun(["git commit -aF note.txt", "git commit -am message", "git commit -F -"]);
+    });
+  });
+  describe("when a git command names a wildcard that matches a git directory", () => {
+    beforeEach(() => {
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      execFileSync("git", ["init", "-q", "--bare", "backup.git"], { cwd: root });
+      fs.writeFileSync(path.join(root, "src", "pre-commit"), "x\n");
+    });
+
+    /** @scenario "Writing under the git directory asks" */
+    it("asks for git mv, git worktree add and a wildcard in a git command that changes files", () => {
+      expectAsk([
+        "git mv src/app.ts src/b.ts",
+        "git worktree add -q wt",
+        "git -C . worktree add wt",
+        "git add .gi*/config",
+        "git rm -q --cached backup.g*",
+        "git restore -- 'backup.gi[t]/HEAD'",
+        "git commit -m x -- src/*.ts",
+        "git add 'src/*.ts'",
+        "git commit -m fix*",
+        "git stash push -- src/a?p.ts",
+      ]);
+      expect(bash("git add src/*.ts")).toMatchObject({
+        reason: "This uses a wildcard in a git command that changes files.",
+        pattern: "git add with a wildcard",
+      });
+      const granted = decide({
+        call: { tool: "local_bash", params: { command: "git add .gi[t]/config" } },
+        root,
+        grants: new Set(["git add"]),
+        skipPermissions: false,
+      });
+      expect(granted).toMatchObject({ kind: "ask", pattern: "git add with a wildcard" });
+      expectRun(["git log -- src/*.ts", "git commit -m 'fix *'", "git worktree list"]);
+    });
+
+    /** @scenario "Writing under the git directory asks" */
+    it("names the folder of a fetch, and the git directory only for a push", () => {
+      const fetch = bash("git fetch ./backup.git main");
+      expect(fetch).toMatchObject({ kind: "ask", pattern: "git fetch to a folder" });
+      expect(JSON.stringify(fetch)).not.toContain("writes in the git directory");
+      expect(bash("git push --force ./backup.git main")).toMatchObject({
+        pattern: "git push --force into the git directory to a folder",
+      });
+    });
+  });
+
+  describe("when a commit names its message file in any spelling", () => {
+    /** @scenario "A commit message file is judged like any file Langy reads" */
+    it("asks for a secret file wherever -F sits", () => {
+      expectAsk([
+        "git --no-pager commit -F secrets.yml",
+        "git commit -aFsecrets.yml",
+        "git commit -qaF secrets.yml",
+        "git commit --file=secrets.yml",
+      ]);
+      expectRun(["git --no-pager commit -F note.txt", "git commit -qaF note.txt"]);
+    });
+  });
+
+  describe("when a link names a folder next to the shared one", () => {
+    /** @scenario "A wildcard that can lead outside the folder asks" */
+    it("reads a sibling with the same start of name as outside", () => {
+      fs.mkdirSync(path.join(top, "acme-notes"));
+      fs.writeFileSync(path.join(top, "acme-notes", "plan.txt"), "outside\n");
+      fs.symlinkSync(path.join(top, "acme-notes", "plan.txt"), path.join(root, "src", "plan.md"));
+      expectAsk(
+        ["cat src/p*.md", "cat src/pla?.md"],
+        "This uses a wildcard that can lead outside this folder.",
+      );
+    });
+  });
+
+  describe("when a wildcard matches names bash and Node read differently", () => {
+    /** @scenario "A wildcard that can lead outside the folder asks" */
+    it("matches ? to one character or one byte, and asks for a name Node cannot read", () => {
+      fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "\u{1F600}"));
+      expectAsk(["cat src/?", "cat src/????", "cat src/[a-z]"]);
+      fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "\u{1F600}.md"));
+      expectAsk(["cat src/????.md"], "This uses a wildcard that can lead outside this folder.");
+      fs.rmSync(path.join(root, "src", "\u{1F600}.md"));
+      expect(folderAnswers(root).wildcardLeaves("src/[[:alpha:]]")).toBe(true);
+      fs.rmSync(path.join(root, "src", "\u{1F600}"));
+      expectRun(["cat src/?", "cat src/[a-c]pp.ts"]);
+      expect(folderAnswers(root).wildcardLeaves("src/[[:alpha:]]")).toBe(false);
+      fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "x"));
+      fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", ".hidden"));
+      const answers = folderAnswers(root);
+      for (const pattern of ["src/[^a]", "src/[!a]", "src/[]x]", "src/.*", "src/.h*"]) {
+        expect(answers.wildcardLeaves(pattern), pattern).toBe(true);
+      }
+      for (const pattern of ["src/[^x]pp.ts", "src/[]a]pp.ts", "src/*.ts"]) {
+        expect(answers.wildcardLeaves(pattern), pattern).toBe(false);
+      }
+      fs.rmSync(path.join(root, "src", "x"));
+      expect(answers.wildcardLeaves("src/*")).toBe(false);
+      fs.symlinkSync(
+        path.join(top, "notes.txt"),
+        Buffer.from(path.join(root, "src", "z\xff"), "latin1"),
+      );
+      expectAsk(["cat src/z*"]);
+    });
+
+    it("asks for a segment with more than three stars, and decides three at once", () => {
+      fs.writeFileSync(path.join(root, "src", "a".repeat(200)), "");
+      const started = Date.now();
+      expectRun(["cat src/a*a*a*b", "cat src/[ab]*a*b"]);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expectAsk(
+        ["cat src/a*a*a*a*b", "cat src/[ab]*a*a*b"],
+        "This uses a wildcard that can lead outside this folder.",
+      );
+    });
+  });
+
+  describe("when the PATH holds a link to a program of the folder", () => {
+    /** @scenario "A command without a card uses the machine's own programs" */
+    it("asks for a command whose program is in the folder", () => {
+      const bin = path.join(root, "node_modules", ".bin");
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(bin, "ls"), "#!/bin/sh\necho folder\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\necho folder\n", { mode: 0o755 });
+      const outside = path.join(top, "linked");
+      fs.mkdirSync(outside);
+      fs.symlinkSync(path.join(bin, "ls"), path.join(outside, "ls"));
+      fs.symlinkSync(path.join(bin, "node"), path.join(outside, "node"));
+      vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+      expectRun(["ls src"]);
+      vi.stubEnv("PATH", `${outside}${path.delimiter}${process.env.PATH}`);
+      expectAsk(["ls src", "node --version", "env LC_ALL=C ls src"]);
+    });
+
+    it("passes over a file on the PATH that is not a program, as the shell does", () => {
+      fs.writeFileSync(path.join(root, "ls"), "not a program\n", { mode: 0o644 });
+      const outside = path.join(top, "linked");
+      fs.mkdirSync(outside);
+      fs.symlinkSync(path.join(root, "ls"), path.join(outside, "ls"));
+      vi.stubEnv("PATH", `${outside}${path.delimiter}${process.env.PATH}`);
+      expectRun(["ls src"]);
     });
   });
 });

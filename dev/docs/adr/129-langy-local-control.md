@@ -196,9 +196,9 @@ the folder.
   (`GIT_NEGATED_OPTIONS` for git), and no mode of `git config` has one. A
   bundle of short options (`-qn`) runs only when every letter is a listed flag;
   a letter that takes a value may only end it and take the next word
-  (`-am msg`). A value joined to a letter runs for git, which takes all of it,
-  and for a read-only command only with no letter in it (`-n5`, `-t,`), since
-  `tree -L2o` reads the `o` as `-o`. A read-only command takes a number that
+  (`-am msg`). A value joined to a letter runs, as the command takes all of it
+  (`-uno`, `-k2nr`), except for `tree`, which runs one only with no letter in
+  it, since `tree -L2o` reads the `o` as `-o`. A read-only command takes a number that
   starts with a dash as a value (`head -n -1`). Git is read the way git reads it: an option takes a value only as
   that subcommand documents, a value that starts with `-` asks, and `git stash`
   is read per verb. Options before the subcommand come from a short list
@@ -206,7 +206,9 @@ the folder.
   `--exec-path` and `--config-env` ask. One grant pattern names everything
   unusual on the line: the destructive form, the exact set of unnamed options,
   a repository in a folder and a path in the git directory
-  (`git push --force --receive-pack to a folder`), and the card's reason says
+  (`git push --force --receive-pack to a folder`; for a bare repository in the
+  folder, `git push --force into the git directory to a folder`, while a fetch,
+  pull or ls-remote only reads it: `git fetch to a folder`), and the card's reason says
   each of them, so a grant missing one of them asks. An allowlist that grows by one line per
   option was chosen over a list of bad options, which would have to grow with
   every git release.
@@ -256,14 +258,23 @@ the folder.
   `cargo`, which the folder chooses. A wildcard is followed
   through the folder before it runs, and asks when a match leaves it; a segment
   that starts with a dot is also tried against `.` and `..`, which readdir never
-  lists and older shells match there (bash 3.2), and a git operand that is a
-  wildcard is followed the same way. An unquoted wildcard that could match a
-  secret name asks for git as for any other command. A read
-  after a git step that changes the working tree on the same line asks, since the
-  path was checked against the files before that step. Git asks when the top of
+  lists and older shells match there (bash 3.2). A `?` matches one character or
+  one byte, a name Node cannot read as text asks, and a segment with more than
+  three stars asks instead of being matched. A git operand that is a wildcard is
+  followed the same way. `git mv` and `git worktree add` always ask, and so does
+  a git command that changes files with an unquoted wildcard, or a wildcard in a
+  path, which git expands itself even when quoted. An unquoted wildcard that
+  could match a secret name asks for git as for any other command. A command whose program, as the PATH it gets finds it, resolves to a
+  file in the folder asks. A read later on the same line than a git command
+  runs only when that git command is one that never changes a file (`status`,
+  `log`, `show`, `diff`, `rev-parse`, `ls-files`, `branch --list`,
+  `stash list`, `stash show`, `remote -v`); after any other one it asks, since
+  the path was checked against the files before that step. Git asks when the top of
   the folder is itself laid out as a bare repository, whatever the git version.
-- **Reads that could show a file the secret rule covers ask:** `diff` and
-  `git diff` over two folders, `diff -r` and `-N`, `git diff --no-index`,
+- **Reads that could show a file the secret rule covers ask:** `diff` runs only
+  on exactly two written paths that are plain files, its operands read with
+  `readGitOptions`; a folder, a wildcard, one word or three ask. `git diff` over
+  two folders, `git diff --no-index`,
   `git add -f`, `git stash -a`, and `git show <rev>:<path>` of a secret file.
   The message file of `git commit -F` is judged the same way. `printf` runs only
   with a written format that prints, and `date` only when it reads.

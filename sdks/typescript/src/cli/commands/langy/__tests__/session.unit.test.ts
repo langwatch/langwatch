@@ -634,7 +634,7 @@ describe("given a folder connected to a Langy conversation", () => {
           callId: "call-2",
           tool: "local_bash",
           params: {
-            command: "git commit -q --allow-empty -m y && tail -f .githooks/pre-commit",
+            command: "tail -f .githooks/pre-commit && git commit -q --allow-empty -m y",
             timeout: 1,
           },
         }),

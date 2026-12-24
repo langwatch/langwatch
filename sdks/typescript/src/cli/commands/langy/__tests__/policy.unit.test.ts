@@ -165,7 +165,7 @@ describe("given a folder shared with a Langy conversation", () => {
       const worktrees: [string, PolicyDecision["kind"]][] = [
         ["git worktree list", "run"],
         ["git worktree list --porcelain", "run"],
-        ["git worktree add langy-work -b langy/x", "run"],
+        ["git worktree add langy-work -b langy/x", "ask"],
         ["git worktree remove old", "run"],
         ["git worktree prune", "run"],
         ["git worktree move old new", "run"],
@@ -210,7 +210,6 @@ describe("given a folder shared with a Langy conversation", () => {
       "git stash pop",
       "git tag v1.2.0",
       "git tag -d v1.2.0",
-      "git worktree add langy-work -b langy/add-tracing",
       "git init",
       "git remote add upstream https://example.test/acme.git",
       "git config --get user.email",
@@ -219,7 +218,6 @@ describe("given a folder shared with a Langy conversation", () => {
       "git restore --staged app.py",
       "git reset HEAD app.py",
       "git rm old.py",
-      "git mv old.py new.py",
       "git clean -n",
       // The chains the code-changes skill runs.
       'git add app.py && git commit -m "Initial commit"',
@@ -1480,7 +1478,7 @@ describe("when a command carries a word the shell fills in when it runs", () => 
       "git show HEAD@{1}",
       "git log --format='%h %s' -3",
       "ls *.py",
-      "git add -- *.py",
+      "git log -- *.py",
     ];
     for (const command of literal) {
       expect(bash(command), command).toEqual({ kind: "run" });
@@ -2156,6 +2154,11 @@ describe("when options are joined into one word", () => {
       "git log -n5",
       "tree -dL 2",
       "sort -t, -k2 names.txt",
+      "sort -k2nr a",
+      "head -c1k a",
+      "cut -dx -f1 a",
+      "date -Iseconds",
+      "du -BM src",
       "ls -la",
     ]) {
       expect(bash(command), command).toEqual({ kind: "run" });
@@ -2164,7 +2167,7 @@ describe("when options are joined into one word", () => {
       'git commit -qma "Add tracing"',
       "tree -Ld 2",
       "tree -L2o out.txt",
-      "sort -k2o out names.txt",
+      "sort -nro out names.txt",
       "ls -lwx",
     ]) {
       expect(bash(command).kind, command).toBe("ask");

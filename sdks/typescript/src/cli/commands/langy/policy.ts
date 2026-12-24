@@ -47,6 +47,8 @@ export interface PolicyInput {
   realpath?: (target: string) => string;
   /** Whether a path is a directory, for a git repository named by a bare word. */
   isDirectory?: (target: string) => boolean;
+  /** Whether a path is a plain file, for the two operands `diff` runs on. */
+  isFile?: (target: string) => boolean;
   /** Whether a directory is a git directory (HEAD, objects, refs), for a write inside one. */
   isGitDirectory?: (directory: string) => boolean;
   /** What the folder can stand in for. The default reads the disk. */
@@ -204,7 +206,6 @@ export const ALLOWED_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "init",
   "ls-remote",
   "merge",
-  "mv",
   "pull",
   "push",
   "rebase",
@@ -241,6 +242,8 @@ type GitOptionKind =
 type GitOptionSet = Record<GitOptionKind, ReadonlySet<string>> & {
   /** A bare count such as `-5` limits a listing. */
   counts: boolean;
+  /** A value joined to a short option runs only with no letter in it (`tree -L2o` is `-o`). */
+  noLetterInValue: boolean;
 };
 
 /** The kind one word of an option spec is, and the name it adds. */
@@ -258,7 +261,10 @@ function gitOptionKind(word: string): { kind: GitOptionKind; name: string } {
  * an attached one, and `!` or a written value runs only as written. Any other
  * option asks, a `--no-` form included unless it is written here itself.
  */
-function gitOptions(spec: string, { counts = false }: { counts?: boolean } = {}): GitOptionSet {
+function gitOptions(
+  spec: string,
+  { counts = false, noLetterInValue = false }: { counts?: boolean; noLetterInValue?: boolean } = {},
+): GitOptionSet {
   const kinds: Record<GitOptionKind, Set<string>> = {
     long: new Set(),
     exact: new Set(),
@@ -271,7 +277,7 @@ function gitOptions(spec: string, { counts = false }: { counts?: boolean } = {})
     const { kind, name } = gitOptionKind(word);
     kinds[kind].add(name);
   }
-  return { ...kinds, counts };
+  return { ...kinds, counts, noLetterInValue };
 }
 
 const GIT_DIFF_OPTIONS = `--stat --shortstat --numstat --dirstat --summary --name-only --name-status
@@ -562,24 +568,19 @@ export function readGitCommandLine(args: string[]): GitCommandLine {
 }
 
 /** The option a short cluster carries that the set does not name, or null. */
-function unnamedShortOption({
-  word,
-  options,
-  readOnlyCommand,
-}: {
-  word: string;
-  options: GitOptionSet;
-  readOnlyCommand: boolean;
-}): { unnamed: string | null; takesNext: boolean } {
+function unnamedShortOption({ word, options }: { word: string; options: GitOptionSet }): {
+  unnamed: string | null;
+  takesNext: boolean;
+} {
   const letters = word.slice(1);
   if (options.counts && /^\d+$/.test(letters)) return { unnamed: null, takesNext: false };
   const first = letters[0]!;
   if (options.shortWithValue.has(first) || options.shortAttached.has(first)) {
-    // Git takes all of a joined value (`-uno`). A read-only command's joined value
-    // runs only with no letter in it (`-n5`, `-t,`): `tree -L2o` reads `o` as `-o`.
+    // The command takes all of a joined value (`-uno`, `-k2nr`), except `tree`,
+    // which reads a letter in it as an option of its own (`tree -L2o` is `-o`).
     const joined = letters.slice(1);
     if (joined === "") return { unnamed: null, takesNext: options.shortWithValue.has(first) };
-    const lettered = readOnlyCommand && /[A-Za-z]/.test(joined);
+    const lettered = options.noLetterInValue && /[A-Za-z]/.test(joined);
     return { unnamed: lettered ? word : null, takesNext: false };
   }
   // A bundle (`-qn`) runs only when every letter is a listed flag; a letter that
@@ -619,7 +620,7 @@ export function readGitOptions({
   options: GitOptionSet;
   /**
    * A read-only command: a value such as `-1` or `-1 day` is a number, not an
-   * option, and a value joined to a short option may hold no letter.
+   * option.
    */
   readOnlyCommand?: boolean;
 }): {
@@ -668,7 +669,7 @@ function readOptionWord({
 }): { unnamed: string[]; flags: string[]; takesNext: boolean } {
   const read = word.startsWith("--")
     ? unnamedLongOption({ word, options })
-    : unnamedShortOption({ word, options, readOnlyCommand });
+    : unnamedShortOption({ word, options });
   if (read.unnamed !== null) {
     return { unnamed: [read.unnamed.split("=")[0]!], flags: [], takesNext: false };
   }
@@ -841,6 +842,48 @@ function repositoryOperands({
   return [];
 }
 
+/** What the operands of one git subcommand make unusual, with the words the pattern adds. */
+function gitLineEffects({
+  subcommand,
+  rest,
+  operands,
+  isDirectory,
+  isGitPath,
+  isUnquotedWildcard,
+}: {
+  subcommand: string;
+  rest: string[];
+  operands: string[];
+  isDirectory: (relative: string) => boolean;
+  isGitPath: (word: string) => boolean;
+  isUnquotedWildcard: (word: string) => boolean;
+}): { effects: CommandEffect[]; labels: string[] } {
+  const effects: CommandEffect[] = [];
+  const labels: string[] = [];
+  const repositories = repositoryOperands({ subcommand, rest, operands });
+  // Only a push writes in the repository it names; a fetch reads it.
+  const readOnly = subcommand === "push" ? [] : repositories;
+  const namesGitPath = rest.some(
+    (word) => !word.startsWith("-") && !readOnly.includes(word) && isGitPath(word),
+  );
+  if (namesGitPath) {
+    effects.push("writes_git_directory");
+    labels.push("into the git directory");
+  }
+  // Git expands a wildcard in a path itself, so a quoted one counts there too.
+  const wildcard = operands.some(isWildcard) || rest.some(isUnquotedWildcard);
+  if (wildcard && !gitKeepsTheFiles({ subcommand, rest })) {
+    effects.push("wildcard_in_git_change");
+    labels.push("with a wildcard");
+  }
+  if (subcommand === "config" && !gitConfigReads({ rest })) effects.push("changes_repository");
+  if (repositories.some((word) => namesALocalRepository({ word, isDirectory }))) {
+    effects.push("reaches_local_repository");
+    labels.push("to a folder");
+  }
+  return { effects, labels };
+}
+
 /** What makes a git command ask before anything else about it is read. */
 export interface GitAsking {
   effect: CommandEffect;
@@ -858,11 +901,14 @@ export function gitAskingForm({
   args,
   isDirectory = () => false,
   isGitPath = hasGitSegment,
+  isUnquotedWildcard = isWildcard,
 }: {
   args: string[];
   isDirectory?: (relative: string) => boolean;
   /** Whether a word names a path in a git directory; the file tools' check by default. */
   isGitPath?: (word: string) => boolean;
+  /** Whether a word is a wildcard the shell expands; every wildcard by default. */
+  isUnquotedWildcard?: (word: string) => boolean;
 }): GitAsking | null {
   const { globals, subcommand, rest } = readGitCommandLine(args);
   const unnamedGlobals = readGitOptions({ rest: globals, options: GIT_GLOBAL_OPTIONS }).unnamedAll;
@@ -872,17 +918,16 @@ export function gitAskingForm({
   const effects: CommandEffect[] = unnamed.length > 0 ? ["unnamed_git_option"] : [];
   const labels: string[] = [];
   if (subcommand !== undefined && parsed !== undefined) {
-    const namesGitPath = rest.some((word) => !word.startsWith("-") && isGitPath(word));
-    if (namesGitPath) {
-      effects.push("writes_git_directory");
-      labels.push("into the git directory");
-    }
-    if (subcommand === "config" && !gitConfigReads({ rest })) effects.push("changes_repository");
-    const repositories = repositoryOperands({ subcommand, rest, operands: parsed.operands });
-    if (repositories.some((word) => namesALocalRepository({ word, isDirectory }))) {
-      effects.push("reaches_local_repository");
-      labels.push("to a folder");
-    }
+    const line = gitLineEffects({
+      subcommand,
+      rest,
+      operands: parsed.operands,
+      isDirectory,
+      isGitPath,
+      isUnquotedWildcard,
+    });
+    effects.push(...line.effects);
+    labels.push(...line.labels);
   }
   if (effects.length === 0) return null;
   // One pattern names everything unusual on the line, so a grant missing one asks.
@@ -1098,15 +1143,25 @@ export function gitRunsWithoutAsking({
   args,
   isDirectory = () => false,
   isGitPath,
+  isUnquotedWildcard,
 }: {
   args: string[];
   isDirectory?: (relative: string) => boolean;
   isGitPath?: (word: string) => boolean;
+  isUnquotedWildcard?: (word: string) => boolean;
 }): boolean {
-  const { subcommand } = readGitCommandLine(args);
+  const { subcommand, rest } = readGitCommandLine(args);
   if (subcommand === undefined) return false;
   if (!ALLOWED_GIT_SUBCOMMANDS.has(subcommand)) return false;
-  const askingForm = gitAskingForm({ args, isDirectory, ...(isGitPath ? { isGitPath } : {}) });
+  // `git mv` and `git worktree add` always ask (`mv` is not on the list above).
+  if (subcommand === "worktree" && rest.find((word) => !word.startsWith("-")) === "add")
+    return false;
+  const askingForm = gitAskingForm({
+    args,
+    isDirectory,
+    ...(isGitPath ? { isGitPath } : {}),
+    ...(isUnquotedWildcard ? { isUnquotedWildcard } : {}),
+  });
   if (askingForm !== null) return false;
   return gitDestructiveForm(args) === null;
 }
@@ -1233,10 +1288,13 @@ const READ_ONLY_COMMAND_RULES: ReadonlyMap<
   [
     "tree",
     {
-      options: gitOptions(`-a -d -l -f -x -L= -P= -I= -q -N -Q -p -u -g -s -h -D -F -v -t -c -U
+      options: gitOptions(
+        `-a -d -l -f -x -L= -P= -I= -q -N -Q -p -u -g -s -h -D -F -v -t -c -U
         -r -i -A -S -n -C -X -J --ignore-case --matchdirs --metafirst --prune --info
         --gitignore --noreport --charset= --filelimit= --timefmt= --si --du --inodes --device
-        --dirsfirst --filesfirst --sort= --nolinks ${HELP}`),
+        --dirsfirst --filesfirst --sort= --nolinks ${HELP}`,
+        { noLetterInValue: true },
+      ),
       wildcardAsks: true,
     },
   ],
@@ -2003,8 +2061,13 @@ function gitGrantForm({
   args: string[];
   context: CommandContext;
 }): GitAsking | null {
-  const { isDirectory, isGitPath } = context;
-  const asking = gitAskingForm({ args, isDirectory, ...(isGitPath ? { isGitPath } : {}) });
+  const { isDirectory, isGitPath, isUnquotedWildcard } = context;
+  const asking = gitAskingForm({
+    args,
+    isDirectory,
+    ...(isGitPath ? { isGitPath } : {}),
+    ...(isUnquotedWildcard ? { isUnquotedWildcard } : {}),
+  });
   const destructive = gitDestructiveForm(args);
   if (asking === null)
     return destructive === null ? null : { ...destructive, effects: [destructive.effect] };
@@ -2028,6 +2091,8 @@ export interface CommandContext {
   isDirectory: (relative: string) => boolean;
   /** Whether a word names a path in a git directory, as the file tools judge a write. */
   isGitPath?: (word: string) => boolean;
+  /** Whether a word is a wildcard the shell expands, not a quoted one. */
+  isUnquotedWildcard?: (word: string) => boolean;
 }
 
 const NO_CONTEXT: CommandContext = { isDirectory: () => false };
@@ -2079,7 +2144,12 @@ function isReadOnlyPart({
   if (name === undefined || hasAskingShape(part)) return false;
 
   if (name === "git") {
-    return isReadOnlyGit({ args, isDirectory: context.isDirectory, isGitPath: context.isGitPath });
+    return isReadOnlyGit({
+      args,
+      isDirectory: context.isDirectory,
+      isGitPath: context.isGitPath,
+      isUnquotedWildcard: context.isUnquotedWildcard,
+    });
   }
 
   if (name === "gh") {
@@ -2168,6 +2238,7 @@ export function runsWithoutACard({
     args,
     isDirectory: context.isDirectory,
     isGitPath: context.isGitPath,
+    isUnquotedWildcard: context.isUnquotedWildcard,
   });
 }
 
@@ -2198,15 +2269,22 @@ export function isReadOnlyGit({
   args,
   isDirectory = () => false,
   isGitPath,
+  isUnquotedWildcard,
 }: {
   args: string[];
   isDirectory?: (relative: string) => boolean;
   isGitPath?: (word: string) => boolean;
+  isUnquotedWildcard?: (word: string) => boolean;
 }): boolean {
   for (const argument of args) {
     if (GIT_WRITE_ARGUMENTS.has(argument)) return false;
   }
-  const askingForm = gitAskingForm({ args, isDirectory, ...(isGitPath ? { isGitPath } : {}) });
+  const askingForm = gitAskingForm({
+    args,
+    isDirectory,
+    ...(isGitPath ? { isGitPath } : {}),
+    ...(isUnquotedWildcard ? { isUnquotedWildcard } : {}),
+  });
   if (askingForm !== null) return false;
   const { subcommand, rest } = readGitCommandLine(args);
   if (subcommand === undefined) return VERSION_ARGUMENTS.has(args[0] ?? "");
@@ -2309,6 +2387,7 @@ export type CommandEffect =
   | "unnamed_git_option"
   | "reaches_local_repository"
   | "writes_git_directory"
+  | "wildcard_in_git_change"
   | "wildcard_option"
   | "unnamed_option"
   | "compares_folders"
@@ -2334,9 +2413,11 @@ const EFFECT_CLAUSES: Record<CommandEffect, string> = {
   reaches_local_repository: "reaches a git repository in a folder on this machine",
   writes_git_directory:
     "writes in the git directory, where git keeps the settings and hooks it runs",
+  wildcard_in_git_change: "uses a wildcard in a git command that changes files",
   wildcard_option: "uses a wildcard the shell could turn into an option",
   unnamed_option: "uses an option that is not on the list that runs without asking",
-  compares_folders: "compares whole folders, which may hold secrets",
+  compares_folders:
+    "compares something other than two files, such as whole folders, which may hold secrets",
   follows_outside_link: "uses a wildcard that can lead outside this folder",
   reads_secret_match: "uses a wildcard that matches a file that may hold secrets",
   reads_changed_file: "reads a file that git may replace earlier on the same line",
@@ -2354,6 +2435,7 @@ const EFFECT_ORDER: readonly CommandEffect[] = [
   "writes_files",
   "changes_repository",
   "writes_git_directory",
+  "wildcard_in_git_change",
   "wildcard_option",
   "unnamed_option",
   "reaches_local_repository",
@@ -2763,6 +2845,14 @@ function isUnderGitDirectory({
   }
 }
 
+const defaultIsFile = (target: string): boolean => {
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+};
+
 const defaultIsGitDirectory = (directory: string): boolean =>
   fs.existsSync(path.join(directory, "HEAD")) &&
   defaultIsDirectory(path.join(directory, "objects")) &&
@@ -2845,19 +2935,27 @@ function refusalOf({
   return null;
 }
 
-/** Git subcommands that change the working tree, so a later step may read another file. */
-export const TREE_CHANGING_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
-  "checkout",
-  "switch",
-  "reset",
-  "merge",
-  "pull",
-  "rebase",
-  "stash",
-  "restore",
-  "cherry-pick",
-  "revert",
-]);
+/**
+ * The git forms that never change a file, so a later step of the line reads
+ * the files as they are now: a subcommand, or a subcommand and the words it
+ * needs. Any other git command makes a later read ask.
+ */
+const GIT_FORMS_KEEPING_FILES: readonly (readonly string[])[] = [
+  ["status"],
+  ["log"],
+  ["show"],
+  ["diff"],
+  ["rev-parse"],
+  ["ls-files"],
+  ["ls-remote"],
+  ["branch", "--list"],
+  ["branch", "-l"],
+  ["tag", "-l"],
+  ["tag", "--list"],
+  ["stash", "list"],
+  ["stash", "show"],
+  ["remote", "-v"],
+];
 
 /** The words of the command a part runs, without the `env` in front of it. */
 function commandWords(part: CommandPart): string[] {
@@ -2865,29 +2963,56 @@ function commandWords(part: CommandPart): string[] {
   return part.tokens.slice(envCommandStart(part.tokens) ?? part.tokens.length);
 }
 
-/** True for `git checkout main`, not for `git checkout -b new`, which keeps the files. */
-function changesTheTree(part: CommandPart): boolean {
-  const [name, ...args] = commandWords(part);
-  if (name !== "git") return false;
-  const { subcommand, rest } = readGitCommandLine(args);
-  if (subcommand === undefined || !TREE_CHANGING_GIT_SUBCOMMANDS.has(subcommand)) return false;
-  return !(rest.length === 2 && /^-[bc]$/.test(rest[0]!));
+/** True for one of the git forms that keep the files, read after the global options. */
+export function gitKeepsTheFiles({
+  subcommand,
+  rest,
+}: {
+  subcommand: string | undefined;
+  rest: string[];
+}): boolean {
+  const words = [subcommand, ...rest];
+  return GIT_FORMS_KEEPING_FILES.some((form) => form.every((word, index) => words[index] === word));
 }
 
-/** True when `diff` or `git diff` is given folders, whose files it then prints. */
+/** True for any git command but one of the forms that keep the files. */
+function changesTheTree(part: CommandPart): boolean {
+  const [name, ...args] = commandWords(part);
+  return name === "git" && !gitKeepsTheFiles(readGitCommandLine(args));
+}
+
+/**
+ * True when a comparison may print more than two files the line names: `diff`
+ * runs only on exactly two written paths that are plain files, and `git diff`
+ * asks when both of its paths are folders.
+ */
 function comparesFolders({
   words: [name, ...args],
   isDirectory,
+  isFile,
 }: {
   words: string[];
   isDirectory: (relative: string) => boolean;
+  isFile: (relative: string) => boolean;
 }): boolean {
-  if (name !== "diff" && name !== "git") return false;
+  if (name === "diff") {
+    const rule = READ_ONLY_COMMAND_RULES.get("diff");
+    if (rule === undefined) return true;
+    const { operands } = readGitOptions({
+      rest: args,
+      options: rule.options,
+      readOnlyCommand: true,
+    });
+    const isPlainFile = (word: string) => word !== "-" && !isWildcard(word) && isFile(word);
+    return !(operands.length === 2 && operands.every(isPlainFile));
+  }
+  if (name !== "git") return false;
   const { subcommand, rest } = readGitCommandLine(args);
-  if (name === "git" && subcommand !== "diff") return false;
-  const operands = (name === "git" ? rest : args).filter((word) => !word.startsWith("-"));
-  const mayBeFolder = (word: string) => isDirectory(word) || (name === "diff" && isWildcard(word));
-  return operands.length === 2 && operands.every(mayBeFolder);
+  if (subcommand !== "diff") return false;
+  const read = gitOptionsFor({ subcommand, rest });
+  if (read === undefined) return true;
+  const { operands } = readGitOptions(read);
+  return operands.length === 2 && operands.every(isDirectory);
 }
 
 /**
@@ -2899,11 +3024,13 @@ function folderEffectOf({
   parts,
   folder,
   isDirectory,
+  isFile,
   topIsGitDirectory,
 }: {
   parts: CommandPart[];
   folder: FolderAnswers;
   isDirectory: (relative: string) => boolean;
+  isFile: (relative: string) => boolean;
   topIsGitDirectory: boolean;
 }): (part: CommandPart) => CommandEffect | null {
   const firstChange = parts.findIndex(changesTheTree);
@@ -2911,11 +3038,11 @@ function folderEffectOf({
     const words = commandWords(part);
     const [name = "", ...args] = words;
     if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
-    if (comparesFolders({ words, isDirectory })) return "compares_folders";
+    if (comparesFolders({ words, isDirectory, isFile })) return "compares_folders";
     if (answersForAProgram({ name, args }).some(folder.providesProgram)) return "runs_program";
+    if (folder.runsFromFolder(name)) return "runs_program";
     // A git operand that is a wildcard is followed like a path a read names.
-    const gitWildcards = name === "git" ? args.filter(isWildcard) : [];
-    const gitEffect = effectOfWildcards({ wildcards: gitWildcards, folder });
+    const gitEffect = effectOfWildcards({ wildcards: gitWildcardsOf(words), folder });
     if (gitEffect !== null) return gitEffect;
     const paths = readsFiles(name) ? pathTokensOf(part) : messageFilesOf(part);
     const isAfterChange = firstChange !== -1 && parts.indexOf(part) > firstChange;
@@ -2924,6 +3051,9 @@ function folderEffectOf({
 }
 
 const isWildcard = (word: string): boolean => /[*?[]/.test(word);
+
+const gitWildcardsOf = ([name, ...args]: string[]): string[] =>
+  name === "git" ? args.filter(isWildcard) : [];
 
 /** True for a read-only command that prints files, not the words it is given. */
 function readsFiles(name: string): boolean {
@@ -2986,6 +3116,7 @@ function decideBash({
   realpath = defaultRealpath,
   isDirectory = defaultIsDirectory,
   isGitDirectory = defaultIsGitDirectory,
+  isFile = defaultIsFile,
   folder = folderAnswers(root),
   homedir,
 }: {
@@ -2994,18 +3125,25 @@ function decideBash({
   grants: ReadonlySet<string>;
   realpath?: (value: string) => string;
   isDirectory?: (target: string) => boolean;
+  isFile?: (target: string) => boolean;
   isGitDirectory?: (directory: string) => boolean;
   folder?: FolderAnswers;
   homedir?: string;
 }): PolicyDecision {
   const parsed = parseCommand(command);
   const rootReal = realpath(root);
+  const unquotedWildcards = new Set(
+    parsed.parts.flatMap((part) =>
+      part.tokens.filter((token, index) => part.quoted[index] !== true && isWildcard(token)),
+    ),
+  );
   const isFolderDirectory = (relative: string): boolean =>
     isDirectory(path.resolve(root, relative));
   const folderEffect = folderEffectOf({
     parts: parsed.parts,
     folder,
     isDirectory: isFolderDirectory,
+    isFile: (relative) => isFile(path.resolve(root, relative)),
     topIsGitDirectory: isGitDirectory(rootReal),
   });
   const context: CommandContext = {
@@ -3015,6 +3153,7 @@ function decideBash({
       const { resolved } = resolvePathInsideRoot({ target: word, root, realpath, homedir });
       return isUnderGitDirectory({ target: word, resolved, rootReal, isGitDirectory });
     },
+    isUnquotedWildcard: (word) => unquotedWildcards.has(word),
   };
   const unknowable = parsed.hasSubstitution || parsed.hasExpansion || parsed.unclear;
 
@@ -3524,6 +3663,7 @@ export function decide({
   skipPermissions,
   realpath,
   isDirectory,
+  isFile,
   isGitDirectory,
   folder,
   homedir,
@@ -3536,6 +3676,7 @@ export function decide({
           grants,
           realpath,
           isDirectory,
+          isFile,
           isGitDirectory,
           folder,
           homedir,
