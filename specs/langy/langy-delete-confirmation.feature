@@ -18,6 +18,12 @@ Feature: Removing something with Langy needs a confirmation click
     And a card asks the person "Delete evaluator "Toxicity check" (…city)?" with the options Yes and No
     And the evaluator still exists
 
+  @regression @unit
+  Scenario: The panel reads the waiting card from the process that serves it
+    Given Langy tried to delete the evaluator and a card is waiting
+    When the panel asks the api, which only sends on the conversation's pipeline, for its cards
+    Then the api answers with the waiting card and its options Yes and No
+
   @integration
   Scenario: A click on Yes lets the same delete run once
     Given the person clicked Yes on the card for the evaluator

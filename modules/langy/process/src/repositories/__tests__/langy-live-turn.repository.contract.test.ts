@@ -216,6 +216,7 @@ describe("given the langy repository registry", () => {
       expect(Object.keys(repositories).toSorted()).toEqual([
         "admission",
         "analyticsEvents",
+        "conversationEvents",
         "conversationState",
         "conversationTurnState",
         "conversations",
@@ -248,6 +249,7 @@ describe("given the langy repository registry", () => {
         "redis",
         "clickhouse",
         "rateLimiter",
+        "eventReadSeat",
       ]);
     });
   });
