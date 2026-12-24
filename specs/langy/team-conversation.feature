@@ -213,6 +213,14 @@ Feature: Team and private Langy conversations
 
     # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
     @integration
+    Scenario: A question asked from the command bar while a team chat is open starts a private chat
+      Given a team member has a team chat open
+      When they ask Langy a question from the command bar
+      Then a new chat opens for the question, marked private
+      And the conversation is started as private
+
+    # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
+    @integration
     Scenario: A conversation started from a page or a board is private, even where team is on offer
       Given team is on offer in the project
       When a team member sends a draft a page wrote for them, or starts a chat about a board
@@ -596,6 +604,13 @@ Feature: Team and private Langy conversations
       And a teammate viewing that chat never sees them
 
     @integration
+    Scenario: Copy puts every message shown as not sent on the clipboard, in order
+      Given two messages show in their panel, marked as not sent
+      When they press Copy
+      Then both messages are on the clipboard, in the order they were written
+      And the panel says they were copied
+
+    @integration
     Scenario: Words shown as not sent go when the person switches organisation
       Given words of a chat they left show in their panel, marked as not sent
       When they switch organisation
@@ -643,6 +658,15 @@ Feature: Team and private Langy conversations
       And that question's id arrives before the kickoff's
       Then the guided onboarding is never told the private chat is its conversation
       And it is told the kickoff's own conversation once that id arrives
+
+    @integration
+    Scenario: Ids that land late never change the open chat, and a waiting question goes only to the chat it was asked in
+      Given a team member's first message in a new team chat is still waiting for its id
+      And a page's question in its own private chat is still waiting for its id, with words queued behind it
+      When they ask from the command bar, and the ids land in any order, or the page chat's send fails
+      Then only the command bar's new private chat ever opens
+      And each question is sent once, only to the chat it was asked in, and the queued words are not sent
+      And the queued words wait in the page chat, or show as not sent when its send failed
 
     @integration
     Scenario: A first message left by New chat is forgotten once its id arrives

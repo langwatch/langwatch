@@ -49,6 +49,13 @@ Feature: Attaching context to Langy and showing what it holds
     Then the message already sent carries the chip
     And the chat they moved to shows none of it, and nothing they send there carries it
 
+  @integration
+  Scenario: A context chip in a chat where nothing was sent goes when the person switches chat
+    Given a page's context chip is attached in a chat where nothing was sent
+    When the person switches chat (Recent chats or New chat)
+    Then the chip shows no more
+    And nothing they send in the chat they moved to carries it
+
   @unit
   Scenario: Attached context reaches the agent as page context
     Given a "trace" context item is attached

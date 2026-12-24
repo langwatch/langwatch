@@ -486,6 +486,7 @@ describe("given a page's context chip is attached in a chat where nothing was se
   ];
 
   describe.each(switches)("when the person switches chat by $by", ({ switchChat }) => {
+    /** @scenario "A context chip in a chat where nothing was sent goes when the person switches chat" */
     it("shows the chip no more, and their next message there carries none of it", async () => {
       const user = userEvent.setup();
       renderPanel();

@@ -2221,34 +2221,90 @@ describe("given a team chat's first send and a page chat's first send both wait 
 
   const commandBarChat = () => requestsCarrying(COMMAND_BAR_QUESTION)[0]?.conversationId;
 
-  async function land({
-    landing,
-    sends,
-    pageChat,
-  }: {
-    landing: Landing;
-    sends: Awaited<ReturnType<typeof bothFirstSendsWaitThenCommandBarAsks>>;
-    pageChat: Row["pageChat"];
-  }) {
-    const store = () => useLangyStore.getState();
-    if (landing === "team chat") {
+  type Sends = Awaited<ReturnType<typeof bothFirstSendsWaitThenCommandBarAsks>>;
+
+  /** How the page chat's create settles in a row: its ids land, or the create fails. */
+  const pageChatSettles: Record<Row["pageChat"], (pageChatId: string) => Promise<void>> = {
+    lands: (pageChatId) =>
+      waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[pageChatId]).toBe(true),
+      ),
+    fails: (pageChatId) => waitFor(() => expect(server.failedCreates).toContain(pageChatId)),
+  };
+
+  const landings: Record<
+    Landing,
+    (args: { sends: Sends; pageChat: Row["pageChat"] }) => Promise<void>
+  > = {
+    "team chat": async ({ sends }) => {
       await act(async () => sends.answerTeamSend());
-      await waitFor(() => expect(store().unconfirmedConversations[TEAM_CHAT]).toBe(true));
-      return;
-    }
-    if (landing === "page chat") {
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+    },
+    "page chat": async ({ sends, pageChat }) => {
       await act(async () => sends.answerPageSend());
-      if (pageChat === "lands") {
-        await waitFor(() => expect(store().unconfirmedConversations[sends.pageChatId]).toBe(true));
-      } else {
-        await waitFor(() => expect(server.failedCreates).toContain(sends.pageChatId));
-      }
+      await pageChatSettles[pageChat](sends.pageChatId);
       await emptyStreamEnds();
-      return;
-    }
+    },
+    "command bar chat": async ({ sends }) => {
+      await waitFor(() => expect(requestsCarrying(COMMAND_BAR_QUESTION)).toHaveLength(1));
+      await act(async () => sends.answerCommandBarSend?.());
+      await waitFor(() =>
+        expect(useLangyStore.getState().activeConversationId).toBe(commandBarChat()),
+      );
+    },
+  };
+
+  /**
+   * Lands the row's sends in its order and checks what every row shares: the open chat never
+   * changes, and each question stays with its own chat. Returns the page chat's id.
+   */
+  async function landInOrderAndCheckEachChat({ order, pageChat }: Row) {
+    const user = userEvent.setup({ delay: null });
+    const sends = await bothFirstSendsWaitThenCommandBarAsks({
+      user,
+      pageChat,
+      holdCommandBarSend: order.includes("command bar chat"),
+    });
+    const shown: (string | null)[] = [];
+    const unsubscribe = useLangyStore.subscribe((state, previous) => {
+      if (state.activeConversationId !== previous.activeConversationId) {
+        shown.push(state.activeConversationId);
+      }
+    });
+    // The command bar's chat shows nothing of the page chat it replaced.
+    await waitFor(() => expect(screen.queryByText(PAGE_QUESTION)).toBeNull());
+    expect(queued()).toEqual([]);
+
+    for (const landing of order) await landings[landing]({ sends, pageChat });
     await waitFor(() => expect(requestsCarrying(COMMAND_BAR_QUESTION)).toHaveLength(1));
-    await act(async () => sends.answerCommandBarSend?.());
-    await waitFor(() => expect(store().activeConversationId).toBe(commandBarChat()));
+    await waitFor(() =>
+      expect(useLangyStore.getState().activeConversationId).toBe(commandBarChat()),
+    );
+    await finishTurn();
+    unsubscribe();
+
+    // Only the command bar's own chat was ever opened: no late ids moved the panel.
+    expect(shown).toEqual([commandBarChat()]);
+    expect(requestsCarrying(COMMAND_BAR_QUESTION)).toEqual([
+      expect.objectContaining({
+        path: "createConversation",
+        input: expect.objectContaining({ visibility: "private" }),
+      }),
+    ]);
+    expect([TEAM_CHAT, sends.pageChatId]).not.toContain(commandBarChat());
+    expect(requestsCarrying(PAGE_QUESTION)).toEqual([
+      expect.objectContaining({ path: "createConversation", conversationId: sends.pageChatId }),
+    ]);
+    expect(requestsCarrying(OWN)).toEqual([
+      expect.objectContaining({ path: "createConversation", conversationId: TEAM_CHAT }),
+    ]);
+    expect(requestsCarrying(QUEUED)).toEqual([]);
+    const store = useLangyStore.getState();
+    expect(store.unconfirmedConversations[TEAM_CHAT]).toBe(true);
+    expect(store.startedVisibility[TEAM_CHAT]).toBe("team");
+    return sends.pageChatId;
   }
 
   const rows: Row[] = [
@@ -2263,62 +2319,31 @@ describe("given a team chat's first send and a page chat's first send both wait 
     { order: ["page chat", "command bar chat", "team chat"], pageChat: "fails" },
   ];
 
-  describe.each(rows)(
+  describe.each(rows.filter((row) => row.pageChat === "lands"))(
     "when the command bar asks and $order land in that order, the page chat's $pageChat",
-    ({ order, pageChat }) => {
-      it("never changes the open chat, and every question and queued word stays with its own chat", async () => {
-        const user = userEvent.setup({ delay: null });
-        const sends = await bothFirstSendsWaitThenCommandBarAsks({
-          user,
-          pageChat,
-          holdCommandBarSend: order.includes("command bar chat"),
-        });
-        const shown: (string | null)[] = [];
-        const unsubscribe = useLangyStore.subscribe((state, previous) => {
-          if (state.activeConversationId !== previous.activeConversationId) {
-            shown.push(state.activeConversationId);
-          }
-        });
-        // The command bar's chat shows nothing of the page chat it replaced.
-        await waitFor(() => expect(screen.queryByText(PAGE_QUESTION)).toBeNull());
-        expect(queued()).toEqual([]);
+    (row) => {
+      /** @scenario "Ids that land late never change the open chat, and a waiting question goes only to the chat it was asked in" */
+      it("never changes the open chat, keeps each question in its own chat, and holds the queued words in the page chat", async () => {
+        const pageChatId = await landInOrderAndCheckEachChat(row);
 
-        for (const landing of order) await land({ landing, sends, pageChat });
-        await waitFor(() => expect(requestsCarrying(COMMAND_BAR_QUESTION)).toHaveLength(1));
-        await waitFor(() =>
-          expect(useLangyStore.getState().activeConversationId).toBe(commandBarChat()),
-        );
-        await finishTurn();
-        unsubscribe();
-
-        // Only the command bar's own chat was ever opened: no late ids moved the panel.
-        expect(shown).toEqual([commandBarChat()]);
-        expect(requestsCarrying(COMMAND_BAR_QUESTION)).toEqual([
-          expect.objectContaining({
-            path: "createConversation",
-            input: expect.objectContaining({ visibility: "private" }),
-          }),
-        ]);
-        expect([TEAM_CHAT, sends.pageChatId]).not.toContain(commandBarChat());
-        expect(requestsCarrying(PAGE_QUESTION)).toEqual([
-          expect.objectContaining({ path: "createConversation", conversationId: sends.pageChatId }),
-        ]);
-        expect(requestsCarrying(OWN)).toEqual([
-          expect.objectContaining({ path: "createConversation", conversationId: TEAM_CHAT }),
-        ]);
-        expect(requestsCarrying(QUEUED)).toEqual([]);
         const store = useLangyStore.getState();
-        expect(store.unconfirmedConversations[TEAM_CHAT]).toBe(true);
-        expect(store.startedVisibility[TEAM_CHAT]).toBe("team");
-        if (pageChat === "lands") {
-          expect(queued()).toEqual([[sends.pageChatId, QUEUED]]);
-          expect(queueHeldFor(sends.pageChatId)).toBe(true);
-          expect(store.startedVisibility[sends.pageChatId]).toBe("private");
-          expect(unsent()).toEqual([]);
-        } else {
-          expect(queued()).toEqual([]);
-          expect(unsent()).toEqual([PAGE_QUESTION, QUEUED]);
-        }
+        expect(queued()).toEqual([[pageChatId, QUEUED]]);
+        expect(queueHeldFor(pageChatId)).toBe(true);
+        expect(store.startedVisibility[pageChatId]).toBe("private");
+        expect(unsent()).toEqual([]);
+      });
+    },
+  );
+
+  describe.each(rows.filter((row) => row.pageChat === "fails"))(
+    "when the command bar asks and $order land in that order, the page chat's $pageChat",
+    (row) => {
+      /** @scenario "Ids that land late never change the open chat, and a waiting question goes only to the chat it was asked in" */
+      it("never changes the open chat, keeps each question in its own chat, and shows the page chat's words as not sent", async () => {
+        await landInOrderAndCheckEachChat(row);
+
+        expect(queued()).toEqual([]);
+        expect(unsent()).toEqual([PAGE_QUESTION, QUEUED]);
       });
     },
   );
@@ -2326,6 +2351,7 @@ describe("given a team chat's first send and a page chat's first send both wait 
 
 describe("given a team chat is open", () => {
   describe("when the command bar asks a question", () => {
+    /** @scenario "A question asked from the command bar while a team chat is open starts a private chat" */
     it("starts the question's new chat as private, and creates it as private", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });

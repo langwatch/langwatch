@@ -143,6 +143,7 @@ describe("given a chat they left failed its first send, and its words show as no
       else Reflect.deleteProperty(navigator, "clipboard");
     });
 
+    /** @scenario "Copy puts every message shown as not sent on the clipboard, in order" */
     it("puts every unsent message on the clipboard, in order, and says it copied them", async () => {
       const writeText = vi.fn((_text: string) => Promise.resolve());
       Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
