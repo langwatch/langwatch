@@ -19,7 +19,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
@@ -44,6 +44,8 @@ export type OnlineEvaluationSummaryRow = {
   createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
+  /** What to say when its model shut down, or shuts down within 30 days. */
+  modelNotice?: SavedModelNotice | undefined;
 };
 
 const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
