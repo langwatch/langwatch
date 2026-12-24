@@ -26,6 +26,7 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
 import {
@@ -379,6 +380,7 @@ function EditorHeader({
   listHref,
   form,
   isEdit,
+  evaluatorsLeft,
   nameError,
   onHistory,
   onSave,
@@ -386,6 +388,7 @@ function EditorHeader({
   listHref: string;
   form: OnlineEvaluationForm;
   isEdit: boolean;
+  evaluatorsLeft: EvaluatorsLeft | null;
   nameError: string | undefined;
   onHistory: () => void;
   onSave: () => void;
@@ -412,6 +415,11 @@ function EditorHeader({
         <EditableName form={form} nameError={nameError} />
       </HStack>
       <HStack gap={1}>
+        {evaluatorsLeft && (
+          <Text textStyle="xs" color="fg.muted" whiteSpace="nowrap" data-testid="evaluators-left">
+            {`${evaluatorsLeft.left} of ${evaluatorsLeft.max} evaluators left`}
+          </Text>
+        )}
         {isEdit && (
           <PageLayout.HeaderButton onClick={onHistory} data-testid="open-history">
             <History size={14} /> History
@@ -560,6 +568,7 @@ export function OnlineEvaluationEditor({
     initialEndRule: origin?.monitor.endRule,
     initialSchedule: origin?.monitor.schedule,
   });
+  const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
@@ -618,6 +627,7 @@ export function OnlineEvaluationEditor({
         listHref={listHref}
         form={form}
         isEdit={!!origin}
+        evaluatorsLeft={evaluatorsLeft}
         nameError={issues.name}
         onHistory={() => setIsHistoryOpen(true)}
         onSave={onSave}

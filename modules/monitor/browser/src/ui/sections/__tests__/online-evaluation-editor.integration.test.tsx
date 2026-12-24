@@ -140,6 +140,7 @@ const store = vi.hoisted(() => ({
   preview: undefined as unknown,
   previewFails: false,
   hasImages: false,
+  allowance: undefined as unknown,
   previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
@@ -494,6 +495,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               }
               return {};
             }),
+            getCreationAllowance: { useQuery: () => answered(store.allowance) },
             listVersions: { useQuery: () => answered(store.versions) },
           } as never,
           "monitorApi.evaluators",
@@ -681,6 +683,7 @@ beforeEach(() => {
   store.preview = undefined;
   store.previewFails = false;
   store.hasImages = false;
+  store.allowance = undefined;
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
@@ -1602,6 +1605,23 @@ describe("given Test it", () => {
     expect(await screen.findByTestId("test-unread-images")).toHaveTextContent(
       "Some of these traces hold images. The judge reads text only.",
     );
+  });
+
+  /** @scenario "A new online evaluation says how many evaluators the plan has left" */
+  it("says how many evaluators are left on a capped plan, only for a new evaluation", async () => {
+    const uncapped = renderNew();
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+    uncapped.unmount();
+
+    store.allowance = { capped: true, used: 2, max: 3 };
+    const capped = renderNew();
+    expect(screen.getByTestId("evaluators-left")).toHaveTextContent("1 of 3 evaluators left");
+    capped.unmount();
+
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(await screen.findByTestId("save-evaluation")).toHaveTextContent("Save changes");
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
   });
 
   /** @scenario "Test it reads the range the member picks" */
