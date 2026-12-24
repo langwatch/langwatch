@@ -4,6 +4,7 @@ package claudemodel
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,18 +18,27 @@ var firstUnforceable = map[string][2]int{
 
 var claudeID = regexp.MustCompile(`claude-([a-z]+)-(\d{1,2})(?:[-.](\d{1,2}))?(?:\D|$)`)
 
+// release reads the line and the version out of a Claude model's id.
+func release(model string) (line string, version [2]int, ok bool) {
+	found := claudeID.FindStringSubmatch(strings.ToLower(model))
+	if found == nil {
+		return "", version, false
+	}
+	version[0], _ = strconv.Atoi(found[2])
+	version[1], _ = strconv.Atoi(found[3])
+	return found[1], version, true
+}
+
+// fromRelease reports whether the model is at least its line's release in the
+// table.
+func fromRelease(model string, table map[string][2]int) bool {
+	line, version, ok := release(model)
+	first, listed := table[line]
+	return ok && listed && slices.Compare(version[:], first[:]) >= 0
+}
+
 // RefusesForcedTools reports whether the Claude model takes only a tool it may
 // choose to call.
 func RefusesForcedTools(model string) bool {
-	found := claudeID.FindStringSubmatch(strings.ToLower(model))
-	if found == nil {
-		return false
-	}
-	first, ok := firstUnforceable[found[1]]
-	if !ok {
-		return false
-	}
-	major, _ := strconv.Atoi(found[2])
-	minor, _ := strconv.Atoi(found[3])
-	return major > first[0] || (major == first[0] && minor >= first[1])
+	return fromRelease(model, firstUnforceable)
 }

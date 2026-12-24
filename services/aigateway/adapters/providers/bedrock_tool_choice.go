@@ -28,16 +28,7 @@ func bedrockNoneChoice(model string) any {
 // withBedrockToolChoice adds a model's own tool choice to a request's extra
 // parameters, for both Bedrock lanes to send.
 func withBedrockToolChoice(extra map[string]any, choice any) map[string]any {
-	if extra == nil {
-		extra = map[string]any{}
-	}
-	fields, ok := bfschemas.SafeExtractOrderedMap(extra[bedrockFieldPaths])
-	if !ok || fields == nil {
-		fields = bfschemas.NewOrderedMap()
-	}
-	fields.Set("tool_choice", choice)
-	extra[bedrockFieldPaths] = fields
-	return extra
+	return withBedrockFields(extra, map[string]any{"tool_choice": choice})
 }
 
 // withoutBedrockToolChoice takes back the choice withBedrockToolChoice added.

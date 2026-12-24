@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import ItemsView, Iterator, KeysView, Mapping, ValuesView
-from typing import Any, Literal, TypeVar, cast
+from collections.abc import Mapping
+from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
+
+from ..models.post_api_monitors_estimate_response_200_type_0_window_days import (
+    PostApiMonitorsEstimateResponse200Type0WindowDays,
+)
 
 T = TypeVar("T", bound="PostApiMonitorsEstimateResponse200Type0Window")
 
@@ -12,18 +16,17 @@ T = TypeVar("T", bound="PostApiMonitorsEstimateResponse200Type0Window")
 class PostApiMonitorsEstimateResponse200Type0Window:
     """
     Attributes:
-        days (Literal[1] | Literal[7]):
+        days (PostApiMonitorsEstimateResponse200Type0WindowDays):
         start (str):
         end (str):
     """
 
-    days: Literal[1] | Literal[7]
+    days: PostApiMonitorsEstimateResponse200Type0WindowDays
     start: str
     end: str
 
     def to_dict(self) -> dict[str, Any]:
-        days: Literal[1] | Literal[7]
-        days = self.days
+        days = self.days.value
 
         start = self.start
 
@@ -44,16 +47,7 @@ class PostApiMonitorsEstimateResponse200Type0Window:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-
-        def _parse_days(data: object) -> Literal[1] | Literal[7]:
-            if data in (
-                1,
-                7,
-            ):
-                return cast(Literal[1] | Literal[7], data)
-            raise ValueError(f"days must be one of 1, 7, got '{data}'")
-
-        days = _parse_days(d.pop("days"))
+        days = PostApiMonitorsEstimateResponse200Type0WindowDays(d.pop("days"))
 
         start = d.pop("start")
 
@@ -66,35 +60,3 @@ class PostApiMonitorsEstimateResponse200Type0Window:
         )
 
         return post_api_monitors_estimate_response_200_type_0_window
-
-    def __getitem__(self, key: str) -> Any:
-        return self.to_dict()[key]
-
-    def __contains__(self, key: object) -> bool:
-        return key in self.to_dict()
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self.to_dict())
-
-    def __len__(self) -> int:
-        return len(self.to_dict())
-
-    def __bool__(self) -> bool:
-        return True
-
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, self.__class__):
-            return self.to_dict() == other.to_dict()
-        return self.to_dict() == other if isinstance(other, dict) else NotImplemented
-
-    def keys(self) -> KeysView[str]:
-        return self.to_dict().keys()
-
-    def values(self) -> ValuesView[Any]:
-        return self.to_dict().values()
-
-    def items(self) -> ItemsView[str, Any]:
-        return self.to_dict().items()
-
-    def get(self, key: str, default: Any = None) -> Any:
-        return self.to_dict().get(key, default)

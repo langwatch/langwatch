@@ -1,0 +1,94 @@
+package providers
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
+
+	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+// mistralMessagesCall is one /v1/messages stream for the Mistral lane.
+type mistralMessagesCall struct {
+	bfCtx *bfschemas.BifrostContext
+	bfReq *bfschemas.BifrostResponsesRequest
+	req   *domain.Request
+	model string
+	cred  domain.Credential
+}
+
+// dispatchMistralMessagesStream reads a Mistral stream for /v1/messages through
+// the Mistral lane, as chat and /v1/responses do (#10985). The chat chunks
+// become Responses events the way /v1/responses makes them, then Anthropic's.
+func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call mistralMessagesCall) (domain.StreamIterator, error) {
+	chat, err := chatFromResponses(ctx, call.bfReq)
+	if err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+	}
+	laneCtx, cancel := context.WithCancel(ctx)
+	ch, stop, err := r.startMistralChat(laneCtx, mistralStreamCall{bfCtx: call.bfCtx, bfReq: chat, cred: call.cred})
+	if err != nil {
+		cancel()
+		return nil, anthropicStreamOpenError(err)
+	}
+	out := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
+	go pumpResponsesChunks(laneCtx, newTranslatedResponsesIterator(ch, call.model), out)
+	return &anthropicTranslatedStreamIterator{
+		ch:     out,
+		cancel: func() { stop(); cancel() },
+		bfCtx:  call.bfCtx,
+		framer: newAnthropicStreamFramer("", modelForClient(call.req, call.model)),
+		logger: r.logger,
+	}, nil
+}
+
+// pumpResponsesChunks hands a converted Responses stream to the Messages
+// framer. An error that ends the stream arrives as an error chunk; a caller
+// who went away gets nothing more.
+func pumpResponsesChunks(ctx context.Context, events *translatedResponsesIterator, out chan<- *bfschemas.BifrostStreamChunk) {
+	defer close(out)
+	send := func(chunk *bfschemas.BifrostStreamChunk) bool {
+		select {
+		case out <- chunk:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	for chunk := events.nextChunk(ctx); chunk != nil; chunk = events.nextChunk(ctx) {
+		if !send(chunk) {
+			return
+		}
+	}
+	if err := events.Err(); err != nil && ctx.Err() == nil {
+		send(&bfschemas.BifrostStreamChunk{BifrostError: streamEndError(err)})
+	}
+}
+
+// streamEndError carries an error that ended a converted stream, with its
+// status when the provider gave one.
+func streamEndError(err error) *bfschemas.BifrostError {
+	berr := &bfschemas.BifrostError{Error: &bfschemas.ErrorField{Message: refusalText(err)}}
+	var upstream *domain.UpstreamError
+	if errors.As(err, &upstream) && upstream.StatusCode > 0 {
+		berr.Error.Message = upstream.Message
+		berr.StatusCode = bfschemas.Ptr(upstream.StatusCode)
+	}
+	return berr
+}
+
+// anthropicStreamOpenError words a failure to open a Mistral stream for
+// /v1/messages in Anthropic's envelope. A caller who went away keeps its own
+// code, so it never counts against the credential.
+func anthropicStreamOpenError(err error) error {
+	if herr.IsCode(err, domain.ErrRequestAbandoned) {
+		return err
+	}
+	if shaped, ok := anthropicErrorFromCodex(err).(*domain.UpstreamError); ok {
+		return shaped
+	}
+	return anthropicUpstreamError(http.StatusBadGateway, refusalText(err))
+}

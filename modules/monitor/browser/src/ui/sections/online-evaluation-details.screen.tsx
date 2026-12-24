@@ -25,12 +25,14 @@ import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
+import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
+import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
@@ -256,11 +258,13 @@ function LatestResultsSection({
   monitorId,
   window,
   timeZone,
+  plan,
 }: {
   projectId: string;
   monitorId: string;
   window: { start: number; end: number };
   timeZone: string;
+  plan: AutoPausedPlan;
 }) {
   const host = useMonitorHost();
   const latest = useOnlineEvaluationLatestResults({
@@ -287,7 +291,14 @@ function LatestResultsSection({
     <>
       {failure}
       <OnlineEvaluationLatestResults
-        rows={latestResultRowsOf({ results: latest.data.results, timeZone })}
+        rows={latestResultRowsOf({
+          results: latest.data.results.map((result) =>
+            result.status === "error" && result.details
+              ? { ...result, details: limitWordsOf({ text: result.details, plan }) }
+              : result,
+          ),
+          timeZone,
+        })}
         onOpenTrace={(traceId) =>
           host.openOverlay({ drawer: "traceV2Details", params: { traceId } })
         }
@@ -440,6 +451,8 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
+  // Read for every evaluation shown: its runs' stored errors are worded by the plan too.
+  const pausePlan = useAutoPausedPlan({ enabled: !!monitor.data });
   const editTarget = useEditTarget({
     projectId,
     experimentId: canManage ? monitor.data?.experimentId : null,
@@ -530,6 +543,7 @@ export default function OnlineEvaluationDetailsScreen() {
             <AutoPausedNotice
               reason={data.autoPausedReason}
               cause={data.autoPausedCause}
+              plan={pausePlan}
               canManage={canManage}
               onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}
@@ -568,7 +582,13 @@ export default function OnlineEvaluationDetailsScreen() {
           )}
           {results.data && (
             <OnlineEvaluationResultsBody
-              results={results.data}
+              results={{
+                ...results.data,
+                failureReasons: results.data.failureReasons?.map((reason) => ({
+                  ...reason,
+                  message: limitWordsOf({ text: reason.message, plan: pausePlan }),
+                })),
+              }}
               canViewCost={canViewCost}
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
@@ -582,6 +602,7 @@ export default function OnlineEvaluationDetailsScreen() {
                     monitorId={monitorId}
                     window={results.data.window}
                     timeZone={timeZone}
+                    plan={pausePlan}
                   />
                 )
               }

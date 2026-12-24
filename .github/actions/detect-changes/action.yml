@@ -65,6 +65,12 @@ inputs:
       runner time) only run them when the push actually touched relevant paths.
     required: false
     default: force
+  push-base:
+    description: >-
+      With push-strategy 'diff', the commit a push is diffed from instead of
+      its before-commit, such as the commit a site was last published from.
+    required: false
+    default: ""
 outputs:
   relevant:
     description: "'true' if relevant paths changed, or if the event is neither a PR nor a diff-mode push."
@@ -159,6 +165,8 @@ runs:
         filters: ${{ inputs.filters }}
         # An empty token is what makes dorny diff with git instead of the API.
         token: ""
+        # Empty: the push's before-commit.
+        base: ${{ inputs.push-base }}
 
     # dorny diffs a pull request from the event's base SHA, which counts main's
     # newer commits, and refuses an empty token on pull_request_target, so git

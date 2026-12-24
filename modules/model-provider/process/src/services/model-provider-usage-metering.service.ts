@@ -5,11 +5,13 @@ import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
  * until it lands or ends dead in the outbox. Spec: specs/model-provider-platform-spend.feature
  */
 import { generate } from "@langwatch/ksuid";
+import type { ModelCostRate } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
 
 import type { ModelProviderSpend } from "../channels/model-provider.channels.ts";
+import { projectPriceOf } from "../rules/project-price.rules.ts";
 import {
   type MeterableModel,
   type ProviderCallUsage,
@@ -41,6 +43,8 @@ export type MeteredCall = Readonly<{
   featureKey: string;
   /** The online evaluation the call is made for (ADR-275). */
   onlineEvaluation?: GatewayProviderUsage["onlineEvaluation"];
+  /** The project's cost rules read for the call; set only on the customer's own account. */
+  projectRates?: readonly ModelCostRate[] | undefined;
 }>;
 
 export class ModelProviderUsageMeteringService {
@@ -164,6 +168,9 @@ export class ModelProviderUsageMeteringService {
   }): Promise<void> {
     if (!isBilledUsage(quantities) || !this.spend) return;
     const key = responseId ?? generate("platformcall").toString();
+    const projectPrice = call.projectRates
+      ? projectPriceOf({ model: call.model, quantities, projectRates: call.projectRates })
+      : undefined;
     const entry = {
       requestId: `${PLATFORM_REQUEST_TYPE}:${call.featureKey}:${key}`,
       projectId: call.projectId,
@@ -174,6 +181,7 @@ export class ModelProviderUsageMeteringService {
       durationMs: performance.now() - startedAt,
       occurredAt: nowInstant().epochMilliseconds,
       ...(call.onlineEvaluation ? { onlineEvaluation: call.onlineEvaluation } : {}),
+      ...(projectPrice ? { projectPrice } : {}),
     };
     try {
       const { status } = await this.spend.recordProviderUsage(entry);
