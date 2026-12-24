@@ -228,7 +228,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
                 z
                   .object({
                     tenantId: z.string(),
-                    /** Null when the tenant is an organization, or a project that is gone. */
+                    /** Null when the tenant is an organization, a user, or a gone project. */
                     organizationId: z.string().nullable(),
                     /** "check-owed": rows written whose erasure check has not run yet. */
                     state: z.enum(["held", "parked", "skipped", "current", "check-owed"]),
@@ -239,7 +239,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
                   })
                   .strict(),
               ),
-              /** Every tenant the step names, on this page or not. */
+              /** Entries on every page: a tenant has one for each state it is in. */
               total: z.number().int(),
               truncated: z.boolean(),
               nextCursor: z.string().nullable(),

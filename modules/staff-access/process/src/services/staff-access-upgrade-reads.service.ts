@@ -35,7 +35,10 @@ type UpgradeReadsDeps = Readonly<{
   projects: Pick<ProjectApi, "listNamesByIds">;
 }>;
 
-type TenantRow = OpsUpgradeTenantPage["items"][number];
+type OpsTenantRow = OpsUpgradeTenantPage["items"][number];
+/** A tenant row without its stored report, which can list everything a tenant holds. */
+type TenantRow = Pick<OpsTenantRow, "migrationName" | "tenantId" | "status" | "heldReason"> &
+  Readonly<{ updatedAtMs: number; counts: Record<string, number>; errorText: string }>;
 type StepSubject = Readonly<{
   stepId: string;
   steps: readonly OpsUpgradeStep[];
@@ -132,7 +135,7 @@ export class StaffAccessUpgradeReadsService {
         ...(stepId === undefined ? {} : { step: stepId }),
         ...(cursor === null ? {} : { cursor }),
       });
-      rows.push(...answer.items);
+      rows.push(...answer.items.map(withoutReport));
       cursor = answer.cursor;
       if (cursor === null) break;
     }
@@ -201,7 +204,7 @@ function answerOf({
   isScanComplete: boolean;
 }): UnplacedAnswer {
   const [step] = subject.steps;
-  const lastMovedAt = Math.max(0, ...rows.map((row) => row.updatedAt.getTime()));
+  const lastMovedAt = Math.max(0, ...rows.map((row) => row.updatedAtMs));
   const tenantMovedAt = lastMovedAt > 0 ? isoOfMs(lastMovedAt) : null;
   const { stepId } = subject;
   const limit = input.stepId === undefined ? ENTRIES_PER_STEP : ENTRIES_OF_ONE_STEP;
@@ -281,7 +284,7 @@ function rowsByStepOf(rows: readonly TenantRow[]): Map<string, TenantRow[]> {
   for (const row of rows) {
     const key = JSON.stringify([row.migrationName, row.tenantId]);
     const known = newest.get(key);
-    if (!known || known.updatedAt.getTime() < row.updatedAt.getTime()) newest.set(key, row);
+    if (!known || known.updatedAtMs < row.updatedAtMs) newest.set(key, row);
   }
   const byStep = new Map<string, TenantRow[]>();
   for (const row of newest.values()) {
@@ -330,13 +333,23 @@ function stateOf({ subject, rows }: { subject: StepSubject; rows: readonly Tenan
   return isParked ? "parked" : "held";
 }
 
+const withoutReport = (row: OpsTenantRow): TenantRow => ({
+  migrationName: row.migrationName,
+  tenantId: row.tenantId,
+  status: row.status,
+  ...(row.heldReason === undefined ? {} : { heldReason: row.heldReason }),
+  updatedAtMs: row.updatedAt.getTime(),
+  counts: reportCountsOf(row.report),
+  errorText: failureTextOf(row.report),
+});
+
 const stepTenantOf = (row: TenantRow): UnplacedStepTenant => ({
   tenantId: row.tenantId,
   state: row.status === "parked" ? "parked" : "held",
   heldFor: row.heldReason ?? null,
-  updatedAt: isoOfMs(row.updatedAt.getTime()),
-  counts: reportCountsOf(row.report),
-  error: findUpgradeErrors({ text: failureTextOf(row.report) })[0] ?? null,
+  updatedAt: isoOfMs(row.updatedAtMs),
+  counts: row.counts,
+  error: findUpgradeErrors({ text: row.errorText })[0] ?? null,
 });
 
 const isoOfText = (text: string): string => isoOfMs(Temporal.Instant.from(text).epochMilliseconds);

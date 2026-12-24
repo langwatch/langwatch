@@ -327,6 +327,48 @@ describe("the platform ops function reads", () => {
     });
   });
 
+  /** @scenario "upgrade.steps keeps no stored report while it pages" */
+  it("reads each tenant's report while its page is in hand, and never after", async () => {
+    let lastPage: { revoke: () => void } | undefined;
+    const reads = readsOver({
+      parkedTenants: 0,
+      ops: {
+        listUpgradeTenants: async ({ state, cursor }) => {
+          if (state !== "parked") return { items: [], cursor: null };
+          lastPage?.revoke();
+          const report = Proxy.revocable({ message: "Connection refused", rowsSeen: 3 }, {});
+          lastPage = report;
+          return {
+            items: [
+              {
+                migrationName: "identity:link-accounts",
+                tenantId: cursor ? "project_b" : "project_a",
+                status: "parked",
+                report: report.proxy,
+                updatedAt: new Date("2026-11-02T09:20:00Z"),
+              },
+            ],
+            cursor: cursor ? null : "next",
+          };
+        },
+        listUpgradeSteps: async () => ({ items: [], cursor: null }),
+      },
+    });
+
+    const answered = await reads["upgrade.steps"]({ input: {}, organizationId: "", at: AT });
+
+    expect(
+      answered.items[0]?.tenants.items.map(({ tenantId, counts, error }) => [
+        tenantId,
+        counts,
+        error?.message,
+      ]),
+    ).toEqual([
+      ["project_a", { rowsSeen: 3 }, "Connection refused"],
+      ["project_b", { rowsSeen: 3 }, "Connection refused"],
+    ]);
+  });
+
   describe("when the upgrade moves on between the reads of one call", () => {
     const parkedRow = {
       migrationName: "identity:link-accounts",

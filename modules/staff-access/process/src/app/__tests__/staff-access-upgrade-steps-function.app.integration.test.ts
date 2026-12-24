@@ -88,7 +88,7 @@ describe("upgrade.steps", () => {
       progress: null,
       checkpointCounts: { done: 4 },
       waitingOnProcesses: 0,
-      error: expect.objectContaining({ code: "clickhouse_timeout" }),
+      error: expect.objectContaining({ code: "query_timeout" }),
       failedTargets: { items: [], total: 0, truncated: false, nextCursor: null },
       tenants: {
         held: 0,
@@ -115,10 +115,10 @@ describe("upgrade.steps", () => {
     const step = answered.items.find((item) => item.stepId === stoppedSweep.id);
     expect(step?.error).toMatchObject({
       code: "other",
-      databaseCodes: ["clickhouse_241", "clickhouse_MEMORY_LIMIT_EXCEEDED"],
+      databaseCodes: ["clickhouse_241"],
       message:
         "Code: 241. DB::Exception: Memory limit (total) exceeded: would use 10.50 GiB, " +
-        "maximum: 9.00 GiB: while reading … (MEMORY_LIMIT_EXCEEDED): …",
+        "maximum: 9.00 GiB: while reading …",
     });
     expect(step?.checkpointCounts).toEqual({
       rowsSeen: 1200,

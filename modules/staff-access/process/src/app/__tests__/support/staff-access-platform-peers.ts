@@ -389,7 +389,7 @@ export function failedStep(): OpsUpgradeStep {
     recorded: true,
     inferred: false,
     attempt: 2,
-    lastError: "clickhouse_timeout: SELECT from stored_spans for ACME took 30s",
+    lastError: "query_timeout: SELECT from stored_spans for ACME took 30s",
     report: { done: 4 },
     progress: null,
     waitingOn: [],
@@ -501,7 +501,6 @@ const tenantRow = (index: number): UpgradeTenantRow => ({
 
 let parkedRows: UpgradeTenantRow[] = [];
 
-/** The first `count` parked rows, built once: a read walks them a page at a time. */
 /** Each tenant step's own counts over the rows the state holds, as ops' overview rolls them up. */
 function overviewsOf(state: PlatformPeerState): OpsMigrationOverview[] {
   const rows = [...parkedRowsOf(state.parkedTenants), ...state.upgradeTenants];
@@ -531,6 +530,7 @@ function overviewsOf(state: PlatformPeerState): OpsMigrationOverview[] {
   });
 }
 
+/** The first `count` parked rows, built once: a read walks them a page at a time. */
 function parkedRowsOf(count: number): UpgradeTenantRow[] {
   if (parkedRows.length !== count) {
     parkedRows = Array.from({ length: count }, (_, index) => tenantRow(index));

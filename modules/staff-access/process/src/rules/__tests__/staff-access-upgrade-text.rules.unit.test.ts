@@ -18,6 +18,10 @@ describe("cleanedUpgradeText", () => {
     `failed on private:${TENANT}, shared`,
     "Transaction already closed: The timeout for this transaction was 5000 ms",
     "The operation was aborted due to timeout",
+    "Update failed: the worker couldn't reach the server with this setting",
+    "The step failed: code: 241, message: Memory limit exceeded",
+    "Request failed with status code 503",
+    "HTTP 503 from the server",
   ])("keeps our wording whole: %s", (text) => {
     expect(cleanedUpgradeText({ text })).toEqual({ message: text, withheldWords: 0 });
   });
@@ -33,7 +37,7 @@ describe("cleanedUpgradeText", () => {
       "Cannot parse input: expected ',' before: 'Jane Doe owes 500 rows'",
       "Cannot parse input: expected …",
     ],
-    ["value 'name of the user' is invalid", "value … is invalid"],
+    ["value 'name of the user' is invalid", "value …"],
     ["Cannot insert row for Jane Doe: SELECT name FROM users", "Cannot insert row for …"],
     ["error at jane@example.com, phone 5550123", "error at …"],
     ["connect ECONNREFUSED 10.0.12.4:5432", "connect ECONNREFUSED …"],
@@ -42,17 +46,78 @@ describe("cleanedUpgradeText", () => {
       "duplicate key value violates unique constraint …",
     ],
     ["Unknown setting token=abcd", "Unknown setting …"],
-    ["value 'user' is invalid", "value … is invalid"],
+    ["value 'user' is invalid", "value …"],
     ["value 'Jane's user account' is invalid", "value …"],
     ['unexpected "user name of the account', "unexpected …"],
+    [
+      "Cannot parse string 'our clients\\' account is closed, last order 500 rows' as DateTime",
+      "Cannot parse …",
+    ],
+    ["Cannot parse 'our clients' account is closed, last order 500 rows'", "Cannot parse …"],
+    ['Cannot parse "our \\"open\\" order is closed" as read', "Cannot parse …"],
+    ["Cannot parse `our ` order is closed`", "Cannot parse …"],
+    ["Cannot parse “our order” is closed", "Cannot parse …"],
+    [`tenant "${TENANT}" failed on 'the open' order`, `tenant ${TENANT} failed on …`],
+    ['Unknown value "project_JaneDoe5550123456" in row', "Unknown value …"],
+    ["Unknown value project_JaneDoe5550123456 in row", "Unknown value … in row"],
+    ["Your verification code 4821 expired", "… code … expired"],
+    ["zip code 90210 is invalid", "… code … is invalid"],
+    ["the order status 200 is closed", "the order status … is closed"],
+    ["value '62' is closed", "value …"],
+    [
+      "Syntax error: failed at position 1 (select): select name from users where status = open and value in (user, 555 rows)",
+      "Syntax error: failed …",
+    ],
+    ["Raw query failed. Code: `40001`. Message: `ERROR`", "Raw query failed. Code: … Message: …"],
+    [
+      "\nInvalid `prisma.project.findMany()` invocation:\n\n\nCan't reach database server at `db:5432`",
+      "Invalid … invocation: Can't reach database server at …",
+    ],
+    ["column too long (email)=(open user account) already exists", "column too long …"],
   ])("withholds what it does not know: %s", (text, message) => {
     expect(messageOf(text)).toBe(message);
+  });
+
+  /** @scenario "An upgrade error's own wording is kept and everything else withheld" */
+  it.each([
+    "select name, user",
+    "SELECT(name) and user",
+    "WITH open AS (SELECT(name)) and user",
+    "with open as (user)",
+    "with open (name, user) as user",
+    "INSERT INTO users",
+    "insert into users",
+    "delete from users",
+    "update users set name",
+    "alter table users",
+    "create temporary table users",
+    "OPTIMIZE TABLE users",
+    "optimize table users",
+    "DROP TABLE users",
+    "drop view users",
+    "TRUNCATE users",
+    "truncate users",
+    "from orders where open",
+    "DETAIL: the user",
+    "query: the user",
+    "Row 1: the user",
+    "failing row contains the user",
+  ])("withholds everything from a statement or a row on: %s", (tail) => {
+    expect(messageOf(`The step failed: ${tail} is closed`)).toBe("The step failed: …");
   });
 
   it("reads a long run of brackets in one pass", () => {
     const startedAt = performance.now();
     expect(messageOf(`${")".repeat(200_000)}x`)).toBe("…");
     expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("reads only the start of a text that runs to megabytes", () => {
+    const { message, withheldWords } = cleanedUpgradeText({ text: "with a (".repeat(200_000) });
+    expect(message).toMatch(/^with a \(with a .* …$/);
+    expect(withheldWords).toBeGreaterThan(399_000);
+    const code = `${" ".repeat(20_000)}(MEMORY_LIMIT_EXCEEDED)`;
+    expect(findDatabaseCodes({ text: code })).toEqual([]);
   });
 
   it("counts the words it leaves out, and cuts a long text", () => {
@@ -90,6 +155,17 @@ describe("findDatabaseCodes", () => {
       "Code: 62. DB::Exception: Syntax error: SELECT FROM -- . (MEMORY_LIMIT_EXCEEDED)",
       ["clickhouse_62"],
     ],
+    ["value 'the users' Code: 40001 failed' is invalid", []],
+    ["value 'the users' code: 241, message: failed' is invalid", []],
+    ['value "the \\" SQLSTATE 40001 " is invalid', []],
+    ["your zip code 40001 is invalid", []],
+    ["zip Code: 9021. is invalid", []],
+    ["goose exited: code: 241, message: Memory limit exceeded", ["clickhouse_241"]],
+    [
+      "\nInvalid `prisma.$queryRaw()` invocation:\n\n\nRaw query failed. Code: `40P01`. Message: `ERROR`",
+      ["postgres_40P01"],
+    ],
+    ["ERROR: canceling statement due to lock timeout (SQLSTATE 55P03)", ["postgres_55P03"]],
     ["Database temporarily unavailable", []],
   ])("reads %s", (text, codes) => {
     expect(findDatabaseCodes({ text })).toEqual(codes);

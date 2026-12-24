@@ -156,11 +156,18 @@ Feature: Platform ops functions
     And both steps are answered, the scanned one with its scan marked incomplete
 
   @unit
+  Scenario: upgrade.steps keeps no stored report while it pages
+    Given a step whose parked tenants take more than one page
+    When "upgrade.steps" is answered
+    Then each tenant's counts and error are taken from its report before the next page is read
+
+  @unit
   Scenario: An upgrade error's own wording is kept and everything else withheld
     Given the errors our upgrade steps raise, and database errors quoting rows and statements
     When they are cleaned
     Then our wording, tenant ids and counted units are kept
-    And names, addresses, quoted values, long numbers and statements read as an ellipsis
+    And names, addresses, long numbers and ids of another shape read as an ellipsis
+    And nothing is read from the first quoted value, statement or row on
 
   @unit
   Scenario: An upgrade error names its database code

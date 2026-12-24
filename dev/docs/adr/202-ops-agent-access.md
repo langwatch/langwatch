@@ -417,10 +417,17 @@ statement or a row.
   `ops:read`: its state, attempts, times, checkpoint counts, error, failed schema targets, and the
   tenants it held, parked or skipped.
 - **The message is rebuilt from a closed list of words**, not masked: the words our steps and the
-  databases use to explain a failure, our registered error codes and classes, tenant ids, and
-  counts next to a unit. Any other word reads as an ellipsis and is counted in `withheldWords`.
-  Quoted stretches, unless they are a tenant id or a name we know, and everything from a statement
-  or a quoted row on, are withheld whole.
+  databases use to explain a failure, our registered error codes and classes, tenant ids at the
+  exact length we mint, and counts next to a unit. Any other word reads as an ellipsis and is
+  counted in `withheldWords`.
+- **Reading stops at the first quoted value, statement or row**, and all after it is withheld. Where
+  a value's own quotes end cannot be told, so none is parsed; only a quoted tenant id, a
+  database's own name, or Prisma's own call and code is read past. At most the first 20,000 characters are read.
+- **Two other numbers are kept**: the code as ClickHouse prints it (`Code: 241.` at the start or
+  before `DB::Exception`, `code: 241, message:`), and a three-digit status after `HTTP`,
+  `HTTP status` or `status code`.
+- **The error code is a registered one**, `targets_failed` or `step_not_declared`, else `other`, in
+  `upgrade.step_failures` too.
 - **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
   `postgres_40001`.
 - **The registry declares it.** No function output may name a message; `upgrade.steps` is the one
@@ -433,4 +440,4 @@ statement or a row.
 - A step whose error uses a word outside the list answers a message with a gap. Adding the word is a
   one-line change to `staff-access-upgrade-text.rules.ts`.
 - Table and column names are withheld, since a step's id already says what it works on.
-- `upgrade.step_failures` is unchanged.
+- A cause written after a quoted value is not answered; the database code before it still is.

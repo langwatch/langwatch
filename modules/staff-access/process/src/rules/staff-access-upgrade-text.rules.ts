@@ -1,12 +1,14 @@
 /**
  * An upgrade error's text as staff may read it: closed-list words, our error names, tenant ids and
- * database codes; any other word is an ellipsis (ADR-202, amendment 2026-12-23).
+ * database codes, up to the first quoted value or statement (ADR-202, amendment 2026-12-23).
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { asKnownErrorType } from "../features/traces/rules/trace-vocabulary.rules.ts";
 
 const WITHHELD = "…";
 const MESSAGE_MAX_CHARS = 400;
+/** How much of a text is read; a cause lies at its start, and a row can run to megabytes. */
+const READ_MAX_CHARS = 20_000;
 
 const words = (text: string): string[] => text.trim().split(/\s+/);
 
@@ -71,19 +73,33 @@ const CLICKHOUSE_NAMES = new Set(
 );
 
 const NAMED = new Set(["DB::Exception", "private:", "ClickHouse", "PostgreSQL"]);
-const TENANT_ID = /^(?:private:)?(?:project|organization|org)_[0-9A-Za-z]{10,40}$/;
+/** An id as ours are written: 29 characters, opened by the zeros of its timestamp. */
+const TENANT_ID = /^(?:private:)?(?:project|organization)_000[0-9A-Za-z]{26}$/;
 const COUNT = /^\d{1,6}(?:\.\d{1,3})?$/;
 const DURATION = /^\d{1,6}(?:\.\d{1,3})?(?:ms|s|m|h)$/;
-const CODE = /^\d{1,5}$/;
-const CODE_LABELS = new Set(["code", "status", "http"]);
+const HTTP_STATUS = /^[1-5]\d\d$/;
+/** The two words before a number that make it an HTTP status. */
+const HTTP_LABEL = /(?:^| )(?:http|http status|status code)$/;
 
-/** From here on the text quotes a statement or a row, so nothing after it is read. */
-const QUOTED_TAIL =
-  /(?:\b(?:SELECT|INSERT\s+INTO|ALTER\s+TABLE|CREATE\s+TABLE|DELETE\s+FROM|UPDATE)\s|\bparsed text\b|\bbefore:|\bRow \d+:|\bDETAIL:|\bIn scope\b|\bquery:)[\s\S]*$/;
-/** A quoted stretch is a value whatever its words are, unless it is a name we know. */
-const QUOTED = /"[^"]*"|`[^`]*`|(?<!\w)'[^']*'(?!\w)/g;
-/** A quote the text never closes, once every closed one is gone. */
-const UNCLOSED = /(?:["`]|(?<!\w)')[\s\S]*$/;
+/** Where a text can turn to a statement or a row: it is read up to the first of these. */
+const STATEMENT_OR_ROW = [
+  /\b(?:SELECT|INSERT|ALTER|CREATE|DELETE|UPDATE|WITH|OPTIMIZE|DROP|TRUNCATE|MERGE|RENAME|GRANT|EXPLAIN|VALUES|FROM|WHERE)\b/,
+  /\b(?:select|truncate)\b/i,
+  /\b(?:insert\s+into|merge\s+into|delete\s+from)\b/i,
+  /\b(?:alter|create|drop|optimize|rename)\s+(?:(?:or\s+replace|temporary|materialized|unique)\s+)?(?:table|view|index|database|dictionary|function|role|schema)\b/i,
+  /\bupdate\s+[\w.]{1,100}\s+set\b/i,
+  /\bwith\s+(?:recursive\s+)?[\w.]{1,100}(?:\s*\([\w\s,.]{0,200}\)\s*|\s+)as\b/i,
+  /\bfrom\s+[\w.]{1,100}\s+(?:final|join|prewhere|where)\b/i,
+  /\b(?:before|context|detail|hint|query|sql|statement|value|values|(?:line|row)\s+\d+)\s*:/i,
+  /\b(?:key|values)\s*\(|\{|=\s*[([]/i,
+  /\b(?:at position|failing row|in scope|parsed text|value of)\b/i,
+];
+/** Every quote mark, bar the apostrophe inside a word such as "couldn't" or "step's". */
+const QUOTE = /(?!(?<=[a-z])'[st]\b)[\p{Quotation_Mark}`´]/giu;
+const PRISMA_CALL = /^prisma\.[$\w.]{1,80}\(\)$/;
+/** SQLSTATE classes of Postgres; a five-character word of any other class is not one. */
+const SQLSTATE = "(?:0[0-9ABFLPZ]|2[1-8BDF]|3[489BDF]|4[024]|5[3-8]|XX)[0-9A-Z]{3}";
+const WHOLE_SQLSTATE = new RegExp(`^${SQLSTATE}$`);
 const OPENERS = new Set("([");
 const CLOSERS = new Set(")].,;:!?");
 
@@ -93,22 +109,28 @@ export type CleanedUpgradeText = Readonly<{
   withheldWords: number;
 }>;
 
-const isNamed = (word: string): boolean =>
-  NAMED.has(word) ||
-  CLICKHOUSE_NAMES.has(word) ||
-  TENANT_ID.test(word) ||
-  (!CODE.test(word) && asKnownErrorType({ value: word }) !== undefined);
+const isOwnName = (word: string): boolean =>
+  NAMED.has(word) || CLICKHOUSE_NAMES.has(word) || TENANT_ID.test(word);
 
-function isPlain({ word, previous, next }: { word: string; previous: string; next: string }) {
+const isNamed = (word: string): boolean =>
+  isOwnName(word) || (!/^\d+$/.test(word) && asKnownErrorType({ value: word }) !== undefined);
+
+type WordPlace = Readonly<{ word: string; before: string; next: string; codes: readonly string[] }>;
+
+function isPlain({ word, before, next, codes }: WordPlace): boolean {
   const lower = word.toLowerCase();
-  if (PLAIN_WORDS.has(lower) || isNamed(word)) return true;
-  if (DURATION.test(word)) return true;
-  if (CODE.test(word) && CODE_LABELS.has(previous)) return true;
-  if (COUNT.test(word)) return UNITS.has(next);
+  if (PLAIN_WORDS.has(lower)) return true;
+  if (COUNT.test(word)) return UNITS.has(next) || isCode({ word, before, codes });
+  if (isNamed(word) || DURATION.test(word)) return true;
   const parts = lower.split("-");
   if (parts.length === 1) return false;
   return parts.every((part, at) => PLAIN_WORDS.has(part) || isCounted({ parts, at }));
 }
+
+/** A number is a code as the database prints its own, or as an HTTP status. */
+const isCode = ({ word, before, codes }: Omit<WordPlace, "next">): boolean =>
+  (codes.includes(word) && before.endsWith("code")) ||
+  (HTTP_STATUS.test(word) && HTTP_LABEL.test(before));
 
 const isCounted = ({ parts, at }: { parts: readonly string[]; at: number }): boolean =>
   COUNT.test(parts[at] ?? "") && UNITS.has(parts[at + 1] ?? "");
@@ -124,23 +146,56 @@ function partsOf(chunk: string): { lead: string; word: string; trail: string } {
 
 const bareWord = (chunk: string): string => partsOf(chunk).word.toLowerCase();
 
-/** The text without its quoted values: a known name loses its quotes, all else is withheld. */
-const withoutValues = (text: string): string =>
-  text
-    .replace(QUOTED_TAIL, WITHHELD)
-    .replace(QUOTED, (quoted) => (isNamed(quoted.slice(1, -1)) ? quoted.slice(1, -1) : WITHHELD))
-    .replace(UNCLOSED, WITHHELD);
+/**
+ * The text up to its first statement, row or quote. Only a quoted tenant id or database name is
+ * read past, without its quotes: where any other value ends cannot be told, so none is parsed.
+ */
+function safePartOf(text: string): string {
+  const opening = text.slice(0, READ_MAX_CHARS);
+  const starts = STATEMENT_OR_ROW.map((start) => opening.search(start)).filter((at) => at >= 0);
+  const end = Math.min(opening.length, ...starts);
+  const statementless = text.slice(0, end);
+  const quote = new RegExp(QUOTE);
+  let safe = "";
+  let from = 0;
+  for (let found = quote.exec(statementless); found; found = quote.exec(statementless)) {
+    const [mark] = found;
+    safe += statementless.slice(from, found.index);
+    const close = statementless.indexOf(mark, quote.lastIndex);
+    const value = statementless.slice(quote.lastIndex, close);
+    if (close < 0 || !isKnownQuoted({ value, mark, before: safe })) return `${safe} ${WITHHELD}`;
+    safe += value;
+    from = close + 1;
+    quote.lastIndex = from;
+  }
+  const rest = statementless.slice(from);
+  return end < text.length ? `${safe}${rest} ${WITHHELD}` : `${safe}${rest}`;
+}
 
-/** The text with each word outside the closed lists withheld, at most 400 characters. */
+/** A tenant id, a database's own name, or what Prisma quotes: its call and Postgres's code. */
+function isKnownQuoted({ value, mark, before }: { value: string; mark: string; before: string }) {
+  if (isOwnName(value)) return true;
+  if (mark !== "`") return false;
+  return (
+    (/(?:^|\s)Invalid $/.test(before) && PRISMA_CALL.test(value)) ||
+    (before.endsWith("Raw query failed. Code: ") && WHOLE_SQLSTATE.test(value))
+  );
+}
+
+/** The safe part with each word outside the closed lists withheld, at most 400 characters. */
 export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeText {
-  const chunks = wordsIn(withoutValues(text));
+  const safe = safePartOf(text);
+  const codes = findClickhouseCodes(safe);
+  const chunks = wordsIn(safe);
+  const wordAt = (index: number): string => bareWord(chunks[index] ?? "");
   const kept: string[] = [];
   for (const [index, chunk] of chunks.entries()) {
     const { lead, word, trail } = partsOf(chunk);
     const isKept = isPlain({
       word,
-      previous: bareWord(chunks[index - 1] ?? ""),
-      next: bareWord(chunks[index + 1] ?? ""),
+      before: `${wordAt(index - 2)} ${wordAt(index - 1)}`,
+      next: wordAt(index + 1),
+      codes,
     });
     if (!isKept && kept.at(-1) === WITHHELD) continue;
     const opening = lead.includes("(") ? "(" : "";
@@ -159,36 +214,37 @@ function cut(message: string): string {
   return `${fitting.slice(0, fitting.lastIndexOf(" "))} ${WITHHELD}`;
 }
 
-const CLICKHOUSE_CODE = /(?:^|\s)Code: (\d{1,4})\./;
+/** ClickHouse's "Code: 241. DB::Exception", and its Go client's "code: 241, message:". */
+const CLICKHOUSE_CODE =
+  /^\s*Code: (\d{1,4})\.\s|\bCode: (\d{1,4})\. DB::Exception\b|\bcode: (\d{1,4}), message:/;
 const CLICKHOUSE_NAME = /\(([A-Z][A-Z0-9_]+)\)/g;
-const PRISMA_CODE = /\bP[1-6]\d{3}\b/;
-/** SQLSTATE classes of Postgres; a five-character word of any other class is not one. */
-const SQLSTATE =
-  /\b(?:SQLSTATE|[Cc]ode)[:= `]{1,4}((?:0[0-9ABFLPZ]|2[1-8BDF]|3[489BDF]|4[024]|5[3-8]|XX)[0-9A-Z]{3})\b/;
+const PRISMA_CODE = /\b(P(?:10[01]|20[0-3]|30[01])\d)\b/;
+const POSTGRES_CODE = new RegExp(
+  `\\bSQLSTATE[:= ]{1,3}(${SQLSTATE})\\b|\\bRaw query failed\\. Code: (${SQLSTATE})\\b`,
+);
 
-/** Prisma quotes a genuine SQLSTATE in backticks, so only the other quotes hold values here. */
-const VALUE_QUOTED = /"[^"]*"|(?<!\w)'[^']*'(?!\w)/g;
-const VALUE_UNCLOSED = /(?:"|(?<!\w)')[\s\S]*$/;
+/** What the pattern's groups hold where it first fits; empty when it does not. */
+const findGroups = ({ pattern, text }: { pattern: RegExp; text: string }): string[] =>
+  (pattern.exec(text)?.slice(1) ?? []).filter((group) => group !== undefined);
+
+const findClickhouseCodes = (text: string): string[] =>
+  findGroups({ pattern: CLICKHOUSE_CODE, text });
 
 /**
- * The database's own code in the text, as `<engine>_<code>`; empty when it names none. A quoted
- * value shaped like a code is not one.
+ * The database's own code in the text's safe part, as `<engine>_<code>`; empty when it names
+ * none. A quoted value shaped like a code is not one.
  */
 export function findDatabaseCodes({ text }: { text: string }): string[] {
-  const diagnostic = text
-    .replace(VALUE_QUOTED, WITHHELD)
-    .replace(VALUE_UNCLOSED, WITHHELD)
-    .replace(QUOTED_TAIL, WITHHELD);
-  const clickhouse = CLICKHOUSE_CODE.exec(diagnostic)?.[1];
-  const names = [...diagnostic.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
+  const safe = safePartOf(text);
+  const names = [...safe.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
     CLICKHOUSE_NAMES.has(name) ? [name] : [],
   );
-  const prisma = PRISMA_CODE.exec(diagnostic.replace(QUOTED, WITHHELD))?.[0];
-  const postgres = SQLSTATE.exec(diagnostic)?.[1];
+  const prisma = findGroups({ pattern: PRISMA_CODE, text: safe });
+  const postgres = findGroups({ pattern: POSTGRES_CODE, text: safe });
   return [
-    ...(clickhouse === undefined ? [] : [`clickhouse_${clickhouse}`]),
+    ...findClickhouseCodes(safe).map((code) => `clickhouse_${code}`),
     ...new Set(names.map((name) => `clickhouse_${name}`)),
-    ...(prisma === undefined ? [] : [`prisma_${prisma}`]),
-    ...(postgres === undefined ? [] : [`postgres_${postgres}`]),
+    ...prisma.map((code) => `prisma_${code}`),
+    ...postgres.map((code) => `postgres_${code}`),
   ];
 }
