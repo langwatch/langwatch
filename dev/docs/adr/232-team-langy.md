@@ -121,6 +121,9 @@ Each decision carries one label, or none:
      answers a team turn as a conversation that does not exist. This holds for a team turn, a
      project schedule's run and the scope's saved session
      ([ADR-233](./233-one-saved-langy-session-per-scope.md)) alike.
+   - **Each team conversation holds its own key.** The key is bound to the conversation it was made
+     for, so a delete it asks for shows its confirmation card in that conversation. A key bound to
+     no conversation, such as a workflow run's, has no panel to ask in and is not asked.
 9. **Every message in a team conversation names its author.** Two or more members can post in
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.

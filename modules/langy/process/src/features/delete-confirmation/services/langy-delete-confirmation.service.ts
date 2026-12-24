@@ -71,6 +71,11 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
 
   private constructor(private readonly members: DeleteConfirmationMembers) {}
 
+  /** A team turn's key belongs to no person; the conversation it was bound to makes it Langy's. */
+  async coversOwnerlessKey(apiKeyId: string): Promise<boolean> {
+    return (await this.bindingOf(apiKeyId)) !== undefined;
+  }
+
   /**
    * Spends one click per record, all or none. A record that does not exist needs no click, so
    * the request goes on and its handler answers for it.

@@ -148,6 +148,14 @@ Feature: Removing something with Langy needs a confirmation click
     Then the evaluator is deleted
     And no card is shown
 
+  @regression @unit
+  Scenario: Langy asks for the click in a team conversation too
+    Given a team conversation, whose key no person owns
+    When Langy deletes the evaluator
+    Then the request is refused with langy_confirmation_required
+    And the card is shown on the turn that is running in that conversation
+    And once a person clicks Yes, the same delete runs
+
   @unit
   Scenario: A waiting card is not shown twice
     Given a card is waiting for the evaluator

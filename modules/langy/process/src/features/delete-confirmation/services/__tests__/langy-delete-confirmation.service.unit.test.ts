@@ -183,6 +183,37 @@ describe("the confirmation gate", () => {
       expect(answer.status).toBe(200);
       expect(langy.started).toEqual([]);
     });
+
+    it("deletes without a card for a project key no person owns either", async () => {
+      const answer = await langy.deleteEvaluator("ev_toxicity", "service");
+
+      expect(answer.status).toBe(200);
+      expect(langy.started).toEqual([]);
+    });
+  });
+
+  describe("given a team conversation, whose key no person owns", () => {
+    beforeEach(async () => {
+      await langy.bindKey("team", "turn_team");
+    });
+
+    /** @scenario "Langy asks for the click in a team conversation too" */
+    it("refuses the delete and shows the card on the running turn, then runs it once clicked", async () => {
+      const refused = await langy.deleteEvaluator("ev_toxicity", "team");
+
+      expect(refused).toMatchObject({
+        status: 409,
+        body: { code: "langy_confirmation_required" },
+      });
+      expect(langy.archived).toEqual([]);
+      expect(langy.started).toMatchObject([{ turnId: "turn_team" }]);
+
+      await langy.click({ id: "ev_toxicity", choice: "yes" });
+      const clicked = await langy.deleteEvaluator("ev_toxicity", "team");
+
+      expect(clicked.status).toBe(200);
+      expect(langy.archived).toEqual(["ev_toxicity"]);
+    });
   });
 
   describe("given an evaluator that does not exist", () => {

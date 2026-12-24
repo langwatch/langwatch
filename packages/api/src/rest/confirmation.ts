@@ -1,5 +1,5 @@
 /**
- * A route that removes or disables something runs for a Langy session key only once the person
+ * A route that removes or disables something runs for a key Langy works with only once the person
  * clicked Yes on a card for that record. The route declares the mark; the module that shows the
  * cards binds the gate. Other credentials pass. Spec: specs/langy/langy-delete-confirmation.feature
  */
@@ -55,6 +55,8 @@ export type RestConfirmationRequest = Readonly<{
 
 /** Where the clicks are kept. */
 export type RestConfirmationGate = Readonly<{
+  /** Whether a key no person owns is one Langy works with, as a team conversation's key is. */
+  coversOwnerlessKey(apiKeyId: string): Promise<boolean>;
   /**
    * Spends one click per target, all of them or none of them.
    * @throws {ConfirmationRequiredError} when any target has no unspent click
@@ -138,8 +140,8 @@ export function assertConfirmationMark({
 }
 
 /**
- * The gate's question for one request, or nothing to ask: only a Langy session key on a marked
- * route is asked, and a mark whose `when` does not hold asks nothing.
+ * The gate's question for one request, or nothing to ask: only a key Langy works with, on a marked
+ * route, is asked, and a mark whose `when` does not hold asks nothing.
  * @throws {ConfirmationRequiredError} when the request cannot be confirmed at all
  */
 export async function confirmMarkedRequest<Api>({
@@ -171,7 +173,7 @@ export async function confirmMarkedRequest<Api>({
     throw new Error(`The ${credential} door recorded no key for a route that asks for a click`);
   }
   const key = keyCredentialOf(recorded);
-  if (key.kind !== "langy_session_key") return;
+  if (!(await isLangyKey({ key, gate }))) return;
 
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   if (mark.when && !mark.when(fields)) return;
@@ -210,6 +212,20 @@ export async function confirmMarkedRequest<Api>({
         mark.name({ app: app(), projectId, id, ownerUserId: key.ownerUserId, input: fields }),
     })),
   });
+}
+
+/** A person's Langy session key names itself; a team turn's key has no owner, so the gate knows. */
+async function isLangyKey({
+  key,
+  gate,
+}: {
+  key: ReturnType<typeof keyCredentialOf>;
+  gate: RestConfirmationGate | undefined;
+}): Promise<boolean> {
+  if (key.kind === "langy_session_key") return true;
+  if (key.kind !== "api_key" || !key.apiKeyId || key.ownerUserId !== null) return false;
+
+  return gate?.coversOwnerlessKey(key.apiKeyId) ?? false;
 }
 
 /** The project the key itself acts in, where the door's scope names none (the key door). */

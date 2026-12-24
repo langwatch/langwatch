@@ -86,7 +86,22 @@ const KEYS: Record<string, RestResolvedProjectCredential> = {
     ingestionTemplateId: null,
     project: PROJECT,
   },
+  team: ownerlessKey("team-key"),
+  service: ownerlessKey("service-key"),
 };
+
+/** A key no person owns: a team conversation's, or a project's own. */
+function ownerlessKey(apiKeyId: string): RestResolvedProjectCredential {
+  return {
+    type: "apiKey",
+    apiKeyId,
+    userId: null,
+    organizationId: "org-1",
+    ingestSourceType: null,
+    ingestionTemplateId: null,
+    project: PROJECT,
+  };
+}
 
 const door: RestIdentity = {
   authenticate: ({ request }) => {
@@ -254,6 +269,7 @@ const app: RecordsApi = {
 /** A gate holding a click for exactly the ids in `confirmed`; it reads every name it is shown. */
 function gateFor(confirmed: readonly string[]): RestConfirmationGate {
   return {
+    coversOwnerlessKey: async (apiKeyId) => apiKeyId === "team-key",
     confirm: async (request) => {
       const names = await Promise.all(request.targets.map((target) => target.name()));
       asked.push({ request, names });
@@ -376,6 +392,22 @@ describe("a route marked as removing something", () => {
       expect(answer.status).toBe(200);
       expect(ran).toEqual(["remove"]);
       expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when a key no person owns deletes a record", () => {
+    it("asks the gate for the key of a team conversation, and not for any other", async () => {
+      const remove = (token: string) =>
+        call({ gate: gateFor([]), token, method: "DELETE", path: "/ev-1" });
+
+      await expect(remove("team")).resolves.toMatchObject({
+        status: 409,
+        body: { code: "langy_confirmation_required" },
+      });
+      expect(ran).toEqual([]);
+      await expect(remove("service")).resolves.toMatchObject({ status: 200 });
+      expect(ran).toEqual(["remove"]);
+      expect(asked.map(({ request }) => request.apiKeyId)).toEqual(["team-key"]);
     });
   });
 
@@ -642,6 +674,7 @@ describe("when a marked route declares a context that refuses", () => {
   function clickStore(granted: readonly string[]) {
     const held = new Set(granted);
     const gate: RestConfirmationGate = {
+      coversOwnerlessKey: async () => false,
       confirm: async ({ targets, resource, action }) => {
         if (!targets.every((target) => held.has(target.id))) {
           throw new ConfirmationRequiredError({ message: "Click first.", resource, action });
@@ -700,6 +733,7 @@ describe("when the route fails after the click was spent", () => {
   it("keeps the route's own answer when giving the click back fails too", async () => {
     failWith = new Error("database went away");
     const gate: RestConfirmationGate = {
+      coversOwnerlessKey: async () => false,
       confirm: async () => ({
         refund: async () => {
           throw new Error("redis went away");

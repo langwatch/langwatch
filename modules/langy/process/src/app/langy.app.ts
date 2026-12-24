@@ -656,6 +656,7 @@ export class LangyModule implements LangyApiContract {
       credentials: {
         sessionKeys,
         teamKeys: dependencies.apiKeys,
+        teamKeyBindings: repositories.deleteConfirmations,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,

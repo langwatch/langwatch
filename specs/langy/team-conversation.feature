@@ -544,6 +544,12 @@ Feature: Team and private Langy conversations
       And no person owns the key
 
     @unit
+    Scenario: A team conversation's key names the conversation its cards show in
+      When a team member sends messages in two team conversations of one project
+      Then each conversation has its own key, kept from one turn to the next
+      And a card its key asks for shows in that conversation, on the turn running now
+
+    @unit
     Scenario: A team turn never runs on a worker started with a person's key
       Given Langy's worker for a team conversation was started with a team member's own key
       When a team member sends a message in that team conversation

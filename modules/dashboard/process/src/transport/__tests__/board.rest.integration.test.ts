@@ -100,6 +100,7 @@ async function projectWithBothBoards({
       ? {
           servedDoors: true as const,
           confirmations: {
+            coversOwnerlessKey: async () => false,
             confirm: async ({ resource, targets }) => {
               asked.push({ resource, names: await Promise.all(targets.map((t) => t.name())) });
             },

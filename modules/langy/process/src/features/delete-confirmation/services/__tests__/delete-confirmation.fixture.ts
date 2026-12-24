@@ -160,10 +160,14 @@ export function deleteConfirmationFixture({
     .router();
 
   const project = { id: projectId, slug: "p", teamId: "team_1" } as never;
-  const credential = (apiKeyId: string, langy: boolean): RestResolvedProjectCredential => ({
+  const credential = (
+    apiKeyId: string,
+    langy: boolean,
+    userId: string | null = USER_ID,
+  ): RestResolvedProjectCredential => ({
     type: "apiKey",
     apiKeyId,
-    userId: USER_ID,
+    userId,
     organizationId: "org_1",
     ingestSourceType: null,
     ingestionTemplateId: null,
@@ -175,6 +179,8 @@ export function deleteConfirmationFixture({
     turn2: credential(`key_turn2_${projectId}`, true),
     unbound: credential(`key_unbound_${projectId}`, true),
     personal: credential(`key_personal_${projectId}`, false),
+    team: credential(`key_team_${projectId}`, false, null),
+    service: credential(`key_service_${projectId}`, false, null),
   };
   const door: RestIdentity = {
     authenticate: ({ request }) => {
@@ -242,7 +248,7 @@ export function deleteConfirmationFixture({
     gate,
     cardFor,
     /** Binds a minted turn key to the conversation, as the key mint does. */
-    bindKey: (key: "turn1" | "turn2", turnId?: string) => {
+    bindKey: (key: "turn1" | "turn2" | "team", turnId?: string) => {
       const resolved = keys[key]!;
       return confirmations.saveKeyBinding({
         apiKeyId: resolved.type === "apiKey" ? resolved.apiKeyId : "",
