@@ -115,8 +115,8 @@ daily clustering and langevals can be removed later (row 9.3).
    cleanup failed it as taking longer than an hour (a crash after the claim). It catches up owed
    time within its normal limit and stretches the oldest window it keeps back to the start, so a
    late first run, a worker that was down, a crash or a schedule a member changed before the first
-   run leaves no gap. An owed window a crash left failed is claimed again in place, only when its
-   recorded error is the stale reason; a window that failed for any other reason stays failed.
+   run leaves no gap. An owed window recorded as `crashed` is claimed again in place, as is one an
+   earlier release stored as failed with the stale reason; any other failed window stays failed.
    That window is owed by its recorded start and end, never rebuilt from the schedule, so a slot
    a member moved before the retry still reclaims it under its own key; owed time before a later
    earliest window likewise ends at that window's start, whatever the slots.

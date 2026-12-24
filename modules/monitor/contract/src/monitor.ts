@@ -1,7 +1,9 @@
 import { findPreconditionProblems } from "@langwatch/analytics-contract";
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
+  evaluatorModelsOf,
   evaluatorSchema,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
@@ -135,6 +137,8 @@ const monitorSchemaDefinition = z
     autoPausedAt: z.date().nullish(),
     /** Why it paused itself, in words a person reads. */
     autoPausedReason: z.string().nullish(),
+    /** The cause of its most common error; null when only the reason's text says it. */
+    autoPausedCause: z.string().nullish(),
     evaluatorLabel: z.string().nullish(),
     /** Null for monitors created before creators were recorded. */
     createdById: z.string().nullish(),
@@ -440,3 +444,31 @@ export interface MonitorRunnableCheckInputSchema extends Named<
 export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
   monitorRunnableCheckInputSchemaDefinition;
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
+
+const settingsRecordSchema = z.record(z.string(), z.unknown());
+
+/** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
+export type MonitorModelSettings = {
+  evaluator?: { type?: string; config?: unknown } | null | undefined;
+  parameters?: unknown;
+};
+
+/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
+export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings): {
+  models: string[];
+  isOwn: boolean;
+} {
+  const type = evaluator?.type ?? "evaluator";
+  const { settings, source } = resolveEvaluatorEffectiveSettings({
+    config: settingsRecordSchema.safeParse(evaluator?.config).data,
+    parameters: settingsRecordSchema.safeParse(parameters).data,
+    evaluatorRecordType: type,
+  });
+  const models = evaluatorModelsOf({ type, config: settings });
+  return { models, isOwn: source === "monitor-parameters" };
+}
+
+/** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
+export function savedModelOfMonitor(monitor: MonitorModelSettings): string {
+  return monitorModelsOf(monitor).models[0] ?? "";
+}

@@ -37,7 +37,11 @@ const monitorRestQueryWriteFields = {
   endRule: monitorEndRuleSchema
     .nullable()
     .optional()
-    .describe("When a conversation ends, at level conversation."),
+    .describe(
+      "When a conversation ends, at level conversation. A queried conversation with neither this " +
+        "nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule " +
+        "GET /api/v1/monitors/defaults answers.",
+    ),
   schedule: monitorScheduleSchema
     .nullable()
     .optional()
@@ -207,7 +211,13 @@ export const monitorRestCreateInputSchema: MonitorRestCreateInputSchema =
 const monitorRestUpdateInputSchemaDefinition = z.object({
   name: z.string().min(1).optional(),
   enabled: z.boolean().optional(),
-  checkType: z.string().optional(),
+  checkType: z
+    .string()
+    .optional()
+    .describe(
+      "The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; " +
+        "GET /api/v1/monitors/defaults?evaluatorId= answers it.",
+    ),
   executionMode: monitorExecutionModeSchema.optional(),
   preconditions: monitorRestPreconditionsSchema.optional(),
   parameters: z.record(z.string(), z.json()).optional(),

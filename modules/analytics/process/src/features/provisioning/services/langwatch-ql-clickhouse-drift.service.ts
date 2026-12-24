@@ -7,6 +7,7 @@ import {
   traceIdsBaseViewName,
   traceIdsViewName,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { windowedBaseViewName, windowedViewName } from "../../../rules/lwql-dedup-window.rules.ts";
 import { deriveUnjoinedView, unjoinedViewName } from "../../../rules/lwql-unused-join.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../../../rules/lwql-view-catalog.rules.ts";
 import {
@@ -17,7 +18,7 @@ import {
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 
 /** The view a floored or trace-ids twin is cut from, whose columns it carries; else `name`. */
-const twinBase = (name: string) => baseViewName(traceIdsBaseViewName(name));
+const twinBase = (name: string) => baseViewName(traceIdsBaseViewName(windowedBaseViewName(name)));
 
 /** The definition `name` is judged by: an unjoined twin's own, which lacks the joined columns. */
 const pickRelationDefinition = (name: string): LangWatchQLViewDefinition | undefined =>
@@ -97,6 +98,7 @@ export class LangWatchQLClickHouseDriftService {
         drifted.has(flooredViewName(view.name)) ||
         drifted.has(traceIdsViewName(view.name)) ||
         drifted.has(unjoinedViewName(view.name)) ||
+        drifted.has(windowedViewName(view.name)) ||
         (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
     );
     return { engineTables, views };

@@ -68,6 +68,16 @@ const renderThumbs = (entries: FeedbackEntry[] = []) => {
 // The popover closes through an exit animation, which a loaded CI runner can stretch past 1s.
 const CLOSE_TIMEOUT_MS = 5_000;
 
+/**
+ * A box of the opened popover, once it takes keys: the popover moves the focus and starts listening
+ * for Escape one animation frame after it draws, so keys pressed before that go elsewhere.
+ */
+const readyBox = async (name: RegExp) => {
+  const box = await screen.findByRole("textbox", { name });
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  return box;
+};
+
 describe("FeedbackThumbs", () => {
   afterEach(cleanup);
 
@@ -79,7 +89,7 @@ describe("FeedbackThumbs", () => {
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
 
     expect(onRate).toHaveBeenCalledWith({ verdict: "down", comment: undefined });
-    expect(await screen.findByRole("textbox", { name: /comment/i })).toBeVisible();
+    expect(await readyBox(/comment/i)).toBeVisible();
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
   });
 
@@ -137,7 +147,7 @@ describe("FeedbackThumbs", () => {
     rerender(thumbs([entry({ verdict: "up" })]));
     fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
 
-    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "bad");
+    await user.type(await readyBox(/comment/i), "bad");
     if (how === "Save") await user.click(screen.getByRole("button", { name: "Save" }));
     else await user.keyboard("{Escape}");
 
@@ -149,7 +159,7 @@ describe("FeedbackThumbs", () => {
     const user = userEvent.setup();
     const { onRate } = renderThumbs([entry({ verdict: "up" })]);
     fireEvent.click(screen.getByRole("button", { name: /thumbs up/i }));
-    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "bad");
+    await user.type(await readyBox(/comment/i), "bad");
 
     // A bare click: no pointer-down, so the popover has not been dismissed yet.
     fireEvent.click(screen.getByTestId(`feedback-${verdict}-target-a`));
@@ -211,7 +221,7 @@ describe("FeedbackThumbs", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
 
-    expect(await screen.findByRole("textbox", { name: /comment/i })).toHaveValue("Good");
+    expect(await readyBox(/comment/i)).toHaveValue("Good");
     expect(onRate).not.toHaveBeenCalled();
     expect(onRemove).not.toHaveBeenCalled();
   });
@@ -229,7 +239,7 @@ describe("FeedbackThumbs", () => {
     const user = userEvent.setup();
     const { onRate } = renderThumbs([entry({ verdict: "up" })]);
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    const box = await screen.findByRole("textbox", { name: /comment/i });
+    const box = await readyBox(/comment/i);
 
     await user.type(box, "Too long");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -248,7 +258,7 @@ describe("FeedbackThumbs", () => {
     );
     const { rerender } = renderWithDesignSystem(ui([]));
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    await screen.findByRole("textbox", { name: /comment/i });
+    await readyBox(/comment/i);
 
     rerender(ui([entry({ comment: "saved earlier" })]));
 
@@ -274,7 +284,7 @@ describe("FeedbackThumbs", () => {
     const user = userEvent.setup();
     const { onOpenChange } = renderThumbs([entry({ verdict: "up" })]);
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    await screen.findByRole("textbox", { name: /comment/i });
+    await readyBox(/comment/i);
 
     await user.keyboard("{Escape}");
 
@@ -321,7 +331,7 @@ describe("FeedbackThumbs while a save is in flight", () => {
     const user = userEvent.setup();
     renderWithDesignSystem(<ChangingThumbs onRate={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    const box = await screen.findByRole("textbox", { name: /comment/i });
+    const box = await readyBox(/comment/i);
     fireEvent.click(screen.getByRole("button", { name: "pending" }));
     await user.type(box, "Too long");
 
@@ -354,11 +364,11 @@ describe("FeedbackThumbs while a save is in flight", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "Needs work");
+    await user.type(await readyBox(/comment/i), "Needs work");
 
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByRole("textbox", { name: /comment/i })).toHaveValue("Needs work");
+    expect(await readyBox(/comment/i)).toHaveValue("Needs work");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
   });
@@ -376,7 +386,7 @@ describe("FeedbackThumbs while a save is in flight", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    const box = await screen.findByRole("textbox", { name: /comment/i });
+    const box = await readyBox(/comment/i);
     await user.type(box, "first");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -401,7 +411,7 @@ describe("FeedbackThumbs while a save is in flight", () => {
     const onOpenChange = vi.fn();
     renderWithDesignSystem(<ChangingThumbs onRate={vi.fn()} onOpenChange={onOpenChange} />);
     await user.click(screen.getByRole("button", { name: /thumbs up/i }));
-    await screen.findByRole("textbox", { name: /comment/i });
+    await readyBox(/comment/i);
 
     fireEvent.click(screen.getByRole("button", { name: "remove control" }));
 
@@ -481,7 +491,7 @@ describe("FeedbackMarker", () => {
       />,
     );
     await user.click(screen.getByTestId("feedback-marker-target-a"));
-    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "first");
+    await user.type(await readyBox(/comment/i), "first");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onRate).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument(), {
@@ -498,7 +508,7 @@ describe("FeedbackMarker", () => {
       />,
     );
     await user.click(screen.getByTestId("feedback-marker-target-a"));
-    await screen.findByRole("textbox", { name: /comment/i });
+    await readyBox(/comment/i);
     await user.keyboard("{Escape}");
 
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument(), {
@@ -576,13 +586,13 @@ describe("FeedbackMarker whose only category is cleared", () => {
       <RefusedClear own={entry({ verdict: "down", category: "Wrong tone" })} gate={gate} />,
     );
     await user.click(screen.getByTestId("feedback-marker-target-a"));
-    await user.clear(await screen.findByRole("textbox", { name: /category/i }));
+    await user.clear(await readyBox(/category/i));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(screen.getByTestId("feedback-panel")).toBeVisible();
     await act(async () => gate.refuse());
 
-    expect(await screen.findByRole("textbox", { name: /category/i })).toBeVisible();
+    expect(await readyBox(/category/i)).toBeVisible();
   });
 });
 
@@ -659,7 +669,7 @@ describe("Categories on feedback", () => {
     renderRated({ categories: ["Wrong tone", "Too long"] });
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    await screen.findByRole("textbox", { name: /category/i });
+    await readyBox(/category/i);
 
     expect(
       screen.getAllByRole("button", { name: /use category/i }).map((chip) => chip.textContent),
@@ -672,7 +682,7 @@ describe("Categories on feedback", () => {
     const { onRate } = renderRated({ categories: ["Wrong tone", "Too long", "Wrong label"] });
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    const box = await screen.findByRole("textbox", { name: /category/i });
+    const box = await readyBox(/category/i);
     await user.type(box, "wrong");
 
     expect(
@@ -696,7 +706,7 @@ describe("Categories on feedback", () => {
     const { onRate } = renderRated();
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Wrong tone");
+    await user.type(await readyBox(/category/i), "Wrong tone");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onRate).toHaveBeenLastCalledWith({
@@ -714,7 +724,7 @@ describe("Categories on feedback", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
     onRate.mockClear();
-    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long");
+    await user.type(await readyBox(/category/i), "Too long");
     await user.keyboard("{Escape}");
 
     expect(onRate).toHaveBeenCalledWith({
@@ -730,7 +740,7 @@ describe("Categories on feedback", () => {
     renderRated();
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    const box = await screen.findByRole("textbox", { name: /category/i });
+    const box = await readyBox(/category/i);
     await user.type(box, "Too long");
 
     expect(box).toHaveValue("Too long");
@@ -745,7 +755,7 @@ describe("Categories on feedback", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
     onRate.mockClear();
-    const box = await screen.findByRole("textbox", { name: /category/i });
+    const box = await readyBox(/category/i);
     fireEvent.change(box, { target: { value: "ありがとう" } });
     fireEvent.keyDown(box, { key: "Enter", isComposing: true });
 
@@ -768,7 +778,7 @@ describe("Categories on feedback", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    await user.type(await screen.findByRole("textbox", { name: /category/i }), "o");
+    await user.type(await readyBox(/category/i), "o");
     expect(screen.getByRole("button", { name: "Use category Too long" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -782,7 +792,7 @@ describe("Categories on feedback", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
     onRate.mockClear();
-    const box = await screen.findByRole("textbox", { name: /category/i });
+    const box = await readyBox(/category/i);
     fireEvent.change(box, { target: { value: "\u3164" } });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -808,7 +818,7 @@ describe("Categories on feedback", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
     onRate.mockClear();
-    await user.clear(await screen.findByRole("textbox", { name: /category/i }));
+    await user.clear(await readyBox(/category/i));
     await user.keyboard("{Escape}");
 
     expect(onRate).toHaveBeenCalledWith({ verdict: "down", comment: undefined, category: "" });
@@ -828,7 +838,7 @@ describe("Categories on feedback", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
 
-    expect(await screen.findByRole("textbox", { name: /category/i })).toHaveValue("Wrong tone");
+    expect(await readyBox(/category/i)).toHaveValue("Wrong tone");
   });
 
   /** @scenario A category is saved with the verdict */
@@ -837,7 +847,7 @@ describe("Categories on feedback", () => {
     const { onRate } = renderRated();
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long{Enter}");
+    await user.type(await readyBox(/category/i), "Too long{Enter}");
 
     expect(onRate).toHaveBeenLastCalledWith({
       verdict: "down",
@@ -861,7 +871,7 @@ describe("Categories on feedback", () => {
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
     onRate.mockClear();
-    const box = await screen.findByRole("textbox", { name: /category/i });
+    const box = await readyBox(/category/i);
     await user.type(box, "!");
     await user.type(box, "{Backspace}");
     await user.keyboard("{Escape}");
@@ -875,7 +885,7 @@ describe("Categories on feedback", () => {
     const { onRate } = renderRated();
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
-    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long");
+    await user.type(await readyBox(/category/i), "Too long");
     onRate.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
 

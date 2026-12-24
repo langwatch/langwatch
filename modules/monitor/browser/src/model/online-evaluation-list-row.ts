@@ -112,6 +112,7 @@ export function rowResultOf({
   matches,
   level,
   skipReason,
+  skipCode,
   isTopics,
 }: {
   metric: ResultMetric;
@@ -119,13 +120,15 @@ export function rowResultOf({
   matches?: MatchReading | undefined;
   level?: string | undefined;
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
   isTopics: boolean;
 }): WeekResult {
   if (metric === "label" && isTopics) {
     const topics = topicsResultOf(totals.labels);
     if (topics) return topics;
   }
-  const result = resultOf({ metric, totals, matches, level, skipReason });
+  const result = resultOf({ metric, totals, matches, level, skipReason, skipCode });
   if (metric === "label" && totals.labels.length > 0) {
     return { ...result, bar: labelStripOf(totals.labels) };
   }
