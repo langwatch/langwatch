@@ -26,6 +26,13 @@ Feature: Experiment runs the SDK's dataset evaluation
     Then each answers the status and body it answered while evaluation served it
     And a run that throws is answered as an errored result, not a refusal
 
+  @integration
+  Scenario: A dataset evaluation's error answers a kind and hint, never our own cause
+    Given an evaluator whose error carries the cause its run stores
+    When the dataset evaluation door answers
+    Then the answer names the published kind and hint
+    And the cause is left out of it
+
   @unit
   Scenario: A dataset evaluation with no score or verdict stores both as empty
     Given an evaluator that answers a category with no score and no verdict

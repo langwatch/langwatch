@@ -147,7 +147,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           settings,
           data: { input: "", output: null, contexts: [" "] },
         }),
-      ).toEqual({ kind: "skip", details: "No content to evaluate" });
+      ).toEqual({
+        kind: "skip",
+        details: "No content to evaluate",
+        reason: "evaluator_missing_field",
+      });
     });
   });
 
@@ -224,7 +228,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
 
       expect(request).toMatchObject({ kind: "skip" });
-      expect(request.kind === "skip" && request.details).toContain("leaves no room");
+      expect(request).toMatchObject({
+        kind: "skip",
+        details: expect.stringContaining("leaves no room"),
+        reason: "evaluator_input_too_large",
+      });
     });
 
     /** @scenario Max tokens of 0 reads as the default budget */
@@ -519,6 +527,7 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       expect(request).toEqual({
         kind: "skip",
         details: "The maximum of 120 tokens leaves no room for the stable content",
+        reason: "evaluator_input_too_large",
       });
     });
   });

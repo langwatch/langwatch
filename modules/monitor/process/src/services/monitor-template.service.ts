@@ -15,6 +15,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import {
+  DEFAULT_LLM_JUDGE_MODEL,
   MonitorQueryInvalidError,
   MonitorTemplateNeedsSpanError,
   MonitorTemplatesNotEnabledError,
@@ -33,8 +34,6 @@ import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:monitor:templates");
 
-/** The LLM judge model a template runs on unless the request names one: the editor's default. */
-export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";
 /** The most names the span pick offers. */
 const SPAN_NAME_LIMIT = 25;
 /** The most `(n)` suffixes tried for a free name before the plain name is sent and refused. */
