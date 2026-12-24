@@ -8,7 +8,6 @@ import {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
   maskEssentialPii,
-  valueAcross,
   redactEssentialPiiInText,
 } from "./essentialPii.ts";
 import { reservesTraceAddress } from "./identifierHoldout.ts";
@@ -97,7 +96,6 @@ export function redactStringNative({
     if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
     if (needsStrictAnalysis(policy)) {
       redactedCount += scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
-      scan.keepValuesWhole(valueAcross);
     }
     return { text: scan.redacted(), redactedCount };
   }

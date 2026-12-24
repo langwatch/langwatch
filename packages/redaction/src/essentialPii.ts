@@ -953,67 +953,6 @@ function collectPhoneSpans({
   return spans;
 }
 
-/** The phone numbers in a short piece of text. */
-function phonesIn(text: string): Span[] {
-  const excepted = () => false;
-  return collectPhoneSpans({ text, allowed: null, excepted, isIdentifierShaped: false });
-}
-
-/** More characters than a phone number holds. */
-const LONGEST_PHONE = 40;
-/** A card or an IBAN written whole or in groups, which its check digits prove. */
-const GROUPED_VALUES: readonly { pattern: RegExp; validate: (raw: string) => boolean }[] = [
-  {
-    pattern:
-      /(?<![\dA-Za-z])(?:\d{13,19}|\d{4}(\r\n|[\s-])\d{4}\1\d{4}\1\d{4}|\d{4}(\r\n|[\s-])\d{6}\2\d{5})(?!\d)/y,
-    validate: creditCardValid,
-  },
-  {
-    pattern:
-      /(?<![\dA-Za-z])[A-Z]{2}\d{2}(?:(?:\r\n|[\s-])?[A-Z0-9]{4}){2,7}(?:(?:\r\n|[\s-])?[A-Z0-9]{1,3})?(?![A-Za-z0-9])/y,
-    validate: (raw) => ibanValid(raw.replaceAll("-", "")),
-  },
-];
-/** More characters than any value in groups holds. */
-const LONGEST_VALUE = 64;
-/** The text around an index, marked with a bar, that may lie inside a value in groups. */
-const GROUPS_ON_BOTH_SIDES = /[\dA-Z][\s().-]{0,3}\|[\s().-]{0,3}[\dA-Z]/;
-/** Digit groups and what may stand between those of one phone number, up to the end of a text. */
-const DIGIT_GROUPS_BEFORE = /[+(\d][\d\s+().-]*$/;
-/** The same from the start of a text on, without digits that belong to a word. */
-const DIGIT_GROUPS_AFTER = /^[\d\s+().-]*(?![\dA-Za-z])/;
-
-/**
- * The card, IBAN or phone number that runs through `index`, as the detectors read the text from
- * its start on. A line break may split it, as long as they read the parts as one value.
- */
-export function valueAcross({
-  view,
-  index,
-}: {
-  view: string;
-  index: number;
-}): { start: number; end: number } | undefined {
-  const beside = `${view.slice(Math.max(0, index - 4), index)}|${view.slice(index, index + 4)}`;
-  if (!GROUPS_ON_BOTH_SIDES.test(beside)) return undefined;
-  for (let start = Math.max(0, index - LONGEST_VALUE); start < index; start++) {
-    for (const { pattern, validate } of GROUPED_VALUES) {
-      pattern.lastIndex = start;
-      const raw = pattern.exec(view)?.[0] ?? "";
-      if (start + raw.length > index && validate(raw)) return { start, end: start + raw.length };
-    }
-  }
-  const before = view.slice(Math.max(0, index - LONGEST_PHONE), index);
-  const from = index - (DIGIT_GROUPS_BEFORE.exec(before)?.[0].length ?? 0);
-  if (from === index) return undefined;
-  const after = DIGIT_GROUPS_AFTER.exec(view.slice(index, index + LONGEST_PHONE))?.[0] ?? "";
-  const groups = view.slice(from, index + after.length).replaceAll(/\s/g, " ");
-  const phone = phonesIn(groups).find(
-    (span) => from + span.start < index && from + span.end > index,
-  );
-  return phone && { start: from + phone.start, end: from + phone.end };
-}
-
 /**
  * Collects every candidate PII span in `text`: the regex/checksum recognizers (respecting
  * `allowed`) plus the phone detector, each run through its validator/context gate and the
@@ -1047,21 +986,100 @@ function collectCandidateSpans({
   ];
 }
 
+const EMAIL_ONLY: ReadonlySet<string> = new Set(["EMAIL_ADDRESS"]);
+/** A second number of a list, which the phone library reads as an extension of the first. */
+const NEXT_IN_LIST = /\s*[,;]\s*\d+$/;
+/** The start of a number with a tab or a line break after it, where the phone library stops. */
+const COUNTRY_CODE_BEFORE = /\+\d[\d\s]{0,6}$/;
+/** A card or an IBAN in groups that a tab, a line break or a hyphen may split. */
+const CARD_IN_GROUPS = /\b(?=(\d{4}(\r\n|[\s-])(?:\d{4}\2\d{4}\2\d{4}|\d{6}\2\d{5})\b))\d/g;
+const IBAN_IN_GROUPS =
+  /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s-])?[A-Z0-9]{4}){2,7}(?:(?:\r\n|[\s-])?[A-Z0-9]{1,3})?\b/g;
+/** What also stands between the numbers of a table, so a value over it counts only when cut. */
+const COLUMNS = /[\t\r\n]/;
+const LAST_GROUP = /[\s-]+[A-Z0-9]*$/;
+
 /** Fewest digits of a phone number with its area code. */
 const FEWEST_PHONE_DIGITS = 9;
-/** What the library reads as an extension, and may be the next number of a list. */
-const EXTENSION = /\s*[,;#x~]\s*\d+$/i;
 
 /**
- * A phone number found by decoding, without the number after it and with all of its own digits: a
- * decoded line break and what follows can make the library stop early.
+ * A phone number in decoded text with its country code and without the number after it. A short
+ * one with more digits right after it is only a part, left whole for the analysis service.
  */
-function wholePhone(text: string, span: Span): Span {
-  if (span.entity !== "PHONE_NUMBER") return span;
-  const raw = text.slice(span.start, span.end).replace(EXTENSION, "");
-  const end = span.start + raw.length;
-  if (raw.replaceAll(/\D/g, "").length >= FEWEST_PHONE_DIGITS) return { ...span, end };
-  return { ...span, end: valueAcross({ view: text, index: end })?.end ?? end };
+function wholePhone(view: string, span: Span): Span[] {
+  if (span.entity !== "PHONE_NUMBER") return [span];
+  const digits = view.slice(span.start, span.end).replaceAll(/\D/g, "").length;
+  if (digits < FEWEST_PHONE_DIGITS && / \d/.test(view.slice(span.end, span.end + 2))) return [];
+  const code = COUNTRY_CODE_BEFORE.exec(view.slice(Math.max(0, span.start - 8), span.start));
+  const next = NEXT_IN_LIST.exec(view.slice(span.start, span.end));
+  const start = span.start - (code?.[0].length ?? 0);
+  return [{ ...span, start, end: span.end - (next?.[0].length ?? 0) }];
+}
+
+/** The cards and IBANs written in groups, which their check digits prove. */
+function valuesInGroups(view: string): Span[] {
+  const spans: Span[] = [];
+  for (const { 1: raw, index: start } of view.matchAll(CARD_IN_GROUPS)) {
+    if (raw === undefined || !creditCardValid(raw)) continue;
+    spans.push({ start, end: start + raw.length, entity: "CREDIT_CARD" });
+  }
+  for (const { 0: match, index: start } of view.matchAll(IBAN_IN_GROUPS)) {
+    let raw = match;
+    while (raw.length > 0 && !ibanValid(raw.replaceAll("-", ""))) {
+      raw = LAST_GROUP.test(raw) ? raw.replace(LAST_GROUP, "") : "";
+    }
+    if (raw.length > 0) spans.push({ start, end: start + raw.length, entity: "IBAN_CODE" });
+  }
+  return spans;
+}
+
+/** A line break, what joins a number to a key or an address (now bars), a word's first digit. */
+const NOT_IN_A_NUMBER = /[\r\n]|(?<=\w{12}|\|)[#:]|(?<= )\d(?=\d?[A-Za-z]\w)/g;
+
+/** Decoded text for the number detectors: no number runs over an address or a line break. */
+function numbersView({ view, readsEmails }: { view: string; readsEmails: boolean }): string {
+  const parts: string[] = [];
+  let from = 0;
+  for (const { raw, index } of readsEmails ? findEmailAddresses(view) : []) {
+    parts.push(view.slice(from, index), "|".repeat(raw.length));
+    from = index + raw.length;
+  }
+  parts.push(view.slice(from));
+  return parts.join("").replaceAll(NOT_IN_A_NUMBER, "|");
+}
+
+/**
+ * What the decoded readings show. Numbers are looked for in the text before any mask, so that a
+ * credential never cuts one in two; addresses in the masked text, where a password is gone.
+ */
+function decodedSpans({
+  scan,
+  allowed,
+  keptIn,
+  asSent,
+}: {
+  scan: TextScan;
+  allowed: ReadonlySet<string> | null;
+  keptIn: (text: string, reading: JsonReading, entities?: ReadonlySet<string> | null) => Span[];
+  asSent: (reading: JsonReading, kept: readonly Span[]) => Span[];
+}): Span[] {
+  const readsEmails = allowed?.has("EMAIL_ADDRESS") ?? true;
+  const cuts = mergeRanges(scan.edits);
+  const isCut = ({ start, end }: { start: number; end: number }): boolean =>
+    cuts.some((cut) => cut.start < end && cut.end > start);
+  const spans = scan.unmasked.flatMap((reading) => {
+    const { view } = reading;
+    const kept = keptIn(numbersView({ view, readsEmails }), reading);
+    const grouped = valuesInGroups(view).filter(
+      (span) =>
+        !COLUMNS.test(view.slice(span.start, span.end)) || isCut(sourceRange(reading, span)),
+    );
+    return asSent(reading, [...kept.flatMap((span) => wholePhone(view, span)), ...grouped]);
+  });
+  if (!readsEmails) return spans;
+  return spans.concat(
+    scan.decoded.flatMap((reading) => asSent(reading, keptIn(reading.view, reading, EMAIL_ONLY))),
+  );
 }
 
 /**
@@ -1082,23 +1100,22 @@ function spansAsSent({
 }): Span[] {
   const spans: Span[] = [];
   const excepted: ProtectedRange[] = [];
-  const spansIn = (reading: JsonReading): Span[] => {
+  const keptIn = (text: string, reading: JsonReading, entities = allowed): Span[] => {
     const protectedRanges: ProtectedRange[] = [];
-    const kept = keptSpansOf({
-      text: reading.view,
-      allowed,
-      exceptPatterns,
-      protectedRanges,
-      isIdentifierShaped,
-    });
+    const options = { allowed: entities, exceptPatterns, protectedRanges, isIdentifierShaped };
+    const kept = keptSpansOf({ text, ...options });
     excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
-    return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
+    return kept;
   };
-  for (const reading of scan.decoded) spans.push(...spansIn(reading));
-  if (scan.written.length > 0) {
-    spans.splice(0, spans.length, ...spans.map((span) => wholePhone(scan.text, span)));
+  const asSent = (reading: JsonReading, kept: readonly Span[]): Span[] =>
+    kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
+  if (scan.written.length === 0) {
+    for (const reading of scan.decoded)
+      spans.push(...asSent(reading, keptIn(reading.view, reading)));
+  } else {
+    spans.push(...decodedSpans({ scan, allowed, keptIn, asSent }));
   }
-  const matches = scan.written.flatMap(spansIn);
+  const matches = scan.written.flatMap((reading) => asSent(reading, keptIn(reading.view, reading)));
   const found = [...scan.edits, ...spans, ...excepted];
   spans.push(...beyondDecoded({ asWritten: scan.asWritten, matches, found }));
   return mergeRanges(spans).flatMap((span) =>

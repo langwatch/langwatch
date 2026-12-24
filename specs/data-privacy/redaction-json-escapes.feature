@@ -66,8 +66,9 @@ Feature: Redacting values that follow an escape in JSON text
   Scenario: A credential found by decoding takes a whole number
     Given a project on the Strict level
     When a trace is ingested whose text is JSON in which decoding shows a
-      credential that ends inside a phone number
-    Then the analysis service is sent no part of that number
+      credential, or a custom pattern matches, inside a number that a detector finds
+    Then no part of that card, phone number, IBAN or social security number is left
+    And a number on the next line or in the next column is kept
 
   @unit
   Scenario: A phone number split over a tab or a line break is masked whole

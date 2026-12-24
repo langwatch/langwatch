@@ -4,7 +4,7 @@
  * Spec: specs/data-privacy/redaction-json-escapes.feature
  */
 
-import { formatPiiMarker, REDACTION_MARKER_ENTITIES } from "./markers.ts";
+import { REDACTION_MARKER_ENTITIES } from "./markers.ts";
 
 /** One way to read a text: a copy, and where each of its characters starts in the text as sent. */
 export interface JsonReading {
@@ -556,22 +556,6 @@ function countApart(
   }).length;
 }
 
-/** What finds the value of `view` that a mask starting or ending at `index` would cut in two. */
-export type ValueFinder = (at: {
-  view: string;
-  index: number;
-}) => { start: number; end: number } | undefined;
-
-/** The most characters between two digit groups of one value. */
-const LONGEST_GAP = 3;
-/** What a country code before the rest of a phone number reads as. */
-const COUNTRY_CODE = /\+\d[\d\s().-]{0,16}$/;
-const PHONE_MARKER = formatPiiMarker("PHONE_NUMBER");
-/** The markers of whole values; any other may replace part of one, as a custom pattern does. */
-const WHOLE_VALUE_MARKERS: ReadonlySet<string> = new Set(
-  [...REDACTION_MARKER_ENTITIES].filter((entity) => entity !== "SECRET").map(formatPiiMarker),
-);
-
 /** A run of backslashes counts as one character, so a long run is read once. */
 const PASSWORD_CHARACTER = String.raw`(?:[^\s"',;&<>\\]|\\+(?!["ntr\\]))`;
 /** The same, ending at whitespace written as a Unicode escape too. */
@@ -652,29 +636,6 @@ export class TextScan {
   }
 
   /**
-   * Widens a mask that only decoding found over the rest of a value it cuts in two, as `finder`
-   * reads it in the text before any pass. The Strict analysis service reads the redacted text,
-   * where half a value no longer reads as one.
-   */
-  keepValuesWhole(finder: ValueFinder): void {
-    if (this.written.length === 0) return;
-    const whole = this.edits.filter(({ marker }) => WHOLE_VALUE_MARKERS.has(marker));
-    const ends = new Set([...this.editsAsWritten, ...whole].map(({ end }) => end));
-    const startsWhole = whole.filter(({ marker }) => marker !== PHONE_MARKER);
-    const starts = new Set([...this.editsAsWritten, ...startsWhole].map(({ start }) => start));
-    const edits = mergeRanges(this.edits);
-    const widened = edits.map((edit, index) =>
-      this.wholeEdit({
-        edit,
-        finder,
-        after: starts.has(edit.start) ? undefined : (edits[index - 1]?.end ?? 0),
-        before: ends.has(edit.end) ? undefined : (edits[index + 1]?.start ?? Infinity),
-      }),
-    );
-    this.edits = mergeRanges(widened);
-  }
-
-  /**
    * Masks a labelled password together with a masked value on the next line and the text right
    * after it, as in `ghp_...:second`. The service hides that text only when it is all one value.
    * Returns how many of these no earlier pass had.
@@ -695,43 +656,6 @@ export class TextScan {
       joined.push({ ...sourceRange(this.asWritten, written), marker });
     }
     return this.mask(joined);
-  }
-
-  /**
-   * One edit with the values it cuts. `after` is where the mask before it ends and `before` where
-   * the next one starts, each undefined when that side of the edit cuts nothing.
-   */
-  private wholeEdit({
-    edit,
-    finder,
-    after,
-    before,
-  }: {
-    edit: TextEdit;
-    finder: ValueFinder;
-    after: number | undefined;
-    before: number | undefined;
-  }): TextEdit {
-    const whole = { ...edit };
-    for (const reading of this.unmasked) {
-      const { view } = reading;
-      const starts = reading.starts!;
-      const from = firstFrom(starts, edit.start);
-      const to = firstFrom(starts, edit.end);
-      if (from >= to) continue;
-      const isCutAtStart =
-        after !== undefined &&
-        from - firstFrom(starts, after) > LONGEST_GAP &&
-        (edit.marker !== PHONE_MARKER ||
-          COUNTRY_CODE.test(view.slice(Math.max(0, from - 20), from)));
-      const isCutAtEnd = before !== undefined && firstFrom(starts, before) - to > LONGEST_GAP;
-      const first = isCutAtStart ? finder({ view, index: from })?.start : undefined;
-      const last = isCutAtEnd ? finder({ view, index: to })?.end : undefined;
-      const sent = sourceRange(reading, { start: first ?? from, end: last ?? to });
-      whole.start = Math.min(whole.start, sent.start);
-      whole.end = Math.max(whole.end, sent.end);
-    }
-    return whole;
   }
 
   redacted(): string {
