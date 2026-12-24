@@ -4,6 +4,7 @@ import type {
   CioOrgTraits,
   CioPersonTraits,
 } from "@langwatch/enterprise-nurturing-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
@@ -20,25 +21,29 @@ type TrackInput = Readonly<{
 }>;
 
 /**
- * Every person call passes here and gains the person's email, or is dropped (withPersonEmails).
- * A failed address read is reported and sends nothing; only OrThrow variants reject on it.
- * Identifies go first, awaited in their own batch: Customer.io does not promise batch order.
+ * Every person call passes here: one waiting on sign-up review is dropped (ADR-223), the rest
+ * gain the person's email or are dropped (withPersonEmails). A failed address read sends
+ * nothing; only OrThrow variants reject. Identifies go first: batch order is not promised.
  */
 export class NurturingService {
   private constructor(
     private readonly channel: CustomerIoChannel,
     /** The address has one home: read fresh from the user module, one query per send. */
     private readonly users: Pick<UserApi, "getProfiles">,
+    private readonly holds: Pick<OrganizationApi, "findHeldSignUps"> | undefined,
   ) {}
 
   static create({
     channel,
     users,
+    holds,
   }: {
     channel: CustomerIoChannel;
     users: Pick<UserApi, "getProfiles">;
+    /** Absent only for the send that staff's Accept makes, which may precede the settled hold. */
+    holds?: Pick<OrganizationApi, "findHeldSignUps">;
   }): NurturingService {
-    return new NurturingService(channel, users);
+    return new NurturingService(channel, users, holds);
   }
 
   async identifyUser({
@@ -74,7 +79,16 @@ export class NurturingService {
     groupId: string;
     traits?: Partial<CioOrgTraits>;
   }): Promise<void> {
-    await this.channel.groupUser({ userId, groupId, traits });
+    const open = await this.withoutHeld([{ userId }]);
+    if (open.length > 0) await this.channel.groupUser({ userId, groupId, traits });
+  }
+
+  /** The channel's trait update, for a person who is not held. */
+  async updatePersonOrThrow(
+    input: Parameters<CustomerIoChannel["updatePersonOrThrow"]>[0],
+  ): Promise<void> {
+    const open = await this.withoutHeld([input]);
+    if (open.length > 0) await this.channel.updatePersonOrThrow(input);
   }
 
   async batch(calls: CioBatchCall[]): Promise<void> {
@@ -134,10 +148,27 @@ export class NurturingService {
     });
   }
 
-  private async withEmails(calls: readonly CioBatchCall[]): Promise<CioBatchCall[]> {
+  /** Fails open: a user with no profile is worse than a held one with one. */
+  private async withoutHeld<Call extends Readonly<{ userId: string }>>(
+    calls: readonly Call[],
+  ): Promise<Call[]> {
+    if (!this.holds || calls.length === 0) return [...calls];
+    try {
+      const userIds = [...new Set(calls.map((call) => call.userId))];
+      const held = new Set(await this.holds.findHeldSignUps({ userIds }));
+      return calls.filter((call) => !held.has(call.userId));
+    } catch (error) {
+      reportFailure(error);
+      return [...calls];
+    }
+  }
+
+  private async withEmails(all: readonly CioBatchCall[]): Promise<CioBatchCall[]> {
+    // A channel without a key sends nothing, so nothing is read for it.
+    if (!this.channel.isEnabled()) return [...all];
+    const calls = await this.withoutHeld(all);
     const userIds = personUserIdsOf(calls);
-    // A channel without a key sends nothing, so no address is read for it.
-    if (userIds.length === 0 || !this.channel.isEnabled()) return [...calls];
+    if (userIds.length === 0) return calls;
     const profiles = await this.users.getProfiles({ userIds });
     const emails = new Map(
       profiles.flatMap((profile) => (profile.email ? [[profile.id, profile.email] as const] : [])),

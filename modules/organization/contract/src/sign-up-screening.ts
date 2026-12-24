@@ -144,6 +144,8 @@ const signUpScreeningAcceptedEventDataSchemaDefinition = z
     userId: z.string().min(1),
     operatorId: z.string().min(1),
     occurredAt: z.number().int().nonnegative(),
+    /** Whether the account waited on this Accept; absent on a fact queued before it was carried. */
+    wasHeld: z.boolean().optional(),
   })
   .strict();
 export interface SignUpScreeningAcceptedEventDataSchema extends Named<

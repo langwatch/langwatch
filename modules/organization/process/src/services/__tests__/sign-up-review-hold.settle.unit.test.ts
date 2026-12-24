@@ -36,9 +36,11 @@ describe("SignUpReviewHoldService", () => {
         "operatorId",
         "screeningId",
         "userId",
+        "wasHeld",
       ]);
       expect(fact).toEqual({
         screeningId: "screening_1",
+        wasHeld: true,
         userId: "user_unsure",
         operatorId: "user_ops",
         occurredAt: w.clock.epochMilliseconds,

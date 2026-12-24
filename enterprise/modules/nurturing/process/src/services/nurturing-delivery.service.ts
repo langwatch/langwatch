@@ -14,7 +14,7 @@ import type { NurturingClaimRepository } from "../repositories/nurturing-claim.r
 import type { NurturingErasedUserRepository } from "../repositories/nurturing-erased-user.repository.ts";
 import type { NurturingOrganizationMemberRepository } from "../repositories/nurturing-organization-member.repository.ts";
 import { isClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
-import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
+import { selfHostedTraits } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
   fireExperimentRan,
@@ -54,8 +54,8 @@ import {
 import { firePromptCreated } from "../rules/nurturing-prompt-creation-service.rules.ts";
 import { customerIoRouteOf } from "../rules/nurturing-scenario-run-cap.rules.ts";
 import {
+  createdPersonTraits,
   fireSignup,
-  firstNameTraitOf,
 } from "../rules/nurturing-signup-identification-service.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingClaimedCallsDeliveryService } from "./nurturing-claimed-calls-delivery.service.ts";
@@ -68,6 +68,7 @@ import type { NurturingMemberFactsService } from "./nurturing-member-facts.servi
 import { NurturingOwnCodingDeliveryService } from "./nurturing-own-coding-delivery.service.ts";
 import { NurturingPlanSyncService } from "./nurturing-plan-sync.service.ts";
 import { NurturingPostHogDeliveryService } from "./nurturing-posthog-delivery.service.ts";
+import type { NurturingSignupAcceptedService } from "./nurturing-signup-accepted.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
@@ -104,6 +105,8 @@ export class NurturingDeliveryService {
       erasedUsers: Pick<NurturingErasedUserRepository, "findErased">;
       /** A login's guided traits, sent once; absent where the deployment named no Customer.io key. */
       guidedBackfill?: NurturingGuidedOnboardingBackfillService;
+      /** An accepted sign-up's send; absent where the deployment named no Customer.io key. */
+      signupAccepted?: NurturingSignupAcceptedService;
     }>,
     private readonly parts: Readonly<{
       postHogDelivery: NurturingPostHogDeliveryService | undefined;
@@ -345,6 +348,8 @@ export class NurturingDeliveryService {
         return this.sendSignup(signal);
       case "user_created":
         return this.identifyCreated(signal);
+      case "signup_accepted":
+        return this.deps.signupAccepted?.deliver({ signal, deliveredClaim });
       case "team_member_invited":
         return this.teamMemberInvited(signal);
       case "invite_accepted":
@@ -444,12 +449,7 @@ export class NurturingDeliveryService {
           {
             type: "identify",
             userId: signal.userId,
-            traits: {
-              ...(user?.email ? { email: user.email } : {}),
-              ...(user?.name ? { name: user.name } : {}),
-              ...firstNameTraitOf(user?.name),
-              createdAt: unixSecondsOf(signal.occurredAt),
-            },
+            traits: createdPersonTraits({ user, createdAt: signal.occurredAt }),
           },
         ]),
       )

@@ -169,6 +169,7 @@ export function holdWorld() {
   /** Staff review, which settles the hold the hold service answers from. */
   function review() {
     const service = SignUpReviewService.create({
+      mode: "enforce",
       attempts: world.attempts,
       holds: world.reviews,
       now: () => world.clock,

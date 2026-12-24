@@ -43,6 +43,22 @@ export function firstNameTraitOf(name: string | null | undefined): { first_name?
   return first && first.length > 1 && !/[\d_.]/.test(first) ? { first_name: first } : {};
 }
 
+/** A minted account's traits; its address and name are read fresh at delivery. */
+export function createdPersonTraits({
+  user,
+  createdAt,
+}: {
+  user: Readonly<{ email: string | null; name: string | null }> | null;
+  createdAt: number;
+}): Partial<CioPersonTraits> {
+  return {
+    ...(user?.email ? { email: user.email } : {}),
+    ...(user?.name ? { name: user.name } : {}),
+    ...firstNameTraitOf(user?.name),
+    createdAt: unixSecondsOf(createdAt),
+  };
+}
+
 /**
  * Decides the identify, group and track calls that identify a new user in Customer.io
  * during onboarding.

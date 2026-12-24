@@ -1154,6 +1154,18 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And what one step changed while someone joined is left as it is, the shared organization named for staff on the suspension
 
   @unit
+  Scenario: The accounts waiting on review can be read without screening anyone
+    Given SIGN_UP_SCREENING "enforce"
+    When the accounts waiting on review are read, one of them not yet linked to its screening
+    Then the accounts enforce holds are named, and nobody is screened
+    And nobody is named in watch, with screening off, with no verdict or when the read fails
+
+  @unit
+  Scenario: The accepted fact says whether the account was waiting
+    When staff accept a screened account
+    Then the fact says it was held only when enforce held it
+
+  @unit
   Scenario: The card says Refused in enforce and Would be refused in watch
     Given a sign-up the screening refused
     Then its card leads with "Refused" with SIGN_UP_SCREENING "enforce" and "Would be refused" with "watch"

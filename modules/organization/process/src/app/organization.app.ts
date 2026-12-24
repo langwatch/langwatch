@@ -726,6 +726,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       mode: screeningMode === "enforce" ? "enforce" : "watch",
     });
     application.#signUpReviews = SignUpReviewService.create({
+      mode: screeningMode,
       attempts: setup.repositories.signUpAttempts,
       holds: setup.repositories.signUpReviews,
       now: nowInstant,
@@ -1169,6 +1170,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean> {
     return (await this.#signUpReviewHold?.isUnderReview(input)) ?? false;
+  }
+
+  /** Which of these accounts wait on sign-up review now, read without screening anyone. */
+  async findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]> {
+    return (await this.#signUpReviewHold?.findHeld(input)) ?? [];
   }
 
   /** Whether the gated doors hold this organization's ownerless keys, as `isUnderReview` asks. */

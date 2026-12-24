@@ -5,7 +5,11 @@
  */
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
-import type { SignUpReview, SignUpScreeningDecision } from "@langwatch/organization-contract";
+import type {
+  SignUpReview,
+  SignUpScreeningDecision,
+  SignUpScreeningMode,
+} from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
 import type {
@@ -31,6 +35,8 @@ type SignUpReviewSenders = Readonly<{
 
 type SignUpReviewDependencies = Readonly<{
   attempts: SignUpAttemptRepository;
+  /** `SIGN_UP_SCREENING`: says whether an account with no hold row yet was being held. */
+  mode: SignUpScreeningMode;
   /** The account's review hold (ids only), which outlives the attempt sweep. */
   holds: SignUpReviewRepository;
   now: () => Instant;
@@ -100,6 +106,10 @@ export class SignUpReviewService {
     const { screenings, hold } = await this.#openScreenings({ userId, settling: "accepted" });
     if (screenings.length === 0 && !(hold && waitsOnStaff(hold))) return { accepted: 0 };
     const now = this.dependencies.now();
+    // Told on the fact: the hold is settled below, so a subscriber could not read it afterwards.
+    const wasHeld = hold
+      ? hold.underReview && hold.settledAt === null
+      : this.dependencies.mode === "enforce";
     for (const { screeningId } of screenings) {
       await senders.acceptSignUpScreening.send({
         tenantId: PLATFORM_TENANT_ID,
@@ -107,6 +117,7 @@ export class SignUpReviewService {
         userId,
         operatorId,
         occurredAt: now.epochMilliseconds,
+        wasHeld,
       });
     }
     // The door writes the review after linking: an Accept in that gap stores it accepted first,

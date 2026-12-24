@@ -290,6 +290,20 @@ export class SignUpScreeningService {
     }
   }
 
+  /**
+   * For an account whose door has not linked its review yet: whether the verdict already written
+   * for its address will hold it. Reads only.
+   */
+  async awaitsReview({ userId }: { userId: string }): Promise<boolean> {
+    const account = await this.dependencies.users.findById({ id: userId });
+    if (!account?.email) return false;
+    const attempt = await this.dependencies.attempts.findLatestSince({
+      email: addressOf(account.email),
+      since: this.dependencies.now().subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS }),
+    });
+    return !!attempt && (attempt.underReview || attempt.decision === "refuse");
+  }
+
   /** Whether an enabled seat in an organization on a paid plan exempts the account. */
   async holdsPaidMembership({ userId }: { userId: string }): Promise<boolean> {
     const memberships = await this.dependencies.memberships.findMembershipStates({ userId });

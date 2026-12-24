@@ -115,6 +115,8 @@ import {
   organizationMemberRoleChangedEventDataSchema,
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
   organizationSignedUpEventDataSchema,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  signUpScreeningAcceptedEventDataSchema,
 } from "@langwatch/organization-contract";
 import {
   PROMPT_CREATED_EVENT_TYPE,
@@ -178,6 +180,7 @@ import {
   sessionRenewedSignal,
   sessionStartedSignal,
   signedUpSignal,
+  signUpAcceptedSignal,
   ssoAutoAddedSignal,
   subscriptionStartedSignal,
   traceReceivedSignal,
@@ -546,6 +549,15 @@ export function buildNurturingPipeline(deps: {
           if (data.backfilled) return;
           const signal = userCreatedSignal({ data });
           await deliverSignal(signal);
+        },
+      })
+      // A held sign-up is not sent at creation; staff's Accept sends it here (ADR-223).
+      .withPeerSubscriber("signUpAccepted", {
+        eventType: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+        data: signUpScreeningAcceptedEventDataSchema,
+        handle: async (data) => {
+          if (!data.wasHeld) return;
+          await deliverSignal(signUpAcceptedSignal({ data }));
         },
       })
       .withPeerSubscriber("authSignedUp", {

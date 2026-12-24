@@ -390,6 +390,11 @@ export interface OrganizationApi {
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean>;
   /**
+   * Which of these accounts wait on sign-up review now (enforce only). Reads only, so nobody is
+   * screened; a failed read is reported and names nobody.
+   */
+  findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
+  /**
    * Whether a key with no person behind it is held in this organization: while any member waits on
    * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
    * first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.

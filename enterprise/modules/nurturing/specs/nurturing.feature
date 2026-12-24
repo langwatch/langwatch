@@ -330,6 +330,33 @@ Feature: Nurturing sends the signals its owners record
     Then it tombstones that key for one release
     And the first-trace and trace-received signals still reach nurturing through trace's "projectMetadata" lane, queued beside it under its unchanged key
 
+  # Sign-up review (ADR-223): only accepted sign-ups reach Customer.io.
+
+  @unit
+  Scenario: A held sign-up reaches Customer.io with nothing
+    Given a sign-up waits on review
+    When its account is created, and it joins, renames its organization, signs up or uses the app
+    Then Customer.io is sent no identify, group, track or trait update about that person
+
+  @unit
+  Scenario: A new account nobody holds is identified at once
+    Given no hold is recorded: the screening is late, off, or its read fails
+    When the account is created
+    Then the person is identified to Customer.io
+
+  @unit
+  Scenario: An accepted held sign-up is identified with how long it waited
+    Given a held sign-up
+    When staff accept it, clearing two screenings
+    Then the person is identified once, then "signup_accepted" is tracked once with waited_seconds
+    And no reason and no screening detail is sent
+    And a send Customer.io refuses is retried
+
+  @unit
+  Scenario: An Accept greets nobody who was not waiting, or who is switched off
+    Given staff accept an account that was never held, or one that is deactivated
+    Then Customer.io is sent nothing
+
   @unit
   Scenario: A sign-up is identified with the first name when the name looks like one
     Given a person signs up with the name "Jane Doe"

@@ -93,7 +93,12 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
         now: nowInstant,
         logger: createTestLogger().logger,
       }),
-      reviews: SignUpReviewService.create({ attempts, holds: reviews, now: nowInstant }),
+      reviews: SignUpReviewService.create({
+        mode: "enforce",
+        attempts,
+        holds: reviews,
+        now: nowInstant,
+      }),
       traces: SignUpScreeningTraceService.create({
         channel: MemorySignUpScreeningTraceChannel.create(),
         projectId: undefined,

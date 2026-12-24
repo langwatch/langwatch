@@ -31,6 +31,7 @@ import { NurturingMemberFactsService } from "../services/nurturing-member-facts.
 import { NurturingMilestonesService } from "../services/nurturing-milestones.service.ts";
 import { NurturingOrganizationCreatedService } from "../services/nurturing-organization-created.service.ts";
 import { NurturingOrganizationUsageService } from "../services/nurturing-organization-usage.service.ts";
+import { NurturingSignupAcceptedService } from "../services/nurturing-signup-accepted.service.ts";
 import { NurturingUserErasureService } from "../services/nurturing-user-erasure.service.ts";
 import { NurturingService } from "../services/nurturing.service.ts";
 
@@ -86,7 +87,11 @@ export class NurturingModule implements NurturingApi {
     resources,
   }: NurturingSetup): Promise<NurturingModule> {
     const customerIo = channels.customerIo
-      ? NurturingService.create({ channel: channels.customerIo, users: dependencies.users })
+      ? NurturingService.create({
+          channel: channels.customerIo,
+          users: dependencies.users,
+          holds: dependencies.organizations,
+        })
       : void 0;
     const { posthog } = channels;
     if (posthog) resources.own("Nurturing PostHog client", () => posthog.close());
@@ -105,6 +110,16 @@ export class NurturingModule implements NurturingApi {
       memberFacts,
       members: repositories.members,
       erasedUsers: repositories.erasedUsers,
+      signupAccepted:
+        channels.customerIo &&
+        NurturingSignupAcceptedService.create({
+          claims: repositories.claims,
+          users: dependencies.users,
+          customerIo: NurturingService.create({
+            channel: channels.customerIo,
+            users: dependencies.users,
+          }),
+        }),
       guidedBackfill:
         customerIo &&
         NurturingGuidedOnboardingBackfillService.create({
@@ -182,7 +197,7 @@ export class NurturingModule implements NurturingApi {
       ? NurturingEmailVerifiedSyncService.create({
           users: dependencies.users,
           progress: repositories.emailVerifiedSync,
-          updatePerson: (input) => customerIoChannel.updatePersonOrThrow(input),
+          updatePerson: async (input) => customerIo?.updatePersonOrThrow(input),
           settings: config.emailVerifiedSync,
           clock: { nowMs: () => nowInstant().epochMilliseconds },
           failures: counter({

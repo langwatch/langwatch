@@ -30,7 +30,10 @@ type SignUpReviewHoldDependencies = Readonly<{
     getActivePlan(input: { organizationId: string }): Promise<Readonly<{ free: boolean }>>;
   }>;
   /** Screens an account with no review at its first gated door, and tells a paid seat apart. */
-  screening: Pick<SignUpScreeningService, "screenExisting" | "holdsPaidMembership">;
+  screening: Pick<
+    SignUpScreeningService,
+    "screenExisting" | "holdsPaidMembership" | "awaitsReview"
+  >;
   signals: Pick<OrganizationSignals, "reportError">;
 }>;
 
@@ -69,6 +72,32 @@ export class SignUpReviewHoldService {
       return !!review && (await this.#holds({ review, gate }));
     } catch (failure) {
       return this.#failed({ failure, failClosed });
+    }
+  }
+
+  /**
+   * The accounts among these that enforce holds now. Unlike `isUnderReview` it screens nobody;
+   * a failed read is reported and names nobody.
+   */
+  async findHeld({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
+    if (this.dependencies.mode !== "enforce" || userIds.length === 0) return [];
+    try {
+      const reviews = await this.dependencies.reviews.findForUsers({ userIds });
+      const reviewOf = new Map(reviews.map((review) => [review.userId, review]));
+      const held = await Promise.all(
+        userIds.map(async (userId) => {
+          const review = reviewOf.get(userId);
+          if (review?.settledAt) return [];
+          const waits = review
+            ? review.underReview
+            : await this.dependencies.screening.awaitsReview({ userId });
+          return waits && !(await this.#paid({ userId })) ? [userId] : [];
+        }),
+      );
+      return held.flat();
+    } catch (failure) {
+      this.#report(failure);
+      return [];
     }
   }
 
