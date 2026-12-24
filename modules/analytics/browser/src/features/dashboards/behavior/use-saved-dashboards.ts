@@ -96,6 +96,8 @@ export function useSavedDashboards() {
     Promise.all([
       utils.boards.getAll.invalidate({ projectId }),
       utils.boards.listStarred.invalidate({ projectId }),
+      // The organization's library and Quick Search read this one.
+      utils.boards.listInOrganization.invalidate(),
     ]);
 
   const renameBoard = ({ dashboardId, name }: { dashboardId: string; name: string }) => {
