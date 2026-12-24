@@ -471,6 +471,12 @@ const registry = {
       "Narrow the time range or add filters so the query costs less to run",
     ],
   },
+  clickhouse_system_identity_absent: {
+    tips: [
+      "Give this process the ClickHouse system credential, or send the statement from the worker (ADR-272)",
+      "An insert needs CLICKHOUSE_URL or the insert-only CLICKHOUSE_WRITER_URL on this process (ADR-272 Decided 12)",
+    ],
+  },
 
   // ---- api keys ----
   api_key_not_found: {
@@ -505,9 +511,9 @@ const registry = {
   },
   legacy_project_key_ingestion_only: {
     tips: [
-      "A legacy project key is limited to ingestion and the scopes enabled for its project; create an API key with the permissions this call needs and send it instead",
+      "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
     ],
-    docsPath: "/api-reference/api-keys/create-api-key",
+    docsPath: "/platform/api-keys",
   },
   api_key_permission_not_delegable: {
     tips: [

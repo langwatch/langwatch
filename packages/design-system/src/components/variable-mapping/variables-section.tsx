@@ -72,6 +72,8 @@ export type VariablesSectionProps = {
   lockedVariables?: Set<string>;
   /** Custom info tooltips for specific variables (identifier -> tooltip text) */
   variableInfo?: Record<string, string>;
+  /** A short warning shown beside a variable's name (identifier -> words) */
+  variableNotes?: Record<string, string>;
   /** Set of variable identifiers whose mapping input is disabled (shows info instead) */
   disabledMappings?: Set<string>;
   /** Disable mapping input */
@@ -108,6 +110,7 @@ export const VariablesSection = ({
   optionalHighlighting = false,
   lockedVariables = new Set(),
   variableInfo = {},
+  variableNotes = {},
   disabledMappings = new Set(),
   isMappingDisabled = false,
   renderSourceIcon,
@@ -238,6 +241,7 @@ export const VariablesSection = ({
         optionalHighlighting={optionalHighlighting}
         lockedVariables={lockedVariables}
         variableInfo={variableInfo}
+        variableNotes={variableNotes}
         disabledMappings={disabledMappings}
         isMappingDisabled={isMappingDisabled}
         onMappingChange={onMappingChange}
@@ -268,6 +272,7 @@ type VariableListProps = Required<
     | "optionalHighlighting"
     | "lockedVariables"
     | "variableInfo"
+    | "variableNotes"
     | "disabledMappings"
     | "isMappingDisabled"
   >
@@ -294,6 +299,7 @@ function VariableList({
   optionalHighlighting,
   lockedVariables,
   variableInfo,
+  variableNotes,
   disabledMappings,
   isMappingDisabled,
   onMappingChange,
@@ -340,6 +346,7 @@ function VariableList({
               onValueChange ? (value) => onValueChange(variable.identifier, value) : undefined
             }
             infoTooltip={infoTooltip}
+            note={variableNotes[variable.identifier]}
             isMappingDisabled={isMappingDisabled_internal}
             renderSourceIcon={renderSourceIcon}
             showTypes={showTypes}
@@ -388,6 +395,8 @@ type VariableRowProps = {
   onDefaultValueChange?: (value: string) => void;
   /** Custom tooltip text to show next to the variable */
   infoTooltip?: string;
+  /** Short warning shown beside the variable's name */
+  note?: string;
   /** Whether the mapping input is disabled (shows info instead) */
   isMappingDisabled?: boolean;
   /** Draws a source's icon; the consumer owns the icon set. */
@@ -414,6 +423,7 @@ const VariableRow = ({
   defaultValue,
   onDefaultValueChange,
   infoTooltip,
+  note,
   isMappingDisabled = false,
   renderSourceIcon,
   showTypes = true,
@@ -504,22 +514,35 @@ const VariableRow = ({
         />
       }
       info={
-        infoTooltip ? (
-          <Tooltip content={infoTooltip} positioning={{ placement: "top" }}>
-            <chakra.button
-              type="button"
-              tabIndex={0}
-              aria-label={infoTooltip}
-              color="fg.subtle"
-              cursor="help"
+        <>
+          {infoTooltip && (
+            <Tooltip content={infoTooltip} positioning={{ placement: "top" }}>
+              <chakra.button
+                type="button"
+                tabIndex={0}
+                aria-label={infoTooltip}
+                color="fg.subtle"
+                cursor="help"
+                flexShrink={0}
+                display="inline-flex"
+                data-testid={`variable-info-${variable.identifier}`}
+              >
+                <Info size={14} />
+              </chakra.button>
+            </Tooltip>
+          )}
+          {note && (
+            <Text
+              textStyle="xs"
+              color="fg.warning"
+              whiteSpace="nowrap"
               flexShrink={0}
-              display="inline-flex"
-              data-testid={`variable-info-${variable.identifier}`}
+              data-testid={`variable-note-${variable.identifier}`}
             >
-              <Info size={14} />
-            </chakra.button>
-          </Tooltip>
-        ) : undefined
+              {note}
+            </Text>
+          )}
+        </>
       }
       separator={
         <Text color="fg.subtle" fontFamily="mono" textStyle="bodySm">

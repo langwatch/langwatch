@@ -185,6 +185,13 @@ Feature: A query error tells the caller how to fix it
       Then none is refused
 
     @unit
+    Scenario: An online evaluation query a skill prints runs inside its pass window
+      Given a skill prints a query stored on an online evaluation, which holds no time bound of its own
+      And release_lwql_require_time_bound is on
+      When the online evaluation runs the query over a window
+      Then the query is accepted and reads from the start of the window only
+
+    @unit
     Scenario: UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use
       Given release_lwql_require_time_bound is off
       When a successful read has no lower bound its scan can use on a view's time column

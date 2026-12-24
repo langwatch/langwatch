@@ -167,18 +167,13 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
         evaluator = d.pop("evaluator")
 
         def _parse_status(data: object) -> Literal["error"] | Literal["processed"] | Literal["skipped"]:
-            status_type_0 = cast(Literal["processed"], data)
-            if status_type_0 != "processed":
-                raise ValueError(f"status_type_0 must match const 'processed', got '{status_type_0}'")
-            return status_type_0
-            status_type_1 = cast(Literal["skipped"], data)
-            if status_type_1 != "skipped":
-                raise ValueError(f"status_type_1 must match const 'skipped', got '{status_type_1}'")
-            return status_type_1
-            status_type_2 = cast(Literal["error"], data)
-            if status_type_2 != "error":
-                raise ValueError(f"status_type_2 must match const 'error', got '{status_type_2}'")
-            return status_type_2
+            if data in (
+                "processed",
+                "skipped",
+                "error",
+            ):
+                return cast(Literal["error"] | Literal["processed"] | Literal["skipped"], data)
+            raise ValueError(f"status must be one of 'processed', 'skipped', 'error', got '{data}'")
 
         status = _parse_status(d.pop("status"))
 

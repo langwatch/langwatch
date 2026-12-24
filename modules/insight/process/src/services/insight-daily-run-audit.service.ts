@@ -4,6 +4,8 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { InsightRunSettledEventData } from "@langwatch/insight-contract";
 import { getEnvironment, Instance, Ksuid } from "@langwatch/ksuid";
 
+import { toKnownFiledCount } from "../rules/insight-daily-run.rules.ts";
+
 export const INSIGHT_DAILY_RUN_AUDIT_ACTION = "insight.dailyRun.settled";
 export const INSIGHT_DAILY_RUN_AUDIT_TARGET_KIND = "insight_daily_schedule";
 
@@ -31,7 +33,8 @@ function auditKeyOf({ scheduleId, runId, slot, idLayout }: InsightRunSettledEven
 
 /**
  * One audit-log line per run: who the run acted for, the board, how it ended and why, and what
- * it filed and renewed. A run skipped before it started is a run too, and so has a line.
+ * it filed and renewed, null for a count not known. A run skipped before it started is a run
+ * too, and so has a line.
  */
 export class InsightDailyRunAuditService {
   private constructor(private readonly auditLog: Pick<AuditLogApi, "record">) {}
@@ -52,7 +55,8 @@ export class InsightDailyRunAuditService {
     run: InsightRunSettledEventData;
   }): Promise<void> {
     const { scheduleId, userId, board, runId, slot, outcome, reason } = run;
-    const { filedCount, renewedCount, conversationId } = run;
+    const { renewedCount, conversationId } = run;
+    const filedCount = toKnownFiledCount(run);
     await this.auditLog.record({
       idempotencyKey: auditKeyOf(run),
       // The run read and filed as this person, with nobody at the keyboard.

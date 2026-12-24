@@ -8,7 +8,7 @@
 import type { AnalyticsApi, LangWatchQLRunCaller } from "@langwatch/analytics-contract";
 import { validateDashboardWidgetQueryParams } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { HandledError } from "@langwatch/handled-error";
-import type { InsightEntry, InsightRunBoard } from "@langwatch/insight-contract";
+import type { InsightRunBoard } from "@langwatch/insight-contract";
 import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 
@@ -30,6 +30,7 @@ import {
   DAILY_RUN_GRANULARITY_SECONDS,
   type DailyRunWindows,
   insightBoardPointerId,
+  isBoardCheckCardOfRun,
   runFindingPointer,
 } from "../rules/insight-daily-run.rules.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
@@ -149,18 +150,21 @@ export class InsightBoardCheckService {
     return new InsightBoardCheckService(members);
   }
 
-  /** Files what is wrong with the board, and answers how many cards this run filed for it. */
-  async check(input: BoardCheckInput): Promise<number> {
+  /**
+   * Files what is wrong with the board, and answers the ids of the cards this run filed for it. A
+   * check that could not be made answers none, whatever an earlier attempt filed.
+   */
+  async check(input: BoardCheckInput): Promise<string[]> {
     const { projectId, runId } = input.run;
     try {
       return await this.#check(input);
     } catch (error) {
       logger.warn({ error, projectId, runId }, "could not check a daily run's board");
-      return 0;
+      return [];
     }
   }
 
-  async #check(input: BoardCheckInput): Promise<number> {
+  async #check(input: BoardCheckInput): Promise<string[]> {
     const { run, window } = input;
     const { projectId, userId, slot } = run;
     const { insights, rollout, deadlineMs } = this.members;
@@ -169,7 +173,8 @@ export class InsightBoardCheckService {
       insights.findForReader({ projectId, userId, limit: OPEN_INSIGHTS_READ_LIMIT }),
     );
     const actionsEnabled = await deadline.within(rollout.isActionsEnabled({ projectId }));
-    const filedBefore = this.#filedBefore({ input, entries });
+    // The cards an earlier attempt of the same run filed.
+    const filedBefore = entries.filter((entry) => isBoardCheckCardOfRun({ entry, run }));
     const isQuiet = await this.#isQuiet({ input, deadline });
     const cards = boardCheckCards({
       broken: await this.#brokenWidgets({ input, deadline }),
@@ -184,22 +189,7 @@ export class InsightBoardCheckService {
       kind: run.board.kind,
     });
     const filed = await this.#file({ input, cards });
-    // The run's count holds what its earlier attempts filed, each card once.
-    return new Set([...filedBefore.map(({ id }) => id), ...filed]).size;
-  }
-
-  /** The cards an earlier attempt of the same run filed. */
-  #filedBefore({
-    input: { run },
-    entries,
-  }: {
-    input: BoardCheckInput;
-    entries: readonly InsightEntry[];
-  }): InsightEntry[] {
-    return entries.filter(
-      ({ id, findingKey }) =>
-        findingKey !== null && id === boardCheckInsightId({ ...run, key: findingKey }),
-    );
+    return [...new Set([...filedBefore.map(({ id }) => id), ...filed])];
   }
 
   /** Whether a project that sent traces before sent none in the window, the runs' own included. */

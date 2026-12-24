@@ -114,7 +114,7 @@ describe("EvaluatorEngineMoveService", () => {
         piiAccess: { kind: "plan_required", selfHosted: true },
       });
       await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
-      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+      await create({ id: "exact", config: { evaluatorType: "langevals/exact_match" } });
 
       const outcome = await service.migrateOrganization({ tenantId: organizationId });
 
@@ -125,7 +125,7 @@ describe("EvaluatorEngineMoveService", () => {
       ).toEqual(
         expect.arrayContaining([
           { evaluatorId: "pii", reason: "pii_model_unavailable" },
-          { evaluatorId: "lang", reason: "no_exact_engine" },
+          { evaluatorId: "exact", reason: "no_exact_engine" },
         ]),
       );
     });

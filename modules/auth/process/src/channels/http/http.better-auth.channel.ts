@@ -30,7 +30,12 @@ import { createLogger } from "@langwatch/observability";
 import { fromDate } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 import { compare, hash } from "bcrypt";
-import { type Auth, type BetterAuthOptions, betterAuth } from "better-auth";
+import {
+  type Auth,
+  type BetterAuthOptions,
+  betterAuth,
+  type GenericEndpointContext,
+} from "better-auth";
 import type { AdapterFactory } from "better-auth/adapters";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { genericOAuth } from "better-auth/plugins/generic-oauth";
@@ -67,6 +72,7 @@ import {
   afterAccountUpdate,
   afterSessionCreate,
   afterUserCreate,
+  createAfterSessionUpdateHook,
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
@@ -606,6 +612,28 @@ function findAssertedEmails({
 }
 
 /**
+ * The session this request minted for the person, once its row is committed. The SSO plugin queues
+ * the account hooks until its transaction, session included, has committed.
+ */
+async function findMintedSessionId({
+  evidence,
+  userId,
+  context,
+}: {
+  evidence: SessionMintClaims["evidence"];
+  userId: string;
+  context: GenericEndpointContext | null;
+}): Promise<string | undefined> {
+  const [token] = evidence.findMintedSessionTokens({ userId });
+  if (!token || !context) return undefined;
+  const row = await context.context.adapter.findOne<{ id: string }>({
+    model: "session",
+    where: [{ field: "token", value: token }],
+  });
+  return row?.id;
+}
+
+/**
  * Builds the Better Auth transport around the process-owned mailer.
  */
 export const createAuthOptions = ({
@@ -917,6 +945,11 @@ export const createAuthOptions = ({
             },
             assertedEmail:
               findAssertedEmails({ evidence: sessionClaims.evidence, account })[0] ?? null,
+            mintedSessionId: await findMintedSessionId({
+              evidence: sessionClaims.evidence,
+              userId: account.userId,
+              context,
+            }),
             collaborators: hooks,
           });
         },
@@ -941,6 +974,11 @@ export const createAuthOptions = ({
             },
             assertedEmail:
               findAssertedEmails({ evidence: sessionClaims.evidence, account })[0] ?? null,
+            mintedSessionId: await findMintedSessionId({
+              evidence: sessionClaims.evidence,
+              userId: account.userId,
+              context,
+            }),
             collaborators: hooks,
             findGoverningConnections,
           });
@@ -985,6 +1023,12 @@ export const createAuthOptions = ({
             announcements: hooks.announcements,
           });
         },
+      },
+      update: {
+        after: createAfterSessionUpdateHook({
+          organizations: hooks.organizations,
+          announcements: hooks.announcements,
+        }),
       },
     },
   },

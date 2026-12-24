@@ -40,22 +40,24 @@ func messageTextParts(m bfschemas.ChatMessage) []textPart {
 	return out
 }
 
-// converseCache is what a model takes from a cache marker on the Converse
-// lane: cache points at all (Bedrock refuses them on models without prompt
-// caching, such as gpt-oss, Llama or Mistral), an hour-long TTL on them, and
-// whether only after text: Nova refuses one after an attachment or a result.
+// converseCache is what a model takes back on the Converse lane: cache points at
+// all (Bedrock refuses them on models without prompt caching, such as gpt-oss,
+// Llama or Mistral), an hour-long TTL on them, whether only after text (Nova
+// refuses one after an attachment or a result), and Claude's signed reasoning.
 type converseCache struct {
-	points   bool
-	hour     bool
-	textOnly bool
+	points          bool
+	hour            bool
+	textOnly        bool
+	signedReasoning bool
 }
 
 // converseCacheOf reads the cache a model takes from the name it goes by.
 func converseCacheOf(name string) converseCache {
 	return converseCache{
-		points:   bfschemas.BedrockModelSupportsCachePoints(name),
-		hour:     bedrockModelTakesHourCache(name),
-		textOnly: bfschemas.IsNovaModel(name),
+		points:          bfschemas.BedrockModelSupportsCachePoints(name),
+		hour:            bedrockModelTakesHourCache(name),
+		textOnly:        bfschemas.IsNovaModel(name),
+		signedReasoning: bfschemas.IsAnthropicModel(name),
 	}
 }
 
@@ -193,7 +195,9 @@ func responsesToolOutputParts(item bfschemas.ResponsesMessage) []textPart {
 		return []textPart{{text: *s, cache: item.CacheControl, tool: true}}
 	}
 	var out []textPart
-	for _, b := range item.Output.ResponsesFunctionToolCallOutputBlocks {
+	blocks := item.Output.ResponsesFunctionToolCallOutputBlocks
+	for i := range blocks {
+		b := &blocks[i]
 		if b.Text != nil && *b.Text != "" {
 			out = append(out, textPart{text: *b.Text, cache: b.CacheControl, tool: true})
 		}
@@ -214,7 +218,8 @@ func responsesContentParts(content *bfschemas.ResponsesMessageContent) []textPar
 		return []textPart{{text: *content.ContentStr}}
 	}
 	var out []textPart
-	for _, b := range content.ContentBlocks {
+	for i := range content.ContentBlocks {
+		b := &content.ContentBlocks[i]
 		if b.Text != nil && *b.Text != "" {
 			out = append(out, textPart{text: *b.Text, cache: b.CacheControl})
 		}
