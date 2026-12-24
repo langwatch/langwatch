@@ -18,6 +18,7 @@ exports[`group-queue public surface > given the package exports map > keeps the 
   "defineGroupQueue": "function",
   "isQueueStagingClosed": "function",
   "isTenantBacklogFull": "function",
+  "longestRetryChainMs": "function",
   "readTenantClaimedGroups": "function",
   "refusesRetry": "function",
   "resolveGroupQueuePolicyFromEnv": "function",

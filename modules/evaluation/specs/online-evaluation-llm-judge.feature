@@ -100,6 +100,33 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the error names the label field and the categories it had to pick from, never the judged content
 
   @unit
+  Scenario: A judge written as messages sends them in order with the variables filled
+    Given an LLM judge whose settings hold a system message, a user message reading {{output}},
+      an assistant message and a last user message
+    When it judges a trace with an output
+    Then the system turn is the system message with the verdict framing
+    And the user and assistant turns follow in their order, with {{output}} filled
+    And the output is sent once, where the user message names it
+
+  @unit
+  Scenario: A judge written as messages still sends the content its messages do not name
+    Given an LLM judge whose messages name {{output}} but not the input
+    When it judges a trace with an input and an output
+    Then the last user turn opens with the input section
+
+  @unit
+  Scenario: A judge whose messages end on an assistant message asks for the verdict last
+    Given an LLM judge whose last message is an assistant message
+    When it judges a trace
+    Then a user turn follows it, so the verdict is asked of a user turn
+
+  @unit
+  Scenario: Messages with no text read as the prompt
+    Given an LLM judge whose saved messages are empty or not a list of messages
+    When it judges a trace
+    Then the judge reads its prompt as a judge without messages does
+
+  @unit
   Scenario: A judge with nothing to read is skipped without a call
     Given a trace whose mapped input, output and contexts are all empty
     When the LLM judge runs
@@ -165,6 +192,39 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     When it judges the trace
     Then {{output}} is filled with the output cut keeping both ends, counted once in the budget
     And the output stays out of the system turn
+
+  @unit
+  Scenario: Content the prompt names twice is counted twice
+    Given a judge whose messages read {{output}} in two turns and a trace with a long output
+    When both copies together are over its max tokens
+    Then each copy is cut so the two fit the budget
+    And the run's details say what was left out
+
+  @unit
+  Scenario: A long system message is counted once
+    Given a judge written as messages whose system message takes over a third of its max tokens
+    When it judges a trace with an output that fits in what is left
+    Then the output is sent whole
+
+  @unit
+  Scenario: A messages judge's stable variable leaves room for every message
+    Given a judge written as messages that reads a stable variable
+    When its user message is long
+    Then the stable variable is cut to leave room for it, and the output is sent whole
+    And a long system message is counted once, so a stable variable that fits beside it is kept
+
+  @unit
+  Scenario: A variable the system message reads is counted in the budget
+    Given a judge written as messages whose system message reads {{policy}}
+    When it judges a trace whose policy and output together pass its max tokens
+    Then the output is cut to what the filled system message leaves, with a note
+
+  @unit
+  Scenario: A system message holding the trace's own text marks no cached prefix
+    Given a judge written as messages with a stable variable
+    When its system message reads {{output}}
+    Then its stable block carries no cache marker, since every trace would write a new prefix
+    And with a system message that reads nothing of the trace the marker stays
 
   @unit
   Scenario: Contexts over the budget keep whole contexts from both ends with a marker

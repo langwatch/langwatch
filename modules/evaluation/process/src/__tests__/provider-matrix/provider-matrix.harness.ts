@@ -10,8 +10,8 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
-import { judgeFiles } from "../support/judge-files.fixtures.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
+import { judgeFiles } from "../support/judge-files.fixtures.ts";
 import {
   MATRIX_ORGANIZATION_ID,
   modelProviderOverNlpgo,

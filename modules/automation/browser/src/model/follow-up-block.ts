@@ -320,6 +320,20 @@ export function fitFollowUpLevel({
   return { ...state, alert: { ...state.alert, when } };
 }
 
+/** An average score line nobody typed, moved to where the judge's range now starts it. */
+export function withStartingScoreLine({
+  state,
+  scoreLine,
+}: {
+  state: FollowUpBlockState;
+  scoreLine: number;
+}): FollowUpBlockState {
+  const { when } = state.alert;
+  if (when.kind !== "score" && when.kind !== "batch") return state;
+  if (!when.isStartingLine || when.threshold === scoreLine) return state;
+  return { ...state, alert: { ...state.alert, when: { ...when, threshold: scoreLine } } };
+}
+
 /** The stored alert a save rewrites, or the one it replaces after a switch of kind. */
 function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSameKind: boolean }) {
   if (stored === undefined) return {};

@@ -25,9 +25,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -167,7 +168,9 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
     },
     execution,
     costs: { recordEntry: async ({ id }) => ({ id }) },
+    topics: MemoryEvaluationTopicsChannel.create(),
     traces: { resolveViewerProtections: async () => ({ canSeeCosts: true }) as never },
+    retention: { getRetentionDays: async () => 0 },
   });
   const result = await service.test({
     input: onlineEvaluationTestInputSchema.parse({

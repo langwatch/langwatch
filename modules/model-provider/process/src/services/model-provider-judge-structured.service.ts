@@ -91,15 +91,26 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
-/** What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). */
-function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>): {
+/**
+ * What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). The
+ * project's rules ride along, so the spend row is priced by the same lookup as the run (10986).
+ */
+function executionRequestOf({
+  input,
+  projectRates,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  projectRates: readonly ModelCostRate[] | undefined;
+}): {
   projectId: string;
   featureKey: string;
   model?: string;
   preferMessagesDialect?: boolean;
   onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  projectRates?: readonly ModelCostRate[];
 } {
   return {
+    ...(projectRates?.length ? { projectRates } : {}),
     projectId: input.projectId,
     featureKey: input.featureKey,
     ...(input.model === undefined ? {} : { model: input.model }),
@@ -254,9 +265,13 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const { handle, model, dialect } = await this.aiCallFailures.wrapAiCall(feature, () =>
-      this.execution.resolveWithModel(executionRequestOf(input)),
+    const rules = await this.projectRates(input.projectId);
+    const resolved = await this.aiCallFailures.wrapAiCall(feature, () =>
+      this.execution.resolveWithModel(
+        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
+      ),
     );
+    const { handle, model, dialect } = resolved;
     const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
       const cacheOption = cacheOptionOf({ input, dialect, model });
@@ -302,13 +317,13 @@ export class ModelProviderJudgeStructuredService {
     const object = verdict.object as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
-    const projectRates = await this.projectRates(input.projectId);
-    const cost = projectRates.readable
+    // The handle hands back only the rules that may price this call: none on a managed provider.
+    const cost = rules.readable
       ? judgeCostOf({
           model,
           usage,
           cacheWrite1hTokens: answered.hourWrites,
-          projectRates: projectRates.rates,
+          projectRates: resolved.projectRates,
           catalogueRates: getStaticModelCostRates(),
         })
       : undefined;

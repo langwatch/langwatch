@@ -3,6 +3,7 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import {
@@ -14,6 +15,7 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { TOPIC_WINDOW_MAX_ITEMS } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
@@ -78,6 +80,9 @@ type EvaluationBatchRunDeps = Readonly<{
   windows: EvaluationBatchWindowRepository;
   flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
+  /** Asked as a window comes due, so a suspended organization's evaluations stop (ADR-209). */
+  authz: Pick<AuthzApi, "getStanding">;
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
@@ -134,7 +139,7 @@ export class EvaluationBatchRunService {
   }): Promise<void> {
     const batch = await this.runnableMonitor({ projectId, monitorId });
     if (!batch) return;
-    if (!(await this.deps.flag.isOnStrictly(projectId))) return;
+    if (!(await this.projectRuns(projectId))) return;
     const nowMs = this.now();
     await this.deps.windows.failStale({
       monitorIds: [monitorId],
@@ -187,6 +192,15 @@ export class EvaluationBatchRunService {
         });
       }
     }
+  }
+
+  /** Whether the project has the editor on and its organization, looked up once, stands. */
+  private async projectRuns(projectId: string): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    if (!(await this.deps.flag.isOnStrictly(projectId, async () => organizationId))) return false;
+    const standing = await this.deps.authz.getStanding({ organizationId, userId: null });
+    return standing.organization;
   }
 
   /** Claims the window; owed time a crash left unread is claimed again, so it is read once. */

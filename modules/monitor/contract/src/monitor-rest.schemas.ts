@@ -40,7 +40,7 @@ const monitorRestQueryWriteFields = {
     .describe(
       "When a conversation ends, at level conversation. A queried conversation with neither this " +
         "nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule " +
-        "GET /api/v1/monitors/defaults answers.",
+        "GET /api/v1/monitors/defaults?level=conversation answers.",
     ),
   schedule: monitorScheduleSchema
     .nullable()

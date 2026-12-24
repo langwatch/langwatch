@@ -19,8 +19,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
-import { judgeFiles } from "../../__tests__/support/judge-files.fixtures.ts";
 import { notKeptMonitorJudgments } from "../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../__tests__/support/judge-files.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../features/evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";

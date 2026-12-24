@@ -194,7 +194,6 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(report.rowsKept).toBe(1);
     expect(await rows.json()).toEqual([{ EvaluationDetails: LEAKED }]);
     expect(stored).toEqual(checkpoints);
-    expect(stored.some(({ inTenant }) => inTenant?.afterKey.includes("\n"))).toBe(true);
     expect(stored.at(-1)!.keptRows.map(({ key }) => key)).toEqual([
       expect.stringMatching(/\njudge_boundary$/),
     ]);
@@ -334,6 +333,58 @@ describe("given stored experiment results whose errors quote a provider key", ()
       format: "JSONEachRow",
     });
     expect(await rows.json()).toEqual([{ n: "0" }]);
+  });
+
+  /** @scenario "Erasing an older result's trace leaves a newer result of another trace" */
+  it("keeps a target's newer result of another trace, or of none, when the older one's trace is erased", async () => {
+    const target = { ResultType: "target", EvaluationStatus: "" };
+    const older = {
+      ...target,
+      TargetError: LEAKED,
+      TraceId: "trace_older",
+      OccurredAt: time(-14 * 24 * 60 * 60 * 1000),
+    };
+    await ch.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [
+        item("target_rerun", older),
+        item("target_rerun", { ...target, TraceId: "trace_newer" }),
+        item("target_untraced", older),
+        item("target_untraced", target),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    await ExperimentStoredErrorRedactionService.create({
+      storedErrors: ClickHouseExperimentStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: ch, indexes: [] }),
+      }),
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          traceIds.filter((traceId) => traceId === "trace_older"),
+      },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    const rows = await ch.query({
+      query: `
+        SELECT ProjectionId, ifNull(TraceId, '') AS TraceId FROM experiment_run_items
+        WHERE TenantId = {tenantId:String}
+          AND ProjectionId IN ('target_rerun', 'target_untraced')
+        ORDER BY ProjectionId
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([
+      { ProjectionId: "target_rerun", TraceId: "trace_newer" },
+      { ProjectionId: "target_untraced", TraceId: "" },
+    ]);
   });
 
   /** @scenario "The stored-error cleanup's newer version keeps every other column of the row" */

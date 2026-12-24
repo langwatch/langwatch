@@ -80,7 +80,9 @@ async function harness({ model, reply }: { model: string; reply: (body: SentBody
   });
   const { logger, lines } = createTestLogger();
   const service = ModelProviderStructuredGenerationService.create({
-    execution: { resolveWithModel: async () => ({ handle, model, dialect: "chat" }) },
+    execution: {
+      resolveWithModel: async () => ({ handle, model, dialect: "chat", projectRates: [] }),
+    },
     logger,
   });
   const generate = () =>

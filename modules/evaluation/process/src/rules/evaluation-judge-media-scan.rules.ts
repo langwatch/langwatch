@@ -137,7 +137,10 @@ function fileOfPart(media: MediaPartData | null): FileReading {
   const read = address === undefined ? ({ kind: "none" } as const) : sourceOf(address);
   if (read.kind === "none") return { kind: "text" };
   const kind = named ?? kindOfMediaType(read.mediaType ?? mediaType);
-  return { kind: "file", file: { kind: media.type === "video" ? "file" : kind, source: read.source } };
+  return {
+    kind: "file",
+    file: { kind: media.type === "video" ? "file" : kind, source: read.source },
+  };
 }
 
 /** A value that is one file and nothing else: langevals' rule for an image, and audio's twin. */
@@ -149,9 +152,7 @@ function fileOfWholeText(value: string): FileReading {
   if (read.source.type === "url") {
     const { pathname } = new URL(read.source.url);
     const kind = IMAGE_PATH.test(pathname) ? "image" : AUDIO_PATH.test(pathname) ? "audio" : "text";
-    return kind === "text"
-      ? { kind }
-      : { kind: "file", file: { kind, source: read.source } };
+    return kind === "text" ? { kind } : { kind: "file", file: { kind, source: read.source } };
   }
   return { kind: "file", file: { kind: kindOfMediaType(read.mediaType), source: read.source } };
 }
@@ -292,12 +293,21 @@ function scanField({ files, field, value }: { files: FoundFiles; field: string; 
       onMessage: NO_MESSAGES,
     },
   });
-  if (!hasText) files.markAlone(typeof scanned === "string" ? scanned : JSON.stringify(scanned) ?? "");
+  if (!hasText)
+    files.markAlone(typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? ""));
   return scanned;
 }
 
 /** The contexts as the judge lists them, with the parts of a chunk read before its text is. */
-function scanContexts({ files, field, value }: { files: FoundFiles; field: string; value: unknown }) {
+function scanContexts({
+  files,
+  field,
+  value,
+}: {
+  files: FoundFiles;
+  field: string;
+  value: unknown;
+}) {
   const decoded = convertTo(value, "array");
   if (!Array.isArray(decoded)) return value;
   const items = decoded.map((item: unknown) => scanField({ files, field, value: item }));

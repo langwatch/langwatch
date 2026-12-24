@@ -282,3 +282,18 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then those are priced at the hour-long write rate
     When there is no breakdown
     Then no write is priced at the hour-long rate
+
+  @unit @regression
+  Scenario: A judge call priced by the project's own cost rule is charged to the ledger at that price
+    Given the project stores a cost rule for a judge model the catalogue does not list
+    And the judge model runs on the project's own provider account
+    When the evaluation module asks for a verdict
+    Then the call's spend row carries the project's price
+    And that price is the run's cost, to the nano-dollar
+
+  @unit @regression
+  Scenario: A judge call on a provider LangWatch supplies keeps the catalogue price
+    Given the project stores a cost rule for the judge model
+    And LangWatch supplies the provider's credentials
+    When the execution handle is asked for the judge model
+    Then the spend row is left to the catalogue price and the run's cost ignores the project's rule

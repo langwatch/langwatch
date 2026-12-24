@@ -108,6 +108,13 @@ Feature: Topic clustering groups one batch window's texts into named topics
     Then it answers too few texts, with the count, and calls no model
 
   @unit
+  Scenario: A test window finds topics from scratch and keeps none
+    Given an evaluation that already keeps topics
+    When a test of an unsaved evaluation clusters 40 texts for it
+    Then the topics are found from scratch, as a first window finds them
+    And the evaluation's kept topics are neither read nor changed
+
+  @unit
   Scenario: Similar names are told apart at most three times
     Given two topics whose names are 0.6 or less apart by cosine distance
     When the topics are named

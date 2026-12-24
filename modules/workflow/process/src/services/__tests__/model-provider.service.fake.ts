@@ -228,6 +228,10 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Workflow tests.");
   }
 
+  createUnattributed(): Promise<never> {
+    throw new Error("Not used by Workflow tests.");
+  }
+
   validateStoredKey(): Promise<ModelProviderCredentialVerdict> {
     return Promise.resolve({
       outcome: "unchecked",

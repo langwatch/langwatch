@@ -138,6 +138,8 @@ const traceEvaluationDataSchemaDefinition = z.object({
   details: z.string().nullable(),
   error: z.string().nullable(),
   inputs: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** The evaluator version that judged the run; null or absent when none was recorded. */
+  evaluatorVersion: z.number().int().positive().nullable().optional(),
   timestamps: z.object({
     scheduledAt: z.number().nullable(),
     startedAt: z.number().nullable(),

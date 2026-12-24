@@ -49,11 +49,12 @@ import type { LangevalsEvaluatorService } from "../../evaluators/services/langev
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
+import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
+  type EvaluationPlanReader,
 } from "./evaluation-judging.service.ts";
-import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
@@ -112,6 +113,8 @@ export interface EvaluationExecutionDeps {
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
   llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
+  plans?: EvaluationPlanReader;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
   /** Reads the images and audio a judge is asked about. */
   media: Pick<EvaluationJudgeMediaService, "read">;

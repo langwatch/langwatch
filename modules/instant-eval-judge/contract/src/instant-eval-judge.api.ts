@@ -23,8 +23,9 @@ import type {
  */
 export interface InstantEvalJudgeApi {
   /**
-   * Whether this deployment holds LangWatch's classifier key. A peer Api cannot be called at
-   * startup, so Instant Evals asks this on its first call to choose the key or Connect.
+   * Whether LangWatch's hosted judge answers here: the classifier key, or on Cloud a route table
+   * whose search slots can be called. Instant Evals asks this on its first call to choose it or
+   * Connect, since a peer Api cannot be called at startup.
    */
   isClassifierConfigured(): Promise<boolean>;
   /**

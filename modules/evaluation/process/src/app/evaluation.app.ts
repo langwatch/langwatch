@@ -4,6 +4,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
   AZURE_SAFETY_ENV_VARS,
   deriveEvaluatorId,
@@ -29,6 +30,10 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type OnlineEvaluationBacktestInput,
+  type OnlineEvaluationBacktestResult,
+  type OnlineEvaluationTraceBacktestInput,
+  type OnlineEvaluationTraceBacktestResult,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreview,
   type OnlineEvaluationTestPreviewInput,
@@ -102,6 +107,7 @@ import { WorkflowEvaluationService } from "../features/evaluators/services/workf
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
+import { EvaluationDraftBacktestService } from "../features/execution/services/evaluation-draft-backtest.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -115,8 +121,8 @@ import {
   EVAL_INPUTS_PREVIEW_BYTES,
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
-import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationJudgeMediaService } from "../features/execution/services/evaluation-judge-media.service.ts";
+import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
@@ -126,6 +132,7 @@ import { EvaluationResultColumnsService } from "../features/execution/services/e
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
+import { EvaluationTraceBacktestService } from "../features/execution/services/evaluation-trace-backtest.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
@@ -172,6 +179,24 @@ export type EvaluationInfrastructure = Readonly<{
   draftTests: EvaluationDraftTests;
 }>;
 
+/** A test, a preview and a backtest of an unsaved online evaluation, as one capability. */
+function draftTestsOf({
+  tests,
+  backtests,
+  traceBacktests,
+}: {
+  tests: Pick<EvaluationDraftTests, "test" | "preview">;
+  backtests: Pick<EvaluationDraftTests, "backtest">;
+  traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
+}): EvaluationDraftTests {
+  return {
+    test: (input) => tests.test(input),
+    preview: (input) => tests.preview(input),
+    backtest: (input) => backtests.backtest(input),
+    backtestOnTraces: (input) => traceBacktests.backtest(input),
+  };
+}
+
 /** Closed evaluation capabilities for a process that installs reads but no evaluator runtime. */
 function createUnavailableEvaluationInfrastructure(processName: string): EvaluationInfrastructure {
   const unavailable = (capability: string): never => {
@@ -207,6 +232,8 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
     draftTests: {
       test: async () => unavailable("online evaluation test runtime"),
       preview: async () => unavailable("online evaluation test runtime"),
+      backtest: async () => unavailable("online evaluation test runtime"),
+      backtestOnTraces: async () => unavailable("online evaluation test runtime"),
     },
   };
 }
@@ -278,6 +305,14 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview>;
+  backtest(input: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult>;
+  backtestOnTraces(input: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult>;
 }
 
 type EvaluationSetup = FeatureSetup<
@@ -355,6 +390,8 @@ export class EvaluationModule implements EvaluationApiContract {
     authz: AuthzApi,
     /** A project's organization, so the judge router and kept-results flags read its rules. */
     projects: ProjectApi,
+    /** The plan of an organization refused at its $1 limit, so a payer never reads upgrade. */
+    plans: EntitlementApi,
     /** Whether an organization holds a confirmed member, before an unattended run spends. */
     organizations: OrganizationApi,
     /** Whether this installation sends email at all: without it nobody can confirm (ADR-220). */
@@ -449,6 +486,7 @@ export class EvaluationModule implements EvaluationApiContract {
       analytics: dependencies.analytics,
       monitors: dependencies.monitors,
       modelProviders: dependencies.modelProviders,
+      projects: dependencies.projects,
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
@@ -599,6 +637,8 @@ export class EvaluationModule implements EvaluationApiContract {
           windows: repositories.batchWindows,
           flag: editorFlag,
           monitors: dependencies.monitors,
+          projects: dependencies.projects,
+          authz: dependencies.authz,
           analytics: dependencies.analytics,
           budgets,
           costs,
@@ -662,6 +702,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
       }),
       projects: dependencies.projects,
+      plans: dependencies.plans,
       installEnvironment: environment.read(),
       telemetry,
       llmJudge: EvaluationLlmJudgeService.create({
@@ -675,6 +716,17 @@ export class EvaluationModule implements EvaluationApiContract {
       editorFlag,
     });
     const runner = EvaluationVerdictRunService.create({ execution });
+    const draftTests = EvaluationDraftTestService.create({
+      flag: editorFlag,
+      monitors: dependencies.monitors,
+      analytics: dependencies.analytics,
+      runner,
+      execution,
+      costs,
+      topics: channels.topics,
+      traces: dependencies.traces,
+      retention: dependencies.retention,
+    });
     const microbatchFlag = EvaluationMicrobatchFlagService.create({
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
@@ -684,6 +736,8 @@ export class EvaluationModule implements EvaluationApiContract {
         queue: repositories.microbatchQueue,
         flag: microbatchFlag,
         monitors: dependencies.monitors,
+        projects: dependencies.projects,
+        authz: dependencies.authz,
         analytics: dependencies.analytics,
         traces: dependencies.traces,
         dispatch: (data) => commands.sendMicrobatchMatch(data),
@@ -736,14 +790,22 @@ export class EvaluationModule implements EvaluationApiContract {
             }),
         },
         runner,
-        draftTests: EvaluationDraftTestService.create({
-          flag: editorFlag,
-          monitors: dependencies.monitors,
-          analytics: dependencies.analytics,
-          runner,
-          execution,
-          costs,
-          traces: dependencies.traces,
+        draftTests: draftTestsOf({
+          backtests: EvaluationDraftBacktestService.create({
+            flag: editorFlag,
+            datasets: dependencies.datasets,
+            runner,
+            costs,
+            traces: dependencies.traces,
+          }),
+          tests: draftTests,
+          traceBacktests: EvaluationTraceBacktestService.create({
+            tests: draftTests,
+            runs: repositories.runs,
+            monitors: dependencies.monitors,
+            authz: dependencies.authz,
+            traces: dependencies.traces,
+          }),
         }),
         warmup: {
           probe: ({ projectId }) =>
@@ -1131,6 +1193,23 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult> {
     return this.#draftTests.test({ input, by });
+  }
+
+  backtestOnlineEvaluation({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult> {
+    return this.#draftTests.backtest({ input, by });
+  }
+
+  backtestOnlineEvaluationOnTraces(options: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult> {
+    return this.#draftTests.backtestOnTraces(options);
   }
 
   previewOnlineEvaluationTest({

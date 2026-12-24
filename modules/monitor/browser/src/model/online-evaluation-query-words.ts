@@ -256,7 +256,7 @@ const NUMBER = String.raw`(-?\d+(?:\.\d+)?)`;
 const PRINTED_ESCAPES = /^(?:[^\\]|\\[\\'])*$/;
 
 /** Reads a ClickHouse string literal's body back to its value. */
-function unquote(body: string): string {
+export function unquote(body: string): string {
   return body.replace(/\\(.)/g, "$1");
 }
 

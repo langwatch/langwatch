@@ -896,7 +896,11 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
@@ -1037,6 +1041,12 @@ const presentations = {
   clickhouse_overloaded: {
     title: "Too much running at once",
     describe: () => "We paused this one to keep the rest responsive. Try again.",
+  },
+  clickhouse_system_identity_absent: {
+    // fault: platform. A read-only process was asked to write or to read across tenants:
+    // a deployment wiring defect, never the customer's.
+    title: "This could not be completed right now",
+    describe: () => "We're on it. Try again in a moment.",
   },
   client_outdated: {
     // fault: customer. A tab left open across an upgrade still speaks the
@@ -3588,6 +3598,20 @@ const presentations = {
     title: "The service isn't configured correctly",
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
+  },
+  online_evaluation_backtest_column_missing: {
+    title: "A column is missing",
+    describe: () =>
+      "The dataset has no column with that name. Pick the columns again and run the backtest.",
+  },
+  online_evaluation_backtest_dataset_not_found: {
+    title: "Dataset not found",
+    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
+  },
+  online_evaluation_backtest_topics_unsupported: {
+    title: "Topics cannot be backtested on past traces",
+    describe: () =>
+      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
@@ -8063,9 +8087,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

@@ -59,6 +59,7 @@ import {
   llmJudgeResultOf,
   type LlmJudgeSettings,
   llmJudgeSettingsOf,
+  llmJudgeTemplateOf,
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
@@ -420,7 +421,7 @@ export class EvaluationLlmJudgeService {
     traceMedia: JudgeTraceMedia | undefined;
     signal: AbortSignal | undefined;
   }): Promise<JudgeMediaRead> {
-    const names = llmJudgeFieldNamesOf({ prompt: settings.prompt, stableVariables });
+    const names = llmJudgeFieldNamesOf({ prompt: llmJudgeTemplateOf(settings), stableVariables });
     const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
     if (found.length === 0) return { scan, outcomes: [] };

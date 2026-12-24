@@ -4,7 +4,10 @@
  * @see modules/evaluation/specs/judge-media.feature
  */
 import type { EvaluationJudgedOn, EvaluatorFailureCause } from "@langwatch/evaluation-contract";
-import { type JudgeContentPart, ModelInputUnsupportedError } from "@langwatch/model-provider-contract";
+import {
+  type JudgeContentPart,
+  ModelInputUnsupportedError,
+} from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import {

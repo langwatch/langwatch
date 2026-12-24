@@ -23,7 +23,6 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { judgeFiles } from "./support/judge-files.fixtures.ts";
 import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../features/execution/services/evaluation-execution-receipt.service.ts";
@@ -42,6 +41,7 @@ import {
   TestCostRecorder,
 } from "./support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments, reportedOf } from "./support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "./support/judge-files.fixtures.ts";
 import {
   deleteSeededTenantRows,
   startMigratedClickHouse,

@@ -320,6 +320,10 @@ function WidgetFrameOverWindow({
   useEffect(() => onExportChange?.(widgetExport), [onExportChange, widgetExport]);
   const empty = widgetShowsNoData({ face: face.kind, status: widgetExport.status });
   useEffect(() => onEmptyChange?.(empty), [onEmptyChange, empty]);
+  // As with a limit failure: a card that swaps this frame out is no longer counted as empty.
+  const emptyChange = useRef(onEmptyChange);
+  emptyChange.current = onEmptyChange;
+  useEffect(() => () => emptyChange.current?.(false), []);
 
   // The frame's own word: its code mounted with no query open, such as a query behind a tab.
   const [frameIdle, setFrameIdle] = useState(false);
