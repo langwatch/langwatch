@@ -32,6 +32,7 @@ export type OnlineEvaluationRow = {
   enabled: boolean;
   /** Why the monitor paused itself, while it stays paused. */
   autoPausedReason?: string | null;
+  autoPausedCause?: string | null;
   executionMode: string;
   /** Who created the monitor; null for monitors created before creators were recorded. */
   createdByName?: string | null;
@@ -112,11 +113,16 @@ export const OnlineEvaluationsTable = ({
             <ListTable.Cell>
               {row.autoPausedReason ? (
                 <Tooltip
-                  content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
+                  content={`${autoPausedWordsOf({ reason: row.autoPausedReason, cause: row.autoPausedCause }).badge}: ${row.autoPausedReason}`}
                   showArrow
                 >
                   <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-                    {autoPausedWordsOf(row.autoPausedReason).badge}
+                    {
+                      autoPausedWordsOf({
+                        reason: row.autoPausedReason,
+                        cause: row.autoPausedCause,
+                      }).badge
+                    }
                   </Badge>
                 </Tooltip>
               ) : (

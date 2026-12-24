@@ -7,6 +7,11 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
   model, no credit) is an error the user can see and that can pause the evaluation; a trace
   that lacks a mapped field is a skip, so neither ever reads as a failed verdict.
 
+  The cause is set where the failure happens and stored in the run's Reason. Message text is
+  matched only for langevals and model provider errors, whose text is all there is, and for runs
+  stored before their cause was. A customer's code or workflow is never matched: it keeps its own
+  message, whatever the message says.
+
   @unit
   Scenario Outline: Each failure cause lands in its own category with a plain message
     Given an evaluator that fails with "<raw>"
@@ -45,6 +50,92 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     When its error is stored
     Then the stored text reads "ValueError: boom" on one line
     And it names no internal address or host
+
+  @unit
+  Scenario Outline: A customer's own error message never decides its cause
+    Given a code or workflow evaluator that fails with "<raw>"
+    When its error is stored
+    Then the stored text is "<raw>"
+    And it is filed under evaluator_error, not under a model provider cause
+
+    Examples:
+      | raw                                |
+      | ValueError: order 401 has no items |
+      | field 'plan' is deprecated         |
+      | KeyError: 'quota'                  |
+
+  @unit
+  Scenario: An experiment files an evaluator's failure under the cause its answer names
+    Given an experiment whose code evaluator answers with "ValueError: order 401 has no items"
+    When the cell is recorded
+    Then the cell shows the code's own message, not a refused provider key
+    And the run on its trace is stored with the cause evaluator_error
+    And an answer from an engine that names no cause is read by its text, as before
+
+  @unit
+  Scenario: A scenario run files an evaluator's failure under the cause it was set
+    Given a scenario run whose code evaluator fails with "ValueError: order 401 has no items"
+    When the run's evaluations are recorded
+    Then the run shows the code's own message
+    And the run on its trace is stored with the cause evaluator_error
+
+  @unit
+  Scenario: Every error type our own code sets names its cause without its text
+    Given each error type set by the query, code, workflow, test and PII engines
+    When a result carries it with a message naming a status code or a quota
+    Then the message never decides its cause
+
+  @unit
+  Scenario: A workflow's failed model call is filed by the provider's error
+    Given a workflow evaluator whose model node fails with a refused key
+    When its error is stored
+    Then it is filed under evaluator_credential_invalid
+    And a code node of the same workflow keeps its own message and evaluator_error
+
+  @unit
+  Scenario: A run the engine never finished is not filed as the customer's own error
+    Given a code or workflow evaluator whose engine fails on our side, cannot be reached or answers too late
+    When its error is stored
+    Then its cause is evaluator_internal_error or evaluator_timeout
+    And a caller that stopped waiting names no cause
+
+  @unit
+  Scenario: A trace re-evaluated on demand stores its failure's cause
+    Given a member re-evaluates one trace with an evaluator that fails or skips it
+    When the run is recorded
+    Then its Reason is the cause of the failure, or the code of the skip
+
+  @unit
+  Scenario: Every code Instant Evals refuses with is filed under a cause without reading its text
+    Given each refusal and skip code of Instant Evals
+    When its result is filed
+    Then the cause is read from the code
+    And a decision model that is not configured is filed under evaluator_model_disabled, not as retired
+
+  @integration
+  Scenario: A run stores the cause of its error or skip
+    Given a code evaluator that raises "ValueError: order 401 has no items"
+    And a judge whose provider answers 401
+    And a judge that skips a trace too large for it
+    When their runs are stored
+    Then the code run's error keeps its own message and its Reason is evaluator_error
+    And the judge run's Reason is evaluator_credential_invalid
+    And the skipped run's Reason is the skip's code, beside the sentence that names it
+    And the causes are stored whether or not the project has the online evaluations editor
+
+  @unit
+  Scenario: A code evaluator that no longer exists is not filed as the customer's own error
+    Given an online evaluation whose code evaluator, or the version it names, no longer exists
+    When it evaluates a trace
+    Then the run's cause is evaluator_not_found, set by the lookup that failed
+
+  @integration
+  Scenario: An error stored before its cause was reads as it did
+    Given a stored error of a refused key with no Reason
+    And a stored code error naming order 401 whose Reason is evaluator_error
+    When their error codes are read in memory and in ClickHouse
+    Then the first reads evaluator_credential_invalid from its text
+    And the second reads "other"
 
   @unit
   Scenario: The evaluate API's kind never grows past the names its SDKs know

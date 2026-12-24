@@ -255,7 +255,8 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	if answersInChat(call) {
 		return r.dispatchResponsesAsChat(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
 	}
-	if err := prepareOwnConverter(bfCtx, bfReq, call.cred); err != nil {
+	asked, err := prepareOwnConverter(bfCtx, bfReq, call.cred)
+	if err != nil {
 		return nil, err
 	}
 	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
@@ -265,6 +266,7 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 		}
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	asked.liftResponses(resp)
 	settleResponse(resp)
 	return &domain.Response{
 		Body:       publicWireBody(resp),
@@ -274,10 +276,14 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 }
 
 // prepareOwnConverter readies a request for a provider bifrost converts
-// Responses for itself: its schema, then Bedrock's attachments.
-func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) error {
-	settleResponsesSchema(bfReq, bedrockModelID(bfReq.Model, cred))
-	return prepareBedrockMessages(bfCtx, bfReq, cred)
+// Responses for itself: its schema, then Bedrock's attachments. It returns the
+// schema tool the model was asked to call.
+func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) (askedTool, error) {
+	asked, err := settleResponsesSchema(bfReq, bedrockModelID(bfReq.Model, cred))
+	if err != nil {
+		return "", classifyRequestBuildError(bfCtx, err)
+	}
+	return asked, prepareBedrockMessages(bfCtx, bfReq, cred)
 }
 
 // dispatchResponsesTranslatedStream is the streaming sibling: the provider's
@@ -295,7 +301,8 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	if answersInChat(call) {
 		return r.dispatchResponsesAsChatStream(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
 	}
-	if err := prepareOwnConverter(bfCtx, bfReq, call.cred); err != nil {
+	asked, err := prepareOwnConverter(bfCtx, bfReq, call.cred)
+	if err != nil {
 		return nil, err
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
@@ -304,5 +311,6 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	}
 	it := newTranslatedResponsesIterator(ch, call.model)
 	it.wantsUsage = call.provider == bfschemas.Bedrock
+	it.asked = asked.responsesStream()
 	return it, nil
 }

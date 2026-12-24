@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bifrost "github.com/maximhq/bifrost/core"
+	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfbedrock "github.com/maximhq/bifrost/core/providers/bedrock"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
@@ -31,6 +33,72 @@ type bedrockStandIn struct {
 	t        *testing.T
 	statuses []int
 	bodies   []*bfbedrock.BedrockConverseRequest
+	// answer is a Converse answer, or frames a ConverseStream, to convert as
+	// bifrost does. Without them the answer is empty and a stream an error.
+	answer string
+	frames []converseFrame
+}
+
+// converted is the stand-in's answer through bifrost's own converters.
+func (b *bedrockStandIn) converted(ctx *bfschemas.BifrostContext, model string) *bfschemas.LLMPluginShortCircuit {
+	answer := &bfbedrock.BedrockConverseResponse{}
+	require.NoError(b.t, json.Unmarshal([]byte(b.answer), answer))
+	chat, err := answer.ToBifrostChatResponse(ctx, model)
+	require.NoError(b.t, err)
+	responses, err := answer.ToBifrostResponsesResponse(ctx)
+	require.NoError(b.t, err)
+	return &bfschemas.LLMPluginShortCircuit{Response: &bfschemas.BifrostResponse{ChatResponse: chat, ResponsesResponse: responses}}
+}
+
+// streamed is the stand-in's stream as Responses events, which bifrost ends
+// itself when the frames stop.
+func (b *bedrockStandIn) streamed(model string) *bfschemas.LLMPluginShortCircuit {
+	state := bfbedrock.NewBedrockResponsesStreamState()
+	state.Model = &model
+	usage := &bfschemas.ResponsesResponseUsage{}
+	var events []*bfschemas.BifrostResponsesStreamResponse
+	for _, frame := range b.frames {
+		event := &bfbedrock.BedrockStreamEvent{}
+		require.NoError(b.t, json.Unmarshal([]byte(frame.payload), event))
+		if event.Usage != nil {
+			usage.InputTokens, usage.OutputTokens, usage.TotalTokens = event.Usage.InputTokens, event.Usage.OutputTokens, event.Usage.TotalTokens
+		}
+		converted, _, _ := event.ToBifrostResponsesStream(len(events), state)
+		events = append(events, converted...)
+	}
+	events = append(events, bfbedrock.FinalizeBedrockStream(state, len(events), usage, nil)...)
+	stream := make(chan *bfschemas.BifrostStreamChunk, len(events))
+	for _, chunk := range responsesChunks(events) {
+		stream <- chunk
+	}
+	close(stream)
+	return &bfschemas.LLMPluginShortCircuit{Stream: stream}
+}
+
+// streamedChat is the stand-in's stream as chat chunks. Bifrost ends it with the
+// stop reason and the usage it saw, if any.
+func (b *bedrockStandIn) streamedChat(model string) *bfschemas.LLMPluginShortCircuit {
+	state := bfbedrock.NewBedrockStreamState()
+	final := &bfschemas.BifrostChatResponse{ID: "c1", Model: model, Object: "chat.completion.chunk", Usage: &bfschemas.BifrostLLMUsage{}, Choices: []bfschemas.BifrostResponseChoice{{}}}
+	stream := make(chan *bfschemas.BifrostStreamChunk, len(b.frames)+1)
+	for _, frame := range b.frames {
+		event := &bfbedrock.BedrockStreamEvent{}
+		require.NoError(b.t, json.Unmarshal([]byte(frame.payload), event))
+		if event.StopReason != nil {
+			reason := bfanthropic.ConvertAnthropicFinishReasonToBifrost(bfanthropic.AnthropicStopReason(*event.StopReason))
+			final.Choices[0].FinishReason = &reason
+		}
+		if event.Usage != nil {
+			final.Usage.PromptTokens, final.Usage.CompletionTokens, final.Usage.TotalTokens = event.Usage.InputTokens, event.Usage.OutputTokens, event.Usage.TotalTokens
+		}
+		if chunk, _, _ := event.ToBifrostChatCompletionStream(state); chunk != nil {
+			chunk.ID, chunk.Model = "c1", model
+			stream <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: chunk}
+		}
+	}
+	stream <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: final}
+	close(stream)
+	return &bfschemas.LLMPluginShortCircuit{Stream: stream}
 }
 
 func (b *bedrockStandIn) GetName() string { return "bedrock-stand-in" }
@@ -52,6 +120,14 @@ func (b *bedrockStandIn) PreLLMHook(ctx *bfschemas.BifrostContext, req *bfschema
 		b.t.Errorf("bifrost could not convert the request: %v", err)
 	}
 	b.bodies = append(b.bodies, body)
+	if _, model, _ := req.GetRequestFields(); b.answer != "" {
+		return req, b.converted(ctx, model), nil
+	} else if b.frames != nil {
+		if req.ChatRequest != nil {
+			return req, b.streamedChat(model), nil
+		}
+		return req, b.streamed(model), nil
+	}
 	status := http.StatusOK
 	if len(b.statuses) >= len(b.bodies) {
 		status = b.statuses[len(b.bodies)-1]

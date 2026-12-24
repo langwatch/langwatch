@@ -493,7 +493,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       onTestFinished(() => timeout.mockRestore());
       const { service, runs } = harness({
         traces,
-        deadlineMs: 20,
+        deadlineMs: 500,
         run: (input) =>
           new Promise(() => {
             input.signal?.addEventListener("abort", () =>

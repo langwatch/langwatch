@@ -245,17 +245,46 @@ describe("OnlineEvaluationResultsService", () => {
       expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([nothing, null]);
     });
 
+    /** @scenario "The list reads the code a skip was stored with beside its text" */
+    it("carries the stored code of the most common skip, and none for a row without one", async () => {
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "coded" }), monitor({ id: "older" })],
+        runs: [
+          run({
+            evaluatorId: "coded",
+            status: "skipped",
+            details: nothing,
+            reason: "nothing_to_judge",
+          }),
+          run({ evaluatorId: "older", status: "skipped", details: nothing }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.topSkipCode)).toEqual(["nothing_to_judge", null]);
+    });
+
     /** @scenario "A caller who may not read captured content or tool calls reads no skip reason" */
     it.each(HIDDEN_CASES)("counts skips without the reason, %s hidden", async (_, content) => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "skipping" })],
-        runs: [run({ evaluatorId: "skipping", status: "skipped", details: "No card in: my text" })],
+        runs: [
+          run({
+            evaluatorId: "skipping",
+            status: "skipped",
+            details: "No card in: my text",
+            reason: "evaluator_missing_field",
+          }),
+        ],
         content,
       });
 
       const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
 
       expect(summary?.topSkipReason).toBeNull();
+      expect(summary?.topSkipCode).toBeNull();
       expect(summary?.totals.skipped).toBe(1);
     });
 
