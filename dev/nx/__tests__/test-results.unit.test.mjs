@@ -350,7 +350,7 @@ void describe("test results", () => {
       [],
     );
     git("update-index", "--skip-worktree", "packages/other/src/index.ts");
-    assert.throws(() => filesOf({ root, name }), /hides/);
+    assert.throws(() => filesOf({ root, name }), { code: "UNREADABLE_CHECKOUT" });
     git("update-index", "--no-skip-worktree", "packages/other/src/index.ts");
   });
 });

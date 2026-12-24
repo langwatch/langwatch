@@ -175,7 +175,10 @@ function treeFiles(root) {
   const files = new Map();
   for (const entry of git({ root, args: ["ls-files", "-s", "-v", "-z"] })) {
     const [tag, mode, blob, stage] = entry.split(/[ \t]/, 4);
-    if (tag !== "H" || stage !== "0") throw new Error("the index hides or conflicts on a file");
+    if (tag !== "H" || stage !== "0") {
+      const message = "the index hides or conflicts on a file";
+      throw Object.assign(new Error(message), { code: "UNREADABLE_CHECKOUT" });
+    }
     files.set(entry.slice(entry.indexOf("\t") + 1), `${mode} ${blob}`);
   }
   const changed = git({ root, args: ["diff-files", "--name-only", "-z"] });
