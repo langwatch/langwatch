@@ -2238,7 +2238,10 @@ function registerMonitorTools(server: McpServer): void {
       schedule: monitorScheduleInputSchema.optional(),
       sample: z.number().min(0).max(1).optional().describe("Sampling rate 0.0-1.0 (default: 1.0)"),
       dailyCapUsd: z.number().positive().optional().describe(MONITOR_DAILY_CAP_DESCRIPTION),
-      evaluatorLabel: z.string().optional().describe(MONITOR_EVALUATOR_LABEL_DESCRIPTION),
+      evaluatorLabel: z
+        .string()
+        .optional()
+        .describe(`${MONITOR_EVALUATOR_LABEL_DESCRIPTION} Left out runs the latest.`),
       executionMode: z
         .enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"])
         .optional()
@@ -2264,11 +2267,15 @@ function registerMonitorTools(server: McpServer): void {
         .describe("New execution mode"),
       sample: z.number().min(0).max(1).optional().describe("New sampling rate"),
       evaluatorId: z.string().optional().describe("Run another saved evaluator"),
+      checkType: z
+        .string()
+        .optional()
+        .describe("Check type of the new evaluator; read from the evaluator when left out."),
       evaluatorLabel: z
         .string()
         .nullable()
         .optional()
-        .describe(MONITOR_EVALUATOR_LABEL_DESCRIPTION),
+        .describe(`${MONITOR_EVALUATOR_LABEL_DESCRIPTION} null runs the latest.`),
       level: monitorLevelSchema.optional(),
       query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
       endRule: monitorEndRuleInputSchema

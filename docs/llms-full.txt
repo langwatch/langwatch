@@ -44088,6 +44088,8 @@ langwatch monitor update <monitorId> --daily-cap none
 langwatch monitor update <monitorId> --enabled false
 ```
 
+There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
+
 ## When a query is refused
 
 The error names the field, the reason and the place in the query. The common ones:

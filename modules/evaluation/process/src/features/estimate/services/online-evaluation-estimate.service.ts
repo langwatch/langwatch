@@ -225,6 +225,7 @@ export class OnlineEvaluationEstimateService {
       window: { days, start: counted.value.start, end: counted.value.end },
       traces: dailyOf({ count: traffic, limit: ESTIMATE_DAILY_TRACE_LIMIT, days: 1 }),
       matched,
+      matchedUnit: run.level === "conversation" ? "conversation" : "trace",
       calls,
       costPerCallUsd: price.costPerCallUsd,
       costPerDayUsd: price.costPerCallUsd === null ? null : price.costPerCallUsd * calls.perDay,

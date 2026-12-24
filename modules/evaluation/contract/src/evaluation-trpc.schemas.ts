@@ -337,6 +337,10 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
         .strict(),
       traces: estimateDailySchema,
       matched: estimateDailySchema,
+      /** What matched counts: conversations at that level or for a batch over them. */
+      matchedUnit: z
+        .enum(["trace", "conversation"])
+        .describe("What matched counts: traces, or conversations."),
       calls: estimateDailySchema,
       /** Null when nothing prices the engine: an agent, a specialised evaluator, unknown model. */
       costPerCallUsd: z.number().min(0).nullable(),

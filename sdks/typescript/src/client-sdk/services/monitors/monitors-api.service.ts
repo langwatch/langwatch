@@ -93,6 +93,8 @@ interface MonitorDailyFigure {
   isAtLeast: boolean;
 }
 
+export type MonitorMatchedUnit = "trace" | "conversation";
+
 /** What a draft matches and costs a day: numbers and issues, never trace content. */
 export type MonitorEstimate =
   | {
@@ -100,6 +102,8 @@ export type MonitorEstimate =
       window: { days: number; start: string; end: string };
       traces: MonitorDailyFigure;
       matched: MonitorDailyFigure;
+      /** What `matched` counts; absent from an older LangWatch. */
+      matchedUnit?: MonitorMatchedUnit;
       calls: MonitorDailyFigure;
       costPerCallUsd: number | null;
       costPerDayUsd: number | null;
