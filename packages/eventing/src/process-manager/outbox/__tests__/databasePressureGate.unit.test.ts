@@ -651,15 +651,19 @@ describe("DatabasePressureGate when a probe after an idle spell is slow to answe
   let gate: DatabasePressureGate;
   /** How long the database takes over each probe; null never answers. */
   let answerMs: number | null;
+  /** Whether a probe that settles is refused rather than answered. */
+  let failing: boolean;
   let before: number;
 
   beforeEach(async () => {
     vi.useFakeTimers();
     answerMs = 0;
+    failing = false;
     gate = new DatabasePressureGate({
       probe: () =>
-        new Promise<void>((answer) => {
-          if (answerMs !== null) setTimeout(answer, answerMs);
+        new Promise<void>((answer, fail) => {
+          const settle = failing ? () => fail(new Error("database unavailable")) : answer;
+          if (answerMs !== null) setTimeout(settle, answerMs);
         }),
       mode: "observe",
       logger: createTestLogger().logger,
@@ -709,13 +713,32 @@ describe("DatabasePressureGate when a probe after an idle spell is slow to answe
     expect(limits).toEqual(Array<number>(6).fill(before));
   });
 
-  /** @scenario "A slow connection that answers late gives the grace back" */
+  /** @scenario "A probe soon after a late answer gets no grace" */
   it("reads the silence after a late answer as busy at its deadline", async () => {
     answerMs = 2_500;
     await limitsOver({ drains: 3 });
     answerMs = null;
 
     expect(await limitsOver({ drains: 2 })).toEqual([before, before / 2]);
+  });
+
+  /** @scenario "A probe soon after a late answer gets no grace" */
+  it("reads a failure one second after a late answer as busy", async () => {
+    answerMs = 8_000;
+    expect(await limitsOver({ drains: 1, everyMs: 9_000 })).toEqual([before]);
+    answerMs = 1_500;
+    failing = true;
+
+    expect(await limitsOver({ drains: 1, everyMs: 2_000 })).toEqual([before / 2]);
+  });
+
+  /** @scenario "Silence after another idle spell gets a fresh grace before it reads as busy" */
+  it("forgives the first silent drain thirty seconds on, then tightens at the next", async () => {
+    answerMs = 2_500;
+    await limitsOver({ drains: 1, everyMs: 30_000 });
+    answerMs = null;
+
+    expect(await limitsOver({ drains: 2, everyMs: 30_000 })).toEqual([before, before / 2]);
   });
 });
 

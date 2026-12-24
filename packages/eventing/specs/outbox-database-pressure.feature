@@ -355,7 +355,20 @@ Feature: Background outbox work gives way when the database is busy
     Given a healthy database that takes longer than the probe's deadline to open a connection
     When every drain comes after an idle spell and opens one
     Then the bound never tightens
-    But once a late answer has come, the next probe that goes unanswered reads as busy
+
+  @unit
+  Scenario: A probe soon after a late answer gets no grace
+    Given a probe that answered after its deadline
+    When a drain comes less than five seconds after that answer
+    And its probe fails or does not answer in time
+    Then that probe reads as busy
+
+  @unit
+  Scenario: Silence after another idle spell gets a fresh grace before it reads as busy
+    Given drains thirty seconds apart and a database that has just answered late
+    When the database stops answering
+    Then the first probe to go unanswered gets a ten-second grace and the bound does not tighten
+    And the bound tightens at the next drain, which comes after that grace
 
   @unit
   Scenario: Drains far apart still read a busy database

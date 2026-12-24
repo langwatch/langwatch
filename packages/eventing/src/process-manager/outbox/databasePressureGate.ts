@@ -237,13 +237,11 @@ export class DatabasePressureGate {
     }
     const at = this.now();
     const ms = at - startedAt;
-    const idleFor = startedAt - this.lastProbeAt;
-    this.lastProbeAt = at;
     if (!this.warmed) {
       this.warmed = true;
       return null;
     }
-    if (idleFor > COLD_PROBE_GAP_MS) return this.isBusy();
+    if (isCold) return this.isBusy();
     this.smoothedProbeMs =
       this.smoothedProbeMs === null
         ? ms
@@ -257,7 +255,7 @@ export class DatabasePressureGate {
     if (this.pendingProbe !== null) throw new Error("the last probe is still unanswered");
     // Not tied to the deadline: a connection slow to open is healthy once it answers.
     this.pendingProbe = this.probe()
-      .then(() => this.endGrace())
+      .then(() => this.noteAnswer())
       .finally(() => {
         this.pendingProbe = null;
       });
@@ -272,8 +270,9 @@ export class DatabasePressureGate {
     }
   }
 
-  /** An answer ends the running grace and earns the next one. */
-  private endGrace(): void {
+  /** An answer ends the running grace and earns the next; however late, its connection is fresh. */
+  private noteAnswer(): void {
+    this.lastProbeAt = this.now();
     this.coldGraceUntil = 0;
     this.graceLeft = true;
   }
