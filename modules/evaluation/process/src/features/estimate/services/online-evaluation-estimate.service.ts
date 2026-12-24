@@ -18,7 +18,6 @@ import {
   customRateAttributesOf,
   type ModelCostRate,
   type ModelProviderApi,
-  modelCostRatesOf,
 } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -66,6 +65,7 @@ import {
   windowParameters,
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
+import { OnlineEvaluationEstimateRatesService } from "./online-evaluation-estimate-rates.service.ts";
 
 const logger = createLogger("langwatch:evaluation:online-estimate");
 
@@ -124,9 +124,11 @@ export class OnlineEvaluationEstimateService {
   }
 
   readonly #cache: OnlineEvaluationEstimateCacheService;
+  readonly #rates: OnlineEvaluationEstimateRatesService;
 
   private constructor(private readonly deps: OnlineEvaluationEstimateDeps) {
     this.#cache = OnlineEvaluationEstimateCacheService.create({ cache: deps.cache });
+    this.#rates = OnlineEvaluationEstimateRatesService.create(deps);
   }
 
   /** The draft's daily figures, or the issues that keep it from being counted. */
@@ -211,8 +213,8 @@ export class OnlineEvaluationEstimateService {
         : 1;
     const rates =
       input.engine.kind === "llm_judge" && input.engine.model !== undefined
-        ? await this.#projectRates({ projectId: run.projectId, model: input.engine.model })
-        : [];
+        ? await this.#rates.readRates({ projectId: run.projectId, model: input.engine.model })
+        : { readable: true as const, rates: [] };
     const price =
       turns === null
         ? UNPRICED_CALL
@@ -220,7 +222,7 @@ export class OnlineEvaluationEstimateService {
             engine: input.engine,
             textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
             priceModelCall: (call) =>
-              rates === null ? null : this.#priceModelCall({ ...call, rates }),
+              rates.readable ? this.#priceModelCall({ ...call, rates: rates.rates }) : null,
           });
     return {
       valid: true,
@@ -259,44 +261,6 @@ export class OnlineEvaluationEstimateService {
     // A rule pricing the call below 0 is ignored, as the call ignores it: spend never drops.
     if (cost < 0) return this.#priceModelCall({ model, promptTokens, completionTokens, rates: [] });
     return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
-  }
-
-  /**
-   * The project's cost rules, or null when they cannot be read: a rule may name the model, so
-   * the catalogue price could be wrong and the call is left unpriced, as the judge leaves it.
-   */
-  async #projectRates({
-    projectId,
-    model,
-  }: {
-    projectId: string;
-    model: string;
-  }): Promise<ModelCostRate[] | null> {
-    try {
-      const rates = modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
-      if (rates.length === 0) return rates;
-      return (await this.#runsOnManagedProvider({ projectId, model })) ? [] : rates;
-    } catch (error) {
-      logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read the project's cost rules for the online evaluation estimate; unpriced",
-      );
-      return null;
-    }
-  }
-
-  /** A provider LangWatch supplies charges the catalogue price, so the call skips project rules. */
-  async #runsOnManagedProvider({
-    projectId,
-    model,
-  }: {
-    projectId: string;
-    model: string;
-  }): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
-    if (!organizationId) return false;
-    const provider = model.split("/")[0] ?? "";
-    return this.deps.modelProviders.isManagedProvider({ organizationId, provider });
   }
 
   /**
