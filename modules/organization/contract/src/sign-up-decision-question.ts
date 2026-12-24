@@ -37,6 +37,8 @@ export type SignUpDecisionAnswer = SignUpDecisionOption | "unsure";
 export type SignUpDecisionPrompt = Readonly<{
   instructions: string;
   options: readonly Readonly<{ name: SignUpDecisionOption; description: string }>[];
+  /** Optional: what a `sign-in` line is worth, asked only when the text carries one (v24). */
+  googleSignIn?: string;
 }>;
 
 /** A prompt's text read as the question's words, or why it cannot be; never quotes the text. */
@@ -45,7 +47,7 @@ export type ParsedSignUpDecisionPrompt =
   | Readonly<{ kind: "invalid"; reason: string }>;
 
 /**
- * Reads the prompt's text, JSON `{ instructions, options: [{ name, description }] }`, at the edge.
+ * Reads the prompt's text, JSON `{ instructions, options, googleSignIn? }`, at the edge.
  * Checked by hand rather than with Zod: this file keeps no imports, so the eval's offline test,
  * which checks out only this package's sources, can read it (dev/dogfood/signup-screening).
  */
@@ -56,29 +58,22 @@ export function parseSignUpDecisionPrompt({ text }: { text: string }): ParsedSig
   } catch {
     return invalid("the prompt is not JSON");
   }
-  if (!isRecord(json) || !hasOnlyKeys(json, ["instructions", "options"])) {
-    return invalid("the prompt must be an object holding only instructions and options");
+  if (!isRecord(json) || !hasOnlyKeys(json, ["instructions", "options", "googleSignIn"])) {
+    return invalid("the prompt must hold only instructions, options and googleSignIn");
   }
   const instructions = trimmedText(json.instructions);
   if (!instructions) return invalid("instructions must be non-empty text");
+  const googleSignIn = trimmedText(json.googleSignIn);
+  if (json.googleSignIn !== undefined && !googleSignIn) {
+    return invalid("googleSignIn must be non-empty text or absent");
+  }
   if (!Array.isArray(json.options)) return invalid("options must be a list");
-  const options: { name: SignUpDecisionOption; description: string }[] = [];
-  for (const [index, option] of json.options.entries()) {
-    if (!isRecord(option) || !hasOnlyKeys(option, ["name", "description"])) {
-      return invalid(`options.${index} must hold only a name and a description`);
-    }
-    const name = SIGN_UP_DECISION_OPTION_NAMES.find((known) => known === option.name);
-    const description = trimmedText(option.description);
-    if (!name || !description) {
-      return invalid(`options.${index} must name allow or refuse and describe it`);
-    }
-    options.push({ name, description });
-  }
-  const names = new Set(options.map(({ name }) => name));
-  if (options.length !== SIGN_UP_DECISION_OPTION_NAMES.length || names.size !== options.length) {
-    return invalid("options must be exactly allow and refuse");
-  }
-  return { kind: "prompt", prompt: { instructions, options } };
+  const options = optionsOf({ list: json.options });
+  if (typeof options === "string") return invalid(options);
+  return {
+    kind: "prompt",
+    prompt: { instructions, options, ...(googleSignIn && { googleSignIn }) },
+  };
 }
 
 /** The one category question the classifier is asked, in the prompt's words. */
@@ -87,6 +82,7 @@ export type SignUpDecisionQuestion = Readonly<{
   kind: "category";
   instructions: string;
   options: readonly Readonly<{ name: string; description: string }>[];
+  googleSignIn?: string;
 }>;
 
 export function signUpDecisionQuestionOf({
@@ -97,9 +93,21 @@ export function signUpDecisionQuestionOf({
   return {
     id: SIGN_UP_DECISION_QUESTION_ID,
     kind: "category",
-    instructions: prompt.instructions,
-    options: prompt.options,
+    ...prompt,
   };
+}
+
+/** The words one sign-up is asked in: the `googleSignIn` part joins only a Google account's. */
+export function signUpDecisionWordsFor<T extends { instructions: string; googleSignIn?: string }>({
+  words,
+  googleAccount,
+}: {
+  words: T;
+  googleAccount: SignUpGoogleAccount | null | undefined;
+}): Omit<T, "googleSignIn"> {
+  const { googleSignIn, ...asked } = words;
+  if (!googleAccount || !googleSignIn) return asked;
+  return { ...asked, instructions: `${words.instructions} ${googleSignIn}` };
 }
 
 export type SignUpDecisionSubject = Readonly<{
@@ -109,14 +117,23 @@ export type SignUpDecisionSubject = Readonly<{
   name?: string | null;
   /** Only when a company is being created or renamed. */
   companyName?: string | null;
+  /** The Google account behind the sign-up; none when the person came in another way. */
+  googleAccount?: SignUpGoogleAccount | null;
 }>;
 
-/** One line per field, each capped and on one line, so a typed value cannot add a field. */
+/** Google's own word on the account, never typed: its Workspace domain, when it names one. */
+export type SignUpGoogleAccount = Readonly<{ hostedDomain: string | null }>;
+
+/**
+ * One line per field, each capped and on one line, so a typed value cannot add a field. The
+ * `sign-in` line is ours and only there for a Google account; what it is worth is the prompt's.
+ */
 export function signUpDecisionTextOf({
   door,
   email,
   name,
   companyName,
+  googleAccount,
 }: SignUpDecisionSubject): string {
   const lines = [
     "A new LangWatch sign-up, as typed:",
@@ -126,6 +143,7 @@ export function signUpDecisionTextOf({
   ];
   const company = fieldOf({ value: companyName });
   if (company) lines.push(`company: ${company}`);
+  if (googleAccount) lines.push(`sign-in: ${googleSignInOf({ email, googleAccount })}`);
   return lines.join("\n");
 }
 
@@ -219,12 +237,46 @@ export function signUpDecisionAnswerOf({
   return refuseProbability < allowBelow ? "allow" : "unsure";
 }
 
+function googleSignInOf({
+  email,
+  googleAccount,
+}: {
+  email: string;
+  googleAccount: SignUpGoogleAccount;
+}): string {
+  const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+  return googleAccount.hostedDomain?.toLowerCase() === domain
+    ? "Google Workspace account on the email's own domain"
+    : "Google account";
+}
+
 function fieldOf({ value }: { value: string | null | undefined }): string {
   if (!value) return "";
   return value
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
     .trim()
     .slice(0, SIGN_UP_DECISION_INPUT_CAP);
+}
+
+/** The prompt's two options, or why they cannot be read. */
+function optionsOf({ list }: { list: unknown[] }): SignUpDecisionPrompt["options"] | string {
+  const options: { name: SignUpDecisionOption; description: string }[] = [];
+  for (const [index, option] of list.entries()) {
+    if (!isRecord(option) || !hasOnlyKeys(option, ["name", "description"])) {
+      return `options.${index} must hold only a name and a description`;
+    }
+    const name = SIGN_UP_DECISION_OPTION_NAMES.find((known) => known === option.name);
+    const description = trimmedText(option.description);
+    if (!name || !description) {
+      return `options.${index} must name allow or refuse and describe it`;
+    }
+    options.push({ name, description });
+  }
+  const names = new Set(options.map(({ name }) => name));
+  if (options.length !== SIGN_UP_DECISION_OPTION_NAMES.length || names.size !== options.length) {
+    return "options must be exactly allow and refuse";
+  }
+  return options;
 }
 
 function invalid(reason: string): ParsedSignUpDecisionPrompt {

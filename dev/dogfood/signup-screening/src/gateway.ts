@@ -6,11 +6,10 @@ import type { Verdict } from "./decision.ts";
  */
 import {
   signUpDecisionMessagesBodyOf,
-  signUpDecisionTextOf,
   signUpDecisionToolAnswerOf,
   type SignUpDecisionPrompt,
 } from "./question.ts";
-import type { SignUpRow } from "./rows.ts";
+import { promptFor, signUpTextOf, type SignUpRow } from "./rows.ts";
 
 export type GatewayConfig = Readonly<{ endpoint: string; apiKey: string }>;
 
@@ -53,9 +52,11 @@ export function gatewayRequestBodyOf({
   row: SignUpRow;
   prompt: SignUpDecisionPrompt;
 }): Record<string, unknown> {
-  const { door, email, name, companyName } = row;
-  const text = signUpDecisionTextOf({ door, email, name, companyName });
-  return signUpDecisionMessagesBodyOf({ model, prompt, text });
+  return signUpDecisionMessagesBodyOf({
+    model,
+    prompt: promptFor({ row, prompt }),
+    text: signUpTextOf({ row }),
+  });
 }
 
 /** The answer tool's refuse probability, read as production reads it; a refusal names a status. */

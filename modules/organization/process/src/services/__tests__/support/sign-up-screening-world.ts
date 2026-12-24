@@ -63,6 +63,8 @@ export function screeningWorld() {
     accounts: new Map<string, { email: string; name: string | null }>([
       ["user_sam", { email: "sam.jones@acme.io", name: "Sam Jones" }],
     ]),
+    /** The providers Sam's account signs in with; a suite may make the read fail. */
+    linkedAccounts: async (): Promise<{ provider: string }[]> => [],
   };
 
   const prompts = screeningPrompt({ reported, now: () => world.clock });
@@ -109,7 +111,10 @@ export function screeningWorld() {
       }),
       attempts: store,
       reviews: reviewStore,
-      users: { findById: async ({ id }) => world.accounts.get(id) ?? null },
+      users: {
+        findById: async ({ id }) => world.accounts.get(id) ?? null,
+        listLinkedAccounts: () => world.linkedAccounts(),
+      },
       memberships: {
         findMembershipStates: async () =>
           paying || world.paidSince

@@ -9,6 +9,7 @@ import {
   parseSignUpDecisionPrompt,
   signUpDecisionAnswerOf,
   signUpDecisionQuestionOf,
+  signUpDecisionWordsFor,
 } from "../sign-up-decision-question.ts";
 
 const WORDS = {
@@ -44,6 +45,23 @@ describe("parseSignUpDecisionPrompt", () => {
     });
   });
 
+  /** @scenario "The decision model is told when the person signed in with Google" */
+  it("keeps the optional Google part, and asks it only for a Google account", () => {
+    const text = JSON.stringify({ ...WORDS, googleSignIn: " Weigh the Google sign-in. " });
+    const parsed = parseSignUpDecisionPrompt({ text });
+    if (parsed.kind !== "prompt") throw new Error(parsed.reason);
+    const words = parsed.prompt;
+
+    expect(signUpDecisionWordsFor({ words, googleAccount: null })).toEqual(WORDS);
+    expect(signUpDecisionWordsFor({ words, googleAccount: { hostedDomain: null } })).toEqual({
+      ...WORDS,
+      instructions: `${WORDS.instructions} Weigh the Google sign-in.`,
+    });
+    expect(signUpDecisionWordsFor({ words: WORDS, googleAccount: { hostedDomain: null } })).toEqual(
+      WORDS,
+    );
+  });
+
   /** @scenario "A prompt that is not the question's shape gives the decision model no answer" */
   it.each([
     ["text that is not JSON", "Decide whether this sign-up is real."],
@@ -56,6 +74,7 @@ describe("parseSignUpDecisionPrompt", () => {
     ],
     ["a missing refuse", JSON.stringify({ ...WORDS, options: [WORDS.options[0]] })],
     ["allow twice", JSON.stringify({ ...WORDS, options: [WORDS.options[0], WORDS.options[0]] })],
+    ["a blank Google part", JSON.stringify({ ...WORDS, googleSignIn: " " })],
     ["no instructions", JSON.stringify({ options: WORDS.options })],
   ])("refuses %s, naming why and never quoting it", (_, text) => {
     const parsed = parseSignUpDecisionPrompt({ text });

@@ -128,6 +128,7 @@ export function holdWorld() {
           world.accountReads++;
           return world.accounts.get(id) ?? null;
         },
+        listLinkedAccounts: async () => [],
       },
       memberships: memberships(),
       plans,

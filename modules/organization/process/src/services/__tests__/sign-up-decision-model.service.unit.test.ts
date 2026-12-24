@@ -124,7 +124,8 @@ describe("SignUpDecisionModelService", () => {
       expect(channel.asked[0]?.question).toEqual({
         id: "sign_up_identity",
         kind: "category",
-        ...PROMPT_WORDS,
+        instructions: PROMPT_WORDS.instructions,
+        options: PROMPT_WORDS.options,
       });
     });
 

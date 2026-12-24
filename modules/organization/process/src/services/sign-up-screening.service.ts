@@ -8,6 +8,7 @@ import type { EventingCommandSender } from "@langwatch/eventing";
 import {
   SIGN_UP_DECISION_INPUT_CAP,
   type SignUpDoor,
+  type SignUpGoogleAccount,
   type SignUpProviderFacts,
   type SignUpScreening,
   type SignUpScreeningMode,
@@ -56,6 +57,8 @@ type ScreeningRequest = Readonly<{
   name?: string | null;
   door: SignUpDoor;
   providerFacts?: SignUpProviderFacts;
+  /** The Google account the person signs in with, shown to the decision model. */
+  googleAccount: SignUpGoogleAccount | null;
   /** A paying organization's member, or an account staff accepted: never held, nor asked about. */
   exempt?: boolean;
   /** Read again just before the attempt is written, so an accept landing meanwhile is seen. */
@@ -99,6 +102,10 @@ type SignUpScreeningDependencies = Readonly<{
       email: string | null;
       name: string | null;
     }> | null>;
+    /** The account's sign-in methods: an existing account's Google one is shown to the model. */
+    listLinkedAccounts(input: {
+      userId: string;
+    }): Promise<readonly Readonly<{ provider: string }>[]>;
   }>;
   /**
    * An existing account that belongs to an organization on a paid plan is screened for the record
@@ -150,7 +157,11 @@ export class SignUpScreeningService {
   ): Promise<SignUpScreeningResult> {
     if (this.dependencies.mode === "off") return { outcome: "off" };
     try {
-      return { outcome: "screened", screening: (await this.#screen(request, hooks)).verdict };
+      const { provider, providerFacts } = request;
+      const googleAccount =
+        provider === "google" ? { hostedDomain: providerFacts?.googleHostedDomain ?? null } : null;
+      const { verdict } = await this.#screen({ ...request, googleAccount }, hooks);
+      return { outcome: "screened", screening: verdict };
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
       return { outcome: "failed" };
@@ -202,6 +213,7 @@ export class SignUpScreeningService {
         door: "company",
         companyName,
         userId,
+        googleAccount: await this.#linkedGoogleAccount({ userId }),
         exempt,
         stillExempt: async () =>
           (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId })),
@@ -222,6 +234,20 @@ export class SignUpScreeningService {
       }
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
+    }
+  }
+
+  /**
+   * The Google account an existing account signs in with, its Workspace domain not kept. A failed
+   * read is reported and reads as none: it only says less in the person's favour.
+   */
+  async #linkedGoogleAccount({ userId }: { userId: string }): Promise<SignUpGoogleAccount | null> {
+    try {
+      const linked = await this.dependencies.users.listLinkedAccounts({ userId });
+      return linked.some(({ provider }) => provider === "google") ? { hostedDomain: null } : null;
+    } catch (failure) {
+      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
+      return null;
     }
   }
 
@@ -266,6 +292,7 @@ export class SignUpScreeningService {
       name: account.name,
       door: "existing",
       userId,
+      googleAccount: await this.#linkedGoogleAccount({ userId }),
       exempt,
     });
     try {
@@ -361,6 +388,7 @@ export class SignUpScreeningService {
       companyName,
       series,
       providerFacts: request.providerFacts,
+      googleAccount: request.googleAccount,
       userId,
       facts,
       now,

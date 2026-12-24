@@ -39,7 +39,7 @@ export function built() {
     facts: { readScreeningFacts: async () => ({}) as never },
     attempts,
     reviews: holds,
-    users: { findById: async () => null },
+    users: { findById: async () => null, listLinkedAccounts: async () => [] },
     memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
     plans: { getActivePlan: async () => ({ free: true }) },
     model: { decide: async () => "unsure" as never },

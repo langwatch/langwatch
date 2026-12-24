@@ -4,6 +4,7 @@
  */
 import type {
   SignUpDoor,
+  SignUpGoogleAccount,
   SignUpProviderFacts,
   SignUpScreeningDecider,
   SignUpScreeningDecision,
@@ -57,6 +58,7 @@ export class SignUpScreeningLayersService {
     companyName,
     series,
     providerFacts,
+    googleAccount,
     userId,
     facts,
     now,
@@ -71,6 +73,8 @@ export class SignUpScreeningLayersService {
     /** The company name's series key and whole folded name; null when it can be in no series. */
     series: Readonly<{ key: string; folded: string }> | null;
     providerFacts: SignUpProviderFacts | undefined;
+    /** Shown to the decision model only; the score reads the provider facts. */
+    googleAccount: SignUpGoogleAccount | null;
     /** The founder, whose own earlier company names are never a series. */
     userId: string | null;
     facts: SignUpScreeningFacts;
@@ -86,7 +90,7 @@ export class SignUpScreeningLayersService {
     }
     const decided = await this.#decide({
       scored: ruled.decision,
-      question: { screeningId, door, email, name, companyName },
+      question: { screeningId, door, email, name, companyName, googleAccount },
       exempt,
     });
     return { ...decided, signalIds: ruled.signalIds };

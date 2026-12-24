@@ -103,7 +103,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    organization's decision-model channel posts one Messages call to the gateway (v23) with one category
    question, `allow` or `refuse`, asked as a forced `answer` tool, about a text holding the
    door, the address, the name and, at company creation, the company name, each capped at 200 characters
-   and kept on one line. **The question's words** (its instructions and both options' descriptions) **live
+   and kept on one line, and, for a Google account, a line of our own that says so (v24). **The question's words** (its instructions and both options' descriptions) **live
    in a LangWatch versioned prompt (v13)**: `screening/account-question`, at the version tagged
    `production`, in the project `SIGN_UP_SCREENING_PROMPT_PROJECT` names (unset, LangWatch Cloud's own;
    a self-hosted installation names none, so its model is off). organization reads it through a channel
@@ -561,3 +561,15 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   new keys are minted and swapped in by the same rollout, the old ones kept as they are for rollback,
   with `SIGN_UP_SCREENING_MODEL` at `watch` until the
   new pods serve. Amends decision 6 and v22.
+- v24 (2026-12-24): the decision model is told when the person signs in with Google. Two real founders
+  were let in at sign-up and then held by the company-name check, because their company name did not
+  match their work domain and the model was never told how they signed in. The text now carries a
+  `sign-in` line, ours and never typed: a Google account, or a Workspace account on the email's own
+  domain when the profile says so. At a company and at an existing account's first gated door it is read
+  from the account's linked sign-in methods, which keep no Workspace domain; a read that fails is
+  reported and says nothing. What the line is worth stays in the versioned prompt, in an optional
+  `googleSignIn` text added to the instructions only when the line is there, so every other sign-up is
+  asked exactly as before: strong evidence on a company's own domain, weak on a free mailbox, never an
+  automatic allow, since bulk accounts sign in with Google too. An image older than this one refuses a
+  prompt holding that text, so its version is tagged `production` only after the rollout, and the tag
+  moves back before a rollback. The score is unchanged: it held neither of them. Amends decision 6.

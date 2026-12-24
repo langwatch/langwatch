@@ -12,6 +12,7 @@ import {
   SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
   signUpDecisionTextOf,
+  signUpDecisionWordsFor,
   signUpModelNoAnswerReasonSchema,
   type SignUpDecisionSubject,
   type SignUpDoor,
@@ -143,7 +144,10 @@ export class SignUpDecisionModelService {
       const call = this.dependencies.channel.ask({
         door: question.door,
         text: signUpDecisionTextOf(question),
-        question: current.question,
+        question: signUpDecisionWordsFor({
+          words: current.question,
+          googleAccount: question.googleAccount,
+        }),
         signal: stop.signal,
         gatewayTrace: signUpScreeningGatewayTraceOf({
           screeningId: question.screeningId,

@@ -228,7 +228,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   @unit
   Scenario: A prompt that is not the question's shape gives the decision model no answer
-    Given the tagged version's text is not JSON holding instructions and exactly the options "allow" and "refuse"
+    Given the tagged version's text is not JSON holding instructions, exactly the options "allow" and "refuse", and at most the words on a Google sign-in
     When the sign-up screening asks the decision model
     Then the classifier is not asked and the model gives no answer, so the score's bands decide
     And the failure names why the prompt was refused without quoting its text
@@ -297,6 +297,27 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When "xkqzvbtw@gmail.com" signs up through the email door with a 300-character name
     Then the classifier is asked the one sign-up question about a text holding the door, the address and the first 200 characters of the name, one field per line
     And a line break typed into the name cannot start a field of its own
+
+  # The line only says how the person signed in. What it is worth is the versioned prompt's to say:
+  # strong on a company's own domain, weak on a free mailbox, and never an automatic allow.
+  @unit
+  Scenario: The decision model is told when the person signed in with Google
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    When "sam@acme.io" signs up through Google, whose profile names the hosted domain "acme.io"
+    Then the classifier's text says the sign-in is a Google Workspace account on the email's own domain
+    And with no hosted domain, or another one, it says only that the sign-in is a Google account
+    And a sign-up through GitHub, a passkey or email has no sign-in line
+    And only a Google account's question carries the prompt's own words on what the sign-in is worth
+    And a refuse from the decision model still decides
+
+  @unit
+  Scenario: A founder who signs in with Google is shown to the decision model so when they create a company
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    And the account "sam.jones@acme.io" signs in with Google
+    When the founder creates the company "123"
+    Then the classifier's text says the sign-in is a Google account
+    And the same holds for an account made before screening, at its first gated door
+    But when the account's sign-in methods cannot be read, the text has no sign-in line and the failure is reported
 
   @unit
   Scenario: The decision model's call is traced with ids and enums only

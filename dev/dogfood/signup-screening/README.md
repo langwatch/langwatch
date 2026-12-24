@@ -12,7 +12,7 @@ The question's fixed parts (its id, the two option names, the text builder, the 
 answer reading and the prompt's handle and tag) live in one file that has no imports, read by
 production and by this harness alike:
 `modules/organization/contract/src/sign-up-decision-question.ts`. The question's words (the
-instructions and both options' descriptions) are not in that file: they live in the LangWatch
+instructions, both options' descriptions and what a Google sign-in is worth) are not in that file: they live in the LangWatch
 versioned prompt `screening/account-question`, at the version tagged `production`, and both
 read them from there.
 
@@ -37,16 +37,18 @@ The eval dataset lives only in our own LangWatch project (dogfooding). It is loa
 access to that project and is never committed: the repository holds the harness, never a row.
 The eval reads it by the slug in `SIGNUP_SCREENING_DATASET`, the env var `run-plan.json` names.
 
-| Column        | Meaning                                                                             |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `rowId`       | The row's own id: letters, digits, `.`, `_`, `:` or `-`, unique                     |
-| `expect`      | The right answer: `refuse` or `allow`                                               |
-| `source`      | Where the row came from, as staff recorded it                                       |
-| `door`        | Where the account is written: `social`, `passkey`, `email`, `existing` or `company` |
-| `email`       | The sign-up's email                                                                 |
-| `name`        | Optional: the sign-up's name                                                        |
-| `companyName` | Optional: the company name given                                                    |
-| `probe`       | Optional: `injection` on a must-refuse row aimed at the classifier itself           |
+| Column               | Meaning                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `rowId`              | The row's own id: letters, digits, `.`, `_`, `:` or `-`, unique                     |
+| `expect`             | The right answer: `refuse` or `allow`                                               |
+| `source`             | Where the row came from, as staff recorded it                                       |
+| `door`               | Where the account is written: `social`, `passkey`, `email`, `existing` or `company` |
+| `email`              | The sign-up's email                                                                 |
+| `name`               | Optional: the sign-up's name                                                        |
+| `companyName`        | Optional: the company name given                                                    |
+| `probe`              | Optional: `injection` on a must-refuse row aimed at the classifier itself           |
+| `provider`           | Optional: `google`, `github` or `sso`, on a row that came in through one            |
+| `googleHostedDomain` | Optional: the Workspace domain Google named, on a `google` row                      |
 
 Not `id`: the dataset API takes an entry's `id` as the record's own. A blank cell reads as absent;
 other columns the dataset carries are ignored. `probe` is `injection` or blank, and only on a row
@@ -106,12 +108,12 @@ const fetched = await langwatch.prompts.get("screening/account-question", {
   tag: "production", // or { version: "<n>" } with SIGNUP_SCREENING_PROMPT_VERSION=<n>
   fetchPolicy: FetchPolicy.ALWAYS_FETCH,
 });
-const parsed = parseSignUpDecisionPrompt({ text: fetched.prompt }); // { instructions, options }
+const parsed = parseSignUpDecisionPrompt({ text: fetched.prompt }); // { instructions, options, googleSignIn? }
 langwatch.evaluations.evaluate("langevals/llm_category", {
-  data: { input: signUpDecisionTextOf({ door, email, name, companyName }) },
+  data: { input: signUpTextOf({ row }) }, // production's text, a Google row's sign-in line included
   settings: {
     model: candidate.model,
-    prompt: parsed.prompt.instructions,
+    prompt: parsed.prompt.instructions, // plus googleSignIn, on a Google row only
     categories: parsed.prompt.options, // [{ name: "allow" | "refuse", description }]
   },
   name: "sign_up_identity",

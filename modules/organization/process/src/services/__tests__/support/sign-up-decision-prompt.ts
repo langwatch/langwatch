@@ -17,6 +17,7 @@ export const PROMPT_WORDS = {
     { name: "allow", description: "An ordinary person or company." },
     { name: "refuse", description: "Opened in bulk." },
   ],
+  googleSignIn: "Weigh the Google sign-in.",
 };
 
 /** A prompt service over a channel holding version 2 of the test prompt under its tag. */

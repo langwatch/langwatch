@@ -7,7 +7,7 @@ import { instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
-import { PROMPT_SOURCE } from "./support/sign-up-decision-prompt.ts";
+import { PROMPT_SOURCE, PROMPT_WORDS } from "./support/sign-up-decision-prompt.ts";
 import {
   ESTABLISHED_GITHUB,
   screeningWorld,
@@ -18,6 +18,86 @@ describe("SignUpScreeningService score and decision model", () => {
   let w: ScreeningWorld;
   beforeEach(() => {
     w = screeningWorld();
+  });
+
+  describe("when the person signs in with Google", () => {
+    const signInLine = () =>
+      w.channel.asked
+        .at(-1)
+        ?.text.split("\n")
+        .find((line) => line.startsWith("sign-in: "));
+    const instructions = () => w.channel.asked.at(-1)?.question.instructions;
+
+    /** @scenario "The decision model is told when the person signed in with Google" */
+    it.each([
+      ["acme.io", "sign-in: Google Workspace account on the email's own domain"],
+      ["other.example", "sign-in: Google account"],
+      [undefined, "sign-in: Google account"],
+    ])("tells the model of the account, hosted domain %s", async (googleHostedDomain, line) => {
+      w.answers(0.9);
+
+      const verdict = await w.screen(
+        {
+          email: "sam@acme.io",
+          door: "social",
+          provider: "google",
+          providerFacts: { googleHostedDomain },
+        },
+        { modelMode: "enforce" },
+      );
+
+      expect(signInLine()).toBe(line);
+      expect(instructions()).toBe(`${PROMPT_WORDS.instructions} ${PROMPT_WORDS.googleSignIn}`);
+      expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "model" });
+    });
+
+    /** @scenario "The decision model is told when the person signed in with Google" */
+    it("has no sign-in line for GitHub or the email door", async () => {
+      w.answers(0.1);
+
+      await w.screen(
+        { email: "sam@acme.io", door: "social", provider: "github" },
+        { modelMode: "enforce" },
+      );
+      expect(signInLine()).toBeUndefined();
+
+      await w.screen({ email: "kim@acme.io" }, { modelMode: "enforce" });
+      expect(w.modelAsked()).toBe(2);
+      expect(signInLine()).toBeUndefined();
+      expect(instructions()).toBe(PROMPT_WORDS.instructions);
+    });
+
+    /** @scenario "A founder who signs in with Google is shown to the decision model so when they create a company" */
+    it("tells the model of a founder's Google account, on a company and at a first gated door", async () => {
+      w.answers(0.1);
+      w.linkedAccounts = async () => [{ provider: "credential" }, { provider: "google" }];
+
+      await w
+        .screening({ modelMode: "enforce" })
+        .screenCompany({ userId: "user_sam", companyName: "123" });
+      expect(signInLine()).toBe("sign-in: Google account");
+
+      await w.screening({ modelMode: "enforce" }).screenExisting({ userId: "user_sam" });
+      expect(w.modelAsked()).toBe(2);
+      expect(signInLine()).toBe("sign-in: Google account");
+    });
+
+    /** @scenario "A founder who signs in with Google is shown to the decision model so when they create a company" */
+    it("still asks, with no sign-in line, when the sign-in methods cannot be read", async () => {
+      w.answers(0.1);
+      w.linkedAccounts = async () => {
+        throw new Error("user is down");
+      };
+
+      await w
+        .screening({ modelMode: "enforce" })
+        .screenCompany({ userId: "user_sam", companyName: "123" });
+
+      expect(w.modelAsked()).toBe(1);
+      expect(signInLine()).toBeUndefined();
+      expect(w.reported).toHaveLength(1);
+      expect(w.companyAttempt()).toMatchObject({ decision: "allow", decidedBy: "model" });
+    });
   });
 
   describe("when no hard rule matches, so the score decides", () => {
