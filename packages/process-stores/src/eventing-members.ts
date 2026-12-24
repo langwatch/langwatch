@@ -204,7 +204,15 @@ export function outboxGateProbe({
   probeDatabase: { readonly config: DatabaseConfig; readonly logger: Logger } | undefined;
 }): { probe: () => Promise<void>; close: () => Promise<void> } | undefined {
   if (probeDatabase === undefined || !gateRuns(config)) return undefined;
+  if (!urlParses(probeDatabase)) return undefined;
   return outboxProbeOver(probeDatabase);
+}
+
+/** A socket-path URL the driver accepts is not one `URL` reads: the probe stays on the pool. */
+function urlParses({ config, logger }: { config: DatabaseConfig; logger: Logger }): boolean {
+  if (URL.canParse(config.url.trim())) return true;
+  logger.warn("The outbox gate cannot open its own connection; it probes on the shared pool");
+  return false;
 }
 
 /** Only a role that runs process managers, with the gate on, ever reads the probe. */
@@ -226,21 +234,53 @@ function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: L
   probe: () => Promise<void>;
   close: () => Promise<void>;
 } {
-  let opened: { member: ReturnType<typeof buildPrisma>; store: PrismaProcessStore } | undefined;
+  type Opened = { member: ReturnType<typeof buildPrisma>; store: PrismaProcessStore };
+  let opened: Opened | undefined;
+  const open = (): Opened => {
+    const url = new URL(config.url.trim());
+    url.searchParams.set("connection_limit", "1");
+    const member = buildPrisma({ config: { ...config, url: url.toString() }, logger });
+    return { member, store: PrismaProcessStore.create({ database: member.value }) };
+  };
+  // Bounded, so a session stuck behind an unanswered probe never holds up a close.
+  const drop = async (stale: Opened): Promise<void> => {
+    await within({ ms: PROBE_CLOSE_MS, work: stale.member.close?.() }).catch(() => undefined);
+  };
   return {
     probe: async () => {
-      if (!opened) {
-        const url = new URL(config.url.trim());
-        url.searchParams.set("connection_limit", "1");
-        const member = buildPrisma({ config: { ...config, url: url.toString() }, logger });
-        opened = { member, store: PrismaProcessStore.create({ database: member.value }) };
+      opened ??= open();
+      const using = opened;
+      try {
+        await within({ ms: PROBE_ANSWER_MS, work: using.store.probe() });
+      } catch (error) {
+        // A probe that did not answer still holds its session: the next one takes a new one.
+        if (opened === using) opened = undefined;
+        void drop(using);
+        throw error;
       }
-      await opened.store.probe();
     },
     close: async () => {
-      await opened?.member.close?.();
+      const last = opened;
+      opened = undefined;
+      if (last) await drop(last);
     },
   };
+}
+
+const PROBE_ANSWER_MS = 1_500;
+const PROBE_CLOSE_MS = 2_000;
+
+/** The work, or a rejection once the time is up; the work itself is not cancelled. */
+async function within<T>({ ms, work }: { ms: number; work: Promise<T> | undefined }): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve(work) as Promise<T>, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

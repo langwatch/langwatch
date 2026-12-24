@@ -75,6 +75,30 @@ describe("ProcessOutboxWorker", () => {
     });
   });
 
+  describe("given a gated drain that had a message handed back", () => {
+    /** @scenario "A drain with a message handed back waits for the next poll" */
+    it("does not lease again at once, and asks again an interval later", async () => {
+      vi.useFakeTimers();
+      const runOnce = vi
+        .fn()
+        .mockResolvedValue({ ...report(), dispatched: ["message-1"], released: ["message-2"] });
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 100,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(runOnce).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(runOnce).toHaveBeenCalledTimes(2);
+      await worker.stop();
+    });
+  });
+
   describe("given a worker stopped while the gate's reading is still out", () => {
     /** @scenario "A worker stopped during a reading leases nothing" */
     it("runs no drain when the reading comes back with room", async () => {

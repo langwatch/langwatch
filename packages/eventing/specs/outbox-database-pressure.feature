@@ -216,3 +216,22 @@ Feature: Background outbox work gives way when the database is busy
     When the worker drains the backlog
     Then the handlers running at once stay within the gate's bound
     And every message is delivered, none retired as dead, each on its first attempt
+
+  @unit
+  Scenario: A probe after an idle spell is not a reading
+    Given a gate whose last probe was more than five seconds ago
+    When the next probe is slow, as one that opens a new connection is
+    Then the bound stays where it was and background work is not paused
+
+  @unit
+  Scenario: Observe mode never waits for a reading
+    Given observe mode and a database that does not answer the probe
+    When an outbox asks how much it may lease
+    Then it is handed its whole batch at once
+
+  @unit
+  Scenario: A drain with a message handed back waits for the next poll
+    Given a gate that refused one of the messages a drain leased
+    When the drain settles
+    Then the outbox does not lease again at once
+    And it asks again at its base interval

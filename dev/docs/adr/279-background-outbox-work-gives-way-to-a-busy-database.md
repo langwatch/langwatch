@@ -86,7 +86,9 @@ The judge suggested a 10 ms floor; the rig showed that 10 ms let one or two busy
 
 - The probe often reads a saturated database as calm, so under a strict request deadline enforcement helps in some runs and not in others.
 - The probe costs one more database connection per worker process whenever the gate is on, in `observe` as in `enforce`. It is opened at the first reading.
-- A drain that finds the last reading old waits for the next one, in `observe` too: usually a few milliseconds, at most the two-second probe deadline.
+- In `enforce` a drain that finds the last reading old waits for the next one: usually a few milliseconds, at most the two-second probe deadline. In `observe` no drain waits; the reading lands for the next one.
+- A probe taken after more than five seconds without one is not a reading, since it may have paid for a new connection. A probe that does not answer gives up its connection, and the next one opens another.
+- In `enforce` a drain that had a message handed back waits for the next poll rather than leasing again at once.
 - One slow probe tightens the bound for a few readings, and a very slow one can pause background work for several seconds before its weight wears off.
 - A gate that starts while the database is already saturated has no quiet probe to compare with. It then treats what it sees as normal, as it would a slow link, until a quieter minute arrives. The floor is the only guard in that window.
 - An outbox may lease a message the bound then refuses. It goes back unspent, at the cost of one lease and one release.

@@ -38,6 +38,8 @@ const QUIETEST_WINDOW_MS = 60 * 60 * 1000;
 const QUIETEST_BUCKET_MS = 60 * 1000;
 /** A probe that has not answered by now reads as busy, so one hung statement holds no reading. */
 const PROBE_DEADLINE_MS = 2_000;
+/** A probe after this long idle may pay for a new connection, so it is not a reading. */
+const COLD_PROBE_GAP_MS = 5_000;
 const MAX_PAUSE_MS = 30_000;
 
 export interface DatabasePressureGateOptions {
@@ -89,6 +91,7 @@ export class DatabasePressureGate {
   private readonly quietest: { bucket: number; ms: number }[] = [];
   /** The first probe pays for opening its connection, so it is not a reading. */
   private warmed = false;
+  private lastProbeAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: DatabasePressureGateOptions) {
     this.probe = options.probe;
@@ -105,7 +108,9 @@ export class DatabasePressureGate {
    * is held for the caller: `tryAcquire` is the bound, and a message past it goes back unspent.
    */
   async leaseBudget({ batchSize }: { batchSize: number }): Promise<number> {
-    await this.refresh();
+    // Observing never waits on the database: the reading lands for the next drain.
+    if (this.mode === "observe") void this.refresh();
+    else await this.refresh();
     const room = this.room();
     if (room <= 0) incrementEsProcessOutboxPressureHeld({ mode: this.mode, held: "drain" });
     return this.mode === "observe" ? batchSize : Math.min(batchSize, room);
@@ -160,8 +165,8 @@ export class DatabasePressureGate {
       });
       this.pauseCountedAt = at;
     }
-    if (busy) this.tighten(at);
-    else this.loosen();
+    if (busy === true) this.tighten(at);
+    else if (busy === false) this.loosen();
     const jitter = 1 - READING_JITTER / 2 + this.random() * READING_JITTER;
     this.nextReadingAt = at + READING_INTERVAL_MS * jitter;
     setEsProcessOutboxPressureLimit({ mode: this.mode, limit: this.paused ? 0 : this.limit });
@@ -188,19 +193,26 @@ export class DatabasePressureGate {
     this.limit = Math.min(this.maxLimit, this.limit + 1);
   }
 
-  private async isBusy(): Promise<boolean> {
+  /** Null when the probe was no reading: it may have paid for a new connection. */
+  private async isBusy(): Promise<boolean | null> {
     const startedAt = this.now();
     try {
       await this.probeWithinDeadline();
-    } catch {
+    } catch (error) {
+      this.lastProbeAt = this.now();
+      this.logger.debug({ error }, "Outbox gate probe failed; it reads as busy");
       return true;
     }
     const at = this.now();
     const ms = at - startedAt;
+    const idleFor = startedAt - this.lastProbeAt;
+    this.lastProbeAt = at;
     if (!this.warmed) {
       this.warmed = true;
       return false;
     }
+    // No reading either way: the bound stays where it was.
+    if (idleFor > COLD_PROBE_GAP_MS) return null;
     this.smoothedProbeMs =
       this.smoothedProbeMs === null
         ? ms

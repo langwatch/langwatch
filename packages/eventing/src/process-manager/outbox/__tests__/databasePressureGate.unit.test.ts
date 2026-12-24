@@ -35,9 +35,12 @@ function gateOver(options: Partial<DatabasePressureGateOptions> = {}) {
     ...options,
   });
   /** One drain that leases nothing: a second of clock, then what the gate has room for. */
-  const budget = (): Promise<number> => {
+  const budget = async (): Promise<number> => {
     database.clock += 1_000;
-    return gate.leaseBudget({ batchSize: BATCH });
+    const granted = await gate.leaseBudget({ batchSize: BATCH });
+    // Observing does not wait for its reading: let it land before the next step.
+    await new Promise((resolve) => setImmediate(resolve));
+    return granted;
   };
   const read = async (times: number): Promise<number[]> => {
     const budgets: number[] = [];
@@ -379,5 +382,35 @@ describe("DatabasePressureGate", () => {
       expect(early.database.probes).toBe(2);
       expect(late.database.probes).toBe(1);
     });
+  });
+});
+
+describe("DatabasePressureGate after an idle spell", () => {
+  /** @scenario "A probe after an idle spell is not a reading" */
+  it("keeps its bound through one slow probe that may have opened a connection", async () => {
+    const harness = gateOver();
+    await harness.read(4);
+    const before = harness.gate.snapshot().limit;
+    harness.database.clock += 60_000;
+    harness.database.probeMs = 200;
+
+    await harness.budget();
+
+    expect(harness.gate.snapshot()).toMatchObject({ limit: before, paused: false });
+  });
+});
+
+describe("DatabasePressureGate observing a database that does not answer", () => {
+  /** @scenario "Observe mode never waits for a reading" */
+  it("hands the drain its whole batch before the probe settles", async () => {
+    let answer: () => void = () => undefined;
+    const gate = new DatabasePressureGate({
+      probe: () => new Promise<void>((resolve) => (answer = resolve)),
+      mode: "observe",
+      logger: createTestLogger().logger,
+    });
+
+    expect(await gate.leaseBudget({ batchSize: BATCH })).toBe(BATCH);
+    answer();
   });
 });

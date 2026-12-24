@@ -332,6 +332,12 @@ export class ProcessOutboxWorker {
     this.leaseLimit = granted;
     this.heldByAdmission = granted <= 0;
     if (this.heldByAdmission) return undefined;
-    return this.dispatcher.runOnce({ now: this.now(), limit: granted });
+    const report = await this.dispatcher.runOnce({ now: this.now(), limit: granted });
+    // A message handed back waits for the next poll: an instant re-drain would lease it again.
+    if (report.released.length > 0) {
+      this.heldByAdmission = true;
+      this.leaseLimit = Number.POSITIVE_INFINITY;
+    }
+    return report;
   }
 }
