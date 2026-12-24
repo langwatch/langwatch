@@ -133,6 +133,20 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run is skipped saying the prompt leaves no room, and no model is called
 
   @unit
+  Scenario: A prompt variable never takes the room of the content
+    Given a judge whose prompt names a variable and content that together are over its max tokens
+    When it runs
+    Then the content keeps the room it needs, or half when it needs more
+    And a variable the prompt names twice counts twice
+    And variables that fit beside a long output are filled in while the output is cut
+
+  @unit
+  Scenario: A run with only variables too large to cut is skipped
+    Given a judge whose prompt leaves room for no useful part of its only variable
+    When it runs with no input, output or contexts
+    Then the run is skipped saying the max tokens leave no room, and no model is called
+
+  @unit
   Scenario: Max tokens of 0 reads as the default budget
     Given a judge whose max tokens is 0
     When it judges a short trace

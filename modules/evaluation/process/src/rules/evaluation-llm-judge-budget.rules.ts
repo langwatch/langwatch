@@ -173,6 +173,87 @@ export function llmJudgeFittedContentOf({
   return { kind: "fitted", content: fitted, omittedTokens: Math.max(1, omittedTokens), budget };
 }
 
+/** A variable the prompt names beside the content, and how often it names it. */
+export type LlmJudgeVariable = { name: string; text: string; uses: number };
+
+/** The variables as sent, with the names the judge got cut or not at all. */
+export type LlmJudgeFittedVariables = {
+  sent: LlmJudgeVariable[];
+  cut: string[];
+  leftOut: string[];
+};
+
+/** Below this much room for one use of a variable, its name stays in the prompt instead. */
+const MIN_VARIABLE_TOKENS = 64;
+
+function variableTokensOf({ text, uses }: LlmJudgeVariable): number {
+  return estimateTokensFromBytes(text) * uses;
+}
+
+/**
+ * The prompt's variables fitted so they never take the content's room: it keeps what it needs, or
+ * half. One over that is left out, as langevals judges, while there is an output to judge; with
+ * none the variable may hold the judged text, so it is cut keeping both ends.
+ */
+export function llmJudgeFittedVariablesOf({
+  variables,
+  content,
+  budget,
+  reservedTexts,
+}: {
+  variables: readonly LlmJudgeVariable[];
+  content: LlmJudgeContent;
+  budget: number;
+  /** What the call sends whatever the variables hold, their names in the prompt included. */
+  reservedTexts: readonly string[];
+}): LlmJudgeFittedVariables {
+  const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
+  const contentTokens = fieldsOf(content).reduce((sum, field) => sum + field.tokens, 0);
+  const total = variables.reduce((sum, variable) => sum + variableTokensOf(variable), 0);
+  if (reserved + contentTokens + total <= budget) {
+    return { sent: [...variables], cut: [], leftOut: [] };
+  }
+  const room = Math.floor((budget - reserved) * (1 - TOKEN_COUNT_SLACK));
+  const contentFloor =
+    contentTokens > 0 ? Math.ceil(MIN_CONTENT_TOKENS / (1 - TOKEN_COUNT_SLACK)) : 0;
+  let remaining = Math.max(room - contentTokens, Math.min(room / 2, room - contentFloor));
+
+  const fitted: LlmJudgeFittedVariables = { sent: [], cut: [], leftOut: [] };
+  const smallestFirst = variables.toSorted((a, b) => variableTokensOf(a) - variableTokensOf(b));
+  for (const [position, variable] of smallestFirst.entries()) {
+    const tokens = variableTokensOf(variable);
+    const share = content.output ? remaining : remaining / (variables.length - position);
+    const perUse = Math.floor(share / variable.uses);
+    if (tokens <= share) {
+      fitted.sent.push(variable);
+      remaining -= tokens;
+    } else if (content.output || perUse < MIN_VARIABLE_TOKENS) {
+      fitted.leftOut.push(variable.name);
+    } else {
+      const { text } = cutKeepingEnds({ text: variable.text, maxTokens: perUse });
+      fitted.sent.push({ ...variable, text });
+      fitted.cut.push(variable.name);
+      remaining -= share;
+    }
+  }
+  return fitted;
+}
+
+/** Which variables the judge got cut or not at all, for the result details; empty when none. */
+export function llmJudgeVariablesNoteOf({
+  cut,
+  leftOut,
+  budget,
+}: Pick<LlmJudgeFittedVariables, "cut" | "leftOut"> & { budget: number }): string {
+  const fit = `to fit the maximum of ${budget} tokens`;
+  const notes: string[] = [];
+  if (leftOut.length > 0) {
+    notes.push(`Variables left out of the evaluator prompt ${fit}: ${leftOut.join(", ")}.`);
+  }
+  if (cut.length > 0) notes.push(`Variables cut in the middle ${fit}: ${cut.join(", ")}.`);
+  return notes.join(" ");
+}
+
 /** What the judge did not see, for the result details. */
 export function llmJudgeOmissionNoteOf({
   omittedTokens,

@@ -161,9 +161,9 @@ function callerOf(app: EvaluationApi) {
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
-  return async (type: string, body: Record<string, unknown>) => {
+  return async (type: string, body: Record<string, unknown>, door = `evaluations/${type}`) => {
     const response = await mounted.fetch(
-      new Request(`http://api.test/api/evaluations/${type}/evaluate`, {
+      new Request(`http://api.test/api/${door}/evaluate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -176,6 +176,11 @@ function callerOf(app: EvaluationApi) {
 const ON = async () => true;
 const OFF = async () => false;
 const BOOLEAN = JUDGES[0];
+/** The guardrail route and the evaluate route. */
+const BOTH_DOORS = [
+  `guardrails/${encodeURIComponent(BOOLEAN.type)}`,
+  `evaluations/${BOOLEAN.type}`,
+];
 const data = { input: "Where is my order?", output: "It ships tomorrow." };
 
 describe("Feature: The evaluate API and guardrails run the same LLM judge as online evaluations", () => {
@@ -250,23 +255,94 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(JSON.stringify(judged[0]?.messages)).toContain(prompt);
     });
 
-    /** @scenario "A caller's variable over the token budget skips the judge" */
-    it("skips a call whose variable leaves no room, which langevals judged without it", async () => {
+    /** @scenario "A caller's variables over the token budget are left out and the output is judged" */
+    it("judges the output without the variable, as a guardrail and as an evaluation", async () => {
       const settings = { model: MODEL, prompt: "Check {{policy}}", max_tokens: 1_000 };
-      const request = {
-        data: { ...data, policy: "Refunds take 5 days. ".repeat(1_000) },
-        settings,
-        as_guardrail: true,
+      const policy = "Refunds take 5 days. ".repeat(1_000);
+      for (const door of BOTH_DOORS) {
+        const on = projectWith({ flag: ON });
+
+        const { body } = await on.call(
+          BOOLEAN.type,
+          {
+            data: { ...data, policy },
+            settings,
+          },
+          door,
+        );
+
+        const sent = JSON.stringify(on.judged[0]?.messages);
+        expect(sent).toContain(`# Output\\n${data.output}`);
+        expect(sent).toContain("Check {{policy}}");
+        expect(sent).not.toContain("Refunds take 5 days");
+        expect(body).toMatchObject({
+          status: "processed",
+          passed: false,
+          details: `${REASONING}\n\nVariables left out of the evaluator prompt to fit the maximum of 1000 tokens: policy.`,
+        });
+      }
+    });
+
+    /** @scenario "Variables only too large together leave out the largest and keep the rest" */
+    it("keeps the smallest variables and the whole output", async () => {
+      const prompt = "Check {{tone}}, {{policy}} and {{plan}}";
+      // Each fits the 1000 tokens alone; the three with the output do not.
+      const variables = {
+        tone: "Be kind. ".repeat(20),
+        policy: "Refund. ".repeat(180),
+        plan: "Premium. ".repeat(190),
       };
-      const off = projectWith({ flag: OFF });
-      const on = projectWith({ flag: ON });
+      const output = `OPENING ${"Your order ships soon. ".repeat(60)}ENDING`;
+      for (const door of BOTH_DOORS) {
+        const on = projectWith({ flag: ON });
 
-      await off.call(BOOLEAN.type, request);
-      const { body } = await on.call(BOOLEAN.type, request);
+        const { body } = await on.call(
+          BOOLEAN.type,
+          {
+            data: { output, ...variables },
+            settings: { model: MODEL, prompt, max_tokens: 1_000 },
+          },
+          door,
+        );
 
-      expect(off.evaluate).toHaveBeenCalledTimes(1);
-      expect(on.judged).toEqual([]);
-      expect(body).toEqual({ status: "skipped", details: expect.any(String), passed: true });
+        const sent = JSON.stringify(on.judged[0]?.messages);
+        expect(sent).toContain(output);
+        expect(sent).toContain(`Check ${variables.tone}, ${variables.policy} and {{plan}}`);
+        expect(body).toMatchObject({
+          status: "processed",
+          passed: false,
+          details: expect.stringContaining("maximum of 1000 tokens: plan."),
+        });
+      }
+    });
+
+    /** @scenario "A long variable is cut when the call has no output" */
+    it("cuts the variable keeping both ends when only an input is sent", async () => {
+      const answer = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      for (const door of BOTH_DOORS) {
+        const on = projectWith({ flag: ON });
+
+        const { body } = await on.call(
+          BOOLEAN.type,
+          {
+            data: { input: data.input, answer },
+            settings: { model: MODEL, prompt: "Is {{answer}} rude?", max_tokens: 1_000 },
+          },
+          door,
+        );
+
+        const sent = JSON.stringify(on.judged[0]?.messages);
+        expect(sent).toContain("Is OPENING");
+        expect(sent).toContain("ENDING rude?");
+        expect(sent).toContain(data.input);
+        expect(body).toMatchObject({
+          status: "processed",
+          passed: false,
+          details: expect.stringContaining(
+            "Variables cut in the middle to fit the maximum of 1000 tokens: answer.",
+          ),
+        });
+      }
     });
 
     /** @scenario "A judge keeps the temperature and reasoning effort its evaluator names" */

@@ -43,8 +43,13 @@
    capped by the model's catalogue window less 8192 tokens kept for the answer. The content is
    fitted to it the way `fit_judge_content` does it (fields cut keeping both ends, contexts kept
    whole from both ends with a marker as `fit_contexts` does, a note in `details`, a skip when the
-   prompt leaves no room). The system turn is the evaluator's own prompt (with the category list,
-   or the score range, or the pass/fail polarity framing ported from langevals); the user turn
+   prompt leaves no room). Another variable the prompt names never causes that skip and never takes
+   the content's room: the content keeps what it needs, or half the room when it needs more. With
+   an output to judge, the variables over the rest are left out, largest first, and their names stay
+   in the prompt, as langevals does. With no output such a variable is cut keeping both ends, since
+   it may hold the judged text. `details` names the variables left out or cut. The system turn is
+   the evaluator's own prompt (with the category list, or the score range, or the pass/fail
+   polarity framing ported from langevals); the user turn
    holds the mapped input, output and contexts read exactly as the langevals request reads them,
    then the task. `{{name}}` is filled only in the user turn's task; a content field the prompt
    names is filled with its fitted text and not repeated as a section, so it is sent and counted

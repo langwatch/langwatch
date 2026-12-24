@@ -264,6 +264,49 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    /** @scenario A prompt variable never takes the room of the content */
+    it("keeps half the room for a long output and fills the variables that fit", () => {
+      const output = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      const fits = "Kind. ".repeat(200);
+      const requestWith = (prompt: string, data: Record<string, unknown>) => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { prompt, max_tokens: 1_000 },
+        });
+        return askOf(llmJudgeRequestOf({ resultType: "pass_fail", settings, data }));
+      };
+
+      const once = requestWith("Is it {{tone}}?", { output, tone: fits });
+      const twice = requestWith("Is it {{tone}} or not {{tone}}?", { output, tone: fits });
+
+      expect(userTextOf(once)).toContain(`Is it ${fits}?`);
+      expect(userTextOf(once)).toContain("ENDING");
+      expect(once.note).toMatch(/^\d+ tokens were omitted/);
+      expect(once.note).not.toContain("tone");
+      expect(userTextOf(twice)).toContain("Is it {{tone}} or not {{tone}}?");
+      expect(twice.note).toContain("maximum of 1000 tokens: tone.");
+      for (const request of [once, twice]) {
+        const sent = `${request.system}${userTextOf(request)}`;
+        expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
+      }
+    });
+
+    /** @scenario A run with only variables too large to cut is skipped */
+    it("skips a run whose only variable has no useful room", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: `${"word ".repeat(80)}{{answer}}`, max_tokens: 300 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { answer: "filler ".repeat(4_000) },
+      });
+
+      expect(request).toMatchObject({ kind: "skip", reason: "evaluator_input_too_large" });
+    });
+
     /** @scenario Max tokens of 0 reads as the default budget */
     it("reads max tokens 0 as the default budget, never a skip", () => {
       const settings = llmJudgeSettingsOf({

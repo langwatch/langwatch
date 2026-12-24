@@ -83,11 +83,26 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the judge reads those three names as they are written, as langevals sends them
 
   @unit
-  Scenario: A caller's variable over the token budget skips the judge
-    Given a guardrail whose prompt names {{policy}}, sent larger than the evaluator's max tokens
-    When it is called with the flag off, then on
-    Then langevals judges the output with the name left in the prompt
-    And the judge in the app skips the call and the guardrail passes
+  Scenario: A caller's variables over the token budget are left out and the output is judged
+    Given a judge whose prompt names {{policy}}, sent larger than the evaluator's max tokens
+    When it is called with an output, as a guardrail and as an evaluation
+    Then the judge reads the output whole and the name as it is written in the prompt
+    And the verdict is the judge's, never a skip that lets the output through
+    And the result details name the variable that was left out
+
+  @unit
+  Scenario: Variables only too large together leave out the largest and keep the rest
+    Given a judge whose prompt names three variables, each within the max tokens on its own
+    When the three and the output are over the max tokens together
+    Then the smallest variables that fit are filled in and the others are left out
+    And the output is not cut to make room for them
+
+  @unit
+  Scenario: A long variable is cut when the call has no output
+    Given a judge whose prompt names {{answer}}, called with an input and no output
+    When the answer is larger than the evaluator's max tokens
+    Then the judge reads the answer cut keeping its opening and its ending
+    And the result details name the variable that was cut
 
   @unit
   Scenario: A dataset evaluation fills the judge's prompt as the evaluate API does
