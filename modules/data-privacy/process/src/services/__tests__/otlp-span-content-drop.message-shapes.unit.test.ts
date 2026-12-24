@@ -164,6 +164,15 @@ describe("OtlpSpanContentDropService message shapes", () => {
         ).toEqual([{ message: { content: "Let me check" } }]);
       });
 
+      it("removes the tool calls beside a wrapped message", () => {
+        expect(
+          stripJson("gen_ai.input.messages", [
+            { message: said, tool_calls: calls },
+            { message: toolTurn, tool_calls: calls },
+          ]),
+        ).toEqual([{ message: said }]);
+      });
+
       it("removes tool blocks from a bare list of blocks", () => {
         const text = { type: "text", text: "Let me check" };
 
@@ -175,6 +184,38 @@ describe("OtlpSpanContentDropService message shapes", () => {
           ]),
         ).toEqual([text]);
       });
+
+      it.each([
+        ["tool_use_id", { type: "tool_result", tool_use_id: "c1", content: "toolvalue" }],
+        ["toolCallId", { type: "tool-error", toolCallId: "c1", error: "toolvalue" }],
+        ["id and arguments", { type: "tool_call", id: "c1", arguments: "toolvalue" }],
+        ["id and response", { type: "tool_call_response", id: "c1", response: "toolvalue" }],
+        ["id and output", { type: "function_call_output", id: "c1", output: "toolvalue" }],
+      ])("removes a bare block identified by its %s", (_fields, block) => {
+        const text = { type: "text", text: "Let me check" };
+
+        expect(stripJson("langwatch.output", [text, block])).toEqual([text]);
+      });
+
+      it.each(["id", "name", "type", "status", "finish_reason"])(
+        "removes a turn left with only its role and %s",
+        (field) => {
+          const turn = { role: "assistant", [field]: "x", tool_calls: calls };
+
+          expect(stripJson("gen_ai.output.messages", [said, turn])).toEqual([said]);
+        },
+      );
+
+      it.each(["args", "input", "result", "output"])(
+        "removes a toolCalls entry with a toolName and %s",
+        (field) => {
+          const toolCalls = [{ toolName: "search", [field]: "toolvalue" }];
+
+          expect(stripJson("ai.response", { text: "Let me check", toolCalls })).toEqual({
+            text: "Let me check",
+          });
+        },
+      );
 
       it("removes the calls and results of a Vercel AI SDK response", () => {
         expect(
@@ -268,6 +309,19 @@ describe("OtlpSpanContentDropService message shapes", () => {
           ]),
         ).toEqual([row, row, row]);
       });
+
+      it.each([
+        ["custom tool calls", [{ id: "c1", custom: { name: "search", input: "toolvalue" } }]],
+        ["calls with an id, name and input", [{ id: "c1", name: "search", input: "toolvalue" }]],
+        ["calls with a name and parameters", [{ name: "search", parameters: "toolvalue" }]],
+        ["calls held in a JSON string", JSON.stringify(calls)],
+      ])("removes %s and keeps the text", (_shape, toolCalls) => {
+        const entry = { content: "Let me check" };
+
+        expect(stripJson("langwatch.input", [{ ...entry, tool_calls: toolCalls }])).toEqual([
+          entry,
+        ]);
+      });
     });
 
     describe("when a value only shares a type or role with tool content", () => {
@@ -279,6 +333,8 @@ describe("OtlpSpanContentDropService message shapes", () => {
             { type: "sms", customer: "Bob" },
           ],
           [{ type: "tool_use", id: "7", customer: "Bob" }],
+          [{ type: "tool_use", input: "x", customer: "Bob" }],
+          { day: "Mon", toolCalls: [{ toolName: "search", count: 3 }] },
           [{ toolUse: { input: "manual", hours: 3 } }],
           { content: [{ type: "tool_call", customer: "Bob" }] },
           { role: "tool", name: "hammer", content: "steel head" },
@@ -286,9 +342,9 @@ describe("OtlpSpanContentDropService message shapes", () => {
           { message: { role: "tool", name: "hammer", content: "steel head" } },
         ].map((value) => JSON.stringify(value));
         for (const value of values) {
-          expect(strip({ attributes: { "langwatch.input": value } }).attributes).toEqual({
-            "langwatch.input": value,
-          });
+          const attributes = { "langwatch.input": value, "langwatch.output": value };
+
+          expect(strip({ attributes }).attributes).toEqual(attributes);
         }
       });
     });
@@ -305,6 +361,7 @@ describe("OtlpSpanContentDropService message shapes", () => {
           '{ "toolCalls": 3, "function_call": "none" }',
           '{ "role": "user", "content": "hi", "tool_calls": [] }',
           '[ {"toolUse": {"hours": 3}} ]',
+          '[ {"content": "hi", "fields": [{"id": "1", "name": "City", "input": "Oslo"}]} ]',
           '{ "message": {"tool_calls": ',
         ];
         for (const value of values) {

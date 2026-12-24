@@ -47,6 +47,9 @@ const PART_LIST_FIELDS: ReadonlySet<string> = new Set(["parts", "content"]);
 /** The camelCase lists of the Vercel AI SDK and other JavaScript SDKs. */
 const CAMEL_CASE_TOOL_LISTS: ReadonlySet<string> = new Set(["toolCalls", "toolResults"]);
 
+/** Beside a `toolName`, one of these marks an entry of those lists as a call or a result. */
+const NAMED_TOOL_FIELDS = ["args", "input", "result", "output"] as const;
+
 /** The object fields that wrap a conversation: the LangWatch wrapper and `ai.prompt`. */
 const CONVERSATION_FIELDS = ["value", "messages"] as const;
 
@@ -86,10 +89,21 @@ function isIdentifiedToolBlock(block: Record<string, unknown>): boolean {
   return isFilled(block.id) && TOOL_PAYLOAD_FIELDS.some((field) => field in block);
 }
 
-/** A call that nests a `function`, or a flattened one that names its arguments. */
+/** The parsed value, or `undefined` when the text is not JSON. */
+function parseJson(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A call that nests a `function` or `custom` tool, or a flattened one with its arguments. */
 function isNamedCall(entry: unknown): boolean {
   if (!isRecord(entry)) return false;
   if (isRecord(entry.function)) return true;
+  if (isRecord(entry.custom) && "name" in entry.custom && "input" in entry.custom) return true;
+  if ("name" in entry && ("input" in entry || "parameters" in entry)) return true;
   const hasArguments = "args" in entry || "arguments" in entry;
 
   return hasArguments && ("id" in entry || "name" in entry || "function" in entry);
@@ -99,7 +113,9 @@ function isNamedCall(entry: unknown): boolean {
 function isCamelCaseCall(entry: unknown): boolean {
   if (!isRecord(entry)) return false;
 
-  return "toolCallId" in entry || "toolName" in entry || isNamedCall(entry);
+  if ("toolCallId" in entry || isNamedCall(entry)) return true;
+
+  return "toolName" in entry && NAMED_TOOL_FIELDS.some((field) => field in entry);
 }
 
 /** Whether a message field holds tool calls or results; without a role its shape decides. */
@@ -112,8 +128,14 @@ function isToolField({
   value: unknown;
   hasRole: boolean;
 }): boolean {
+  if (field === "tool_calls") {
+    if (hasRole) return isFilled(value);
+    const listed = typeof value === "string" ? parseJson(value) : value;
+
+    return Array.isArray(listed) && listed.some(isNamedCall);
+  }
+
   const entries: unknown[] = Array.isArray(value) ? value : [];
-  if (field === "tool_calls") return hasRole ? isFilled(value) : entries.some(isNamedCall);
   if (CAMEL_CASE_TOOL_LISTS.has(field)) return entries.some(isCamelCaseCall);
   if (field !== "function_call" || !isRecord(value)) return false;
 
@@ -228,7 +250,16 @@ function stripTurn(entry: unknown): Stripped {
   if (isToolTurn(entry)) return { kept: [], removed: 1 };
 
   const hasRole = typeof entry.role === "string";
-  if (!hasRole && isChatMessage(entry.message)) return stripWrappedMessage(entry, stripTurn);
+  if (!hasRole && isChatMessage(entry.message)) {
+    const unwrapped = stripWrappedMessage(entry, stripTurn);
+    const [rest] = unwrapped.kept;
+    if (!isRecord(rest)) return unwrapped;
+
+    const own = stripMessageTools(rest);
+    const isEmptied = Object.keys(own.next).length === 0;
+
+    return { kept: isEmptied ? [] : [own.next], removed: unwrapped.removed + own.removed };
+  }
 
   const block = hasRole
     ? { kept: [entry], removed: 0 }
@@ -318,14 +349,7 @@ function stripConversation(parsed: unknown): { next: unknown; removed: number } 
  * `unchanged` when the value is not JSON, or holds nothing recognised as a tool's.
  */
 export function stripToolsFromChatJson(json: string): ChatArrayRoleStrip {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    return { kind: "unchanged" };
-  }
-
-  const { next, removed } = stripConversation(parsed);
+  const { next, removed } = stripConversation(parseJson(json));
   if (removed === 0) return { kind: "unchanged" };
 
   return { kind: "stripped", json: JSON.stringify(next), removed };
