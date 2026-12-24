@@ -2,6 +2,7 @@
  * @vitest-environment node
  * A schedule's run in flight row as its events fold onto it, read beside the run's row: the
  * last run that started, in flight until it settles, and its start once it has.
+ * @see modules/insight/specs/insight-daily-run-hardening.feature
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
@@ -143,6 +144,28 @@ describe("given a run was requested for a board", () => {
       expect(some.setting.lastRun?.filedCount).toBe(2);
     });
 
+    /** @scenario "A run's query counts reach its last run, and one stored without them reads as before" */
+    it("holds how the queries ended on both rows and the last run", () => {
+      const queries = { tried: 3, failed: 1, unconfirmed: 1 };
+      const counted = settled(T0 + 60_000, { outcome: "nothing", filedCount: 0, queries });
+      const { row, setting } = foldAll([started(T0 + 1_000), counted]);
+      const schedule = applyInsightDailyRunEvent(SCHEDULE_PROJECTION.init(), counted);
+
+      expect(row.lastRunQueries).toEqual(queries);
+      expect(schedule.lastRunQueries).toEqual(queries);
+      expect(setting.lastRun?.queries).toEqual(queries);
+    });
+
+    /** @scenario "A run's query counts reach its last run, and one stored without them reads as before" */
+    it("reads an outcome stored without counts as before", () => {
+      const { row, setting } = foldAll([started(T0 + 1_000), settled(T0 + 60_000)]);
+      const schedule = applyInsightDailyRunEvent(SCHEDULE_PROJECTION.init(), settled(T0 + 60_000));
+
+      expect(row.lastRunQueries).toBeNull();
+      expect(schedule.lastRunQueries).toBeNull();
+      expect(setting.lastRun).not.toHaveProperty("queries");
+    });
+
     /** @scenario "A settled run keeps when it started on the board's row" */
     it("keeps the run's start on its row as the last run's", () => {
       const { row, setting } = foldAll([started(T0 + 1_000), settled(T0 + 60_000)]);
@@ -157,6 +180,7 @@ describe("given a run was requested for a board", () => {
         lastRunReason: null,
         lastRunFiled: 2,
         lastRunRenewed: 0,
+        lastRunQueries: null,
         lastRunConversationId: "conversation-1",
         newestRunId: "run-1",
         newestRunSlot: T0,

@@ -1,5 +1,6 @@
 /**
  * A board's daily run in words: its choices, when it runs and how the last run ended.
+ * @see modules/insight/specs/insight-daily-run-hardening.feature
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
@@ -163,6 +164,33 @@ describe("given a board that is on", () => {
         "Ran 12:34 · filed 2 new, seen again 1",
       );
       expect(words({ outcome: "nothing", renewedCount: 3 })).toBe("Ran 12:34 · seen again 3");
+    });
+
+    /** @scenario "A quiet day says how many of its queries failed or couldn't be confirmed" */
+    it.each<[InsightLastRun["queries"], string]>([
+      [{ tried: 3, failed: 1, unconfirmed: 1 }, "1 of 3 queries failed, 1 couldn't be confirmed"],
+      [{ tried: 3, failed: 1, unconfirmed: 0 }, "1 of 3 queries failed"],
+      [{ tried: 3, failed: 0, unconfirmed: 1 }, "1 of 3 queries couldn't be confirmed"],
+      [{ tried: 1, failed: 0, unconfirmed: 1 }, "1 of 1 query couldn't be confirmed"],
+    ])("counts the queries apart on the line and to the person who asked", (queries, said) => {
+      expect(words({ outcome: "nothing", queries })).toBe(`Ran 12:34 · nothing new · ${said}`);
+      expect(words({ outcome: "filed", filedCount: 2, queries })).toBe(
+        `Ran 12:34 · filed 2 new · ${said}`,
+      );
+      expect(requestedRunEndWords(lastRun({ outcome: "nothing", queries }))).toBe(
+        `The run ended: nothing new; ${said}.`,
+      );
+    });
+
+    /** @scenario "A quiet day says how many of its queries failed or couldn't be confirmed" */
+    it("says nothing of the queries when every one worked, or the run did not count them", () => {
+      const allWorked = { tried: 2, failed: 0, unconfirmed: 0 };
+
+      expect(words({ outcome: "nothing", queries: allWorked })).toBe("Ran 12:34 · nothing new");
+      expect(words({ outcome: "nothing" })).toBe("Ran 12:34 · nothing new");
+      expect(requestedRunEndWords(lastRun({ outcome: "nothing" }))).toBe(
+        "The run ended: nothing new.",
+      );
     });
 
     /** @scenario "A failed run names its cause on the board" */

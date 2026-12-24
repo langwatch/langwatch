@@ -2,6 +2,7 @@ import {
   insightRunBoardSchema,
   insightRunMaxInsightsSchema,
   insightRunOutcomeSchema,
+  insightRunQueryCountsSchema,
   insightRunReasonSchema,
   insightScheduleOffReasonSchema,
   insightScheduleStateSchema,
@@ -42,6 +43,8 @@ export function dailyScheduleStateFromRow(row: InsightDailyScheduleRow): Insight
       row.lastRunReason === null ? null : insightRunReasonSchema.parse(row.lastRunReason),
     lastRunFiled: row.lastRunFiled,
     lastRunRenewed: row.lastRunRenewed,
+    lastRunQueries:
+      row.lastRunQueries === null ? null : insightRunQueryCountsSchema.parse(row.lastRunQueries),
     lastRunConversationId: row.lastRunConversationId,
     conversationId: row.conversationId,
     consecutiveSkips: row.consecutiveSkips,

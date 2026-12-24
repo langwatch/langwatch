@@ -81,6 +81,7 @@ async function row({
         lastRunReason: null,
         lastRunFiled: null,
         lastRunRenewed: null,
+        lastRunQueries: null,
         lastRunConversationId: null,
         conversationId: null,
       },

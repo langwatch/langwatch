@@ -249,6 +249,7 @@ async function storeSchedule({
     lastRunReason: null,
     lastRunFiled: null,
     lastRunRenewed: null,
+    lastRunQueries: null,
     lastRunConversationId: conversationId,
     conversationId,
     consecutiveSkips: 0,

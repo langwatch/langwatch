@@ -37,8 +37,11 @@ const COMMAND_WRAPPERS = new Set([
   "nohup",
 ]);
 
-/** Shell keywords a command may follow, as in `if lw ...; then` or `for d in 1 2; do lw ...`. */
-const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until"]);
+/**
+ * Shell words a command may follow, as in `if ! lw ...; then` or `for d in 1 2; do lw ...`. Only
+ * {@link findLangwatchInvocations} reads through them; a card types a plain call alone.
+ */
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{"]);
 
 /** A `timeout` duration (`60`, `2m`, `1.5h`): the program after it is still in command position. */
 const DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
@@ -147,6 +150,18 @@ function isInCommandPosition(tokens: string[], index: number): boolean {
     const previous = tokens[i]!;
     if (COMMAND_SEPARATORS.has(previous)) return true;
     if (ENV_ASSIGNMENT.test(previous)) continue;
+    if (COMMAND_WRAPPERS.has(previous)) continue;
+    return false;
+  }
+  return true;
+}
+
+/** {@link isInCommandPosition}, also after a shell keyword or `timeout <duration>`. */
+function isInScriptCommandPosition(tokens: string[], index: number): boolean {
+  for (let i = index - 1; i >= 0; i--) {
+    const previous = tokens[i]!;
+    if (COMMAND_SEPARATORS.has(previous)) return true;
+    if (ENV_ASSIGNMENT.test(previous)) continue;
     if (COMMAND_WRAPPERS.has(previous) || SHELL_KEYWORDS.has(previous)) continue;
     const timeout = timeoutIndexBefore(tokens, i);
     if (timeout === -1) return false;
@@ -176,7 +191,7 @@ function isFlagToken(token: string): boolean {
  * skipping past to find the resource. Other globals are treated as boolean:
  * mistaking one for a value-taker would swallow the resource.
  */
-const VALUE_TAKING_GLOBAL_FLAGS = new Set(["--output", "-o", "--json", "--jq"]);
+const VALUE_TAKING_GLOBAL_FLAGS = new Set(["--output", "-o", "--jq"]);
 
 /**
  * Flags/positionals from after the verb to the next separator.
@@ -256,6 +271,23 @@ function skipGlobalFlags(tokens: string[], from: number): number {
   return at;
 }
 
+/**
+ * {@link skipGlobalFlags}, where the root `--json <fields>` takes its fields only when a command
+ * word follows them: `lw --json rows query "<sql>"` names fields, `lw --json query "<sql>"` none.
+ */
+function skipScriptGlobalFlags(tokens: string[], from: number): number {
+  let at = from;
+  while (at < tokens.length && isFlagToken(tokens[at]!)) {
+    const flag = tokens[at]!;
+    const takesValue =
+      flag === "--json"
+        ? IDENTIFIER.test(tokens[at + 2] ?? "")
+        : VALUE_TAKING_GLOBAL_FLAGS.has(flag);
+    at += !flag.includes("=") && takesValue && flagValue(tokens[at + 1]) !== true ? 2 : 1;
+  }
+  return at;
+}
+
 function isLangwatchInvocation(tokens: string[], index: number): boolean {
   return isLangwatchProgram(tokens[index]!) && isInCommandPosition(tokens, index);
 }
@@ -313,17 +345,17 @@ export class LangwatchCommandService {
   }
 
   /**
-   * The words of every `langwatch` invocation in a compound command, in order: what follows
-   * the program and its root flags, up to the next separator. For a command whose second word
-   * is no verb, such as `langwatch query "<sql>"`, which {@link parseLangwatchCommand} skips.
+   * The words of every `langwatch` invocation in a compound command, in order, past shell
+   * keywords and `timeout`: what follows the program and its root flags, up to the next
+   * separator. Also `langwatch query "<sql>"`, which {@link parseLangwatchCommand} skips.
    */
   static findLangwatchInvocations(command: string): string[][] {
     if (typeof command !== "string") return [];
 
     const tokens = tokenize(command);
-    return tokens.flatMap((_token, i) => {
-      if (!isLangwatchInvocation(tokens, i)) return [];
-      const words = tokens.slice(skipGlobalFlags(tokens, i + 1));
+    return tokens.flatMap((token, i) => {
+      if (!isLangwatchProgram(token) || !isInScriptCommandPosition(tokens, i)) return [];
+      const words = tokens.slice(skipScriptGlobalFlags(tokens, i + 1));
       const end = words.findIndex((word) => COMMAND_SEPARATORS.has(word));
       return [end === -1 ? words : words.slice(0, end)];
     });

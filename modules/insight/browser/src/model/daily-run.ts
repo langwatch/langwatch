@@ -182,6 +182,22 @@ function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string 
 }
 
 /**
+ * "1 of 3 queries failed, 1 couldn't be confirmed": the counts kept apart, so a quiet line never
+ * reads as fully checked. Null when every query worked, or the run did not count them.
+ */
+function queryWords({ queries }: Pick<InsightLastRun, "queries">): string | null {
+  if (!queries || (queries.failed === 0 && queries.unconfirmed === 0)) return null;
+  const { tried, failed, unconfirmed } = queries;
+  const of = `of ${tried} ${tried === 1 ? "query" : "queries"}`;
+  const unsure = "couldn't be confirmed";
+  if (failed === 0) return `${unconfirmed} ${of} ${unsure}`;
+  return joined(
+    [`${failed} ${of} failed`, unconfirmed > 0 ? `${unconfirmed} ${unsure}` : null],
+    ", ",
+  );
+}
+
+/**
  * "nothing was filed", or "filed 2 new": a run that failed or was skipped may have filed some
  * before it ended. Null when what it filed is not known, so no line claims anything of it.
  */
@@ -315,7 +331,7 @@ export function lastRunWords({
   if (!lastRun) return "No run yet.";
   const when = runWhen({ at: lastRun.at, now, timezone });
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
-    return joined([`Ran ${when}`, ranWords(lastRun)], " · ");
+    return joined([`Ran ${when}`, ranWords(lastRun), queryWords(lastRun)], " · ");
   }
   if (lastRun.outcome === "failed") return failedWords({ lastRun, when });
   // One that filed something, or may have, ended part of the way or was refused before it started.
@@ -326,7 +342,8 @@ export function lastRunWords({
 /** What a person is told when the run they asked for ended with no conversation to open. */
 export function requestedRunEndWords(lastRun: InsightLastRun): string {
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
-    return `${joined(["The run ended", ranWords(lastRun)], ": ")}.`;
+    const ended = joined(["The run ended", ranWords(lastRun)], ": ");
+    return `${joined([ended, queryWords(lastRun)], "; ")}.`;
   }
   if (lastRun.outcome === "failed") {
     const { happened } = failureWordsOf(lastRun);

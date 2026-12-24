@@ -363,3 +363,25 @@ describe("the CLI envelope rules", () => {
     });
   });
 });
+
+describe("given a bash frame that ran the CLI in a one-line loop", () => {
+  it("keeps the call untyped with every document it printed", () => {
+    const output = [
+      '{"ok":false,"error":{"code":"x"}}',
+      '{"currentPeriod":[],"previousPeriod":[]}',
+    ].join("\n");
+    const original = bashFrame({
+      phase: "end",
+      input: {
+        command:
+          "for d in 1 2; do langwatch analytics query --metric total-cost --format json; done",
+      },
+      output,
+    });
+
+    const frame = normalizeToolFrame({ frame: original });
+
+    expect(frame.name).toBe("bash");
+    expect(frame.output).toBe(output);
+  });
+});

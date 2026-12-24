@@ -34,6 +34,7 @@ const ROW_BEFORE_NOTES: InsightDailyScheduleRow = {
   lastRunReason: null,
   lastRunFiled: null,
   lastRunRenewed: null,
+  lastRunQueries: null,
   lastRunConversationId: null,
   conversationId: null,
   consecutiveSkips: 0,

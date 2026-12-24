@@ -22,6 +22,7 @@ type LastRunColumns = Pick<
   | "lastRunReason"
   | "lastRunFiled"
   | "lastRunRenewed"
+  | "lastRunQueries"
   | "lastRunConversationId"
 >;
 
@@ -36,6 +37,7 @@ function lastRunOf(state: LastRunColumns): InsightDailyRun["lastRun"] {
     // Every outcome writes a count but one that could not be known.
     filedCount: state.lastRunFiled,
     renewedCount: state.lastRunRenewed ?? 0,
+    ...(state.lastRunQueries === null ? {} : { queries: state.lastRunQueries }),
     conversationId: state.lastRunConversationId,
   };
 }

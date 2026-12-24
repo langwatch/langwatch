@@ -123,6 +123,7 @@ function changeOf(
         lastRunReason: data.reason,
         lastRunFiled: toKnownFiledCount(data),
         lastRunRenewed: data.renewedCount,
+        lastRunQueries: data.queries ?? null,
         lastRunConversationId: data.conversationId,
         ...(isOlderThanNewest(state, run) ? {} : newestFrom(run)),
         // The settled run's start stays as its own. One kept for the run settled before goes, so

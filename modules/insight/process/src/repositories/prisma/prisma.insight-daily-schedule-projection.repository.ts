@@ -5,6 +5,7 @@ import type {
   StoredProjectionRead,
 } from "@langwatch/eventing";
 import { PrismaRepository } from "@langwatch/prisma-client";
+import { Prisma } from "@langwatch/prisma-client/generated";
 
 import type { InsightDailyScheduleState } from "../../eventing/insight-daily-schedule.projection.ts";
 import {
@@ -50,6 +51,8 @@ export class PrismaInsightDailyScheduleProjectionRepository
     const projectId = String(context.tenantId);
     const data = {
       ...projection.state,
+      // A JSON column takes no bare null: SQL NULL is spelled DbNull.
+      lastRunQueries: projection.state.lastRunQueries ?? Prisma.DbNull,
       createdAt: projection.createdAt,
       updatedAt: projection.updatedAt,
       occurredAt: projection.occurredAt,

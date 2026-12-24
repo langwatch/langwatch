@@ -102,6 +102,7 @@ describe("given a run that settled", () => {
       lastRunReason: null,
       lastRunFiled: 2,
       lastRunRenewed: 0,
+      lastRunQueries: null,
       lastRunConversationId: "conversation-1",
       conversationId: "conversation-1",
       consecutiveSkips: 0,

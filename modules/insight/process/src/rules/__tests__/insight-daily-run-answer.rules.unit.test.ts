@@ -89,8 +89,13 @@ const prose = (text: string): Answer => ({ text, parts: [{ type: "text", text }]
 const blockAnswer = (findings: readonly unknown[]): Answer =>
   prose([PROSE, "", block(JSON.stringify({ findings }))].join("\n"));
 
-const check = ({ text, parts }: Answer, maxInsights = 3) =>
-  checkRunAnswer({ text, parts, maxInsights, widgets: WIDGETS });
+/** The verdict alone; how the queries ended is the reads rules' own. */
+const check = ({ text, parts }: Answer, maxInsights = 3) => {
+  const answer = checkRunAnswer({ text, parts, maxInsights, widgets: WIDGETS });
+  if (!answer.ok) return answer;
+  const { queries: _queries, ...verdict } = answer;
+  return verdict;
+};
 
 /** The skill as the manager embeds it: the copy a worker loads. */
 function skillText(): string {

@@ -11,6 +11,7 @@ import {
   type InsightRunBoard,
   type InsightRunMaxInsights,
   type InsightRunOutcome,
+  type InsightRunQueryCounts,
   type InsightRunReason,
   type InsightScheduleOffReason,
   type InsightScheduleState,
@@ -44,6 +45,8 @@ export interface InsightDailyScheduleState {
   readonly lastRunFiled: number | null;
   /** How many insights the run found still true and renewed. */
   readonly lastRunRenewed: number | null;
+  /** How the run's queries ended; null when it did not count them. */
+  readonly lastRunQueries: InsightRunQueryCounts | null;
   readonly lastRunConversationId: string | null;
   /** Where a card's actions post: the first conversation a settled run named, then kept. */
   readonly conversationId: string | null;
@@ -69,6 +72,7 @@ const INITIAL_INSIGHT_DAILY_SCHEDULE_STATE: InsightDailyScheduleState = {
   lastRunReason: null,
   lastRunFiled: null,
   lastRunRenewed: null,
+  lastRunQueries: null,
   lastRunConversationId: null,
   conversationId: null,
   consecutiveSkips: 0,
@@ -125,6 +129,7 @@ function changeOf(
         lastRunReason: event.data.reason,
         lastRunFiled: toKnownFiledCount(event.data),
         lastRunRenewed: event.data.renewedCount,
+        lastRunQueries: event.data.queries ?? null,
         lastRunConversationId: event.data.conversationId,
         conversationId: state.conversationId ?? event.data.conversationId,
         consecutiveSkips: streak.count,

@@ -11101,6 +11101,15 @@
           "documentation": "How many insights the run found still true and renewed."
         },
         {
+          "name": "lastRunQueries",
+          "columnName": "lastRunQueries",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How the run's queries ended: { tried, failed, unconfirmed }. NULL when it did not count them."
+        },
+        {
           "name": "lastRunConversationId",
           "columnName": "lastRunConversationId",
           "type": "String",
@@ -11298,6 +11307,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": "How many insights the run found still true and renewed."
+        },
+        {
+          "name": "lastRunQueries",
+          "columnName": "lastRunQueries",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How the run's queries ended: { tried, failed, unconfirmed }. NULL when it did not count them."
         },
         {
           "name": "lastRunConversationId",

@@ -1060,6 +1060,7 @@ export interface LwqlPrismaRows {
     readonly lastRunReason: "String?";
     readonly lastRunFiled: "Int?";
     readonly lastRunRenewed: "Int?";
+    readonly lastRunQueries: "Json?";
     readonly lastRunConversationId: "String?";
     readonly conversationId: "String?";
     readonly consecutiveSkips: "Int";
@@ -1083,6 +1084,7 @@ export interface LwqlPrismaRows {
     readonly lastRunReason: "String?";
     readonly lastRunFiled: "Int?";
     readonly lastRunRenewed: "Int?";
+    readonly lastRunQueries: "Json?";
     readonly lastRunConversationId: "String?";
     readonly newestRunId: "String?";
     readonly newestRunSlot: "Float?";

@@ -597,13 +597,11 @@ Feature: The daily insights run before a wider rollout
       Then it is refused as bad_output and the run is recorded as failed
       And an empty card still reads as nothing to report
 
-    # Known limits (langwatch/tasks#1468): a query after a call's first command, when Langy kept
-    # that command's result alone, is unknown, so a run whose every query failed that way, or never
-    # ran after `&&`, reads as quiet. A failure the call hid (`> file`, `|| true`) reads as a read
-    # that worked. A query behind `bash -c`, `xargs` or `timeout -s KILL` is not seen as one.
+    # A query that ran alone ends by its call's exit; any other ends by the whole documents the
+    # CLI printed. What neither settles couldn't be confirmed: it is never failed, never worked.
     @unit
     Scenario: An empty answer from a run whose every query failed is refused
-      Given a run whose every query failed, as a failed call or as a result that holds the error
+      Given a run whose every query failed, as a failed call or as an error document it printed
       And its answer is a card with no findings
       When the run checks the answer
       Then it is refused as bad_output
@@ -659,6 +657,37 @@ Feature: The daily insights run before a wider rollout
       And its answer is a card with no findings
       When the run checks the answer
       Then it is refused as bad_output
+
+    @unit
+    Scenario: Error text in a query's results is no failed query
+      Given a run whose query printed rows or filtered output that start with "Error: " or "Failed to run query"
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then the query counts as worked when it ran alone, and as unconfirmed when its output went through another tool
+      And the answer is taken with nothing to report
+
+    @unit
+    Scenario: A failed query in a loop, then one that ran, is counted apart
+      Given a run that ran a langwatch query or an analytics query in a one-line loop
+      And the loop's first query printed its failure and the next one ran
+      When the run checks the answer
+      Then it is taken with nothing to report
+      And it counts 2 queries tried and 1 failed, and a query whose output is no document as unconfirmed
+
+    @unit
+    Scenario: A quiet day says how many of its queries failed or couldn't be confirmed
+      Given a run that ended filed or with nothing new
+      And some of its queries failed or couldn't be confirmed
+      When its person reads the last run's line, or the words a Run now ends with
+      Then they read "1 of 3 queries failed, 1 couldn't be confirmed", "1 of 3 queries failed" or "1 of 3 queries couldn't be confirmed"
+      And a run whose every query worked, or that did not count them, reads as before
+
+    @unit
+    Scenario: A run's query counts reach its last run, and one stored without them reads as before
+      Given a run's outcome carries how many queries it tried, failed and couldn't confirm
+      When the outcome is folded onto the run's row and the run in flight row
+      Then both rows and the last run hold the counts
+      And an outcome stored without counts holds none and reads as before
 
     @unit
     Scenario: Failed queries do not refuse an answer that holds a finding

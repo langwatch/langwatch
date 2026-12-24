@@ -4,7 +4,11 @@
  * @see modules/insight/adrs/004-daily-run.md
  */
 
-import type { InsightRunOutcome, InsightRunReason } from "@langwatch/insight-contract";
+import type {
+  InsightRunOutcome,
+  InsightRunQueryCounts,
+  InsightRunReason,
+} from "@langwatch/insight-contract";
 
 export interface InsightRunInFlightState {
   /** The last run that started, its conversation and when; null until one started. */
@@ -20,6 +24,7 @@ export interface InsightRunInFlightState {
   readonly lastRunReason: InsightRunReason | null;
   readonly lastRunFiled: number | null;
   readonly lastRunRenewed: number | null;
+  readonly lastRunQueries: InsightRunQueryCounts | null;
   readonly lastRunConversationId: string | null;
   /**
    * The newest run the row took, started or settled, in the run order: its id and its slot, null
@@ -52,6 +57,7 @@ export const NO_RUN_STARTED: InsightRunInFlightState = {
   lastRunReason: null,
   lastRunFiled: null,
   lastRunRenewed: null,
+  lastRunQueries: null,
   lastRunConversationId: null,
   newestRunId: null,
   newestRunSlot: null,

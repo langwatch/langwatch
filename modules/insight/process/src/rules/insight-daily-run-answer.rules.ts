@@ -14,11 +14,12 @@ import {
   insightChartLabelSchema,
   type InsightRunFinding,
   insightRunFindingsSchema,
+  type InsightRunQueryCounts,
 } from "@langwatch/insight-contract";
 import { type LangyInsightsCardFinding, langyInsightsCardPartsOf } from "@langwatch/langy-contract";
 
 import { checkInsightDraft, mintInsightActions } from "./insight-action.rules.ts";
-import { hasOnlyFailedReads } from "./insight-daily-run-reads.rules.ts";
+import { readsOfRun } from "./insight-daily-run-reads.rules.ts";
 import { DAILY_RUN_GRANULARITY_SECONDS } from "./insight-daily-run.rules.ts";
 
 /**
@@ -77,7 +78,7 @@ export type CheckedFinding = Readonly<
 type RunAnswerFault = Extract<InsightRunFailureReason, "bad_output" | "finding_has_url">;
 
 type RunAnswerCheck =
-  | Readonly<{ ok: true; findings: CheckedFinding[] }>
+  | Readonly<{ ok: true; findings: CheckedFinding[]; queries: InsightRunQueryCounts }>
   | Readonly<{ ok: false; reason: RunAnswerFault }>;
 
 const REFUSED: RunAnswerCheck = { ok: false, reason: "bad_output" };
@@ -217,15 +218,20 @@ export function checkRunAnswer({
   if (text.length > MAX_ANSWER_LENGTH) return REFUSED;
   const parsed = insightRunFindingsSchema.safeParse(findingsHandedBack({ text, parts }));
   if (!parsed.success) return REFUSED;
+  const reads = readsOfRun({ parts });
   // Nothing to report is true only of a day the run read.
-  if (parsed.data.findings.length === 0 && hasOnlyFailedReads({ parts })) return REFUSED;
+  if (parsed.data.findings.length === 0 && reads.isEveryReadFailed) return REFUSED;
   // The skill's own example, handed back: the answer copied the skill and found nothing.
   if (parsed.data.findings.some(({ title }) => title === SKILL_EXAMPLE_TITLE)) return REFUSED;
   // Asked of every finding the answer holds, filed or not: one link taints the whole answer.
   if (parsed.data.findings.some(holdsWebAddress)) return { ok: false, reason: "finding_has_url" };
 
   const kept = parsed.data.findings.slice(0, maxInsights);
-  return { ok: true, findings: kept.map((finding) => checkFinding({ finding, widgets })) };
+  return {
+    ok: true,
+    findings: kept.map((finding) => checkFinding({ finding, widgets })),
+    queries: reads.queries,
+  };
 }
 
 /** One finding of an answer that passed, as the run files it. */

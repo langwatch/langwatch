@@ -287,6 +287,22 @@ describe("findLangwatchInvocations", () => {
       expect(findLangwatchInvocations(command)[0]).toEqual(["query", "SELECT 1"]);
     });
 
+    it.each([
+      ["a negated if", 'if ! langwatch query "SELECT 1"; then echo failed; fi'],
+      ["a group", '{ langwatch query "SELECT 1"; }'],
+    ])("finds it in %s", (_what, command) => {
+      expect(findLangwatchInvocations(command)[0]).toEqual(["query", "SELECT 1"]);
+    });
+
+    it.each([
+      ["a one-line loop", "for d in 1 2; do langwatch trace search --format json; done"],
+      ["an if", "if langwatch trace search; then echo read; fi"],
+      ["timeout", "timeout 60 langwatch trace search --format json"],
+    ])("leaves the call untyped for a card in %s", (_what, command) => {
+      expect(parseLangwatchCommand(command)).toBeNull();
+      expect(parseAllLangwatchCommands(command)).toEqual([]);
+    });
+
     it("finds none when the keyword is only another program's argument", () => {
       expect(findLangwatchInvocations('echo then langwatch query "SELECT 1"')).toEqual([]);
       expect(findLangwatchInvocations('echo 60 langwatch query "SELECT 1"')).toEqual([]);
@@ -296,6 +312,12 @@ describe("findLangwatchInvocations", () => {
   describe("given the root --json option with its fields", () => {
     it("skips the fields to the command", () => {
       expect(findLangwatchInvocations('langwatch --json rows query "SELECT 1"')).toEqual([
+        ["query", "SELECT 1"],
+      ]);
+    });
+
+    it("reads the command when the root --json option has no fields before it", () => {
+      expect(findLangwatchInvocations('langwatch --json query "SELECT 1"')).toEqual([
         ["query", "SELECT 1"],
       ]);
     });

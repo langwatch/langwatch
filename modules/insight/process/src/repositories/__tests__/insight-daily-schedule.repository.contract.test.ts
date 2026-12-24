@@ -76,6 +76,7 @@ function settled(overrides: Partial<InsightDailyScheduleState> = {}): InsightDai
     lastRunReason: null,
     lastRunFiled: 2,
     lastRunRenewed: 1,
+    lastRunQueries: null,
     lastRunConversationId: "conversation-1",
     conversationId: "conversation-1",
     ...overrides,

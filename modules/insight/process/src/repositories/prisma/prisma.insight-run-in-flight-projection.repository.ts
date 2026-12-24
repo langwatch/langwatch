@@ -5,6 +5,7 @@ import type {
   StoredProjectionRead,
 } from "@langwatch/eventing";
 import { PrismaRepository } from "@langwatch/prisma-client";
+import { Prisma } from "@langwatch/prisma-client/generated";
 
 import type { InsightRunInFlightState } from "../../rules/insight-run-in-flight.rules.ts";
 import { runInFlightStateFromRow } from "./prisma.insight-run-in-flight.mapper.ts";
@@ -47,6 +48,8 @@ export class PrismaInsightRunInFlightProjectionRepository
     const projectId = String(context.tenantId);
     const data = {
       ...projection.state,
+      // A JSON column takes no bare null: SQL NULL is spelled DbNull.
+      lastRunQueries: projection.state.lastRunQueries ?? Prisma.DbNull,
       createdAt: projection.createdAt,
       updatedAt: projection.updatedAt,
       occurredAt: projection.occurredAt,

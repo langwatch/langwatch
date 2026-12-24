@@ -110,6 +110,22 @@ export const insightRunReasonSchema = z.enum([
 ]);
 export type InsightRunReason = z.infer<typeof insightRunReasonSchema>;
 
+/**
+ * The queries a run tried, by how each ended: `failed` and `unconfirmed` are kept apart, and
+ * neither is counted in the other. The rest of `tried` are known to have worked.
+ */
+const insightRunQueryCountsSchemaDefinition = z.object({
+  tried: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  unconfirmed: z.number().int().nonnegative(),
+});
+export interface InsightRunQueryCountsSchema extends Named<
+  typeof insightRunQueryCountsSchemaDefinition
+> {}
+export const insightRunQueryCountsSchema: InsightRunQueryCountsSchema =
+  insightRunQueryCountsSchemaDefinition;
+export type InsightRunQueryCounts = z.infer<typeof insightRunQueryCountsSchema>;
+
 /** A schedule whose runs ended `skipped` on this many scheduled days in a row turns itself off. */
 export const INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF = 7;
 
@@ -162,6 +178,8 @@ const insightLastRunSchema = z.object({
   filedCount: z.number().int().nonnegative().nullable(),
   /** How many insights the run found still true and renewed; they are not new. */
   renewedCount: z.number().int().nonnegative(),
+  /** How the run's queries ended; absent when the run did not count them. */
+  queries: insightRunQueryCountsSchema.optional(),
   conversationId: z.string().nullable(),
 });
 

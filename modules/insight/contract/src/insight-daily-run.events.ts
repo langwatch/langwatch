@@ -13,6 +13,7 @@ import {
   insightRunHourSchema,
   insightRunMaxInsightsSchema,
   insightRunOutcomeSchema,
+  insightRunQueryCountsSchema,
   insightRunReasonSchema,
   insightScheduleOffReasonSchema,
 } from "./insight-daily-run.ts";
@@ -89,6 +90,11 @@ const insightRunSettledEventDataSchemaDefinition = z.object({
    */
   isFiledCountUnknown: z.boolean().optional(),
   renewedCount: z.number().int().nonnegative().default(0),
+  /**
+   * How the run's queries ended. Absent on an event stored before it, and on a run that checked
+   * no answer.
+   */
+  queries: insightRunQueryCountsSchema.optional(),
   conversationId: z.string().min(1).nullable(),
   /**
    * The run's audit key layout. An event stored before it, or by an older release, has none and

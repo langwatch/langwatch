@@ -14,6 +14,7 @@ import {
   type InsightRunBoard,
   type InsightRunFailureReason,
   type InsightRunOutcome,
+  type InsightRunQueryCounts,
   type InsightRunReason,
   type InsightScheduleOffReason,
 } from "@langwatch/insight-contract";
@@ -72,6 +73,8 @@ type RunEnd = Readonly<{
   reason: InsightRunReason | null;
   /** The insights the run found still true and renewed; they are not counted as filed. */
   renewedCount: number;
+  /** How the queries of Langy's turn ended; absent when the run never checked an answer. */
+  queries?: InsightRunQueryCounts;
   conversationId: string | null;
   /** The board as the run read it; absent when it never reached the board. */
   board?: InsightRunBoard;
@@ -392,7 +395,8 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     };
     const renewedCount = await this.#filing.write({ run, findings, insights, onFiled });
     // Seen again is not news: a run that filed nothing, as its count tells, found nothing new.
-    return { outcome: "nothing", reason: null, renewedCount, conversationId };
+    const { queries } = answer;
+    return { outcome: "nothing", reason: null, renewedCount, queries, conversationId };
   }
 
   /**
