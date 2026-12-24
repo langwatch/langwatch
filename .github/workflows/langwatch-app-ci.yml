@@ -64,6 +64,7 @@ jobs:
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
       feature-parity: ${{ steps.detect.outputs.feature-parity }}
+      sdk-clients: ${{ steps.detect.outputs.sdk-clients }}
       # Drafts and release-please PRs (rewritten on every merge) get lint, typecheck and
       # feature-parity only; `ci:full` lifts that. merge_group is never a draft and main
       # runs the full suite, so nothing lands without it.
@@ -240,6 +241,13 @@ jobs:
               - '.github/scripts/**'
               - '.gitattributes'
               - '.github/workflows/langwatch-app-ci.yml'
+            # What the committed Python client is generated with, and the client itself.
+            # The clients job also runs for these: no app path changes with them.
+            sdk-clients:
+              - 'sdks/python/Makefile'
+              - 'sdks/python/openapi-templates/**'
+              - 'sdks/python/scripts/**'
+              - 'sdks/python/src/langwatch/generated/**'
 
   # Which applications a change actually reaches, from the Nx project graph
   # (ADR-150) rather than from path globs.
@@ -936,7 +944,7 @@ jobs:
   # locally and commit the result.
   clients:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.sdk-clients == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Read the checkout; write only to prune this pull request's older Nx cache copies.
