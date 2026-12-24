@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIT_EVERY_PLACEMENT,
   recordingExecutor,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LWQL_CATALOG, LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
@@ -29,6 +30,7 @@ const HEAVY_READ = { rowsRead: 310_000_000, bytesRead: 4_200_000_000, rowsReturn
 
 function mountDoor({ elapsedMs }: { elapsedMs: number }) {
   const service = LangWatchQLService.create({
+    accessRefusals: TEST_ACCESS_REFUSALS,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor: recordingExecutor({ statistics: { elapsedMs, ...HEAVY_READ } }),

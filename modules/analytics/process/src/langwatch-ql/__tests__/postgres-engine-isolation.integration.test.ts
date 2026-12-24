@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIT_EVERY_PLACEMENT,
   EVERY_CATALOGUE_PERMISSION,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLPostgresViewsService } from "../../features/provisioning/services/langwatch-ql-postgres-views.service.ts";
@@ -1160,6 +1161,7 @@ describe("given an organization with three projects, two of them readable siblin
 
     beforeAll(async () => {
       service = LangWatchQLService.create({
+        accessRefusals: TEST_ACCESS_REFUSALS,
         runTelemetry: TEST_RUN_TELEMETRY,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: ClickHouseLangWatchQLExecutorRepository.create({

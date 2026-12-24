@@ -15,7 +15,6 @@ import {
   formatLangWatchQLDateTimeParameter,
   isLangWatchQLDateTimeParameterType,
   isLangWatchQLGranularityParameterType,
-  isLangWatchQLSurfaceParameter,
   isLangWatchQLTimeWindowParameter,
   type LangWatchQLTimeWindow,
   type LangWatchQLTimeWindowParameter,
@@ -28,6 +27,7 @@ import {
 } from "@langwatch/analytics-contract";
 import { Temporal } from "@langwatch/time";
 
+import { assertNoReservedNameSupplied } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import {
   bindSurfaceParameters,
   mistypedSurfaceParameters,
@@ -286,12 +286,7 @@ export class LangWatchQLTimeWindowService {
     }
     const surface = bindSurfaceParameters({ declared, lists, timeZone });
 
-    const supplied = Object.keys(parameters ?? {})
-      .filter(isLangWatchQLSurfaceParameter)
-      .toSorted();
-    if (supplied.length > 0) {
-      throw new LangWatchQLReservedParameterSuppliedError(supplied);
-    }
+    assertNoReservedNameSupplied({ parameters });
 
     // A declared granularity is reserved too, but never window-injected: its
     // value is bound by the granularity resolver at run. Listing it as awaiting

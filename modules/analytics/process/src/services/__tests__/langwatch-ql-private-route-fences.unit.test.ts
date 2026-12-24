@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
@@ -117,6 +118,7 @@ function run({
     },
   });
   const service = LangWatchQLService.create({
+    accessRefusals: TEST_ACCESS_REFUSALS,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor: routed,
@@ -397,6 +399,7 @@ describe("given a statement saved without a run", () => {
 
 describe("given a deployment with no LangWatchQL identity", () => {
   const bare = LangWatchQLService.create({
+    accessRefusals: TEST_ACCESS_REFUSALS,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor: null,
@@ -467,6 +470,7 @@ describe("given a run validated at its start", () => {
       },
     });
     const service = LangWatchQLService.create({
+      accessRefusals: TEST_ACCESS_REFUSALS,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor: routed,

@@ -19,10 +19,8 @@ import {
   type TraceSource,
 } from "@langwatch/analytics-contract";
 import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
-import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
-import type { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
 import {
   type LangWatchQLResultLimits,
   type LangWatchQLRouter,
@@ -47,9 +45,13 @@ import {
 import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
 import { LWQL_CATALOG, LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
+import type { LangWatchQLAccessRefusalService } from "./langwatch-ql-access-refusal.service.ts";
 import { LangWatchQLCapabilityService } from "./langwatch-ql-capability.service.ts";
 import { LangWatchQLExecutionService } from "./langwatch-ql-execution.service.ts";
-import { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
+import {
+  type LangWatchQLExtractionDependencies,
+  LangWatchQLExtractionService,
+} from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLPassRunService } from "./langwatch-ql-pass-run.service.ts";
 import type { LangWatchQLPlacementGateService } from "./langwatch-ql-placement-gate.service.ts";
 import { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-validation.service.ts";
@@ -70,7 +72,7 @@ const timeWindows = LangWatchQLTimeWindowService.create();
 const lwqlSchema = LangWatchQLSchemaService.create();
 const lwqlPassRun = LangWatchQLPassRunService.create();
 
-export interface LangWatchQLServiceDependencies {
+export interface LangWatchQLServiceDependencies extends LangWatchQLExtractionDependencies {
   /**
    * How queries reach the database, or `null` on a deployment with no LangWatchQL
    * identity provisioned — in which case every query is refused rather than run
@@ -87,22 +89,13 @@ export interface LangWatchQLServiceDependencies {
   readonly limits?: LangWatchQLResultLimits;
   /** The clock the diagnostics ask "has this period finished yet" against. */
   readonly now?: () => Instant;
-  /**
-   * Turns the keys an app function answered with into values. Absent only in a suite measuring
-   * the database's own answer, which then comes back as the database gave it.
-   */
-  readonly hydration?: Pick<LangWatchQLHydrationService, "hydrate">;
-  /**
-   * Judges the eval columns once hydration left their text in place (Alex, 2026-10-06, "Judge
-   * cycle"). Absent only in a suite that judges nothing; an eval column then keeps its text.
-   */
-  readonly judging?: Pick<InstantEvalApi, "judgeQuery" | "getJudgeLimits">;
   /** Milliseconds on a monotonic clock, for the elapsed time hydration and judging add. */
   readonly stopwatch?: () => number;
   /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
   readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
+  readonly accessRefusals: Pick<LangWatchQLAccessRefusalService, "markIfCallerAccess">;
   /**
    * Per-project release flags (`release_lwql_keyed_floor_more_views`,
    * `release_lwql_require_time_bound`); absent, every one is off.
@@ -130,16 +123,14 @@ export class LangWatchQLService {
     this.policyValidation = LangWatchQLPolicyValidationService.create({
       views: this.views,
       catalog: this.catalog,
+      accessRefusals: deps.accessRefusals,
     });
     const execution = LangWatchQLExecutionService.create({
       views: this.views,
       limits: deps.limits ?? DEFAULT_LWQL_RESULT_LIMITS,
       now: deps.now ?? nowInstant,
       stopwatch: deps.stopwatch ?? (() => performance.now()),
-      extraction: LangWatchQLExtractionService.create({
-        hydration: deps.hydration,
-        judging: deps.judging,
-      }),
+      extraction: LangWatchQLExtractionService.create(deps),
       runTelemetry: deps.runTelemetry,
       ...(deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {}),
     });

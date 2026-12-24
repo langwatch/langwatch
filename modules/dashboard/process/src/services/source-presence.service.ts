@@ -33,7 +33,10 @@ function isDatasetNotOnServer(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "lwql_dataset_not_on_server";
 }
 
-type SourcePresenceAnalytics = Pick<AnalyticsApi, "resolveRunCaller" | "executeLangWatchQL">;
+type SourcePresenceAnalytics = Pick<
+  AnalyticsApi,
+  "resolveRunCaller" | "executeLangWatchQL" | "reportBuiltInQueryFailure"
+>;
 
 /** The per-source answer the Flight Deck decides call-to-action versus data from. */
 export class SourcePresenceService {
@@ -80,6 +83,11 @@ export class SourcePresenceService {
     } catch (error) {
       if (isDatasetNotOnServer(error)) return "unavailable_here";
       logger.warn({ error, source: input.source }, "dashboard source presence query failed");
+      this.#analytics.reportBuiltInQueryFailure({
+        projectId: input.caller.project.id,
+        source: input.source,
+        error,
+      });
       return "failed";
     }
   }

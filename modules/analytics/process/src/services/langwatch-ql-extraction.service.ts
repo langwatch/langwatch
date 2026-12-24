@@ -30,8 +30,17 @@ import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape
 const LWQL_TRACE_COLUMN = "TraceId";
 const LWQL_TIME_COLUMN = "OccurredAt";
 
-type LangWatchQLExtractionDependencies = {
+/** What fills in an answer after the database gave it; `LangWatchQLService` takes the same two. */
+export type LangWatchQLExtractionDependencies = {
+  /**
+   * Turns the keys an app function answered with into values. Absent only in a suite measuring
+   * the database's own answer, which then comes back as the database gave it.
+   */
   readonly hydration?: Pick<LangWatchQLHydrationService, "hydrate"> | undefined;
+  /**
+   * Judges the eval columns once hydration left their text in place (Alex, 2026-10-06, "Judge
+   * cycle"). Absent only in a suite that judges nothing; an eval column then keeps its text.
+   */
   readonly judging?: Pick<InstantEvalApi, "judgeQuery" | "getJudgeLimits"> | undefined;
 };
 

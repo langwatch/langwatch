@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import {
@@ -73,6 +74,7 @@ async function run({
 }) {
   const executor = new RecordingExecutor();
   const service = LangWatchQLService.create({
+    accessRefusals: TEST_ACCESS_REFUSALS,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor,
@@ -222,6 +224,7 @@ describe("given a bounded traces read that follows the board's period", () => {
     async (_case, releaseFlags) => {
       const executor = new RecordingExecutor();
       const service = LangWatchQLService.create({
+        accessRefusals: TEST_ACCESS_REFUSALS,
         runTelemetry: TEST_RUN_TELEMETRY,
         placement: ADMIT_EVERY_PLACEMENT,
         executor,

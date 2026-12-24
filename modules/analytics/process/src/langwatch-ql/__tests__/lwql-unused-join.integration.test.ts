@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
@@ -160,6 +161,7 @@ describe("given coding_session_events provisioned with its unjoined twin", () =>
   async function runService() {
     const executor = new RecordingExecutor(shipped);
     const service = LangWatchQLService.create({
+      accessRefusals: TEST_ACCESS_REFUSALS,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor,

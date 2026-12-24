@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import {
@@ -89,6 +90,7 @@ describe.each([
   it.each(CASES)("refuses $name $label before anything runs", async ({ request, refusedAs }) => {
     const executor = new RecordingExecutor();
     const service = LangWatchQLService.create({
+      accessRefusals: TEST_ACCESS_REFUSALS,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor,

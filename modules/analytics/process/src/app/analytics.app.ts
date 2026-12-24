@@ -66,6 +66,7 @@ import { ValidationError } from "@langwatch/handled-error";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { InProcessTenantStatementLimiter } from "@langwatch/limiter";
 import { createLogger } from "@langwatch/observability";
+import { counter } from "@langwatch/observability/metrics";
 import type { FeatureSetup } from "@langwatch/process";
 import {
   OverloadedRefusal,
@@ -144,6 +145,7 @@ import {
   keyReachProjectIds,
   keyRunTelemetry,
 } from "../rules/langwatch-ql-key-caller.rules.ts";
+import { assertNoReservedNameSupplied } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import {
   langWatchQLQueryHashKey,
@@ -174,12 +176,14 @@ import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.
 import { AnalyticsService as AnalyticsServiceClass } from "../services/analytics.service.ts";
 import { DashboardWidgetAccessService } from "../services/dashboard-widget-access.service.ts";
 import { FilterService } from "../services/filter.service.ts";
+import { LangWatchQLAccessRefusalService } from "../services/langwatch-ql-access-refusal.service.ts";
 import { LangWatchQLAggregateScopeService } from "../services/langwatch-ql-aggregate-scope.service.ts";
 import { LangWatchQLBoundsService } from "../services/langwatch-ql-bounds.service.ts";
 import {
   LangWatchQLConnectionService,
   LWQL_CONNECTION_DEFAULTS,
 } from "../services/langwatch-ql-connection.service.ts";
+import { LangWatchQLFailureReportService } from "../services/langwatch-ql-failure-report.service.ts";
 import { LwqlRoutedPushTargetsService } from "../services/langwatch-ql-key-map-push-targets.service.ts";
 import {
   type LwqlKeyMapPushOutcome,
@@ -201,7 +205,10 @@ import {
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
 import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
 import type { LangWatchQLRunPlacement } from "../services/langwatch-ql-route.service.ts";
-import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
+import {
+  type LangWatchQLRunScope,
+  LangWatchQLRunScopeService,
+} from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLStatementDescriptionService } from "../services/langwatch-ql-statement-description.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
@@ -286,6 +293,11 @@ interface AnalyticsAppDependencies {
    * this app's doors. One instance, so both halves write the same series.
    */
   runTelemetry: LangWatchQLRunTelemetryService;
+  /**
+   * Remembers the caller's own refusals: marked inside `langWatchQL`, read by the failure
+   * report. One instance, so the report sees what the service marked.
+   */
+  accessRefusals: LangWatchQLAccessRefusalService;
   /** One hydration stage, shared by the synchronous query and a run's text pages. */
   hydration: LangWatchQLHydrationService;
   /** The Workbench's rollout gate and its two independent protection sources. */
@@ -350,6 +362,8 @@ interface ResolvedRun extends LangWatchQLRunPlacement {
 const NO_DRIFT: LwqlAppOwnedDrift = { clickHouse: [], postgres: [], isKeyMapMissing: false };
 
 const lwqlLogger = createLogger("langwatch:analytics:lwql:provisioning");
+
+const LWQL_QUERY_FAILURE_METRIC_NAME = "lwql_query_failure_total";
 
 /** Bounds each request of a push, so one unresponsive customer server cannot hold the worker. */
 const PUSH_REQUEST_TIMEOUT_MS = 15_000;
@@ -784,6 +798,7 @@ export class AnalyticsModule
     const runTelemetry = LangWatchQLRunTelemetryService.create({
       queryHashKey: await queryHashKey(setup.secrets),
     });
+    const accessRefusals = LangWatchQLAccessRefusalService.create();
     const privateReader = await lwqlPrivateReaders(setup.secrets);
     const keyMapModes = await lwqlKeyMapModes(setup.secrets);
     const keyMapModeOfOrganisation = ({ organizationId }: { organizationId: string }) =>
@@ -811,6 +826,7 @@ export class AnalyticsModule
       keyMapModeOf: keyMapModeOfOrganisation,
     });
     const langWatchQL = LangWatchQLServiceClass.create({
+      accessRefusals,
       executor: router,
       placement: lwqlPlacement,
       database: connection?.database ?? DEFAULT_LWQL_DATABASE,
@@ -831,6 +847,7 @@ export class AnalyticsModule
         filterOptions: FilterService.create({ repository: setup.repositories.filterOptions }),
         langWatchQL,
         runTelemetry,
+        accessRefusals,
         featureFlags: setup.dependencies.featureFlags,
         authz: setup.dependencies.authz,
         dataPrivacy: setup.dependencies.dataPrivacy,
@@ -903,6 +920,7 @@ export class AnalyticsModule
   #protections: WorkbenchProtectionsService;
   readonly #statementDescription = LangWatchQLStatementDescriptionService.create();
   #validationReport: LangWatchQLValidationReportService;
+  #failureReport: LangWatchQLFailureReportService;
   #spanAnalyticsFloor: SpanAnalyticsFloorReadService;
 
   /** analytics_trace_removal_holds: voids cached answers once a project's traces are removed. */
@@ -945,6 +963,15 @@ export class AnalyticsModule
     this.#validationReport = LangWatchQLValidationReportService.create({
       langWatchQL: dependencies.langWatchQL,
       protections: this.#protections,
+    });
+    this.#failureReport = LangWatchQLFailureReportService.create({
+      accessRefusals: dependencies.accessRefusals,
+      logger: createLogger("langwatch:analytics:lwql:query-failure"),
+      failures: counter({
+        name: LWQL_QUERY_FAILURE_METRIC_NAME,
+        description:
+          "Failed LangWatchQL queries by who wrote the statement (built_in or user_written)",
+      }),
     });
     this.#publicBaseUrl = publicBaseUrl;
     this.#widgetAccess = DashboardWidgetAccessService.create(dependencies);
@@ -1322,12 +1349,30 @@ export class AnalyticsModule
   async executeLangWatchQL(
     input: LangWatchQLExecuteInput & Readonly<{ authorization?: Authorization }>,
   ): Promise<LangWatchQLQueryResult> {
+    return this.#countingFailures({
+      input,
+      run: async (resolved) => {
+        const scope = await this.#resolveRunScope({ input, resolved });
+        return this.#runInScope({ input, scope, resolved });
+      },
+    });
+  }
+
+  /**
+   * Every refusal on the way counts, the window and the project scope included, not only the
+   * database's: a gate that turns most widget runs away is the failure worth an alert.
+   */
+  async #countingFailures({
+    input,
+    run,
+  }: {
+    input: LangWatchQLExecuteInput;
+    run: (resolved: ResolvedRun) => Promise<LangWatchQLQueryResult>;
+  }): Promise<LangWatchQLQueryResult> {
     const resolved: ResolvedRun = { projectIds: undefined, target: "shared" };
     try {
-      return await this.#executeLangWatchQL({ ...input, resolved });
+      return await run(resolved);
     } catch (error) {
-      // Every refusal on the way counts, the window and the project scope included, not only
-      // the database's: a gate that turns most widget runs away is the failure worth an alert.
       this.#dependencies.runTelemetry.recordFailed({
         telemetry: input.telemetry,
         sql: input.sql,
@@ -1342,11 +1387,15 @@ export class AnalyticsModule
     }
   }
 
-  async #executeLangWatchQL(
-    input: LangWatchQLExecuteInput &
-      Readonly<{ authorization?: Authorization; resolved: ResolvedRun }>,
-  ): Promise<LangWatchQLQueryResult> {
-    const { authorization, project, projects: asked, userId, resolved, rateBudget, ...run } = input;
+  /** Which projects the run reads, refused here when the request names ones it may not. */
+  async #resolveRunScope({
+    input,
+    resolved,
+  }: {
+    input: LangWatchQLExecuteInput & Readonly<{ authorization?: Authorization }>;
+    resolved: ResolvedRun;
+  }): Promise<LangWatchQLRunScope> {
+    const { authorization, project, projects: asked, userId, rateBudget } = input;
     const selection = this.#runScope.select({ projects: asked });
     const scope = await this.#runScope.resolve({
       authorization,
@@ -1356,6 +1405,26 @@ export class AnalyticsModule
       ...(rateBudget === undefined ? {} : { rateBudget }),
     });
     if (scope.kind !== "own") resolved.projectIds = scope.projects.map(({ id }) => id);
+    return scope;
+  }
+
+  async #runInScope({
+    input,
+    scope,
+    resolved,
+  }: {
+    input: LangWatchQLExecuteInput & Readonly<{ authorization?: Authorization }>;
+    scope: LangWatchQLRunScope;
+    resolved: ResolvedRun;
+  }): Promise<LangWatchQLQueryResult> {
+    const {
+      authorization: _authorization,
+      project,
+      projects: _asked,
+      userId: _user,
+      rateBudget: _rateBudget,
+      ...run
+    } = input;
 
     if (scope.kind === "aggregate") {
       // A judged column is charged to one project, so an aggregate's statement may call none.
@@ -1390,6 +1459,33 @@ export class AnalyticsModule
       isInstantEvalsEnabled,
       placement: resolved,
     });
+  }
+
+  /**
+   * The workbench door's run: as `executeLangWatchQL`, and a statement that fails is also reported
+   * by who wrote it (specs/lwql/query-origin.feature).
+   */
+  async executeWorkbenchQuery(
+    input: LangWatchQLExecuteInput & Readonly<{ authorization?: Authorization }>,
+  ): Promise<LangWatchQLQueryResult> {
+    return this.#countingFailures({
+      input,
+      run: async (resolved) => {
+        // The scope and the reserved names are the request's own input: refusing them is not the
+        // statement failing.
+        assertNoReservedNameSupplied({ parameters: input.parameters });
+        const scope = await this.#resolveRunScope({ input, resolved });
+        return this.#failureReport.reportingFailures({
+          projectId: input.project.id,
+          sql: input.sql,
+          run: () => this.#runInScope({ input, scope, resolved }),
+        });
+      },
+    });
+  }
+
+  reportBuiltInQueryFailure(input: { projectId: string; source: string; error: unknown }): void {
+    this.#failureReport.reportBuiltInFailure(input);
   }
 
   async assertProjectsReadable(input: {

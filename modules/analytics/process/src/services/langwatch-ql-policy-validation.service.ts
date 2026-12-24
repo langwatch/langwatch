@@ -8,6 +8,7 @@ import type {
   LangWatchQLValidation,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
+import type { LangWatchQLAccessRefusalService } from "./langwatch-ql-access-refusal.service.ts";
 import {
   LangWatchQLCatalogShapesService,
   type LangWatchQLViewDefinition,
@@ -22,6 +23,8 @@ const logger = createLogger("langwatch:analytics:lwql");
 type LangWatchQLPolicyValidationDependencies = Readonly<{
   views: readonly LangWatchQLViewDefinition[];
   catalog: LwqlCatalogue;
+  /** Marks a refusal that is the caller's own access, for the failure report to skip. */
+  accessRefusals: Pick<LangWatchQLAccessRefusalService, "markIfCallerAccess">;
 }>;
 
 /** The policy half of validation: what this caller may name, refused with the policy's error. */
@@ -59,7 +62,17 @@ export class LangWatchQLPolicyValidationService {
         "LangWatchQL refused by policy",
       );
 
-      throw lwqlValidationErrors.forRejection(validation);
+      const error = lwqlValidationErrors.forRejection(validation);
+      const { views, catalog, accessRefusals } = this.dependencies;
+      accessRefusals.markIfCallerAccess({
+        error,
+        rejection: validation,
+        database,
+        protections,
+        views,
+        catalog,
+      });
+      throw error;
     }
 
     return validation;

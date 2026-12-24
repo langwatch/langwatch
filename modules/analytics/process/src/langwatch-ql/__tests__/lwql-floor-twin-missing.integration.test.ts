@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  TEST_ACCESS_REFUSALS,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
@@ -120,6 +121,7 @@ describe("given a dated trace_metrics widget read through the shipped executor",
     if (!SPEND) throw new Error("no spend/main stock query");
     const executor = new RecordingExecutor(shipped);
     const service = LangWatchQLService.create({
+      accessRefusals: TEST_ACCESS_REFUSALS,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor,
@@ -268,6 +270,7 @@ describe("given a bounded traces read, whose keyed floor needs no release flag",
   async function read(): Promise<{ result: LangWatchQLQueryResult; sent: readonly string[] }> {
     const executor = new RecordingExecutor(shipped);
     const service = LangWatchQLService.create({
+      accessRefusals: TEST_ACCESS_REFUSALS,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor,
