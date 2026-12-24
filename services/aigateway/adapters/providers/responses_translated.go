@@ -15,11 +15,18 @@ import (
 )
 
 // responsesNeedTranslation reports whether a /v1/responses request must be
-// parsed and converted instead of raw-forwarded. Mistral serves chat
-// completions only: with the raw body, bifrost posts the Responses body to
-// /v1/chat/completions, which refuses it for having no "messages".
-func responsesNeedTranslation(cred domain.Credential) bool {
-	return cred.ProviderID == domain.ProviderMistral
+// parsed and converted instead of raw-forwarded. OpenAI, Azure OpenAI and xAI
+// serve this route themselves. To any other provider bifrost posts the raw body
+// on that provider's own route, which refuses it for its unknown fields.
+func responsesNeedTranslation(cred domain.Credential, model string) bool {
+	switch cred.ProviderID {
+	case domain.ProviderOpenAI, domain.ProviderXAI:
+		return false
+	case domain.ProviderAzure:
+		return bfschemas.IsAnthropicModel(model) || bfschemas.IsAnthropicModel(cred.DeploymentMap[model])
+	default:
+		return true
+	}
 }
 
 // translatedResponses is one /v1/responses call on the translated lane.
@@ -46,13 +53,13 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 		Prompt json.RawMessage `json:"prompt"`
 	}
 	if err := sonic.Unmarshal(call.req.Body, &stored); err == nil && len(stored.Prompt) > 0 && string(stored.Prompt) != "null" {
-		return nil, refusedFunctionally("prompt", "mistral/"+call.model, "Mistral keeps no stored prompts, so the prompt would silently be missing")
+		return nil, refusedFunctionally("prompt", translatedLabel(call), "this provider keeps no stored prompts, so the prompt would silently be missing")
 	}
 	bfReq := oaReq.ToBifrostResponsesRequest(bfCtx)
 	if bfReq == nil {
 		return nil, fmt.Errorf("responses body could not be converted")
 	}
-	if refusal := refusedOnChatLane(bfReq, call.model); refusal != nil {
+	if refusal := refusedOnTranslatedLane(bfReq, translatedLabel(call)); refusal != nil {
 		return nil, refusal
 	}
 	bfReq.Provider = call.provider
@@ -60,17 +67,26 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	bfReq.Fallbacks = nil
 	instructionsAsSystem(bfReq)
 	developerAsSystem(bfReq)
-	keepOnlyForcedTool(bfReq)
+	if call.cred.ProviderID == domain.ProviderMistral {
+		keepOnlyForcedTool(bfReq)
+	}
 	toolChoiceModeAsString(bfReq)
 	return bfReq, nil
 }
 
-// refusedOnChatLane refuses the Responses fields a chat completion cannot
+// translatedLabel names the target of a refusal the way callers name models.
+func translatedLabel(call translatedResponses) string {
+	return string(call.cred.ProviderID) + "/" + call.model
+}
+
+// refusedOnTranslatedLane refuses the Responses fields the conversion cannot
 // carry, so the answer is never one the caller did not ask for.
-func refusedOnChatLane(bfReq *bfschemas.BifrostResponsesRequest, model string) *paramRefusalError {
-	label := "mistral/" + model
-	if hasItemReference(bfReq.Input) {
-		return refusedFunctionally("input", label, "Mistral keeps no stored items, so an item_reference would silently be missing")
+func refusedOnTranslatedLane(bfReq *bfschemas.BifrostResponsesRequest, label string) *paramRefusalError {
+	if holdsInputItem(bfReq.Input, bfschemas.ResponsesMessageTypeItemReference) {
+		return refusedFunctionally("input", label, "this provider keeps no stored items, so an item_reference would silently be missing")
+	}
+	if holdsInputItem(bfReq.Input, bfschemas.ResponsesMessageTypeCompaction) {
+		return refusedFunctionally("input", label, "only OpenAI can read a compaction item, so the earlier turns in it would silently be missing")
 	}
 	p := bfReq.Params
 	if p == nil {
@@ -78,15 +94,19 @@ func refusedOnChatLane(bfReq *bfschemas.BifrostResponsesRequest, model string) *
 	}
 	switch {
 	case p.PreviousResponseID != nil:
-		return refusedFunctionally("previous_response_id", label, "Mistral keeps no stored responses, so the earlier turns would silently be missing")
+		return refusedFunctionally("previous_response_id", label, "this provider keeps no stored responses, so the earlier turns would silently be missing")
 	case p.Conversation != nil:
-		return refusedFunctionally("conversation", label, "Mistral keeps no stored conversations, so the earlier turns would silently be missing")
+		return refusedFunctionally("conversation", label, "this provider keeps no stored conversations, so the earlier turns would silently be missing")
 	case p.Background != nil && *p.Background:
 		return refusedFunctionally("background", label, "the background response id the caller expects to poll would be silently absent")
 	case p.MaxToolCalls != nil:
 		return refusedFunctionally("max_tool_calls", label, "the tool-call cap would be silently unenforced")
+	case p.TopLogProbs != nil && *p.TopLogProbs > 0:
+		return refusedFunctionally("top_logprobs", label, "the requested log probabilities would be silently absent from the response")
+	case asksForLogProbs(p.Include):
+		return refusedFunctionally("include", label, "the requested log probabilities would be silently absent from the response")
 	case hasNonFunctionTool(p.Tools):
-		return refusedFunctionally("tools", label, "Mistral takes function tools only, so the hosted tool would silently not run")
+		return refusedFunctionally("tools", label, "the gateway converts function tools only for this provider, so the hosted tool would silently not run")
 	}
 	return refusedToolChoice(p, label)
 }
@@ -109,13 +129,13 @@ func refusedToolChoice(p *bfschemas.ResponsesParameters, label string) *paramRef
 		}
 		return nil
 	default:
-		return refusedFunctionally("tool_choice", label, fmt.Sprintf("Mistral cannot force a %q tool choice, so the model would answer unforced", choice.Type))
+		return refusedFunctionally("tool_choice", label, fmt.Sprintf("this provider cannot force a %q tool choice, so the model would answer unforced", choice.Type))
 	}
 }
 
-func hasItemReference(input []bfschemas.ResponsesMessage) bool {
+func holdsInputItem(input []bfschemas.ResponsesMessage, kind bfschemas.ResponsesMessageType) bool {
 	for i := range input {
-		if input[i].Type != nil && *input[i].Type == bfschemas.ResponsesMessageTypeItemReference {
+		if input[i].Type != nil && *input[i].Type == kind {
 			return true
 		}
 	}
@@ -203,22 +223,39 @@ func developerAsSystem(bfReq *bfschemas.BifrostResponsesRequest) {
 }
 
 // prepareTranslated builds the bifrost context and request for a call, with
-// the provider pinned to the credential.
+// the provider pinned to the credential, and reports the parameters it dropped.
 func (r *BifrostRouter) prepareTranslated(ctx context.Context, call translatedResponses) (*bfschemas.BifrostContext, *bfschemas.BifrostResponsesRequest, error) {
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, call.cred), time.Time{})
 	bfReq, err := buildResponsesRequest(bfCtx, call)
 	if err != nil {
 		return nil, nil, classifyRequestBuildError(ctx, err)
 	}
+	dropped, err := applyResponsesPolicy(call, bfReq)
+	if err != nil {
+		return nil, nil, classifyRequestBuildError(ctx, err)
+	}
+	recordParamsDropped(ctx, dropped)
 	bfReq.Provider = r.pinnedProvider(call.cred, bfReq.Provider)
 	return bfCtx, bfReq, nil
 }
 
 // dispatchResponsesTranslated serves a non-streaming /v1/responses request for
 // a provider without a Responses route: bifrost converts it to the provider's
-// chat call and the answer back to a Responses object.
+// own call and the answer back to a Responses object.
 func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call translatedResponses) (*domain.Response, error) {
 	bfCtx, bfReq, err := r.prepareTranslated(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	if endpoint, err := bedrockConverseEndpoint(call.cred, call.model, r.endpointPolicy); err != nil {
+		return nil, err
+	} else if endpoint != "" {
+		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+	}
+	if answersInChat(call) {
+		return r.dispatchResponsesAsChat(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
+	}
+	asked, err := prepareOwnConverter(bfCtx, bfReq, call.cred)
 	if err != nil {
 		return nil, err
 	}
@@ -229,11 +266,25 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 		}
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	asked.liftResponses(resp)
+	settleResponse(resp)
 	return &domain.Response{
 		Body:       publicWireBody(resp),
 		StatusCode: http.StatusOK,
 		Usage:      extractResponsesUsage(resp),
 	}, nil
+}
+
+// prepareOwnConverter readies a request for a provider bifrost converts
+// Responses for itself: its schema, its thinking, then Bedrock's attachments. It returns the
+// schema tool the model was asked to call.
+func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) (askedTool, error) {
+	asked, err := settleResponsesSchema(bfReq, bedrockModelID(bfReq.Model, cred))
+	if err != nil {
+		return "", classifyRequestBuildError(bfCtx, err)
+	}
+	settleResponsesThinking(bfCtx, bfReq, bedrockModelID(bfReq.Model, cred))
+	return asked, prepareBedrockMessages(bfCtx, bfReq, cred)
 }
 
 // dispatchResponsesTranslatedStream is the streaming sibling: the provider's
@@ -243,9 +294,24 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	if err != nil {
 		return nil, err
 	}
+	if endpoint, err := bedrockConverseEndpoint(call.cred, call.model, r.endpointPolicy); err != nil {
+		return nil, err
+	} else if endpoint != "" {
+		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+	}
+	if answersInChat(call) {
+		return r.dispatchResponsesAsChatStream(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
+	}
+	asked, err := prepareOwnConverter(bfCtx, bfReq, call.cred)
+	if err != nil {
+		return nil, err
+	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
-	return &bifrostStreamIterator{ch: ch}, nil
+	it := newTranslatedResponsesIterator(ch, call.model)
+	it.wantsUsage = call.provider == bfschemas.Bedrock
+	it.asked = asked.responsesStream()
+	return it, nil
 }

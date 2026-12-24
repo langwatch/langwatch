@@ -98,10 +98,11 @@ Feature: A decision model judge asks several questions in one request, with a re
     And when it answers "solved", the run passes and records no reason
 
   @unit
-  Scenario: A run the judge did not answer records no reason and no extra lines
+  Scenario: A run the judge did not answer records its cause, no judge reason code and no extra lines
     Given a judge whose request was skipped or refused
     When the run is reported
-    Then the result is the skip or error it was before, with no reason
+    Then the result is the skip or error it was before, naming that skip's code or that error's cause
+    And it carries no reason code from the judge
 
   # --- Saving ---
 
