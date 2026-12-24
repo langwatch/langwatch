@@ -150,7 +150,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the clients of "org_2" and of the shared server name no such setting
 
   # Our own image pins these in its profile. A managed service takes no profile of ours, so every
-  # statement names them. The service must run ClickHouse 26.3 or newer, which knows both settings.
+  # statement names them. The service must know both: ClickHouse 26.3.11 or newer, and 26.4.3 or newer
+  # on the 26.4 line.
+  @integration
+  Scenario: A managed server too old for the settings is refused before it is migrated
+    Given a managed server that does not know one of those settings
+    When the upgrade migrates it
+    Then it stops with the name of the setting and the version to upgrade to
+    And nothing was created on that server
+
   @unit @integration
   Scenario: A managed server counts equal inserts as the shared server does
     Given a managed server that drops an insert equal to an earlier one by default

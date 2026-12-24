@@ -378,7 +378,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the same copy back runs twice with --replace-existing
     Then shared holds the organization's rows after each run
 
-  @unit
+  @unit @integration
   Scenario: Shared too old to repeat a push is refused
     Given a managed server that reads deduplicate_insert and a shared server without that setting
     When the copy to the managed server is planned

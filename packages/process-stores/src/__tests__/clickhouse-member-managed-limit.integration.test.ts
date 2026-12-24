@@ -6,10 +6,23 @@
  */
 import { createServer, type Server } from "node:http";
 
+import type * as Observability from "@langwatch/observability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildClickHouse } from "../clickhouse-member.ts";
 import type { ClickHouseConfig } from "../config.ts";
+
+const log = vi.hoisted(() => ({
+  warn: vi.fn((_fields: Record<string, unknown>, _message: string) => undefined),
+}));
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const original = await importOriginal<typeof Observability>();
+  return {
+    ...original,
+    createLogger: (name: string) =>
+      Object.assign(Object.create(original.createLogger(name)), { warn: log.warn }),
+  };
+});
 
 const ORGANIZATION = "org_1";
 const HOLD_MS = 40;
@@ -71,7 +84,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
   });
 
   afterEach(async () => {
-    await Promise.all(members.splice(0).map((member) => member.close?.()));
+    await Promise.all(members.splice(0).map(async (member) => member.close?.()));
     await new Promise((resolve) => server.close(resolve));
   });
 
@@ -150,10 +163,15 @@ describe("given an organisation's own server that runs 20 statements at once", (
     /** @scenario "A managed server whose limit cannot be read is sent few statements at once" */
     it("answers every statement, one read at a time", async () => {
       answersLimit = false;
+      log.warn.mockClear();
 
       expect(await open({ isManaged: true })(12)).toHaveLength(12);
 
       expect(peak).toBe(1);
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ instance: ORGANIZATION }),
+        expect.stringContaining("did not answer its statement limit"),
+      );
     });
 
     /** @scenario "A managed server whose limit cannot be read is sent few statements at once" */

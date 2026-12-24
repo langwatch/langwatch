@@ -2,7 +2,7 @@
  * Where an organization copy reads and writes. Spec:
  * specs/private-dataplane/clickhouse-organization-copy.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   resolveOrganizationCopyBackEndpoints,
@@ -14,6 +14,7 @@ import {
   RepeatedPushUnsafeError,
   repeatSettingsOf,
 } from "../organization-copy.servers.ts";
+import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 
 const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
 
@@ -337,6 +338,28 @@ describe("given two servers that may not know deduplicate_insert", () => {
       await expect(
         repeatSettingsOf({ source: server(0), target: server(1), push: false }),
       ).resolves.toEqual({ source: older, target: newer });
+    });
+
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("refuses the plan and the copy itself, naming the version, before any write", async () => {
+      const command = vi.fn();
+      const answering = (known: 0 | 1) =>
+        ({ query: async () => ({ json: async () => [{ known }] }), command }) as never;
+      const copy = ClickHouseOrganizationCopy.create({
+        source: answering(0),
+        target: answering(1),
+        sourceDatabase: "shared",
+        targetDatabase: "own",
+        access: { address: "own.invalid:9440", secure: true, user: "u", password: "p" },
+        tenantIds: ["org_1"],
+        window: {},
+        push: true,
+        targetReplicas: 1,
+      });
+
+      await expect(copy.plan()).rejects.toThrow(/ClickHouse 26\.2 or newer/);
+      await expect(copy.copy()).rejects.toThrow(/ClickHouse 26\.2 or newer/);
+      expect(command).not.toHaveBeenCalled();
     });
   });
 });

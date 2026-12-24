@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
+import { settingsUnknownToManagedServer } from "./managed-server.settings.ts";
 import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
 
 const logger = createLogger("langwatch:clickhouse:migrations");
@@ -622,6 +623,19 @@ async function verifyDatabaseEngine(
   logger.debug({ database, engine: actualEngine }, "Database engine verified");
 }
 
+async function verifyManagedServerSettings(
+  client: ClickHouseClient,
+  { managed }: Pick<ClickHouseConfig, "managed">,
+): Promise<void> {
+  if (!managed) return;
+  const unknown = await settingsUnknownToManagedServer({ client });
+  if (unknown.length === 0) return;
+  throw new MigrationError(
+    `The managed ClickHouse does not know ${unknown.join(", ")}, which LangWatch names on every statement there. Upgrade it to ClickHouse 26.3.11 or newer (26.4.3 on the 26.4 line)`,
+    "preflight",
+  );
+}
+
 /** The engine clause a self-run cluster's database is created with; none anywhere else. */
 export function databaseEngineClauseOf({
   config,
@@ -876,6 +890,7 @@ async function bootstrapDatabase({
   // Use a single client for all bootstrap operations to ensure we hit the same node
   // (NLB can route each connection to a different node, causing issues with Replicated DBs)
   await withClient(config.serverUrl, async (client) => {
+    await verifyManagedServerSettings(client, config);
     await verifyDatabaseEngine(client, config);
 
     // Create database with appropriate engine

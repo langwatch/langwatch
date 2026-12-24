@@ -6,7 +6,7 @@
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
@@ -130,8 +130,19 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
 
   describe("when the full copy, repeated staged deltas and repeated live deltas run", () => {
     /** @scenario "Shared fills a managed server with only the organization's rows" */
+    /** @scenario "Shared too old to repeat a push is refused" */
     it("leaves each of the organization's rows once and no other organization's", async () => {
+      const sent = vi.spyOn(source, "command");
       const full = await pushWith().copy();
+      const inserts = sent.mock.calls.filter(([{ query }]) => query.startsWith("INSERT INTO"));
+      sent.mockRestore();
+      expect(inserts.length).toBeGreaterThan(0);
+      for (const [{ clickhouse_settings }] of inserts) {
+        expect(clickhouse_settings).toMatchObject({
+          insert_deduplicate: 0,
+          deduplicate_insert: "disable",
+        });
+      }
 
       expect(verdictFor({ report: full, table: "trace_summaries" })).toBe("match");
       expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 3 });

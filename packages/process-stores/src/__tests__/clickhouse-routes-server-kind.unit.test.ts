@@ -2,9 +2,22 @@
  * What the stores make of a route whose server kind cannot be read.
  * Spec: specs/private-dataplane/clickhouse-managed-server.feature
  */
-import { describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import { describe, expect, it, vi } from "vitest";
 
 import { clickhouseRouteFamilyOf } from "../clickhouse-routes.ts";
+
+const log = vi.hoisted(() => ({
+  error: vi.fn((_fields: Record<string, unknown>, _message: string) => undefined),
+}));
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const original = await importOriginal<typeof Observability>();
+  return {
+    ...original,
+    createLogger: (name: string) =>
+      Object.assign(Object.create(original.createLogger(name)), { error: log.error }),
+  };
+});
 
 const ROUTES = new Map([
   ["CLICKHOUSE_URL__acme__org_1", "https://managed.invalid:8443/langwatch"],
@@ -30,6 +43,12 @@ describe("given an organisation's own route and its server kind", () => {
         },
       ]);
       expect(routes).toMatchObject([{ organizationId: "org_2", isManaged: true }]);
+      expect(log.error).toHaveBeenCalledOnce();
+      expect(log.error.mock.calls[0]?.[0]).toEqual({
+        organizationId: "org_1",
+        variables: ["CLICKHOUSE_SERVER_KIND__acme__org_1"],
+      });
+      expect(JSON.stringify(log.error.mock.calls)).not.toContain("Managed");
     });
   });
 

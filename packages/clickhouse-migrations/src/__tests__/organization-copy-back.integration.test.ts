@@ -93,6 +93,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   let shared: ClickHouseClient;
   let ownDatabase = "";
   let sharedDatabase = "";
+  let sharedUrl = "";
   let password = "";
   let user = "";
 
@@ -224,6 +225,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     if (!ownEndpoint || !sharedEndpoint) throw new Error("No migrated test databases");
     ownDatabase = ownEndpoint.database;
     sharedDatabase = sharedEndpoint.database;
+    sharedUrl = sharedEndpoint.url;
     const server = serverUrlOf(ownEndpoint.url);
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
@@ -367,10 +369,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
         query:
           "ALTER TABLE trace_analytics_rollup MODIFY SETTING non_replicated_deduplication_window = 100",
       });
-      const url = serverUrlOf(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? "");
-      url.pathname = `/${sharedDatabase}`;
       const pinned = createClient({
-        url: url.toString(),
+        url: sharedUrl,
         clickhouse_settings: {
           compatibility: "25.10",
           deduplicate_insert: "backward_compatible_choice",
