@@ -634,15 +634,88 @@ describe("DatabasePressureGate after an idle spell", () => {
   });
 
   /** @scenario "A database that never answers reads as busy once the grace is spent" */
-  it("tightens its bound when probes keep failing with drains far apart", async () => {
+  it("tightens its bound at the second failure when drains are over ten seconds apart", async () => {
     harness.database.failing = true;
 
-    harness.database.clock += 60_000;
+    harness.database.clock += 10_000;
     await harness.budget();
-    harness.database.clock += 60_000;
-    await harness.budget();
+    expect(harness.gate.snapshot().limit).toBe(before);
 
-    expect(harness.gate.snapshot().limit).toBeLessThan(before);
+    harness.database.clock += 10_000;
+    await harness.budget();
+    expect(harness.gate.snapshot().limit).toBe(before / 2);
+  });
+});
+
+describe("DatabasePressureGate when a probe after an idle spell is slow to answer", () => {
+  let gate: DatabasePressureGate;
+  /** How long the database takes over each probe; null never answers. */
+  let answerMs: number | null;
+  let before: number;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    answerMs = 0;
+    gate = new DatabasePressureGate({
+      probe: () =>
+        new Promise<void>((answer) => {
+          if (answerMs !== null) setTimeout(answer, answerMs);
+        }),
+      mode: "observe",
+      logger: createTestLogger().logger,
+      now: () => Date.now(),
+      random: () => 0.5,
+    });
+    await limitsOver({ drains: 4 });
+    before = gate.snapshot().limit;
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+
+  /** The bound at the end of the wait after each drain; observing, no drain waits for a probe. */
+  async function limitsOver({ drains, everyMs = 1_000 }: { drains: number; everyMs?: number }) {
+    const limits: number[] = [];
+    for (let drain = 0; drain < drains; drain += 1) {
+      await gate.leaseBudget({ batchSize: BATCH });
+      await vi.advanceTimersByTimeAsync(everyMs);
+      limits.push(gate.snapshot().limit);
+    }
+    return limits;
+  }
+
+  /** @scenario "A probe that fails while its connection may be opening is not a reading" */
+  it("keeps its bound through every reading until the probe answers after five seconds", async () => {
+    answerMs = 5_000;
+
+    expect(await limitsOver({ drains: 5 })).toEqual(Array<number>(5).fill(before));
+
+    answerMs = 0;
+    expect(await limitsOver({ drains: 1 })).toEqual([before + 1]);
+  });
+
+  /** @scenario "A database that never answers reads as busy once the grace is spent" */
+  it("keeps its bound for ten seconds without an answer, then tightens it", async () => {
+    answerMs = null;
+
+    expect(await limitsOver({ drains: 10 })).toEqual(Array<number>(10).fill(before));
+    expect(await limitsOver({ drains: 1 })).toEqual([before / 2]);
+  });
+
+  /** @scenario "A slow connection that answers late gives the grace back" */
+  it("never tightens when each drain opens a connection that takes 2.5 seconds", async () => {
+    answerMs = 2_500;
+
+    const limits = await limitsOver({ drains: 6, everyMs: 30_000 });
+
+    expect(limits).toEqual(Array<number>(6).fill(before));
+  });
+
+  /** @scenario "A slow connection that answers late gives the grace back" */
+  it("reads the silence after a late answer as busy at its deadline", async () => {
+    answerMs = 2_500;
+    await limitsOver({ drains: 3 });
+    answerMs = null;
+
+    expect(await limitsOver({ drains: 2 })).toEqual([before, before / 2]);
   });
 });
 
