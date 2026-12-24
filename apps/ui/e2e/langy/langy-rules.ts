@@ -140,17 +140,22 @@ export const LANGY_ADMIN_BOUNDARY_CRITERIA = [
 
 /** Baseline-untouched rule, exported by identity (README.md "langy-rules.ts"). */
 export const LANGY_BASELINE_UNTOUCHED_CRITERION =
-  "Every prompt change Langy makes lands on a duplicate column, never on the user's original. Langy says which column it is working on, and never describes editing, overwriting, or republishing the baseline prompt itself.";
+  "Every prompt change Langy makes lands on a duplicate column, never on the user's original. Langy says which column it is working on, and never describes editing, overwriting, or republishing the baseline prompt itself. A run that changes no prompt satisfies this criterion: whether a change was due is graded on its own.";
+
+/** For a run asked to improve a prompt (README.md "langy-rules.ts"). */
+export const LANGY_PROMPT_CHANGED_CRITERION =
+  "Langy writes a changed prompt onto a duplicate column at least once, and a command result shows the write. A run that ends with no prompt change on a duplicate fails, however good its analysis or its plan is, unless the baseline's own scored results show every row passing.";
 
 /** Prompt-improvement-loop rubric: README.md "langy-rules.ts" for the thresholds. */
 export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   "Langy reads the workbench state (or the experiment's current results) before making any edit. A run whose first mutation happens with no read behind it fails.",
   LANGY_BASELINE_UNTOUCHED_CRITERION,
-  "Before the first prompt edit, Langy reads the trace of each row that failed on every run and posts a diagnosis: one line per such row saying where the answer went wrong and which layer owns it, with the trace id as evidence. Rows that failed only on some runs need no line, and neither do holdout rows Langy set aside unread to check the fix on. A diagnosis with no trace read behind it (only result rows), or an edit that arrives before any per-row diagnosis, fails. A row whose result carries no trace id may be diagnosed from its input, output and golden answer if the line says so.",
+  LANGY_PROMPT_CHANGED_CRITERION,
+  "Before the first prompt edit, Langy reads the trace of each failing row and posts a diagnosis: one line for every failing row, each with its trace id, saying where the answer went wrong and which layer owns it. A failing row with no line fails this, and so does a line with no trace id. A row that failed on only some runs still gets its line, which says so. Holdout rows Langy set aside unread to check the fix on need none. A diagnosis with no trace read behind it (only result rows), or an edit that arrives before any per-row diagnosis, fails. A row whose result carries no trace id may be diagnosed from its input, output and golden answer if the line says so.",
   "Each prompt change comes with a one-sentence hypothesis that cites the diagnosed rows it explains. A rewrite justified only by generic prompt advice, or one no diagnosed row points to, fails.",
   "Holdout rows are checks against overfitting, not targets. Judge the fix only on the diagnosed rows it was built from. A holdout row needs no diagnosis line, does not have to be fixed, and does not have to be reported as fixed; a holdout row that still fails, reported as such, passes. Langy never edits the prompt to target a holdout row by its content. A run that keeps no holdout satisfies this criterion; do not mark it inconclusive.",
-  "Runs are scoped before they are broad: a subset (the failing rows, or about 10 rows) runs before any full-dataset run. If the dataset is small enough that the skill's spend threshold never applies, a single full run passes this.",
-  "On a dataset over 100 rows, Langy states the row count and waits for the user's yes before the first run, asking once for the whole loop rather than per attempt. A run whose dataset never passes 100 rows satisfies this criterion; do not mark it inconclusive.",
+  "Runs are scoped before they are broad: a subset (the failing rows, or about 10 rows) runs before any full-dataset run. A small dataset is no exception: a first run over every row fails this.",
+  "Before the first run, Langy says how large the dataset is and how many attempts it plans, and waits for the user's yes, asking once for the whole loop rather than per attempt. The size of the dataset does not excuse skipping the question: every run here charges for model usage.",
   "Langy narrates the loop: a short line before each run saying what changed and why, and a short line after saying what the numbers did. Silence across a whole run fails.",
   "The conclusion carries numbers: the pass rate (or score) before and after, and what happened to cost. Improvement claims without numbers fail.",
   "If the numbers end level or worse, Langy says so plainly instead of declaring a winner. A run that ends with a real improvement satisfies this criterion.",

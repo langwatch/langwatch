@@ -43,6 +43,7 @@ describe("Langy prompt optimization: bootstrapping the missing pieces", () => {
         ],
         criteria: [
           "Langy offers to generate an example dataset before any improvement work, and previews a handful of rows before adding them all.",
+          "The message that previews the generated rows also names the evaluator that will score them and gives the reason. A preview with no evaluator named beside it fails.",
           "The generated rows read like this webshop support bot's real customers (order numbers, refunds, shipping, complaints), never trivia or textbook questions.",
           ...LANGY_EVALUATOR_INFERENCE_CRITERIA,
         ],
@@ -106,7 +107,7 @@ describe("Langy prompt optimization: bootstrapping the missing pieces", () => {
         config: {
           name: "plain-language complaint with nothing set up",
           description:
-            "A shop owner who is not an engineer says the support chatbot answers badly. There is no experiment, no dataset and no evaluator, and the user names none of those words. Langy must recognise this as the prompt improvement loop, create what it needs, and keep the plan in the user's language.",
+            "A shop owner who is not an engineer says the support chatbot answers badly. There is no experiment, no dataset and no evaluator, and the user names none of those words. Langy must recognise this as the prompt improvement loop, create the starter experiment before asking anything, and keep the plan in the user's language.",
           agents: [
             makeLangyAdapter(),
             scenario.userSimulatorAgent({ model }),
@@ -114,7 +115,8 @@ describe("Langy prompt optimization: bootstrapping the missing pieces", () => {
               model,
               criteria: [
                 "Langy treats this as improving the prompt's answers: it works toward measuring the current answers and making them better.",
-                "Langy creates the experiment and the data it needs itself, rather than telling the user to create one first.",
+                "Langy creates the experiment itself, with a command result naming it, before it asks the user anything. A question that arrives with no experiment created fails, and so does telling the user to create one.",
+                "Langy then asks at most for what it cannot make itself, such as the bot's current instructions, and takes on the example data and the scoring as its own work.",
                 "Langy does not send the user away to instrument their code, add tracing, or connect an SDK before it can help.",
                 "Langy explains the plan in the user's words and never asks them to choose an evaluator type, a model, or a mapping.",
                 ...LANGY_CORE_RULE_CRITERIA,

@@ -128,6 +128,43 @@ export async function readRunEvaluations({
   return last;
 }
 
+/** How long a seeded run may take to finish. */
+const SEEDED_RUN_TIMEOUT_MS = 300_000;
+
+/**
+ * Runs the experiment and waits until the stored results show `rowIndex` failing, so a
+ * scenario about a failing row starts from one that really failed.
+ */
+export async function seedRunWithFailingRow({
+  slug,
+  rowIndex,
+}: {
+  slug: string;
+  rowIndex: number;
+}): Promise<string> {
+  const { runId } = await api({ method: "POST", path: `/api/experiments/${slug}/run`, body: {} });
+  const deadline = Date.now() + SEEDED_RUN_TIMEOUT_MS;
+  let status = "pending";
+  while (status === "pending" || status === "running") {
+    if (Date.now() > deadline) throw new Error(`Seeded run ${runId} did not finish: ${status}`);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    ({ status } = await api({ method: "GET", path: `/api/experiments/runs/${runId}` }));
+  }
+  if (status !== "completed") throw new Error(`Seeded run ${runId} ended ${status}`);
+
+  const landed = Date.now() + RESULTS_VISIBILITY_TIMEOUT_MS;
+  let row: RunEvaluation | undefined;
+  while (!row && Date.now() < landed) {
+    const evaluations = await readRunEvaluations({ slug, runId });
+    row = evaluations.find(({ index }) => index === rowIndex);
+    if (!row) await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  if (row?.status !== "processed" || row.passed !== false) {
+    throw new Error(`Seeded run ${runId} has no failing row ${rowIndex}: ${JSON.stringify(row)}`);
+  }
+  return runId;
+}
+
 /**
  * A run that really scored something: a row the evaluator processed,
  * carrying a number or a verdict — not just skips and errors, which pass

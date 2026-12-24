@@ -14,6 +14,7 @@ Feature: Langy bootstraps a workbench that is missing pieces
     When the user asks Langy to test or improve the prompt
     Then Langy offers to generate an example dataset before improving
     And previews rows before adding them all
+    And names the evaluator that will score them, and why, in the same message as the preview
 
   @e2e
   Scenario: The generated bootstrap dataset is sized for iteration and matches the bot's real users
@@ -83,5 +84,6 @@ Feature: Langy bootstraps a workbench that is missing pieces
     Scenario: With nothing set up, Langy builds the experiment rather than asking the user to
       Given no experiment, no dataset and no evaluator exist
       When Langy starts the loop
-      Then it creates what the loop needs itself
+      Then it creates the experiment before it asks the user anything
+      And it asks only for what it cannot make itself, such as the bot's instructions
       And it explains the plan in the user's words

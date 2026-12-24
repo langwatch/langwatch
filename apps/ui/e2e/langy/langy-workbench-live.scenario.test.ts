@@ -57,6 +57,7 @@ describe("Langy on a workbench the user is watching", () => {
           rows: 12,
           goldenStyle: "free-text",
           withEvaluator: false,
+          shopPolicy: "unread",
         });
         const baselineBefore = await readBaselineTarget({
           slug: seeded.experimentSlug,
