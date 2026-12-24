@@ -45,7 +45,16 @@ func TestFormatCheckReportsACommandThatIsOnlyMentioned(t *testing.T) {
 	for _, run := range []string{"true", "echo 'pnpm format:check'", "|\n          # pnpm format:check\n          true", "pnpm format:check || true"} {
 		require.Equal(t, want, formatTree(t, FormatWorkflow, "pnpm format:check", run), run)
 	}
-	require.Empty(t, formatTree(t, FormatWorkflow, "pnpm format:check", "|\n          if pnpm format:check; then exit 0; fi\n          exit 1"))
+	require.Empty(t, formatTree(t, FormatWorkflow, "pnpm format:check", "|\n          if pnpm  format:check; then exit 0; fi\n          exit 1"))
+}
+
+// @scenario "An unformatted file blocks the merge"
+func TestFormatCheckReportsAConditionThatPassesOnUnformattedFiles(t *testing.T) {
+	want := []string{FormatWorkflow + ": job oxfmt runs pnpm format:check as an if's condition, so its script must end in exit 1 and exit 0 only there"}
+	check := "|\n          if pnpm format:check; then exit 0; fi\n          "
+	for _, rest := range []string{"pnpm format", "exit 0", "exit 0\n          exit 1", "if true; then\n            exit 1\n          fi", "echo exit 1"} {
+		require.Equal(t, want, formatTree(t, FormatWorkflow, "pnpm format:check", check+rest), rest)
+	}
 }
 
 // @scenario "An unformatted file blocks the merge"
@@ -56,6 +65,11 @@ func TestFormatCheckReportsAFailureCiCompleteIgnores(t *testing.T) {
 	want := []string{FormatWorkflow + ": job oxfmt and its format step must not set continue-on-error"}
 	require.Equal(t, want, formatTree(t, FormatWorkflow, "  oxfmt:\n", "  oxfmt:\n    continue-on-error: true\n"))
 	require.Equal(t, want, formatTree(t, FormatWorkflow, "      - run:", "      - continue-on-error: true\n        run:"))
+
+	allowed := []string{PRWorkflowFile + ": ci-complete must allow no failures"}
+	require.Equal(t, allowed, formatTree(t, PRWorkflowFile, "          allowed-skips: ", "          allowed-failures: format\n          allowed-skips: "))
+	require.Equal(t, allowed, formatTree(t, PRWorkflowFile, "      - uses: re-actors", "      - continue-on-error: true\n        uses: re-actors"))
+	require.Equal(t, allowed, formatTree(t, PRWorkflowFile, "  ci-complete:\n", "  ci-complete:\n    continue-on-error: true\n"))
 
 	skipped := formatTree(t, PRWorkflowFile, "allowed-skips: ", "allowed-skips: format, ")
 	require.Len(t, skipped, 1)

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // FormatWorkflow checks the whole repository's formatting. pr.yml calls it
@@ -16,8 +17,11 @@ const (
 	formatCommand = "pnpm format:check"
 )
 
-// runsFormat is the check run as a command of its own, or as an if's condition.
-var runsFormat = regexp.MustCompile(`(?m)^\s*(if )?` + formatCommand + `\s*(;|$)`)
+var (
+	// runsFormat is the check run as a command of its own, or as an if's condition.
+	runsFormat = regexp.MustCompile(`(?m)^\s*(if\s+)?pnpm\s+format:check\s*(;|$)`)
+	exitsZero  = regexp.MustCompile(`\bexit\s+0\b`)
+)
 
 // formatProblems reports every way a pull request, a merge queue run or a push
 // to main could pass without the format check.
@@ -66,8 +70,23 @@ func formatStepProblems(name string, job prJob, step prStep) []string {
 	if job.Tolerates != nil || step.Tolerates != nil {
 		problems = append(problems, fmt.Sprintf("%s: job %s and its format step must not set continue-on-error", FormatWorkflow, name))
 	}
+	if !failsUnformatted(step.Run) {
+		problems = append(problems, fmt.Sprintf("%s: job %s runs %s as an if's condition, so its script must end in exit 1 and exit 0 only there",
+			FormatWorkflow, name, formatCommand))
+	}
 
 	return problems
+}
+
+// failsUnformatted: a command of its own fails the step by itself. As an if's
+// condition its failure is lost, so the script must reach an exit 1 outside
+// any block, with no other way to exit 0.
+func failsUnformatted(run string) bool {
+	if match := runsFormat.FindStringSubmatch(run); len(match) < 2 || match[1] == "" {
+		return true
+	}
+
+	return strings.HasSuffix(strings.TrimSpace(run), "\nexit 1") && len(exitsZero.FindAllString(run, -1)) == 1
 }
 
 // pushesMainUnfiltered: the push trigger names main and filters nothing else.
