@@ -893,15 +893,18 @@ function collectNationalFormatPhoneSpans({
   }
 }
 
+/** A number in a table: after a line break (a bar here) or a digit and a tab, before the next. */
+const NUMBER_CELL = /(?<=\||\d\t)[\d+ .()-]+(?=\||\t[\d+|])/g;
+
 /**
- * The text with every part between backslashes that is too short of digits for a number blanked:
- * no number runs over a backslash, and the phone library is slow on text it need not read.
+ * The text with every part between backslashes, and every cell of a table, that is too short of
+ * digits for a number blanked: no number runs over them, and the phone library is slow.
  */
 function withoutPhonelessParts(text: string): string {
-  if (!text.includes("\\")) return text;
-  return text.replace(/[^\\]+/g, (part) =>
-    ENOUGH_DIGITS_FOR_A_NUMBER.test(part) ? part : " ".repeat(part.length),
-  );
+  const blanked = (part: string): string =>
+    ENOUGH_DIGITS_FOR_A_NUMBER.test(part) ? part : " ".repeat(part.length);
+  const written = text.includes("\\") ? text.replace(/[^\\]+/g, blanked) : text;
+  return written.replace(NUMBER_CELL, blanked);
 }
 
 /** International numbers (`+31 ...`, `011 ...`) and US numbers written without a country code. */

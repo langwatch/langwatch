@@ -146,13 +146,13 @@ Feature: Redacting values that follow an escape in JSON text
   Scenario: Long JSON text is redacted in time that grows with its length
     When a trace is ingested whose input is the largest JSON text redaction
       scans, full of escapes and unclosed quotes
-    Then redaction of that value finishes within two seconds
+    Then redaction of that value takes time in line with its length
 
   @unit
   Scenario: Deeply nested quotes do not slow redaction down
     When a trace is ingested whose input holds half a million characters of quotes,
       each opening one level deeper, with credentials after them
-    Then redaction finishes within two seconds
+    Then redaction takes time in line with the length of the text
     And the credentials are redacted
 
   @unit

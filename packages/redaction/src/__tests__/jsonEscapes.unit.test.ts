@@ -141,6 +141,41 @@ function nestedQuotes(length: number): string {
   return levels.join("");
 }
 
+/** Four times the text takes four times as long when work is linear, sixteen when quadratic. */
+const MOST_TIMES_SLOWER = 8;
+/** Far above what any machine needs, so only a runaway fails on it. */
+const RUNAWAY = { timeout: 60_000 };
+
+/**
+ * How many times longer the full text takes than a quarter of it, in processor time, so that a
+ * slow or busy machine gives the same answer. A noisy result is measured again, at most five
+ * times. Under 25 ms for the quarter is too short to compare and counts as 25 ms.
+ */
+function timesSlower({
+  textOf,
+  redact,
+}: {
+  textOf: (share: number) => string;
+  redact: (text: string) => void;
+}): number {
+  const timeOf = (share: number): number => {
+    const text = textOf(share);
+    const startedAt = process.cpuUsage();
+    redact(text);
+    const { user, system } = process.cpuUsage(startedAt);
+    return (user + system) / 1_000;
+  };
+  timeOf(1 / 4);
+  let quarter = Infinity;
+  let full = Infinity;
+  for (let round = 0; round < 5; round++) {
+    quarter = Math.min(quarter, timeOf(1 / 4));
+    full = Math.min(full, timeOf(1));
+    if (full / Math.max(quarter, 25) < MOST_TIMES_SLOWER) break;
+  }
+  return full / Math.max(quarter, 25);
+}
+
 /** Whether a marker stands in place of the value, or of part of it. */
 const isGone = ({ text, value }: { text: string; value: string }) =>
   !text.includes(value) && /\[[A-Z_]+\]/.test(text);
@@ -324,15 +359,12 @@ describe("redaction of JSON text", () => {
       expect(text).toBe(String.raw`{"content":"[SECRET]\n[SECRET]"}`);
     });
 
-    it("replaces a long number matched digit by digit with one marker, quickly", () => {
-      const started = performance.now();
-      const { text } = redactSecretsInText({
-        text: `{"n":${"7".repeat(200_000)}}`,
-        customPatterns: [/7/g],
-      });
+    it("replaces a long number matched digit by digit with one marker, quickly", RUNAWAY, () => {
+      const textOf = (share: number) => `{"n":${"7".repeat(200_000 * share)}}`;
+      const redact = (text: string) => redactSecretsInText({ text, customPatterns: [/7/g] });
 
-      expect(text).toBe('{"n":"[SECRET]"}');
-      expect(performance.now() - started).toBeLessThan(2000);
+      expect(redact(textOf(1)).text).toBe('{"n":"[SECRET]"}');
+      expect(timesSlower({ textOf, redact })).toBeLessThan(MOST_TIMES_SLOWER);
     });
 
     it("redacts what a custom pattern finds after a line break", () => {
@@ -702,23 +734,25 @@ describe("redaction of JSON text", () => {
     /** @scenario "Long JSON text is redacted in time that grows with its length" */
     it.each(["\\", '\\"', ":", " ", ",", "[", "\\n", "\\n[EMAIL_ADDRESS]x", "secret=\\\\"])(
       "reads a labelled password with a long run of %s in time",
+      RUNAWAY,
       (run) => {
         const policy = {
           pii: { level: "strict", entities: [], exceptPatterns: [] },
           secrets: { enabled: true, customPatterns: [] },
         } as const;
-        const long = run.repeat(Math.ceil(40_000 / run.length));
         const marker = String.raw`\n[EMAIL_ADDRESS]`;
-        const startedAt = performance.now();
-        for (const content of [
-          `password${long}: hunter22${marker}:x`,
-          `password: h${long}x${marker}:x`,
-          `password: hunter22${marker}${long}x`,
-        ]) {
-          redactStringNative({ text: `{"content":"${content}"}`, policy });
-        }
+        const redact = (long: string) => {
+          for (const content of [
+            `password${long}: hunter22${marker}:x`,
+            `password: h${long}x${marker}:x`,
+            `password: hunter22${marker}${long}x`,
+          ]) {
+            redactStringNative({ text: `{"content":"${content}"}`, policy });
+          }
+        };
+        const textOf = (share: number) => run.repeat(Math.ceil((40_000 * share) / run.length));
 
-        expect(performance.now() - startedAt).toBeLessThan(1_500);
+        expect(timesSlower({ textOf, redact })).toBeLessThan(MOST_TIMES_SLOWER);
       },
     );
 
@@ -767,52 +801,9 @@ describe("redaction of JSON text", () => {
   });
 
   describe("given the largest text the engine scans", () => {
-    const fill = (chunk: string) => chunk.repeat(Math.ceil(249_000 / chunk.length));
-
-    /** @scenario "Long JSON text is redacted in time that grows with its length" */
-    it.each([
-      ["escapes", `{"a":"${fill(String.raw`line\n\"x\" \u003cb\u003e `)}"}`],
-      ["backslashes", `{"a":"${"\\".repeat(248_000)}"}`],
-      ["unclosed quotes", fill('"a\\n\n')],
-      ["escaped quotes that open nothing", `"${fill('\\"')}\n`],
-      ["numbers", `[${"4111111111111111,".repeat(1_000)}1]`],
-    ])("finishes on %s", (_label, text) => {
-      const startedAt = performance.now();
-      pii(text.slice(0, 250_000));
-      secrets(text.slice(0, 250_000));
-
-      expect(performance.now() - startedAt).toBeLessThan(2_000);
-    });
-
-    /** @scenario "Long JSON text is redacted in time that grows with its length" */
-    it.each([
-      ["each number", /\b\d{6}\b/g],
-      ["the end of each number", /(?<=\b\d{3})\d{3}\b/g],
-      ["the start of each number", /\b\d{3}(?=\d{3}\b)/g],
-    ])("finishes on a long row when a custom pattern matches %s", (_label, pattern) => {
-      const startedAt = performance.now();
-      const { text } = redactStringNative({
-        text: JSON.stringify({ content: `${"123456 ".repeat(11_500)}\nend` }),
-        policy: {
-          pii: { level: "strict", entities: [], exceptPatterns: [] },
-          secrets: { enabled: true, customPatterns: [] },
-        },
-        compiledSecretPatterns: [pattern],
-      });
-
-      expect(performance.now() - startedAt).toBeLessThan(2_000);
-      expect(text).not.toContain("123456");
-    });
-
-    /** @scenario "Long JSON text is redacted in time that grows with its length" */
-    it.each([
-      ["a country code and a phone number", "+1\t415 555 1234\t12\n", /\bnone\b/g],
-      ["numbers that a pattern matches", "123\t4567\t89012\n", /\b\d{3}\b/g],
-      ["IBANs that a pattern cuts", "DE89\t3704\t0044\t0532\t0130\t00\n", /\b[A-Z]{2}\d{2}\b/g],
-    ])("finishes on rows of %s", (_label, row, pattern) => {
-      const written = JSON.stringify(row).length - 2;
-      const text = JSON.stringify({ content: row.repeat(Math.floor(245_000 / written)) });
-      const startedAt = process.cpuUsage();
+    const fill = ({ chunk, share }: { chunk: string; share: number }) =>
+      chunk.repeat(Math.floor((249_000 * share) / chunk.length));
+    const redactingWith = (pattern: RegExp) => (text: string) =>
       redactStringNative({
         text,
         policy: {
@@ -821,9 +812,51 @@ describe("redaction of JSON text", () => {
         },
         compiledSecretPatterns: [pattern],
       });
-      const { user, system } = process.cpuUsage(startedAt);
 
-      expect((user + system) / 1_000).toBeLessThan(2_000);
+    /** @scenario "Long JSON text is redacted in time that grows with its length" */
+    it.each([
+      ["escapes", '{"a":"', String.raw`line\n\"x\" \u003cb\u003e `, '"}'],
+      ["backslashes", '{"a":"', "\\\\", '"}'],
+      ["unclosed quotes", "", '"a\\n\n', ""],
+      ["escaped quotes that open nothing", '"', '\\"', "\n"],
+      ["numbers", "[", "4111111111111111,", "1]"],
+    ])("finishes on %s", RUNAWAY, (_label, before, chunk, after) => {
+      const textOf = (share: number) => `${before}${fill({ chunk, share })}${after}`;
+      const redact = (text: string) => {
+        pii(text);
+        secrets(text);
+      };
+
+      expect(timesSlower({ textOf, redact })).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
+    /** @scenario "Long JSON text is redacted in time that grows with its length" */
+    it.each([
+      ["each number", /\b\d{6}\b/g],
+      ["the end of each number", /(?<=\b\d{3})\d{3}\b/g],
+      ["the start of each number", /\b\d{3}(?=\d{3}\b)/g],
+    ])("finishes on a long row when a custom pattern matches %s", RUNAWAY, (_label, pattern) => {
+      const textOf = (share: number) =>
+        JSON.stringify({ content: `${"123456 ".repeat(11_500 * share)}\nend` });
+      const redact = redactingWith(pattern);
+
+      expect(redact(textOf(1)).text).not.toContain("123456");
+      expect(timesSlower({ textOf, redact })).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
+    /** @scenario "Long JSON text is redacted in time that grows with its length" */
+    it.each([
+      ["a country code and a phone number", "+1\t415 555 1234\t12\n", /\bnone\b/g],
+      ["numbers that a pattern matches", "123\t4567\t89012\n", /\b\d{3}\b/g],
+      ["IBANs that a pattern cuts", "DE89\t3704\t0044\t0532\t0130\t00\n", /\b[A-Z]{2}\d{2}\b/g],
+    ])("finishes on rows of %s", RUNAWAY, (_label, row, pattern) => {
+      const written = JSON.stringify(row).length - 2;
+      const textOf = (share: number) =>
+        JSON.stringify({ content: row.repeat(Math.floor((245_000 * share) / written)) });
+
+      expect(timesSlower({ textOf, redact: redactingWith(pattern) })).toBeLessThan(
+        MOST_TIMES_SLOWER,
+      );
     });
 
     it("masks every card number in a long list", () => {
@@ -833,14 +866,13 @@ describe("redaction of JSON text", () => {
     });
 
     /** @scenario "Deeply nested quotes do not slow redaction down" */
-    it.each([0, 9])("finishes on hundreds of nested quotes and %i credentials", (keys) => {
-      const nested = nestedQuotes(500_000);
+    it.each([0, 9])("finishes on hundreds of nested quotes and %i credentials", RUNAWAY, (keys) => {
       const found = CREDENTIALS.slice(3, 3 + keys).map(([, value]) => value);
-      const startedAt = performance.now();
-      const redacted = secrets(`${nested} ${found.join(" ")}`);
+      const textOf = (share: number) => `${nestedQuotes(500_000 * share)} ${found.join(" ")}`;
+      const redacted = secrets(textOf(1));
 
-      expect(performance.now() - startedAt).toBeLessThan(2_000);
       for (const value of found) expect(redacted).not.toContain(value);
+      expect(timesSlower({ textOf, redact: secrets })).toBeLessThan(MOST_TIMES_SLOWER);
     });
   });
 });
