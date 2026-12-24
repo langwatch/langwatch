@@ -90,6 +90,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  countDefaultsByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   findOpsFactsForOrganization(): Promise<never[]> {
     return Promise.resolve([]);
   }

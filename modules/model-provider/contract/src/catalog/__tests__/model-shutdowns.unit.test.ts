@@ -1,18 +1,26 @@
 /**
  * @see specs/model-providers/model-picker-callable-ids.feature
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { allModelOptions } from "../../model-options.ts";
 import { savedModelLabel } from "../../model-provider-display-names.ts";
 import {
   modelSelectionFrom,
+  modelShutdownNoticeOf,
+  savedModelNoticeOf,
   unavailableModelMark,
   unavailableModelReason,
 } from "../../model-selection.ts";
 import { allLatestAliases, DEFAULT_MODEL } from "../latest-aliases.ts";
 import { findModelById, getPickableProviderModelOptions } from "../model-catalog.ts";
-import { isShutDownModel, modelIdsWithShutdownDate, modelShutdownOf } from "../model-shutdowns.ts";
+import {
+  isShutDownModel,
+  modelIdsWithShutdownDate,
+  modelShutdownOf,
+  modelsShutDownWithin,
+  upcomingModelShutdownOf,
+} from "../model-shutdowns.ts";
 import { findRecommendedChatModels } from "../recommended-chat-models.ts";
 import { MODEL_TIERS, suggestTierTargets } from "../tier-targets.ts";
 
@@ -105,5 +113,67 @@ describe("given the shutdown dates", () => {
     expect(isShutDownModel("anthropic/claude-sonnet-4-5")).toBe(true);
     expect(isShutDownModel("bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0")).toBe(false);
     expect(isShutDownModel("azure/gpt-5")).toBe(false);
+  });
+
+  it("lists the models shut down already or within the days asked for", () => {
+    const within = (days: number) => modelsShutDownWithin({ days, today: "2026-12-23" });
+    const ids = (days: number) => within(days).map(({ modelId }) => modelId);
+
+    expect(ids(0)).toContain("openai/gpt-5");
+    expect(ids(0)).not.toContain("openai/gpt-4o");
+    expect(ids(30)).toEqual(expect.arrayContaining(["openai/gpt-4o", "openai/gpt-4o:batch"]));
+    expect(ids(30)).not.toContain("openai/gpt-5.4-nano");
+    expect(within(30)).toContainEqual({
+      modelId: "openai/gpt-4o",
+      date: "2027-01-14",
+      isShutDown: false,
+    });
+    expect(within(30)).toContainEqual({
+      modelId: "openai/gpt-5",
+      date: "2026-12-11",
+      isShutDown: true,
+    });
+  });
+});
+
+describe("given a model that shuts down on 14 January 2027", () => {
+  const modelId = "openai/gpt-4.1-mini";
+  const at = (now: string) => vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+
+  afterEach(() => vi.useRealTimers());
+
+  /** @scenario "A model is announced from 30 days before its shutdown date" */
+  it("is upcoming from 30 days before until the day itself", () => {
+    const on = (today: string) => upcomingModelShutdownOf({ modelId, today });
+
+    expect(on("2026-12-14")).toEqual({ isUpcoming: false });
+    expect(on("2026-12-15")).toEqual({ isUpcoming: true, date: "2027-01-14" });
+    expect(on("2027-01-13")).toEqual({ isUpcoming: true, date: "2027-01-14" });
+    expect(on("2027-01-14")).toEqual({ isUpcoming: false });
+  });
+
+  /** @scenario "A model is announced from 30 days before its shutdown date" */
+  it("says the day and what to do, then that it shut down", () => {
+    const sentence = "GPT-4.1 Mini shuts down on 14 January 2027. Pick another model before then.";
+
+    at("2026-12-14T10:00:00Z");
+    expect(modelShutdownNoticeOf({ modelId })).toEqual({ isDue: false });
+    expect(savedModelNoticeOf({ modelId })).toEqual({ isDue: false });
+
+    at("2026-12-15T10:00:00Z");
+    expect(modelShutdownNoticeOf({ modelId })).toEqual({
+      isDue: true,
+      mark: "Shuts down 14 January 2027",
+      sentence,
+    });
+    expect(savedModelNoticeOf({ modelId })).toEqual({ isDue: true, isShutDown: false, sentence });
+
+    at("2027-01-14T10:00:00Z");
+    expect(modelShutdownNoticeOf({ modelId })).toEqual({ isDue: false });
+    expect(savedModelNoticeOf({ modelId })).toEqual({
+      isDue: true,
+      isShutDown: true,
+      sentence: "GPT-4.1 Mini shut down on 14 January 2027. Pick another model.",
+    });
   });
 });

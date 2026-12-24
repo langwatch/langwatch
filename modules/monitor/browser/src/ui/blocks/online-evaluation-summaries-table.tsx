@@ -45,6 +45,7 @@ import {
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
@@ -367,6 +368,7 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
+          <ModelNotice notice={row.modelNotice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>

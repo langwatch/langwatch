@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:254`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:261`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -404,6 +404,14 @@ countInOrganization(input: { organizationId: string; modelProviderIds: readonly 
 
 ```typescript
 countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+```
+
+#### `countDefaultsByModel`
+
+Default model configs that name one of the models, across every organization.
+
+```typescript
+countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
 ```
 
 #### `findOpsFactsForOrganization`
@@ -1198,8 +1206,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:335`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:336`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:336`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:337`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:32` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:33` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:34` |

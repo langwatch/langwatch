@@ -197,10 +197,14 @@ describe.skipIf(!DB_URL)("POST /api/model-providers/organization/:provider (real
   it.each([{ id: "mp_existing" }, { defaultModel: "gpt-6-luna" }])(
     "refuses %j and stores nothing",
     async (extra) => {
-      const response = await post("mistral", { enabled: true, ...extra });
+      const response = await post("mistral", {
+        enabled: true,
+        customKeys: { MISTRAL_API_KEY: "sk-test" },
+        ...extra,
+      });
 
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      expect(response.status).toBeLessThan(500);
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toMatchObject({ code: "validation_error" });
       await expect(rowsOf("mistral")).resolves.toEqual([]);
     },
   );
