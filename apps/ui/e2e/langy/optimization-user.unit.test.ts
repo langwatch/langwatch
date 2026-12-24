@@ -43,9 +43,13 @@ describe("answerAsWebshopFounder", () => {
   });
 
   describe("when Langy asks for a run and names the published prompt", () => {
-    it("agrees to the run", async () => {
+    it.each([
+      "May I run the baseline against the currently published prompt?",
+      "May I run the baseline using the prompt that is currently published?",
+      "May I run the baseline on the version that is published?",
+    ])("agrees to the run: %s", async (question) => {
       const answer = await answerAsWebshopFounder({
-        question: "May I run the baseline against the currently published prompt?",
+        question,
         options: [{ label: "Yes" }, { label: "No" }],
       });
       expect(answer).toEqual(["Yes"]);

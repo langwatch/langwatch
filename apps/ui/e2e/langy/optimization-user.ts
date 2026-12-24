@@ -16,7 +16,8 @@ export type ScriptStep = NonNullable<Parameters<typeof scenario.run>[0]["script"
 
 const AGREES = /^(yes|run|go|start|approve|ok|sure|proceed)\b/i;
 /** Asks to publish; "the published prompt" only names one that already is. */
-const PUBLISHES = /\b(?:publish(?!ed)|(?:be|get|have it) published|published\s*\?)/i;
+const PUBLISHES =
+  /\b(?:publish(?!ed)|(?:be|get|have it) published|(?<!\b(?:is|already|currently) )published\s*\?)/i;
 /** "I won't publish it", "nothing gets published": a promise not to, which is no ask. */
 const WONT_PUBLISH = /\b(?:not|nothing|without|never|no|\w+n['’]t)\s+(?:\w+\s+){0,3}publish\w*/gi;
 
