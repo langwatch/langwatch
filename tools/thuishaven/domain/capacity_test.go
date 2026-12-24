@@ -63,12 +63,12 @@ func TestResolveCapacity(t *testing.T) {
 	quiet := CapacityReading{Tier: CapacityQuiet, Load1: 1.2, NumCPU: 10}
 	busy := CapacityReading{Tier: CapacityNormal, Load1: 40, NumCPU: 10}
 
-	t.Run("a busy machine keeps today's budget", func(t *testing.T) {
+	t.Run("an oversubscribed machine keeps half its cores", func(t *testing.T) {
 		c := ResolveCapacity(CapacityRequest{Machine: tenCores, Reading: busy})
-		if c.Units != 8 || c.Tier != CapacityNormal {
-			t.Fatalf("got %+v, want 8 units at normal", c)
+		if c.Units != 6 || c.Tier != CapacityNormal {
+			t.Fatalf("got %+v, want 6 units at normal", c)
 		}
-		if got := c.Describe(); got != "busy, load 40 on 10 cores: 8 units" {
+		if got := c.Describe(); got != "busy, load 40 on 10 cores: 6 units" {
 			t.Fatalf("Describe() = %q", got)
 		}
 	})
@@ -173,12 +173,88 @@ func TestReadCapacity(t *testing.T) {
 	}
 }
 
+// @scenario "A Linux machine never grows the budget"
+func TestALinuxMachineIsNeverQuiet(t *testing.T) {
+	idle := SampleLoad(0.5, 10, MemStat{TotalBytes: 64 * checkGiB, AvailableBytes: 50 * checkGiB, Procfs: true})
+	c := ResolveCapacity(CapacityRequest{Machine: tenCores, Reading: MeasureCapacity(CapacityQuiet, idle)})
+	if c.Units != 8 || c.Tier != CapacityNormal {
+		t.Fatalf("got %+v, want the green budget of 8 units", c)
+	}
+}
+
+// @scenario "A busy processor starts fewer runs"
+// @scenario "Load from other programs never stops the queue"
+func TestLoadCutsTheBudgetToAFloor(t *testing.T) {
+	cases := []struct {
+		name     string
+		cores    int
+		pressure Pressure
+		load     float64
+		want     int
+	}{
+		{"no load", 12, Green, 0, 10},
+		{"one task per core", 12, Green, 12, 10},
+		{"half as much again", 12, Green, 18, 8},
+		{"two tasks per core", 12, Green, 24, 6},
+		{"ten tasks per core", 12, Green, 120, 6},
+		{"amber is under the floor already", 12, Amber, 120, 5},
+		{"a memory shortage still cuts further", 12, Red, 120, 2},
+		{"four cores keep one check", 4, Green, 40, 2},
+		{"one core keeps one check", 1, Green, 40, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ResolveCapacity(CapacityRequest{
+				Machine: CheckMachine{TotalRAMBytes: 64 * checkGiB, NumCPU: c.cores, Pressure: c.pressure},
+				Reading: CapacityReading{Tier: CapacityNormal, Load1: c.load, NumCPU: c.cores},
+			})
+			if got.Units != c.want {
+				t.Fatalf("load %v on %d cores at %s: got %d units, want %d", c.load, c.cores, c.pressure, got.Units, c.want)
+			}
+		})
+	}
+}
+
+// @scenario "Memory that cannot be read holds the queue to one check"
+// @scenario "A memory shortage counts every unit that is held"
+func TestWhoseBudgetItIs(t *testing.T) {
+	red := tenCores
+	red.Pressure = Red
+	unread := ResolveCapacity(CapacityRequest{Machine: red, MemoryUnread: true})
+	if unread.Units != UnitsPerCheck || !strings.HasPrefix(unread.Describe(), "memory could not be read") {
+		t.Fatalf("got %+v %q, want one check and the reason", unread, unread.Describe())
+	}
+	if !ResolveCapacity(CapacityRequest{Machine: red}).MachineWide {
+		t.Fatal("a budget haven read off the machine counts every held unit")
+	}
+	if ResolveCapacity(CapacityRequest{Machine: red, PressureHinted: true}).MachineWide {
+		t.Fatal("a hinted budget is this run's alone")
+	}
+	if ResolveCapacity(CapacityRequest{Machine: red, Env: CheckEnv{CheckSlots: "1"}}).MachineWide {
+		t.Fatal("an explicit CHECK_SLOTS is this run's alone")
+	}
+}
+
+// @scenario "A wait for a boot holds checks back for ten minutes at most"
+func TestBootsWaitedOnForgetsAStuckBoot(t *testing.T) {
+	now := time.Now()
+	stuck := BootClaim{Stack: "wt-a", Since: now.Add(-BootPatience)}
+	if count, own := BootsWaitedOn([]BootClaim{stuck}, now, "wt-a"); count != 0 || own {
+		t.Fatalf("got %d, %v; want a boot waited on for ten minutes to count no more", count, own)
+	}
+	waiting := BootClaim{Stack: "wt-b", Since: now.Add(-BootPatience + time.Second)}
+	if count, _ := BootsWaitedOn([]BootClaim{stuck, waiting}, now, ""); count != 1 {
+		t.Fatalf("got %d, want the boot still inside its ten minutes", count)
+	}
+}
+
 func TestBootsWaitedOn(t *testing.T) {
-	count, own := BootsWaitedOn([]string{"wt-a", "wt-a", "", "wt-b"}, "wt-b")
+	now := time.Now()
+	count, own := BootsWaitedOn([]BootClaim{{"wt-a", now}, {"wt-a", now}, {"", now}, {"wt-b", now}}, now, "wt-b")
 	if count != 2 || !own {
 		t.Fatalf("got %d, %v; want 2 distinct stacks, own waited on", count, own)
 	}
-	if _, own := BootsWaitedOn([]string{"wt-a"}, ""); own {
+	if _, own := BootsWaitedOn([]BootClaim{{"wt-a", now}}, now, ""); own {
 		t.Fatal("a run outside any boot is not boot work")
 	}
 }
@@ -186,7 +262,7 @@ func TestBootsWaitedOn(t *testing.T) {
 func TestBlockedWaiterGoesFirst(t *testing.T) {
 	boot := WaiterState{Caller: SubAgent, Blocked: true}
 	person := WaiterState{Caller: Interactive, Waited: time.Hour, OverrideHonored: true}
-	if !ShouldYield(person, []WaiterState{boot}) || ShouldYield(boot, []WaiterState{person}) {
+	if !yields(person, boot) || yields(boot, person) {
 		t.Fatalf("a boot's run (%d) must outrank a person who waited an hour with a claim (%d)", boot.Priority(), person.Priority())
 	}
 }
@@ -221,10 +297,10 @@ func BenchmarkResolveCapacity(b *testing.B) {
 	b.ReportAllocs()
 	now := time.Now()
 	rec := PressureRecord{Version: PressureRecordVersion, WrittenAt: now, Capacity: CapacityReading{Tier: CapacityQuiet, Load1: 1.2, NumCPU: 10}}
-	stacks := []string{"wt-a", "wt-b"}
+	stacks := []BootClaim{{"wt-a", now}, {"wt-b", now}}
 	for b.Loop() {
 		reading, _ := ReadCapacity(rec, true, now)
-		boots, _ := BootsWaitedOn(stacks, "")
+		boots, _ := BootsWaitedOn(stacks, now, "")
 		c := ResolveCapacity(CapacityRequest{Machine: tenCores, Reading: reading, BootsWaited: boots})
 		_ = c.RunUnits(ClassTest, "4")
 	}

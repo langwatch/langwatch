@@ -41,12 +41,15 @@ type MachineLoad struct {
 	NumCPU         int
 	AvailableBytes uint64
 	TotalBytes     uint64
+	// Shared marks a machine several people's work runs on (Linux), which is
+	// never quiet: an idle minute there says nothing about the next one.
+	Shared bool
 }
 
 // NextCapacityTier is the tier after prev given a fresh sample. A sample with
 // no cores or no RAM reads normal: a governor that cannot see must not grow.
 func NextCapacityTier(prev CapacityTier, m MachineLoad) CapacityTier {
-	if m.NumCPU <= 0 || m.TotalBytes == 0 || m.Load1 < 0 || math.IsNaN(m.Load1) {
+	if m.Shared || m.NumCPU <= 0 || m.TotalBytes == 0 || m.Load1 < 0 || math.IsNaN(m.Load1) {
 		return CapacityNormal
 	}
 	load := m.Load1 / float64(m.NumCPU)
@@ -87,8 +90,12 @@ func ReadCapacity(rec PressureRecord, ok bool, now time.Time) (CapacityReading, 
 // CapacityRequest is everything ResolveCapacity decides from.
 type CapacityRequest struct {
 	Machine CheckMachine
-	Env     CheckEnv
-	Reading CapacityReading
+	// PressureHinted and MemoryUnread say where Machine.Pressure came from
+	// (QueuePressureLevel).
+	PressureHinted bool
+	MemoryUnread   bool
+	Env            CheckEnv
+	Reading        CapacityReading
 	// BootsWaited is how many stack boots a `haven wait` or attached up is
 	// blocked on right now.
 	BootsWaited int
@@ -101,6 +108,13 @@ type Capacity struct {
 	Units  int
 	Source string
 	Tier   CapacityTier
+	// MachineWide marks a budget haven read off the machine itself: every queued
+	// run shares it, so all held units count against it, not only the low ones.
+	MachineWide bool
+	// MemoryUnread marks a budget held to one check because the memory could not
+	// be read; Stretched one cut because the cores are oversubscribed.
+	MemoryUnread bool
+	Stretched    bool
 	// Headroom is the idle cores a quiet machine measured; it bounds how far a
 	// run's width may grow.
 	Headroom   int
@@ -110,11 +124,26 @@ type Capacity struct {
 	BootWork   bool
 }
 
-// ResolveCapacity applies the two rules to ResolveCheckUnits' derived budget.
+// loadedUnits is the budget once the load is counted. Up to one task per core
+// it is untouched; from there it falls to half the cores, in whole checks, at
+// two tasks per core. It stops there however high the load goes, because other
+// programs can hold it up all day and the checks have to keep finishing.
+func loadedUnits(units int, load1 float64, numCPU int) int {
+	if numCPU <= 0 {
+		return units
+	}
+	checks := (numCPU/2 + checkUnitsPerCheck - 1) / checkUnitsPerCheck
+	least := min(units, max(1, checks)*checkUnitsPerCheck)
+	over := min(1, max(0, load1/float64(numCPU)-1))
+	return units - int(math.Round(over*float64(units-least)))
+}
+
+// ResolveCapacity applies three rules to ResolveCheckUnits' derived budget.
 // Quiet: the budget grows to every core (bounded by RAM) and runs may double
-// their width up to the idle cores. A waited-on boot: a check gets half the
-// budget and the background band; the boot's own runs keep the full budget.
-// An explicit CHECK_SLOTS, CI or a held run is never reshaped.
+// their width up to the idle cores. Oversubscribed cores cut it (loadedUnits).
+// A waited-on boot: a check gets at most half the budget and the background
+// band; the boot's own runs keep the full budget. An explicit CHECK_SLOTS, CI
+// or a held run is never reshaped.
 func ResolveCapacity(r CapacityRequest) Capacity {
 	units, source := ResolveCheckUnits(r.Machine, r.Env)
 	c := Capacity{
@@ -124,9 +153,15 @@ func ResolveCapacity(r CapacityRequest) Capacity {
 	if source != "machine" && source != "pressure" {
 		return c
 	}
+	c.MachineWide = !r.PressureHinted
+	c.MemoryUnread = r.MemoryUnread
+	if !r.BootWork {
+		c.Units = loadedUnits(units, r.Reading.Load1, r.Machine.NumCPU)
+		c.Stretched = c.Units < units
+	}
 	if r.BootsWaited > 0 && !r.BootWork {
 		c.BootsAhead = r.BootsWaited
-		c.Units = max(checkUnitsPerCheck, units/2)
+		c.Units = min(c.Units, max(checkUnitsPerCheck, units/2))
 		return c
 	}
 	if r.Reading.Tier != CapacityQuiet || source != "machine" {
@@ -191,6 +226,8 @@ func (c Capacity) Describe() string {
 // mood is the first word of Describe.
 func (c Capacity) mood() string {
 	switch {
+	case c.MemoryUnread:
+		return "memory could not be read"
 	case c.Source == "pressure":
 		return "memory pressure"
 	case c.Tier == CapacityQuiet:
@@ -231,17 +268,27 @@ func ParseVMStatAvailable(out string) (uint64, bool) {
 	return pages * pageSize, true
 }
 
-// BootsWaitedOn counts the distinct stacks a boot claim names, and reports
-// whether ownStack (HAVEN_BOOT, set in a boot's own processes) is one of them.
-func BootsWaitedOn(stacks []string, ownStack string) (count int, ownIsWaited bool) {
-	seen := make(map[string]bool, len(stacks))
-	for _, s := range stacks {
-		if s == "" || seen[s] {
+// BootPatience is how long one wait for a boot holds the checks back. A stack
+// that is not ready by then is stuck or broken, and the wait may last for hours.
+const BootPatience = 10 * time.Minute
+
+// BootClaim is one process waiting for a stack to boot.
+type BootClaim struct {
+	Stack string
+	Since time.Time
+}
+
+// BootsWaitedOn counts the distinct stacks waited on for less than BootPatience,
+// and reports whether ownStack (HAVEN_BOOT, set in a boot's own processes) is one.
+func BootsWaitedOn(claims []BootClaim, now time.Time, ownStack string) (count int, ownIsWaited bool) {
+	seen := make(map[string]bool, len(claims))
+	for _, claim := range claims {
+		if claim.Stack == "" || seen[claim.Stack] || now.Sub(claim.Since) >= BootPatience {
 			continue
 		}
-		seen[s] = true
+		seen[claim.Stack] = true
 		count++
-		ownIsWaited = ownIsWaited || s == ownStack
+		ownIsWaited = ownIsWaited || claim.Stack == ownStack
 	}
 	return count, ownIsWaited
 }
@@ -262,7 +309,7 @@ func ParseProcLoadavg(raw string) float64 {
 
 // SampleLoad is one MachineLoad from the load average, the cores and MemStat.
 func SampleLoad(load1 float64, numCPU int, mem MemStat) MachineLoad {
-	return MachineLoad{Load1: load1, NumCPU: numCPU, AvailableBytes: mem.AvailableBytes, TotalBytes: mem.TotalBytes}
+	return MachineLoad{Load1: load1, NumCPU: numCPU, AvailableBytes: mem.AvailableBytes, TotalBytes: mem.TotalBytes, Shared: mem.Procfs}
 }
 
 // MeasureCapacity is the reading for one sample, stepped from prev.

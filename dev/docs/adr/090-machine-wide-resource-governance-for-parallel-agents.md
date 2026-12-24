@@ -78,6 +78,8 @@ Red is the only level that refuses. Amber's job is to demote and to stop admitti
 
 **Fail-open is scoped to the pressure-derived behaviour only.** A missing, stale or unparseable pressure file reads as green, which disables narrowing and red's refusal. It does **not** disable slot counting: #6598's queue never depended on a pressure file, and a developer running plain `pnpm` without the daemon must keep exactly the protection they have today.
 
+**Amendment (2026-12-24): the check queue does not fail open.** With no fresh record a queued run samples the machine itself, and memory it cannot read either holds the queue to one check. Linux gets its own reading: `/proc/meminfo` for available memory and swap, `/proc/pressure/memory` for stalls. Under 25% available is amber, under 20% is red, stalls over 10% of a minute are red, and swap over 95% full turns amber into red. The optional agent hook's refusal at red with no free slot therefore applies on Linux too. Demotion stays macOS-only.
+
 **Under pressure the daemon demotes rather than kills.** Amber demotes every stack except the focused worktree into the background band, walking the process group so already-running children are covered, and `taskpolicy -B` restores them when pressure clears. Red additionally names the largest stack and the command to stop it — it does not stop it. Focus is the worktree of the most recently active stack; when focus cannot be determined, nothing is demoted.
 
 **The daemon extends the orphan sweep that already exists.** `procsupervisor.reapOrphans` already reclaims dev-runtime processes whose parent is PID 1 in known directories at every `haven up`. The same rule runs on the tick and covers test workers.

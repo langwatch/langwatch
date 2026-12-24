@@ -164,8 +164,10 @@ var envHelpText = `Environment variables.
                                  N here is N checks of two units. --class test
                                  weighs VITEST_MAX_WORKERS (2, at most 4), others 2.
     CHECK_PRESSURE=green|amber|red
-                                 Override the measured machine pressure when
-                                 resolving the shared queue's capacity.
+                                 Hint the memory pressure a queued run starts
+                                 with. Once it waits, haven's own reading
+                                 replaces the hint. Load above one task per core
+                                 cuts the units too, to half the cores at least.
     HAVEN_SLOT_HELD=1            Set by "haven machine run" inside the command it spawns:
                                  this run is already admitted, do not admit again.
     HAVEN_IDLE_TTL=4h            Reap a stack whose heartbeat is older than this.

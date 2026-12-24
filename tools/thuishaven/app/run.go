@@ -144,34 +144,40 @@ func (o *Orchestrator) takeHeavySlot(ctx context.Context, w waiter) (time.Durati
 func (o *Orchestrator) checkUnits() int { return o.checkCapacity().Units }
 
 // checkCapacity is the budget a run is admitted against now and why: the
-// pressure budget, grown on a quiet machine, halved behind a waited-on boot.
+// pressure budget, grown on a quiet machine, cut under load, halved behind a
+// waited-on boot.
 func (o *Orchestrator) checkCapacity() domain.Capacity {
-	mem := o.sys.MemStat()
-	pressure := domain.ResolveCheckPressure(o.cfg.CheckPressure, domain.ClassifyPressure(mem), o.cfg.CheckEnv.CI)
-	return o.capacityAt(pressure, mem)
+	capacity, _ := o.resolveCapacity(true)
+	return capacity
 }
 
-// capacityAt resolves the capacity for a pressure level already settled: the
-// daemon's published tier when fresh, else this sample stepped from normal.
-func (o *Orchestrator) capacityAt(pressure domain.Pressure, mem domain.MemStat) domain.Capacity {
-	var reading domain.CapacityReading
-	fresh := false
-	var stacks []string
+// resolveCapacity settles the pressure level and the budget it leaves, from the
+// daemon's record where it is fresh. atLaunch is a run's first look, the only
+// one CHECK_PRESSURE decides (domain.QueuePressure).
+func (o *Orchestrator) resolveCapacity(atLaunch bool) (domain.Capacity, domain.Pressure) {
+	now := o.sys.Now()
+	var rec domain.PressureRecord
+	var published bool
+	var boots []domain.BootClaim
 	if o.store != nil {
-		rec, ok := o.store.ReadPressure()
-		reading, fresh = domain.ReadCapacity(rec, ok, o.sys.Now())
+		rec, published = o.store.ReadPressure()
 		for _, claim := range o.store.WaiterClaims(domain.BootWaitName) {
-			stacks = append(stacks, claim.Label)
+			boots = append(boots, domain.BootClaim{Stack: claim.Label, Since: claim.StartedAt})
 		}
 	}
-	if !fresh {
-		reading = domain.MeasureCapacity(domain.CapacityNormal, domain.SampleLoad(o.sys.LoadAverage(), runtime.NumCPU(), mem))
-	}
-	boots, _ := domain.BootsWaitedOn(stacks, "")
-	return domain.ResolveCapacity(domain.CapacityRequest{
-		Machine: domain.CheckMachine{TotalRAMBytes: o.sys.TotalMemory(), NumCPU: runtime.NumCPU(), Pressure: pressure},
-		Env:     o.cfg.CheckEnv, Reading: reading, BootsWaited: boots,
+	memory, reading := domain.SettleReadings(domain.PublishedRecord{Record: rec, Found: published}, now, func() (domain.MemStat, domain.MachineLoad) {
+		mem := o.sys.MemStat()
+		return mem, domain.SampleLoad(o.sys.LoadAverage(), runtime.NumCPU(), mem)
 	})
+	level := domain.QueuePressure(domain.QueuePressureRequest{
+		Hint: o.cfg.CheckPressure, Memory: memory, AtLaunch: atLaunch, CI: o.cfg.CheckEnv.CI,
+	})
+	waited, _ := domain.BootsWaitedOn(boots, now, "")
+	return domain.ResolveCapacity(domain.CapacityRequest{
+		Machine:        domain.CheckMachine{TotalRAMBytes: o.sys.TotalMemory(), NumCPU: runtime.NumCPU(), Pressure: level.Level},
+		PressureHinted: level.Hinted, MemoryUnread: level.Unread,
+		Env: o.cfg.CheckEnv, Reading: reading, BootsWaited: waited,
+	}), level.Level
 }
 
 // checkSlots is how many two-unit checks the budget holds; zero is the gate off.
@@ -191,23 +197,45 @@ func (o *Orchestrator) checkClaim(class domain.SlotClass, label string) domain.S
 	}
 }
 
+// unitRoom is the room a run gets that never queues behind another.
+func unitRoom(c domain.Capacity) domain.UnitRoom {
+	return domain.UnitRoom{Budget: c.Units, MachineWide: c.MachineWide}
+}
+
+// capacityRefresh is how often a waiting run looks at the machine again.
+const capacityRefresh = time.Second
+
 // acquireUnits waits for claim.Units of the check budget, polling as the
-// semaphore's own Acquire does; ctx ends the wait.
-func (o *Orchestrator) acquireUnits(ctx context.Context, budget int, claim domain.SlotClaim) (func(), error) {
+// semaphore's own Acquire does and re-reading the capacity, so memory running
+// short or coming back counts while it waits; ctx ends the wait.
+func (o *Orchestrator) acquireUnits(ctx context.Context, capacity domain.Capacity, claim domain.SlotClaim) (func(), error) {
+	resolved := time.Now()
 	for {
 		claim.StartedAt = time.Now()
-		release, ok, err := o.sem.TryAcquireUnits("checks", budget, claim)
+		if capacity.Source != "CHECK_SLOTS" && claim.StartedAt.Sub(resolved) >= capacityRefresh {
+			resolved = claim.StartedAt
+			capacity, _ = o.resolveCapacity(false)
+		}
+		release, ok, err := o.sem.TryAcquireUnits("checks", unitRoom(capacity), claim)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
 			return release, nil
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+		if err := pause(ctx, 100*time.Millisecond); err != nil {
+			return nil, err
 		}
+	}
+}
+
+// pause waits for d, or for ctx to end first.
+func pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
 	}
 }
 
@@ -240,7 +268,7 @@ func (o *Orchestrator) acquireCheckSlot(ctx context.Context, ceiling time.Durati
 			fmt.Fprintf(os.Stderr, "haven: waiting for a shared check slot (%s)\n", capacity.Describe())
 		}
 	}()
-	release, err := o.acquireUnits(waitCtx, units, o.checkClaim(domain.ClassCheck, "haven gate"))
+	release, err := o.acquireUnits(waitCtx, capacity, o.checkClaim(domain.ClassCheck, "haven gate"))
 	close(done)
 	<-announced
 	waited := time.Since(start)
