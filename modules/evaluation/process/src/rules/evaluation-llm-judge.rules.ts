@@ -126,6 +126,10 @@ function findMessagesWithText(value: unknown): LlmJudgeMessage[] {
   });
 }
 
+function numberOf(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
 /** The judge settings of a run: the evaluator's own, else the catalogue default of each. */
 export function llmJudgeSettingsOf({
   resultType,
@@ -152,10 +156,10 @@ export function llmJudgeSettingsOf({
       resultType !== "category" || Array.isArray(settings?.categories)
         ? saved
         : categoriesOf(defaultOf({ resultType, key: "categories" })),
-    min: typeof settings?.min === "number" ? settings.min : void 0,
-    max: typeof settings?.max === "number" ? settings.max : void 0,
-    maxTokens: typeof settings?.max_tokens === "number" ? settings.max_tokens : void 0,
-    temperature: typeof settings?.temperature === "number" ? settings.temperature : void 0,
+    min: numberOf(settings?.min),
+    max: numberOf(settings?.max),
+    maxTokens: numberOf(settings?.max_tokens),
+    temperature: numberOf(settings?.temperature),
     reasoningEffort:
       typeof settings?.reasoning_effort === "string" ? settings.reasoning_effort : void 0,
   };
@@ -541,7 +545,7 @@ function fittedValuesOf({
   };
 }
 
-/** What the system turn and the turns after it say before the content fills them, for the budget. */
+/** The system turn and the turns after it before the content fills them, for the budget. */
 function unfilledTextsOf({
   resultType,
   settings,
