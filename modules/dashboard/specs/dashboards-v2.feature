@@ -168,9 +168,19 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # Decision: a custom range whose end is still ahead keeps the member's refresh
 
   @unit
-  Scenario: AC19g An address without a usable custom window reads the default range
+  Scenario: AC19g An address without a usable custom window reads the remembered range, else the default
     Given an address with range=custom and a from or to that is missing, unreadable or reversed
-    Then the board reads the default range of 30 days
+    Then the board reads the remembered range, else 30 days
+
+  @unit @integration
+  Scenario: AC19h The board remembers the last preset range the member picked
+    Given a signed-in member picked 7d on a board
+    When they open a board whose address has no range, in this browser
+    Then the board reads 7d
+    And a range in the address wins over the remembered one, so a link with a range opens on it
+    And a custom range is not remembered, so the next visit reads the last preset picked
+    # Decision: kept in this browser for the signed-in member only and forgotten at sign-out;
+    # a custom window is not kept as it goes stale. Live is a preset, so it is remembered
 
   # ---------------------------------------------------------------------------
   # Bring-your-own-AI
@@ -1439,6 +1449,41 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And its scope is Only me, so the server lists it for nobody else (AC170, AC171)
     # Existing members' My dashboards get the same star once, by migration: favourites had not
     # shipped, so none of them could have unpinned one
+
+  # A Lite Member seat reads boards but holds no analytics:create, so it cannot make one.
+  @integration
+  Scenario: AC160f A member who cannot make boards lands on a board the project lists
+    Given a member with analytics:view but not analytics:create, and no My dashboard
+    And the project lists the board "Weekly review"
+    When they open /[project]/dashboards
+    Then "Weekly review" opens
+    And no board is made, so no access refusal shows
+
+  # An organization board is listed beside the project's own, so it is a board they can open.
+  @integration
+  Scenario: AC160e A member who cannot make boards lands on an organization board listed
+    Given a member with analytics:view but not analytics:create, and no My dashboard
+    And the project has no board of its own but lists the organization board "Company costs"
+    When they open /[project]/dashboards
+    Then "Company costs" opens
+    And no board is made
+
+  # The From LangWatch boards read every project's data, so a reader always has one to open.
+  @integration
+  Scenario: AC160d A member who cannot make boards, in a project with none, lands on a From LangWatch board
+    Given a member with analytics:view but not analytics:create, and no My dashboard
+    And the project lists no board
+    When they open /[project]/dashboards
+    Then "Ready to ship?", the first From LangWatch board, opens
+    And no board is made, and no "no dashboards" page shows
+
+  @integration
+  Scenario: AC160g A member who cannot make boards and has none listed sees no empty Your dashboards heading
+    Given a member with analytics:view but not analytics:create
+    And the project lists no board of its own
+    When they look at the Dashboards sidebar
+    Then there is no "Your dashboards" heading and no "+"
+    And From LangWatch is still listed
 
   @unit
   Scenario: AC160c A member who unpins My dashboard keeps it unpinned
@@ -3007,6 +3052,37 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given a member asked Langy a question from a board, and that started a conversation
     When they ask from another board, or more than 6 hours later, or after New chat or opening another conversation
     Then Langy starts a new conversation for the question
+
+  @unit
+  Scenario: AC265 Langy widgets: the skill bounds every read by the dashboard's period
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then its trace_metrics subselect is bounded below and above by the dashboard's period
+    And it names TIME_RANGE_REQUIRED and UNBOUNDED_TIME_RANGE, says a bound under OR does not count, and says to add a bound the scan can use and run again
+    # Evidence: the compiled skill text, quoted
+
+  @unit
+  Scenario: AC265b Langy widgets: a refused or too-heavy query is narrowed, never saved as it is
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says a refusal or query_memory_exceeded means a narrower query, and never to save it as it is
+
+  @unit
+  Scenario: AC265c Langy widgets: the skill's design rules make a widget tell its story
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says the title states the takeaway or asks the question
+    And it says never to draw a pie or donut for more than 3 parts
+
+  @unit
+  Scenario: AC265d Langy widgets: a widget leaves error and empty states to the frame and reads completeness
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says to read the result's completeness and points to the widget standard
+    And it no longer tells a widget to render its own error, loading and empty branches
+
+  @unit
+  Scenario: AC265e Langy widgets: every number opens its traces over the dashboard period, and a ranked list is a Leaderboard whose rows open theirs
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says every number opens its traces
+    And it says a ranked list is a Leaderboard, never a table
+    And each Leaderboard row's link passes the dashboard period as startDate and endDate
 
   # ---------------------------------------------------------------------------
   # Guard rails

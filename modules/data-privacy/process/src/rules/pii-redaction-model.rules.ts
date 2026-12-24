@@ -43,7 +43,7 @@ type ModelCallRules = Readonly<{
  * to short batches. A check's pieces share neither, so a guardrail never queues behind a span.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
-  single: { slots: null, failuresToOpen: 1, throttleCounts: false, coolDownMs: 2 * 60_000 },
+  single: { slots: null, failuresToOpen: 3, throttleCounts: false, coolDownMs: 60_000 },
   split: { slots: 8, failuresToOpen: 8, throttleCounts: true, coolDownMs: 60_000 },
   check: { slots: 40, failuresToOpen: 8, throttleCounts: false, coolDownMs: 60_000 },
 };
@@ -308,31 +308,6 @@ function isThrottled(error: unknown): boolean {
     error instanceof Error &&
     (error.name === "TooManyRequestsException" || error.name === "ThrottlingException")
   );
-}
-
-/** A batch's texts and their spared flags, and the whole batch they came from. */
-type NarrowableBatch = {
-  texts: readonly string[];
-  spareNamesAndPlaces?: readonly boolean[] | undefined;
-  batchTexts?: readonly string[] | undefined;
-};
-
-/** The batch narrowed to the texts at `pending`, keeping the whole batch for its price and id. */
-export function narrowedToPending<T extends NarrowableBatch>({
-  input,
-  pending,
-}: {
-  input: T;
-  pending: readonly number[];
-}): T {
-  if (pending.length === input.texts.length) return input;
-  const spared = input.spareNamesAndPlaces;
-  return {
-    ...input,
-    texts: pending.map((index) => input.texts[index] ?? ""),
-    spareNamesAndPlaces: spared && pending.map((index) => spared[index] ?? false),
-    batchTexts: input.texts,
-  };
 }
 
 /** The message of the one usage line each model call leaves, batch or evaluator check. */

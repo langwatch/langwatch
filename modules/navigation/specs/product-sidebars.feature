@@ -102,6 +102,20 @@ Feature: Product sidebars
     Given a product sidebar
     Then the bottom block holds the usage indicator, Settings, Support and the theme control
 
+  # Product feedback, 2026-12: three theme options took a row of their own, but auto (follow
+  # the system) still has to be one of the choices. One icon button cycles the three.
+  @integration
+  Scenario: The theme control is one button that cycles auto, light and dark
+    Given a product sidebar following the system theme
+    Then the theme control is a single icon button showing the auto icon, a half-filled circle
+    And it is named "Theme: auto. Switch to light"
+    When I press it
+    Then the app is in light mode, the button shows a sun and is named "Theme: light. Switch to dark"
+    When I press it again
+    Then the app is in dark mode, the button shows a moon and is named "Theme: dark. Switch to auto"
+    When I press it again
+    Then the app follows the system theme again
+
   @integration
   Scenario: Chat moves inside the Support menu
     Given a product sidebar
@@ -122,6 +136,79 @@ Feature: Product sidebars
     Then the column widens up to its maximum width, never below its default
     And the width I picked is kept for me the next time the sidebar draws
     And double-clicking the edge puts it back to its default width
+
+  # User feedback, 2026-12: the menu takes too much room on a small laptop. The collapsed menu
+  # is the compact column small screens already have, chosen by the reader on a wide one.
+  # Walkthrough feedback, 2026-12: a full-width "Collapse menu" row cost a whole line of the
+  # foot. The control is an icon on the right of the theme control, named for screen readers.
+  @integration
+  Scenario: The sidebar collapses to its icons and opens again
+    Given a product sidebar on a wide screen
+    When I press the "Collapse menu" icon on the right of the theme control
+    Then only the icon column is left and the page takes the room
+    And the page I am on is still marked in it
+    And the button is now named "Expand menu" and says the menu is collapsed
+    When I press "Expand menu"
+    Then the sidebar is back at the width I had dragged it to, and its edge drags again
+    And the button works the same while the next page is still loading
+
+  @integration
+  Scenario: Every product and Settings offer the collapse button
+    Given a wide screen
+    When I open LLM Ops, Coding agents, Gateway, Governance or Settings, in either navigation mode
+    Then the sidebar has the "Collapse menu" button
+    And collapsing it in one leaves it collapsed in the others
+
+  @integration
+  Scenario: A collapsed sidebar stays collapsed on the next visit
+    Given I collapsed the sidebar
+    When I load the app again in this browser
+    Then the sidebar is collapsed the first time it draws, its icons where the open menu has them
+    And resetting or changing its width does not open it
+
+  @integration
+  Scenario: Cmd/Ctrl+B collapses and opens the sidebar
+    Given a product sidebar on a wide screen
+    When I press Cmd+B on a Mac or Ctrl+B elsewhere
+    Then the sidebar collapses, and the same keys open it again
+    And the button tells a screen reader only the keys that work here
+    But nothing happens while I type in a text field, with Shift or Alt held, or when something else has used the keys
+
+  @integration
+  Scenario: Pointing at the collapsed sidebar brings the whole menu out over the page
+    Given I collapsed the sidebar
+    When I point at it
+    Then the whole menu shows at the width I had dragged it to, and neither the page nor my entry moves
+    And a shadow sets it off from the page while it is out
+    And it goes back to the icons when the pointer leaves
+    And it comes out with no slide when I ask for reduced motion
+
+  @integration
+  Scenario: What opens beside the collapsed sidebar closes with it
+    Given I collapsed the sidebar
+    When I open the Support menu or the hint of "Expand menu" by pointing at it
+    Then the menu stays out while I point at what opened
+    And both go when I point at the page
+
+  @integration
+  Scenario: The collapsed sidebar works from the keyboard
+    Given I collapsed the sidebar
+    When I tab into it
+    Then the whole menu shows, with the names of its entries
+    And I can go through its entries backwards and forwards without losing my place
+    And it goes back to the icons when I tab out of it
+    And it goes back to the icons when I press Escape, even with the pointer resting on it
+    And after Escape it stays at the icons until I tab on or point at it anew
+    But with the Support menu or a hint open, Escape closes that first
+
+  @integration
+  Scenario: Small screens keep their own column whatever I chose
+    Given I collapsed the sidebar on a wide screen
+    When I open the app on a small screen
+    Then the sidebar is the hover-out column it always was there, with no collapse button
+    And narrowing the window while the keyboard has the menu out takes it back to the icons
+    And Cmd/Ctrl+B and Escape do nothing to it
+    And the phone menu has no collapse button either
 
   @integration
   Scenario: A cut-off menu entry shows its full name on hover
@@ -422,44 +509,58 @@ Feature: Product sidebars
     Given I opened a dashboard from LLM Ops
     Then the device remembers "llm-ops" for the organization, not "dashboards"
 
-  # Product owner, 2026-11-24: an organization younger than three weeks never had the old
-  # Analytics, so the LLM Ops sidebar offers no Analytics entry that only leads to Dashboards.
-  # The age is read from the organization's createdAt: 21 days or more shows the entry, any
-  # younger hides it. Where the entry still opens the old Analytics (Dashboards out of reach,
-  # an aggregate project) it stays, as it is the only way there.
+  # Walkthrough feedback, 2026-12: each mode put Insights and Dashboards somewhere else, and
+  # Governance's Insights opened a placeholder page rather than the one LLM Ops opens.
+  # Insights and Dashboards now sit right under each mode's first page, in that order.
   @integration
-  Scenario: An organization younger than three weeks has no Analytics entry in Observe
-    Given the Analytics entry leads to Dashboards
-    And my organization was created 2 days ago
-    When I am in LLM Ops
-    Then the Observe section shows no Analytics entry
-    And the Trace Explorer entry is still there
+  Scenario: Insights and Dashboards sit under the first page of every product
+    Given release_insights is on, I hold analytics:view and I can reach Dashboards
+    When I open LLM Ops, Governance or Coding agents
+    Then the entry after the product's first page is "Insights" and the one after it is "Dashboards"
+    And the Dashboards entry opens where the product switcher opens Dashboards
 
   @integration
-  Scenario: An organization three weeks or older keeps the Analytics entry in Observe
-    Given the Analytics entry leads to Dashboards
-    And my organization was created 30 days ago
-    When I am in LLM Ops
-    Then the Observe section shows the Analytics entry
+  Scenario: The Dashboards area lists Insights first
+    Given release_insights is on and I hold analytics:view
+    When I open the Dashboards area
+    Then its first entry is "Insights"
 
   @integration
-  Scenario: A young organization keeps the Analytics entry where it opens the old Analytics
-    Given my organization was created 2 days ago
-    And Dashboards is out of reach for the project
-    When I am in LLM Ops
-    Then the Analytics entry opens /[project]/analytics
+  Scenario: Every Insights entry opens the one Insights page
+    Given release_insights is on and I hold analytics:view
+    When I open the Insights entry in Governance or the Dashboards area
+    Then it opens the Insights page of the project LLM Ops opens, the page LLM Ops' entry opens
+    And in Coding agents it opens the Insights page of my own personal project
 
-  @unit
-  Scenario: An organization created exactly 21 days ago keeps the Analytics entry
-    Given my organization was created exactly 21 days ago
-    Then the Analytics entry is offered
+  @integration
+  Scenario: The Governance sidebar starts at Home and has no placeholder Analytics entry
+    Given I am on a Governance page with the billed-cost flag on
+    Then its entries read "Home", "Insights", "Dashboards", "Costs", "Inventory", "Agents", "People"
+    And the Platform group holds only "Signals & Alerts"
+    And no entry opens /governance/insights or /governance/analytics
 
-  @unit
-  Scenario: An organization one millisecond short of 21 days has no Analytics entry
-    Given my organization was created 21 days ago less one millisecond
-    Then the Analytics entry is not offered
+  @integration
+  Scenario: The agents entry reads Connected agents
+    Given I am in LLM Ops
+    Then the Build section lists "Connected agents", which opens the project's agents page
 
-  @unit
-  Scenario: An organization whose creation date has not arrived keeps the Analytics entry
-    Given my organization's creation date is not known
-    Then the Analytics entry is offered
+  # Walkthrough feedback, 2026-12: projects whose workflows only back agents or evaluators showed
+  # a Workflows entry leading to graphs that belong to those agents and evaluators.
+  @integration
+  Scenario: Workflows is listed only for a project with a standalone workflow
+    Given the project holds a workflow that is not only an agent's or an evaluator's graph
+    When I open the Build section in LLM Ops
+    Then it lists "Workflows"
+
+  @integration
+  Scenario: Workflows is not listed when every workflow backs an agent or an evaluator
+    Given every workflow in the project is the graph of an agent or an evaluator, or there is none
+    When I open the Build section in LLM Ops
+    Then it does not list "Workflows"
+    And no workflow is changed
+
+  @integration
+  Scenario: Workflows does not show while the answer loads, and stays if it fails
+    Given the menu has not yet heard whether the project holds a standalone workflow
+    Then the Build section does not list "Workflows"
+    And when that read fails the Build section lists "Workflows" as it always did

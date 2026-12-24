@@ -226,7 +226,7 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
     });
   });
 
-  describe("given a run whose users fixture is one user", () => {
+  describe("given a run whose users value is a list of one user", () => {
     const arrange = () => {
       mocks.runState = buildRunState({
         parameters: { users: [{ email: "ada@example.com", role: "ADMIN" }] },
@@ -235,12 +235,12 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
     };
 
     describe("when the drawer opens", () => {
-      /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
-      it("marks the row as a fixture and shows its JSON on one closed line", () => {
+      /** @scenario "An object or list reads as one line of JSON that opens into the whole value" */
+      it("marks the row as JSON and shows it on one closed line", () => {
         arrange();
 
         const row = screen.getByTestId("run-parameter-users");
-        expect(row).toHaveTextContent("Fixture");
+        expect(row).toHaveTextContent("JSON");
         expect(row).toHaveTextContent('[{"email":"ada@example.com","role":"ADMIN"}]');
         expect(screen.getByRole("button", { name: "users as JSON" })).toHaveAttribute(
           "aria-expanded",
@@ -251,7 +251,7 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
     });
 
     describe("when the reader opens the row", () => {
-      /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
+      /** @scenario "An object or list reads as one line of JSON that opens into the whole value" */
       it("shows the whole value as JSON with a button to copy it", async () => {
         const user = userEvent.setup();
         arrange();

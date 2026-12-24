@@ -2,12 +2,27 @@
  * When an on-message monitor's runs are mostly errors.
  * Spec: modules/evaluation/specs/monitor-error-rate.feature
  */
+import {
+  type EvaluatorFailureCause,
+  evaluatorFailureOf,
+  redactSecretFragments,
+} from "@langwatch/evaluation-contract";
 
 /** The window the counts cover, and the bucket width they are kept in. */
 export const MONITOR_ERROR_RATE_WINDOW_MS = 60 * 60 * 1000;
 const MONITOR_ERROR_RATE_BUCKET_MS = 5 * 60 * 1000;
 /** Fewer settled runs than this in the window never pause a monitor. */
 const MONITOR_ERROR_RATE_MINIMUM_RUNS = 50;
+/** Fewer settled runs than this never pause a monitor whose project setup refuses every run. */
+const MONITOR_SETUP_ERROR_MINIMUM_RUNS = 10;
+/** Causes that fail every run the same way until the project fixes them. */
+const SETUP_ERROR_CAUSES: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_credential_invalid",
+  "evaluator_model_disabled",
+  "evaluator_model_retired",
+  "evaluator_out_of_credit",
+  "evaluator_free_evals_used_up",
+]);
 /** The share of settled runs that must be errors. */
 const MONITOR_ERROR_RATE_THRESHOLD = 0.9;
 /** The longest error message the fact carries. */
@@ -15,8 +30,17 @@ export const MONITOR_ERROR_MESSAGE_MAX_LENGTH = 160;
 
 export type MonitorRunOutcome = "processed" | "error" | "skipped";
 
-/** The window's settled runs (processed or error) and how many of them errored. */
-export type MonitorErrorRateCounts = Readonly<{ runs: number; errors: number }>;
+/** The window's settled runs, how many errored, and how many of those were setup errors. */
+export type MonitorErrorRateCounts = Readonly<{
+  runs: number;
+  errors: number;
+  setupErrors?: number;
+}>;
+
+/** Whether an error message names a cause the project must fix before any run can pass. */
+export function isMonitorSetupError(error: string | null | undefined): boolean {
+  return !!error && SETUP_ERROR_CAUSES.has(evaluatorFailureOf(error).cause);
+}
 
 /** Only runs LangWatch executes for an on-message monitor count; guardrails never pause. */
 export function isCountedMonitorRun({
@@ -29,8 +53,21 @@ export function isCountedMonitorRun({
   return executionMode === "ON_MESSAGE" && !isGuardrail;
 }
 
-export function isMonitorErrorRateExceeded({ runs, errors }: MonitorErrorRateCounts): boolean {
-  return runs >= MONITOR_ERROR_RATE_MINIMUM_RUNS && errors / runs >= MONITOR_ERROR_RATE_THRESHOLD;
+/**
+ * Whether the window's runs are mostly errors. When every error is a setup error (a refused
+ * key, a disabled or retired model, no credit) 10 runs are enough, so a quiet project with a
+ * broken key pauses within the hour; any other error in the window keeps the 50-run minimum.
+ */
+export function isMonitorErrorRateExceeded({
+  runs,
+  errors,
+  setupErrors = 0,
+}: MonitorErrorRateCounts): boolean {
+  const onlySetupErrors = errors > 0 && setupErrors >= errors;
+  const minimum = onlySetupErrors
+    ? MONITOR_SETUP_ERROR_MINIMUM_RUNS
+    : MONITOR_ERROR_RATE_MINIMUM_RUNS;
+  return runs >= minimum && errors / runs >= MONITOR_ERROR_RATE_THRESHOLD;
 }
 
 /** The buckets the window reads, newest first, for an instant in epoch milliseconds. */
@@ -90,7 +127,7 @@ function readableLine(message: string): string {
  * numbers folded so the same failure reads as one message, at most 160 characters.
  */
 export function normalizeMonitorErrorMessage(message: string): string {
-  let normalized = readableLine(message);
+  let normalized = redactSecretFragments(readableLine(message));
   for (const [pattern, replacement] of REDACTIONS) {
     normalized = normalized.replace(pattern, replacement);
   }

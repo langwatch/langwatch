@@ -19,6 +19,7 @@ import {
 } from "../../../repositories/langy-message.repository.ts";
 import { countTurnOutcomes, turnFactsOf } from "../../../rules/langy-turn-facts.rules.ts";
 import { LangyFinalPartsService } from "../../../services/langy-final-parts.service.ts";
+import type { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyTurnOrderReader } from "../../turn/services/langy-turn-order.service.ts";
 import { LangyConversationLifecycleService } from "./langy-conversation-lifecycle.service.ts";
 import { LangyConversationReadService } from "./langy-conversation-read.service.ts";
@@ -78,6 +79,7 @@ export class LangyConversationService {
     runtime = defaultRuntime,
     turnOrder = null,
     turnStates = null,
+    teamGate = null,
   }: {
     repository: LangyConversationRepository;
     commands: LangyConversationCommands;
@@ -87,6 +89,7 @@ export class LangyConversationService {
     runtime?: LangyConversationRuntime;
     turnOrder?: LangyTurnOrderReader | null;
     turnStates?: StateProjectionStore<LangyConversationTurnData> | null;
+    teamGate?: Pick<LangyTeamReadGateService, "ask"> | null;
   }) {
     this.repository = repository;
     this.commands = commands;
@@ -95,7 +98,12 @@ export class LangyConversationService {
     this.finalParts = finalParts;
     this.runtime = runtime;
     this.turnOrder = turnOrder;
-    this.reads = LangyConversationReadService.create({ repository, events, turnStates });
+    this.reads = LangyConversationReadService.create({
+      repository,
+      events,
+      turnStates,
+      teamGate,
+    });
     this.turns = LangyConversationTurnService.create({
       repository,
       commands,
@@ -110,6 +118,7 @@ export class LangyConversationService {
       runtime,
       getById: (input) => this.getById(input),
       findByIdVisible: (input) => this.findByIdVisible(input),
+      askTeam: (input) => this.reads.askTeam(input),
     });
   }
 
@@ -155,6 +164,18 @@ export class LangyConversationService {
     return this.reads.findByIdVisible(input);
   }
 
+  findShownById(
+    input: Parameters<LangyConversationReadService["findShownById"]>[0],
+  ): ReturnType<LangyConversationReadService["findShownById"]> {
+    return this.reads.findShownById(input);
+  }
+
+  assertReadable(
+    input: Parameters<LangyConversationReadService["assertReadable"]>[0],
+  ): ReturnType<LangyConversationReadService["assertReadable"]> {
+    return this.reads.assertReadable(input);
+  }
+
   getAll(
     input: Parameters<LangyConversationReadService["getAll"]>[0],
   ): ReturnType<LangyConversationReadService["getAll"]> {
@@ -195,6 +216,13 @@ export class LangyConversationService {
     input: Parameters<LangyConversationReadService["getPage"]>[0],
   ): ReturnType<LangyConversationReadService["getPage"]> {
     return this.reads.getPage(input);
+  }
+
+  /** For a reader already decided to be on the team; asks no team question. */
+  findRecentTeamConversationIds(
+    input: Parameters<LangyConversationReadService["findRecentTeamConversationIds"]>[0],
+  ): ReturnType<LangyConversationReadService["findRecentTeamConversationIds"]> {
+    return this.reads.findRecentTeamConversationIds(input);
   }
 
   ensureConversation(
@@ -320,6 +348,7 @@ export class LangyConversationService {
     runtime,
     turnOrder,
     turnStates,
+    teamGate,
   }: {
     commands: LangyConversationCommands;
     repository: LangyConversationRepository;
@@ -329,6 +358,8 @@ export class LangyConversationService {
     runtime?: LangyConversationRuntime;
     turnOrder?: LangyTurnOrderReader | null;
     turnStates?: StateProjectionStore<LangyConversationTurnData> | null;
+    /** Release first, then live membership, whenever a team row is in play (ADR-232). */
+    teamGate?: Pick<LangyTeamReadGateService, "ask"> | null;
   }): LangyConversationService {
     return new LangyConversationService({
       repository,
@@ -339,6 +370,7 @@ export class LangyConversationService {
       runtime,
       turnOrder,
       turnStates,
+      teamGate,
     });
   }
 }

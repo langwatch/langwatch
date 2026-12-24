@@ -25,11 +25,15 @@ export interface InstantEvalJudgedSpend {
   readonly latePage?: number;
   /** Input tokens the classifier billed for. */
   readonly inputTokens: number;
+  /** Output tokens the classifications reported; absent or zero when none were. */
+  readonly outputTokens?: number;
   /** Classifications made, which is one per judged text. */
   readonly requests: number;
   /** The summed cost of routed calls, and the input tokens it covers; absent is unrouted. */
   readonly costNanoUsd?: number;
   readonly routedInputTokens?: number;
+  /** The free budget hold standing for this spend, which the judge's spend row releases. */
+  readonly holdId?: string;
   readonly occurredAt: Instant;
 }
 
@@ -55,9 +59,11 @@ export class InstantEvalJudgedSpendService {
     runId,
     latePage,
     inputTokens,
+    outputTokens,
     requests,
     costNanoUsd,
     routedInputTokens,
+    holdId,
     occurredAt,
   }: InstantEvalJudgedSpend): Promise<void> {
     const organizationId = await this.peers.findOrganizationId({ projectId });
@@ -79,9 +85,11 @@ export class InstantEvalJudgedSpendService {
       projectId,
       requestId,
       inputTokens,
+      ...(outputTokens ? { outputTokens } : {}),
       requests,
       ...pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens }),
       ...(runId ? { runId } : {}),
+      ...(holdId ? { holdId } : {}),
       occurredAt: occurredAt.epochMilliseconds,
     });
     logger.debug(

@@ -1,4 +1,9 @@
-import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  TraceCost,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
 
 import {
   latestRemovalRows,
@@ -90,6 +95,23 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
       const costs = own.flatMap((span) => (span.cost === null ? [] : [span.cost]));
       const totalCost = costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
       return [{ traceId, totalCost }];
+    });
+  }
+
+  async findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    const spans = this.#store
+      .findByTenants({ tenantIds: [input.projectId] })
+      .filter((span) => input.traceIds.includes(span.traceId));
+    return input.traceIds.flatMap((traceId) => {
+      const own = spans.filter((span) => span.traceId === traceId);
+      if (own.length === 0) return [];
+      const startedAt = Math.min(...own.map((span) => span.startTimeUnixMs));
+      if (startedAt < input.occurredAt.from || startedAt > input.occurredAt.to) return [];
+      return [{ traceId, startedAt }];
     });
   }
 

@@ -34,7 +34,6 @@ type ConnectedAgent struct {
 	config        ConnectedAgentData
 	projectAPIKey string
 	params        *jsjson.Object
-	fixtures      *jsjson.Object
 	logger        *zap.Logger
 	client        *http.Client
 	sleep         func(context.Context, time.Duration)
@@ -62,28 +61,14 @@ func NewConnectedAgent(config ConnectedAgentData, opts ConnectedAgentOptions) *C
 	if logger == nil {
 		logger = zap.NewNop()
 	}
-	params, fixtures := splitParameters(opts.Parameters)
+	params := opts.Parameters
+	if params == nil {
+		params = jsjson.NewObject()
+	}
 	return &ConnectedAgent{
-		config: config, projectAPIKey: opts.ProjectAPIKey, params: params, fixtures: fixtures,
+		config: config, projectAPIKey: opts.ProjectAPIKey, params: params,
 		logger: logger, client: client, sleep: sleepContext,
 	}
-}
-
-// splitParameters keeps scalars in params and moves fixture values (an entity
-// object or a list of them) to run.fixtures, as the Node child does: the
-// relay's params accept JSON scalars only.
-func splitParameters(p *jsjson.Object) (params, fixtures *jsjson.Object) {
-	params, fixtures = jsjson.NewObject(), jsjson.NewObject()
-	for _, name := range p.Keys() {
-		v, _ := p.Get(name)
-		switch v.(type) {
-		case *jsjson.Object, []any:
-			fixtures.Set(name, v)
-		default:
-			params.Set(name, v)
-		}
-	}
-	return params, fixtures
 }
 
 // errRedirectRefused stops a redirect that would carry X-Auth-Token elsewhere.
@@ -153,9 +138,6 @@ func (a *ConnectedAgent) requestBody(turn Turn, traceparent string) string {
 		Set("params", a.params)
 	if has {
 		obj.Set("session", held)
-	}
-	if a.fixtures.Len() > 0 {
-		obj.Set("run", jsjson.NewObject().Set("fixtures", a.fixtures))
 	}
 	if traceparent != "" {
 		obj.Set("traceparent", traceparent)

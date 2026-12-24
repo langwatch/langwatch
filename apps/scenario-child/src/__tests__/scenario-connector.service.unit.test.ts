@@ -123,18 +123,15 @@ describe("ScenarioConnectorService", () => {
       ]);
     });
 
-    /** @scenario "The fixtures reach every connector block as params, unchanged" */
-    it("sends each block the run's fixtures as params, the $ref unresolved", async () => {
-      const fixtures = {
-        customers: [{ name: "Anna", loyalty_tier: "gold" }],
-        orders: [{ customerId: { $ref: "customers[0].id" }, status: "delivered" }],
-      };
+    /** @scenario "Object and list values reach every connector block as params, unchanged" */
+    it("sends each block the run's object and list values as params", async () => {
+      const values = { customers: [{ name: "Anna" }], ids: [1, 2] };
       const { channel, posts } = fakeChannel();
       const connector = ScenarioConnectorService.create({
         config,
         channel,
         projectApiKey: "sk-lw-run-key-value",
-        parameters: fixtures,
+        parameters: values,
         run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
         attemptId: "att_1",
       });
@@ -146,7 +143,7 @@ describe("ScenarioConnectorService", () => {
       await hooks.around(() => connector.callTurn(turn));
 
       expect(posts.map(({ kind }) => kind)).toEqual(["setup", "call", "teardown"]);
-      for (const { input } of posts) expect(input.params).toEqual(fixtures);
+      for (const { input } of posts) expect(input.params).toEqual(values);
     });
 
     /** @scenario "Each call turn of a connector run gets its own idempotency key" */

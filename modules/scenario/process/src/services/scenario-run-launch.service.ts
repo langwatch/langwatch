@@ -1,4 +1,4 @@
-import type { AgentApi, ConnectorFixtureType } from "@langwatch/agent-contract";
+import type { AgentApi } from "@langwatch/agent-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   generateBatchRunId,
@@ -58,17 +58,15 @@ export class ScenarioRunLaunchService {
   /** What the target's own agent declares, and its name for a refusal; none for a prompt. */
   private async targetDeclarations(input: ScenarioLaunchRunInput): Promise<{
     targetDefinitions: ScenarioParameterDefinition[];
-    targetFixtureTypes: ConnectorFixtureType[];
     targetLabel?: string;
   }> {
-    if (input.target.type === "prompt") return { targetDefinitions: [], targetFixtureTypes: [] };
+    if (input.target.type === "prompt") return { targetDefinitions: [] };
     const [agent] = await this.agents.getReferenceStates({
       ids: [input.target.referenceId],
       projectId: input.projectId,
     });
     return {
       targetDefinitions: agent?.parameters ?? [],
-      targetFixtureTypes: agent?.fixtureTypes ?? [],
       ...(agent?.name ? { targetLabel: agent.name } : {}),
     };
   }

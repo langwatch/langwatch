@@ -11,7 +11,7 @@ export function useOrganizationLibrary(): boolean | undefined {
   return area === "loading" ? void 0 : area === "open";
 }
 
-/** The library as a yes or no, no while its flags load: for links that may settle later. */
+/** The library as a yes or no, no while its flag loads: for links that may settle later. */
 export function useHasOrganizationLibrary(): boolean {
   return useOrganizationLibrary() === true;
 }

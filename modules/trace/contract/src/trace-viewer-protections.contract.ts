@@ -63,6 +63,8 @@ export interface Protections {
   withheldFromMs?: number | null;
   /** The member counts behind `withheldFromMs`, for the traces page line. */
   overPlan?: { members: number; maxMembers: number } | null;
+  /** True on the fail-closed view served when the privacy policy could not be resolved. */
+  policyUnresolved?: boolean;
 }
 
 /** What the viewer's plan withholds: nothing, or every trace started at or after `fromMs`. */

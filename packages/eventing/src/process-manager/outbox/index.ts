@@ -11,4 +11,5 @@ export {
   OutboxDispatcherService,
   type OutboxDispatcherServiceOptions,
 } from "./outboxDispatcherService.ts";
+export { type CapacityRefusal, isCapacityRefusal } from "./capacityWait.ts";
 export { ProcessOutboxWorker, type ProcessOutboxWorkerOptions } from "./processOutboxWorker.ts";

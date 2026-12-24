@@ -92,9 +92,9 @@ describe("given a target override no scenario in the run declares", () => {
   });
 });
 
-describe("given a suite run whose values carry a fixture", () => {
-  /** @scenario "A suite run carries a fixture value to each scenario run unchanged" */
-  it("accepts the fixture and queues the scenario run with it as sent", async () => {
+describe("given a suite run whose values carry a list of objects", () => {
+  /** @scenario "A suite run carries an object value to each scenario run unchanged" */
+  it("accepts the list and queues the scenario run with it as sent", async () => {
     const customers = [
       { name: "Anna", loyalty_tier: "gold" },
       { name: "Ben", referredBy: { $ref: "customers[0].id" } },

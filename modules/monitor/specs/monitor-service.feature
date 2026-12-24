@@ -25,6 +25,13 @@ Feature: Monitor service boundary
     Then the first reads back disabled and the second reads back enabled
 
   @unit
+  Scenario: A module caller creates a monitor under the id it gives
+    Given a create command from another module that names an id
+    When the Monitor service creates it
+    Then the monitor is stored under that id, and a command without one gets a minted id
+    And the public create routes take no id
+
+  @unit
   Scenario: Monitor mappings are canonicalised
     Given a create or update command with empty mappings
     When the Monitor service persists it
@@ -57,6 +64,32 @@ Feature: Monitor service boundary
     Given monitors in two projects
     When a project reads enabled ON_MESSAGE monitors
     Then only that project's enabled ON_MESSAGE monitors are returned
+
+  @integration
+  Scenario: The project's online evaluations are listed by name in natural order
+    Given online evaluations named "10. Tone", "9. Toxicity", two named "2. Faithfulness", "Relevancy" and "relevancy"
+    When the project's online evaluations are listed, on Postgres and on the memory twin
+    Then they come back by name ignoring case, numbers compared as numbers: "2.", "9.", "10.", then "Relevancy"
+    And names equal when case is ignored come back by id, so the list keeps one order on every load
+
+  @unit
+  Scenario: The project's monitor list carries a pinned monitor's evaluator at its label
+    Given a monitor pinned to a label of its evaluator
+    When the project's monitors are listed
+    Then that monitor carries the evaluator as saved at the label, as it runs
+
+  @unit
+  Scenario: A monitor whose evaluator holds an engine this release does not know still lists
+    Given two monitors, one whose evaluator's stored engine is a kind a later release added
+    When the project's monitors are listed
+    Then both monitors are listed
+    And that evaluator reads no engine, so its legacy evaluator type decides how it runs
+
+  @unit
+  Scenario: Monitors pinned to the same label share one version read
+    Given two monitors pinned to the same label of one evaluator
+    When the project's monitors are listed
+    Then the evaluator's version at that label is read once for both
 
   @unit
   Scenario: A monitor is found by its slug inside its own project
@@ -91,3 +124,11 @@ Feature: Monitor service boundary
     Given a process whose deployment named a public base URL
     When the monitor app builds a monitor's platform link
     Then the link starts with that base URL, the project slug and the monitor path
+
+  @unit
+  Scenario: A system-created evaluation a member repurposes is billed
+    Given an online evaluation the system created, whose results are not billed
+    When a member changes its check, evaluator, query, filters, level or schedule
+    Then it is no longer marked system-created, so its results are billed from that write on
+    And renaming it, pausing it, enabling it or changing its daily cap keeps the mark
+    And when a member edits its evaluator to run anything but topic clustering, its items carry no mark and bill

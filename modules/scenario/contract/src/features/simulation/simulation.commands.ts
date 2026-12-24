@@ -5,6 +5,7 @@ import { scenarioCriterionResultSchema } from "../../scenario-criterion-result.t
 import { redTeamRunReportSchema } from "../../scenario.ts";
 import { scenarioEvaluationResultSchema } from "../../schemas/event-schemas.ts";
 import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
+import { runReporterSchema } from "../run/run-actor.ts";
 import { runEvaluatorsSchema } from "../run/scenario-run-evaluators.ts";
 import {
   simulationQueuedTargetSchema,
@@ -58,6 +59,8 @@ const simulationMessageSnapshotSchemaDefinition = z.object({
   messages: z.array(simulationMessageSchema),
   traceIds: z.array(z.string()).default([]),
   status: z.string().optional(),
+  /** Who reported these messages; grading reads their traces as this reporter sees them. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationMessageSnapshotSchema extends Named<
   typeof simulationMessageSnapshotSchemaDefinition
@@ -87,6 +90,8 @@ const simulationTextMessageEndSchemaDefinition = z.object({
   message: z.record(z.string(), z.unknown()).optional(),
   traceId: z.string().optional(),
   messageIndex: z.number().optional(),
+  /** Who reported this message; grading reads its trace as this reporter sees it. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationTextMessageEndSchema extends Named<
   typeof simulationTextMessageEndSchemaDefinition

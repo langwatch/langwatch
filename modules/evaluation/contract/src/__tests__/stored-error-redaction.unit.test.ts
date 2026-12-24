@@ -1,0 +1,329 @@
+/** Spec: modules/evaluation/specs/evaluation-service.feature */
+import { describe, expect, it } from "vitest";
+
+import { redactSecretFragments, SECRET_SHAPED_TEXT_RE2 } from "../evaluator-failure.ts";
+import {
+  redactStoredErrorTexts,
+  type StoredErrorRedactionReport,
+  type StoredErrorRows,
+} from "../stored-error-redaction.ts";
+
+interface Row {
+  key: string;
+  traceIds: string[];
+  text: string;
+}
+
+/** Each tenant's rows, keyed; a rewrite replaces the row in place. */
+function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
+  tables: Record<string, Row[]>;
+  rewrites: number;
+} {
+  const tables = structuredClone(seed);
+  const store = {
+    tables,
+    rewrites: 0,
+    async findTenantsWithSecretShapedErrors({ afterTenantId }: { afterTenantId: string }) {
+      return Object.keys(tables)
+        .filter((tenantId) => tenantId > afterTenantId)
+        .toSorted();
+    },
+    async findRowsWithSecretShapedErrors({
+      tenantId,
+      afterKey,
+      limit,
+    }: {
+      tenantId: string;
+      afterKey: string;
+      limit: number;
+    }) {
+      return tables[tenantId]!.filter((row) => row.key > afterKey).slice(0, limit);
+    },
+    async rewriteErrorTexts({
+      tenantId,
+      row,
+    }: {
+      tenantId: string;
+      row: Row;
+      signal: AbortSignal;
+    }) {
+      store.rewrites += 1;
+      tables[tenantId] = tables[tenantId]!.map((stored) => (stored.key === row.key ? row : stored));
+      return "written" as const;
+    },
+    async eraseRows({ tenantId, rows }: { tenantId: string; rows: Row[] }) {
+      const keys = new Set(rows.map((row) => row.key));
+      tables[tenantId] = tables[tenantId]!.filter((stored) => !keys.has(stored.key));
+    },
+  };
+  return store;
+}
+
+const redact = (row: Row): Row => ({ ...row, text: redactSecretFragments(row.text) });
+
+const LEAKED = `401 Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
+
+const seed = {
+  tenant_a: [
+    { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+    { key: "a2", traceIds: ["trace_a2"], text: "timed out" },
+  ],
+  tenant_b: [{ key: "b1", traceIds: ["trace_b1"], text: `Bearer ${"x".repeat(20)} rejected` }],
+};
+
+function sweep(
+  rows: StoredErrorRows<Row>,
+  { dryRun = false, resumeFrom = null as unknown } = {},
+): Promise<StoredErrorRedactionReport> & { saved: StoredErrorRedactionReport[] } {
+  const saved: StoredErrorRedactionReport[] = [];
+  const result = redactStoredErrorTexts({
+    rows,
+    redact,
+    findErasedTraceIds: async () => [],
+    dryRun,
+    signal: new AbortController().signal,
+    resumeFrom,
+    save: async (report) => void saved.push(report),
+  });
+  return Object.assign(result, { saved });
+}
+
+describe("redactStoredErrorTexts", () => {
+  /** @scenario "Stored evaluator errors written before the fix are redacted by a background step" */
+  it("rewrites every row holding a key once, and nothing on a second run", async () => {
+    const rows = rowsOf(seed);
+
+    const first = await sweep(rows);
+    const second = await sweep(rows);
+
+    expect(first.rowsRewritten).toBe(2);
+    expect(rows.tables.tenant_a![0]!.text).toBe("401 Incorrect API key provided: [redacted]");
+    expect(rows.tables.tenant_a![1]!.text).toBe("timed out");
+    expect(second.rowsRewritten).toBe(0);
+    expect(rows.rewrites).toBe(2);
+  });
+
+  it("writes nothing and saves no checkpoint on a dry run", async () => {
+    const rows = rowsOf(seed);
+
+    const run = sweep(rows, { dryRun: true });
+    const report = await run;
+
+    expect(report.rowsRewritten).toBe(2);
+    expect(rows.rewrites).toBe(0);
+    expect(run.saved).toEqual([]);
+  });
+
+  it("resumes inside the tenant it stopped in, after the last row it saved", async () => {
+    const rows = rowsOf(seed);
+
+    const report = await sweep(rows, {
+      resumeFrom: {
+        afterTenantId: "",
+        inTenant: { tenantId: "tenant_a", afterKey: "a1" },
+        tenants: 0,
+        rowsSeen: 1,
+        rowsRewritten: 0,
+      },
+    });
+
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
+    expect(report.tenants).toBe(2);
+  });
+
+  it("stops before a row a newer version keeps replacing, counting nothing for it", async () => {
+    const rows = rowsOf(seed);
+    const stale: StoredErrorRows<Row> = { ...rows, rewriteErrorTexts: async () => "replaced" };
+
+    const run = sweep(stale);
+
+    await expect(run).rejects.toMatchObject({ code: "stored_error_row_kept_changing" });
+    expect(run.saved.at(-1)).toMatchObject({
+      inTenant: { tenantId: "tenant_a", afterKey: "" },
+      rowsRewritten: 0,
+    });
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+  });
+
+  it("keeps going when one row after another is replaced once", async () => {
+    const keys = ["k1", "k2", "k3", "k4", "k5"];
+    const rows = rowsOf({ tenant_a: keys.map((key) => ({ key, traceIds: [], text: LEAKED })) });
+    const refused = new Set<string>();
+    let writtenSoFar = 0;
+    // Each page re-read is stale on the next key in turn, never on the same key twice.
+    const replacedOnceEach: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        const index = keys.indexOf(params.row.key);
+        if (index > writtenSoFar || !refused.has(params.row.key)) {
+          if (index === writtenSoFar) refused.add(params.row.key);
+          return "replaced";
+        }
+        writtenSoFar += 1;
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const report = await sweep(replacedOnceEach);
+
+    expect(report.rowsRewritten).toBe(5);
+  });
+
+  it("passes a row no copy can replace and names it in the report", async () => {
+    const rows = rowsOf(seed);
+    const kept: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) =>
+        params.row.key === "a1" ? "kept" : rows.rewriteErrorTexts(params),
+    };
+
+    const report = await sweep(kept);
+
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
+    expect(report.rowsKept).toBe(1);
+    expect(report.keptRows).toEqual([{ tenantId: "tenant_a", key: "a1" }]);
+  });
+
+  it("reads a replaced row again and redacts its newer version before moving past it", async () => {
+    const rows = rowsOf(seed);
+    const newer = `403 Incorrect API key provided: sk-proj-${"zzzz9999yyyy"}`;
+    let replaced = false;
+    // The first rewrite finds a newer version; a write from the old read is refused after that.
+    const replacedOnce: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        if (params.row.key !== "a1") return rows.rewriteErrorTexts(params);
+        if (!replaced) {
+          replaced = true;
+          rows.tables.tenant_a![0] = { key: "a1", traceIds: ["trace_a1"], text: newer };
+          return "replaced";
+        }
+        if (!params.row.text.startsWith("403")) return "replaced";
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const report = await sweep(replacedOnce);
+
+    expect(rows.tables.tenant_a![0]!.text).toBe("403 Incorrect API key provided: [redacted]");
+    expect(report.rowsRewritten).toBe(2);
+  });
+
+  it("starts no rewrite after the step is cancelled", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
+      ],
+    });
+    const controller = new AbortController();
+    const cancelledMidPage: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        controller.abort();
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const run = redactStoredErrorTexts({
+      rows: cancelledMidPage,
+      redact,
+      findErasedTraceIds: async () => [],
+      dryRun: false,
+      signal: controller.signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(rows.rewrites).toBe(1);
+  });
+
+  /** @scenario "A run erased while the cleanup rewrites it stays erased" */
+  it("deletes a written row whose trace was erased while the page was rewritten", async () => {
+    const rows = rowsOf(seed);
+    const erased: string[] = [];
+    // The erasure marks trace_a1 once its row is written, after the delete missed the copy.
+    const markedAfterWrite: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        if (params.row.key === "a1") erased.push("trace_a1");
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const report = await redactStoredErrorTexts({
+      rows: markedAfterWrite,
+      redact,
+      findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => erased.includes(id)),
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
+  });
+
+  /** @scenario "A run erased while the cleanup rewrites it stays erased" */
+  it("fails with the page's erasure check pending when the lookup fails, and runs it on retry", async () => {
+    const rows = rowsOf(seed);
+    const erased = ["trace_a1"];
+    let lookupFails = true;
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: async ({ traceIds }) => {
+          if (lookupFails) throw new Error("the removal store cannot answer");
+          return traceIds.filter((id) => erased.includes(id));
+        },
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toThrow("the removal store cannot answer");
+    const stopped = saved.at(-1)!;
+    expect(stopped.pendingErasureCheck).toMatchObject({
+      tenantId: "tenant_a",
+      writtenKeys: ["a1"],
+    });
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a1", "a2"]);
+
+    lookupFails = false;
+    const report = await run(stopped);
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(report.pendingErasureCheck).toBeNull();
+    expect(report.rowsRewritten).toBe(1);
+  });
+});
+
+describe("SECRET_SHAPED_TEXT_RE2", () => {
+  const prefilter = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
+
+  it.each([
+    `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`,
+    `invalid x-api-key sk-ant-api03-${"abcdEFGH1234"}`,
+    `API key not valid. AIzaSyA${"1234567890abcdef"}`,
+    `token=${"ghp_abcdefgh12345678"}`,
+    "Authorization: Bearer abc.def.ghi",
+    `AKIA${"ABCDEFGHIJKLMNOP"} is not authorised`,
+    "password: hunter2hunter2",
+    `GET /v1/models?key=${"abcd1234".repeat(3)}`,
+    `{"key": "${"abcd1234".repeat(3)}"}`,
+    `Authorization: Basic ${"dXNlcjpw"}YXNzd29yZA==`,
+  ])("finds every text the redaction changes: %s", (text) => {
+    expect(redactSecretFragments(text)).not.toBe(text);
+    expect(prefilter.test(text)).toBe(true);
+  });
+});

@@ -27,6 +27,12 @@ from ...models.post_api_guardrails_by_evaluator_evaluate_response_403 import (
 from ...models.post_api_guardrails_by_evaluator_evaluate_response_404 import (
     PostApiGuardrailsByEvaluatorEvaluateResponse404,
 )
+from ...models.post_api_guardrails_by_evaluator_evaluate_response_499 import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse499,
+)
+from ...models.post_api_guardrails_by_evaluator_evaluate_response_504 import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504,
+)
 from ...types import Response, safe_http_status
 
 
@@ -62,6 +68,8 @@ def _parse_response(
     | PostApiGuardrailsByEvaluatorEvaluateResponse401
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
+    | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
     if response.status_code == 200:
@@ -119,6 +127,16 @@ def _parse_response(
 
         return response_404
 
+    if response.status_code == 499:
+        response_499 = PostApiGuardrailsByEvaluatorEvaluateResponse499.from_dict(response.json())
+
+        return response_499
+
+    if response.status_code == 504:
+        response_504 = PostApiGuardrailsByEvaluatorEvaluateResponse504.from_dict(response.json())
+
+        return response_504
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -135,6 +153,8 @@ def _build_response(
     | PostApiGuardrailsByEvaluatorEvaluateResponse401
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
+    | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -160,6 +180,8 @@ def sync_detailed(
     | PostApiGuardrailsByEvaluatorEvaluateResponse401
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
+    | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
     """Run an evaluator as a guardrail
 
@@ -176,7 +198,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404]
+        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -204,6 +226,8 @@ def sync(
     | PostApiGuardrailsByEvaluatorEvaluateResponse401
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
+    | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
     """Run an evaluator as a guardrail
@@ -221,7 +245,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404
+        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504
     """
 
     return sync_detailed(
@@ -244,6 +268,8 @@ async def asyncio_detailed(
     | PostApiGuardrailsByEvaluatorEvaluateResponse401
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
+    | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
     """Run an evaluator as a guardrail
 
@@ -260,7 +286,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404]
+        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -286,6 +312,8 @@ async def asyncio(
     | PostApiGuardrailsByEvaluatorEvaluateResponse401
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
+    | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
     """Run an evaluator as a guardrail
@@ -303,7 +331,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404
+        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504
     """
 
     return (

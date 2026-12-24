@@ -14,14 +14,14 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # A star on an area is my placement there: Add existing stars, Remove from <area> un-stars, and
   # a Dashboards star is a Dashboards placement. A placement is mine alone (ADR-003): it changes
   # no board, home product, scope or other member's sidebar.
-  # "Star on…" replaces "Move to product…"; where dashboards-organization-area.feature still says
-  # "Move to product…", this file wins.
+  # "Star on…" sits beside "Move to product…" on a library row (ADR-003, Revisions R11); a sidebar
+  # row offers "Star on…" and no "Move to product…". dashboards-organization-area.feature owns
+  # the move.
   # Scenarios in other files about what a board reads describe a board whose Data from was never
   # picked. Every scenario names its evidence; UI screenshots are taken in light and dark.
 
   Background:
     Given an organization "Acme" with projects "Shop" and "Ops", where release_dashboards is on
-    And "the organization's Dashboards area" and "Dashboards in every product" are on
     And I read both projects and may create and edit dashboards in both, unless a scenario says otherwise
     And "the colleague" is another member of "Acme" who reads "Shop" only
 
@@ -344,10 +344,12 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the sidebar after each change
 
   @integration
-  Scenario: "Star on…" places a board on any area, for me only
+  Scenario: "Star on…" places a board on the areas that matter to it, for me only
     When I open the "⋮" menu of a board in the library or in a sidebar
-    Then it offers "Star on…" where "Move to product…" was, and no "Move to product…"
-    And it lists Dashboards, Coding agents, Governance, Gateway and each non-personal project I read
+    Then it offers "Star on…", and a sidebar row offers no "Move to product…"
+    And it lists Dashboards, Coding agents, Governance and Gateway, then by name the board's own project, the project in view and any project I starred it on, none of them personal
+    And it lists no other project of the organization
+    And a starred-on project I untick stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until I can no longer open that project, and is not listed the next time that submenu opens
     And each is ticked where the board is in my sidebar of that area
     When I tick Coding agents
     Then my Coding agents sidebar lists the board at once, as Add existing would
@@ -432,6 +434,31 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When a widget's query names "Ops"
     Then that widget reads nothing and says its data is outside this board's Data from
     # Evidence: the runs' params per widget, and a screenshot of the error card
+
+  @integration
+  Scenario: A widget outside Data from names the project it reads past
+    Given a board whose Data from is "Shop"
+    When a widget's query names "Ops", which I can read
+    Then the widget says "This widget names Ops, which isn't in this board's Data from, so it reads nothing."
+    And when it names more than three projects I can read, it names the first three and counts the rest
+    And every project it names past Data from shows on hover
+    # Evidence: a screenshot of the card
+
+  @integration
+  Scenario: A widget outside Data from never names a project I can't see
+    Given a board whose Data from is "Shop"
+    When a widget's query names "Ops", which I can read, and a project I can't read
+    Then the widget says it names "Ops and a project you can't see"
+    And neither the name nor the id of the project I can't read shows anywhere on the card
+    And while the projects I can read are still loading, it names no project at all
+    # Evidence: a screenshot of the card, viewed by a member who cannot read that project
+
+  @integration
+  Scenario: A widget naming projects under Gateway traffic says why it reads nothing
+    Given a board whose Data from is "Gateway traffic"
+    When a widget's query names any project
+    Then the widget says this board's Data from can't be narrowed to projects
+    # Evidence: a screenshot of the card
 
   @integration
   Scenario: Picking a source never changes who can see the board

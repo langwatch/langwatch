@@ -17,6 +17,34 @@ export function pickLatestRun<T extends { timestamps: { createdAt: number } }>(
   return runs.slice().toSorted((a, b) => b.timestamps.createdAt - a.timestamps.createdAt)[0];
 }
 
+type ListedEvaluation = { name: string; averagePassed?: number | undefined };
+
+/**
+ * The evaluations a list row can lead with, best first. They come from the latest run that has
+ * ended (the latest run when none has, so a live run with some evaluators does not flip it),
+ * pass/fail first, then by name and id, whatever order they are stored in.
+ */
+export function leadingEvaluationsOf<
+  Evaluation extends ListedEvaluation,
+  Run extends {
+    timestamps: { createdAt: number; finishedAt?: number | null; stoppedAt?: number | null };
+    summary: { evaluations: Record<string, Evaluation> };
+  },
+>(runs: readonly Run[]): Evaluation[] {
+  const ended = runs.filter(
+    ({ timestamps }) => timestamps.finishedAt != null || timestamps.stoppedAt != null,
+  );
+  const basis = pickLatestRun(ended) ?? pickLatestRun(runs);
+  if (!basis) return [];
+  const passFirst = (evaluation: Evaluation) => (evaluation.averagePassed === undefined ? 1 : 0);
+  return Object.entries(basis.summary.evaluations)
+    .toSorted(
+      ([idA, a], [idB, b]) =>
+        passFirst(a) - passFirst(b) || a.name.localeCompare(b.name) || idA.localeCompare(idB),
+    )
+    .map(([, evaluation]) => evaluation);
+}
+
 /** The fields of an experiment the evaluations list draws; its saved state shrinks to the task. */
 export const evaluationsListRowOf = (
   experiment: Experiment,

@@ -32,9 +32,10 @@ import {
   type LangWatchQLSchema,
   type LangWatchQLSpanDataFloor,
   type LangWatchQLManagedPromptVersionFloor,
-  type LangWatchQLService,
   type LangWatchQLKeyStatementRequest,
   type LangWatchQLTextHydrationInput,
+  type LangWatchQLTextPage,
+  type LangWatchQLStatementDescription,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -195,8 +196,11 @@ import {
   type LangWatchQLQueryScope,
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
+import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
+import type { LangWatchQLRunPlacement } from "../services/langwatch-ql-route.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
+import { LangWatchQLStatementDescriptionService } from "../services/langwatch-ql-statement-description.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
 import {
   DEFAULT_LWQL_DATABASE,
@@ -272,7 +276,8 @@ interface AnalyticsAppDependencies {
   analytics: AnalyticsServiceClass;
   /** The host's filter catalogue; see {@link AnalyticsFilterOptionsLookup}. */
   filterOptions: AnalyticsFilterOptionsLookup;
-  langWatchQL: LangWatchQLService;
+  /** The service this app builds: its runs also say which ClickHouse their route chose. */
+  langWatchQL: LangWatchQLServiceClass;
   /**
    * Counts every LangWatchQL run: the answered ones inside `langWatchQL`, the refused ones at
    * this app's doors. One instance, so both halves write the same series.
@@ -331,8 +336,8 @@ type LwqlProvisioningOperations = Readonly<{
   fillProjectKeys: (input: { dryRun: boolean }) => Promise<LwqlProjectKeyFillReport>;
 }>;
 
-/** Where a run leaves the projects its scope resolved to, for its failed-run line. */
-interface ResolvedProjectIds {
+/** Where a run leaves the projects its scope resolved to and the ClickHouse its route chose. */
+interface ResolvedRun extends LangWatchQLRunPlacement {
   projectIds: readonly string[] | undefined;
 }
 
@@ -797,6 +802,10 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
+      releaseFlags: LangWatchQLReleaseFlagsService.lookupOver({
+        featureFlags: setup.dependencies.featureFlags,
+        projects: setup.dependencies.projects,
+      }),
     });
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(
@@ -875,6 +884,7 @@ export class AnalyticsModule
   #aggregateScope: LangWatchQLAggregateScopeService;
   #runScope: LangWatchQLRunScopeService;
   #protections: WorkbenchProtectionsService;
+  readonly #statementDescription = LangWatchQLStatementDescriptionService.create();
   #validationReport: LangWatchQLValidationReportService;
   #spanAnalyticsFloor: SpanAnalyticsFloorReadService;
 
@@ -1145,7 +1155,7 @@ export class AnalyticsModule
   ): Promise<LangWatchQLQueryResult> {
     // The caller, on its runs that answer and on those refused before the engine.
     const telemetry = keyRunTelemetry({ reach: input.reach, door: input.door ?? "rest_api" });
-    const resolved: ResolvedProjectIds = { projectIds: undefined };
+    const resolved: ResolvedRun = { projectIds: undefined, target: "shared" };
     try {
       return await this.#runLangWatchQLForKey({ ...input, telemetry, resolved });
     } catch (error) {
@@ -1160,6 +1170,7 @@ export class AnalyticsModule
             own: [...keyReachProjectIds({ reach: input.reach }), input.projectId],
             named: input.projects,
           }),
+        target: resolved.target,
       });
       throw error;
     }
@@ -1171,7 +1182,7 @@ export class AnalyticsModule
         reach: LangWatchQLKeyReach;
         signal?: AbortSignal;
         telemetry: LangWatchQLRunTelemetry;
-        resolved: ResolvedProjectIds;
+        resolved: ResolvedRun;
       } & LangWatchQLKeyStatementRequest
     >,
   ): Promise<LangWatchQLQueryResult> {
@@ -1201,6 +1212,7 @@ export class AnalyticsModule
       ...(timeZone ? { timeZone } : {}),
       ...(signal ? { signal } : {}),
       telemetry: input.telemetry,
+      placement: input.resolved,
       isInstantEvalsEnabled:
         statementMightCallEvalFunction(sql) &&
         keyMaySpend(reach) &&
@@ -1287,7 +1299,7 @@ export class AnalyticsModule
   async executeLangWatchQL(
     input: LangWatchQLExecuteInput & Readonly<{ authorization?: Authorization }>,
   ): Promise<LangWatchQLQueryResult> {
-    const resolved: ResolvedProjectIds = { projectIds: undefined };
+    const resolved: ResolvedRun = { projectIds: undefined, target: "shared" };
     try {
       return await this.#executeLangWatchQL({ ...input, resolved });
     } catch (error) {
@@ -1301,6 +1313,7 @@ export class AnalyticsModule
         projectIds:
           resolved.projectIds ??
           langWatchQLRunProjectIds({ own: [input.project.id], named: input.projects }),
+        target: resolved.target,
       });
       throw error;
     }
@@ -1308,11 +1321,17 @@ export class AnalyticsModule
 
   async #executeLangWatchQL(
     input: LangWatchQLExecuteInput &
-      Readonly<{ authorization?: Authorization; resolved: ResolvedProjectIds }>,
+      Readonly<{ authorization?: Authorization; resolved: ResolvedRun }>,
   ): Promise<LangWatchQLQueryResult> {
-    const { authorization, project, projects: asked, userId, resolved, ...run } = input;
+    const { authorization, project, projects: asked, userId, resolved, rateBudget, ...run } = input;
     const selection = this.#runScope.select({ projects: asked });
-    const scope = await this.#runScope.resolve({ authorization, project, selection, userId });
+    const scope = await this.#runScope.resolve({
+      authorization,
+      project,
+      selection,
+      userId,
+      ...(rateBudget === undefined ? {} : { rateBudget }),
+    });
     if (scope.kind !== "own") resolved.projectIds = scope.projects.map(({ id }) => id);
 
     if (scope.kind === "aggregate") {
@@ -1322,6 +1341,7 @@ export class AnalyticsModule
         projects: scope.projects,
         memberWindows: scope.memberWindows,
         isInstantEvalsEnabled: false,
+        placement: resolved,
       });
     }
     if (scope.kind === "named") {
@@ -1330,6 +1350,7 @@ export class AnalyticsModule
         projects: scope.projects,
         protections: scope.protections,
         isInstantEvalsEnabled: false,
+        placement: resolved,
       });
     }
 
@@ -1340,7 +1361,12 @@ export class AnalyticsModule
       statementMightCallEvalFunction(input.sql) &&
       (await this.#isInstantEvalsEnabled(input.project.id));
 
-    return this.#dependencies.langWatchQL.execute({ project, ...run, isInstantEvalsEnabled });
+    return this.#dependencies.langWatchQL.executeForProjects({
+      ...run,
+      projects: [project],
+      isInstantEvalsEnabled,
+      placement: resolved,
+    });
   }
 
   async assertProjectsReadable(input: {
@@ -1365,6 +1391,10 @@ export class AnalyticsModule
    */
   executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryResult> {
     return this.#dependencies.langWatchQL.executePass(input);
+  }
+
+  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
   }
 
   /**
@@ -1410,14 +1440,55 @@ export class AnalyticsModule
     return this.#hydration.hydrateTexts(input);
   }
 
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
+    return this.#hydration.hydrateTextPage(input);
+  }
+
   validateLangWatchQL(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement {
     return this.#dependencies.langWatchQL.validate(input);
+  }
+
+  /** Judged with the project's own protections, as the job that runs the statement is. */
+  async describeLangWatchQLStatement(
+    input: Readonly<{ projectId: string; sql: string }>,
+  ): Promise<LangWatchQLStatementDescription> {
+    const { projectId, sql } = input;
+    const protections = await this.resolveProjectProtections({ projectId });
+    const isInstantEvalsEnabled =
+      statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
+    return this.#statementDescription.describe({
+      sql,
+      validate: ({ timeWindow }) =>
+        this.#dependencies.langWatchQL.validate({
+          projectId,
+          protections,
+          sql,
+          timeWindow,
+          isInstantEvalsEnabled,
+        }),
+    });
   }
 
   validateLangWatchQLForRun(
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement> {
     return this.#dependencies.langWatchQL.validateForRun(input);
+  }
+
+  async assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void> {
+    const protections =
+      input.protections ?? (await this.resolveProjectProtections({ projectId: input.projectId }));
+    await this.#dependencies.langWatchQL.assertSavedTimeBound({
+      projectId: input.projectId,
+      projects: input.projects,
+      sql: input.sql,
+      protections,
+    });
   }
 
   /** Where span_metrics' history starts, from trace's span_analytics replay (ADR-006). */

@@ -45,6 +45,9 @@ function unusedRepository(): EvaluatorRepository {
     removeLabel: notUsedHere,
     findUnversioned: notUsedHere,
     backfillFirstVersion: notUsedHere,
+    findWithWorkflowPins: notUsedHere,
+    findVersionsRunning: notUsedHere,
+    clearWorkflowPins: notUsedHere,
   };
 }
 

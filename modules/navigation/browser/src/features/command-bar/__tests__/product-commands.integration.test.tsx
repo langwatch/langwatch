@@ -20,6 +20,7 @@ let organizationFlags: unknown = { isLoading: true };
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     personalWorkspaceFeatures: { get: { useQuery: () => ({ data: personalFeatures }) } },
     featureFlag: { isEnabledForEachOrganization: { useQuery: () => organizationFlags } },
   },
@@ -214,12 +215,12 @@ describe("Quick Search across products", () => {
         (command) => command.id === "nav-analytics",
       )?.path;
 
-    /** @scenario "AC3r Quick Search opens the same Analytics destination as the sidebar" */
-    it("opens Dashboards when the sidebar entry would", () => {
+    /** @scenario "AC3r An analytics search in Quick Search opens Dashboards where the project can reach them" */
+    it("opens Dashboards when the project can reach them", () => {
       expect(analyticsPath({ dashboards: true })).toBe("/[project]/dashboards");
     });
 
-    /** @scenario "AC3r Quick Search opens the same Analytics destination as the sidebar" */
+    /** @scenario "AC3r An analytics search in Quick Search opens Dashboards where the project can reach them" */
     it("opens analytics when Dashboards is out of reach", () => {
       expect(analyticsPath({ dashboards: false })).toBe("/[project]/analytics");
     });
@@ -245,7 +246,7 @@ describe("Quick Search across products", () => {
       expect(labels).not.toContain("Dashboards");
     });
 
-    /** @scenario "AC3r Quick Search opens the same Analytics destination as the sidebar" */
+    /** @scenario "AC3r An analytics search in Quick Search opens Dashboards where the project can reach them" */
     it("opens analytics for an aggregate project", () => {
       expect(analyticsPath({ dashboards: true, projectKind: "aggregate" })).toBe(
         "/[project]/analytics",

@@ -80,6 +80,12 @@ export const workflowTrpcTransport: TrpcRouterDeclaration<WorkflowBrowserApi, ty
       app.workflows().listWithCopyLineage({ projectId: input.projectId, viewerUserId: actor.id }),
     )
 
+    .procedure("hasStandalone")
+    .withPermission("workflows:view")
+    .handle(({ app, input }) =>
+      app.workflows().hasStandaloneWorkflows({ projectId: input.projectId }),
+    )
+
     .procedure("getCopies")
     .withPermission("workflows:view")
     .handle(({ app, input, actor }) => app.workflows().listPermittedCopies(input, actor))

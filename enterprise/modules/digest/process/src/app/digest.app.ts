@@ -29,6 +29,7 @@ import {
 import { buildDigestPipeline, type DigestPipeline } from "../eventing/digest.pipeline.ts";
 import type { DigestRepositories } from "../repositories/digest.repositories.ts";
 import { DigestCommandsService } from "../services/digest-commands.service.ts";
+import { DigestMemberTestsService } from "../services/digest-member-tests.service.ts";
 import { DigestOperatorsService } from "../services/digest-operators.service.ts";
 import { DigestOwnerTestsService } from "../services/digest-owner-tests.service.ts";
 import { DigestSendService } from "../services/digest-send.service.ts";
@@ -86,6 +87,7 @@ export class DigestModule implements DigestApiContract {
   readonly #tests: DigestTestSendService;
   readonly #unsubscribes: DigestUnsubscribeService;
   readonly #ownerTests: DigestOwnerTestsService;
+  readonly #memberTests: DigestMemberTestsService;
   readonly #operatorDoor: RestIdentity;
   readonly #pipeline: DigestPipeline;
   readonly #sendPipeline: DigestSendPipeline;
@@ -98,6 +100,7 @@ export class DigestModule implements DigestApiContract {
     tests: DigestTestSendService;
     unsubscribes: DigestUnsubscribeService;
     ownerTests: DigestOwnerTestsService;
+    memberTests: DigestMemberTestsService;
     operatorDoor: RestIdentity;
     pipeline: DigestPipeline;
     sendPipeline: DigestSendPipeline;
@@ -109,6 +112,7 @@ export class DigestModule implements DigestApiContract {
     this.#tests = parts.tests;
     this.#unsubscribes = parts.unsubscribes;
     this.#ownerTests = parts.ownerTests;
+    this.#memberTests = parts.memberTests;
     this.#operatorDoor = parts.operatorDoor;
     this.#pipeline = parts.pipeline;
     this.#sendPipeline = parts.sendPipeline;
@@ -138,6 +142,7 @@ export class DigestModule implements DigestApiContract {
     const source = DigestSourceService.create({
       projects: dependencies.projects,
       recordProject: (activity) => commands.recordProject(activity),
+      recordProjects: (activities) => commands.recordProjects(activities),
       recordUser: (activity) => commands.recordUser(activity),
     });
     const weeks = DigestWeekService.create({
@@ -180,6 +185,12 @@ export class DigestModule implements DigestApiContract {
         limits: repositories.callCounter,
         users: dependencies.users,
         tests,
+      }),
+      memberTests: DigestMemberTestsService.create({
+        limits: repositories.callCounter,
+        users: dependencies.users,
+        organizations: dependencies.organizations,
+        sends,
       }),
       operatorDoor: BearerIdentity.create({
         name: "digest-ops-operator",
@@ -248,6 +259,9 @@ export class DigestModule implements DigestApiContract {
 
   // No admitManager: the recipient is fixed by config, so the operator key is the whole gate.
   sendOwnerTests: DigestApiContract["sendOwnerTests"] = () => this.#ownerTests.send();
+
+  // No admitManager: staff access approved the session and names its organization (ADR-202).
+  sendMemberTests: DigestApiContract["sendMemberTests"] = (input) => this.#memberTests.send(input);
 
   getPreference: DigestApiContract["getPreference"] = (input) => this.#settings.preference(input);
 

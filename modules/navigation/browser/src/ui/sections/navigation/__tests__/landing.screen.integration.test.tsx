@@ -16,7 +16,7 @@ let mockTestArrival: { data?: { testing: boolean }; isLoading: boolean } = {
   data: { testing: false },
   isLoading: false,
 };
-/** Both organization Dashboards flags answer alike; off unless a test says otherwise. */
+/** The organization's Dashboards flag; off unless a test says otherwise. */
 const ORGANIZATION_FLAGS_OFF = { data: { enabledByOrganizationId: {} }, isLoading: false };
 let mockOrganizationFlags: {
   data?: { enabledByOrganizationId: Record<string, boolean> };
@@ -32,6 +32,7 @@ vi.mock("../../../../behavior/use-reachable-products.ts", () => ({
 
 vi.mock("../../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     governance: {
       resolveHome: { useQuery: () => mockResolveHome },
     },
@@ -100,8 +101,8 @@ describe("the root landing", () => {
       });
     });
 
-    /** @scenario "AC3l Opening Dashboards from the Analytics entry makes Dashboards the remembered product" */
-    it("lands on Dashboards after the Analytics entry took the member there", async () => {
+    /** @scenario "AC3l Opening Dashboards from the sidebar makes Dashboards the remembered product" */
+    it("lands on Dashboards after the sidebar took the member there", async () => {
       renderHook(() => useNavigationTracking(), {
         wrapper: ({ children }) => (
           <WithStubNavigationHost
@@ -142,9 +143,9 @@ describe("the root landing", () => {
     });
   });
 
-  describe("when the device remembers Dashboards and the organization's library flags load", () => {
-    /** @scenario "The root address waits for the library's flags before landing on Dashboards" */
-    it("holds the redirect until the flags answer, then lands on the library", async () => {
+  describe("when the device remembers Dashboards and the organization's library flag loads", () => {
+    /** @scenario "The root address waits for the library's flag before landing on Dashboards" */
+    it("holds the redirect until the flag answers, then lands on the library", async () => {
       writeLastVisitedProduct({ organizationId: "org_1", productId: "dashboards" });
       mockOrganizationFlags = { data: undefined, isLoading: true };
       const { rerender } = renderLanding();

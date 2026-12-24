@@ -144,11 +144,15 @@ export {
   DuplicateRouteError,
   PLATFORM_TENANT,
   PRIVATE_ROUTE_ENV_PREFIX,
+  parseRetiredRoutingTable,
   parseRoutingTable,
+  parseStagedRoutingTable,
   PrivateRouteRefusalFactory,
   PrivateRouteUnavailableError,
   privateRouteNameOf,
   privateRouteVariableOf,
+  RETIRED_ROUTE_ENV_PREFIX,
+  STAGED_ROUTE_ENV_PREFIX,
   UnknownTenantError,
 } from "./tenancy.ts";
 export type {
@@ -285,6 +289,7 @@ export {
   fillStatement,
   IdIndexFillIncompleteError,
   idIndexFillTargets,
+  isBatchTooLarge,
   sortKeyLeadsWith,
 } from "./idIndexFill.ts";
 export type { ClickHouseClientResolver, ReadResource } from "./authorized-reads.ts";

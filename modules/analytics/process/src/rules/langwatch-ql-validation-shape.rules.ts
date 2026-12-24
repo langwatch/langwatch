@@ -40,6 +40,19 @@ interface LangWatchQLJoinEdge {
 }
 
 /**
+ * One table of a block the floor rewrite may send to its floored twin: the rewrite's own answer,
+ * so the window rule cannot call a read floored that the rewrite leaves as written (ADR-010).
+ */
+export interface LangWatchQLFloorSite {
+  /** Qualified and lowercased, as {@link LangWatchQLTableReference.table}. */
+  readonly table: string;
+  /** Its alias, else its bare name, lowercased. */
+  readonly qualifier: string;
+  /** The columns the block's `WHERE` bounds below on it, as written. */
+  readonly boundColumns: readonly string[];
+}
+
+/**
  * One `SELECT` block, and the structure the walk saw in it. Recorded because a diagnostic like
  * `POSSIBLE_FANOUT` — aggregating at a parent's grain after a one-to-many join — is a question
  * about the shape of the query, and the walk is the only pass that ever looks at the tree.
@@ -63,6 +76,16 @@ export interface LangWatchQLQueryBlock {
    * are the positions that bound what a read touches.
    */
   readonly filteredColumns: readonly string[];
+  /**
+   * Columns this block's `WHERE` or `PREWHERE` bounds below with one value for the whole query,
+   * as written and lowercased (`occurredat`, `t.occurredat`): the bounds a scan can use. The
+   * qualifier is kept, so another table's same-named column bounds nothing here (ADR-006).
+   */
+  readonly lowerBoundedColumns: readonly string[];
+  /** Columns this block's `WHERE` or `PREWHERE` equates with a query constant, as written. */
+  readonly keyEqualities: readonly string[];
+  /** The tables whose `WHERE` bounds the floor rewrite may carry into a twin (ADR-005). */
+  readonly floorSites: readonly LangWatchQLFloorSite[];
   /** Whether the block carries `GROUP BY`, in any of its spellings. */
   readonly hasGroupBy: boolean;
   /**
@@ -157,9 +180,13 @@ export const UNRESOLVABLE_COLUMN_SETS: readonly string[] = [
  * A {@link LangWatchQLQueryBlock} while the walk is still filling it in.
  */
 export interface BlockAccumulator {
+  /** The `SELECT` node itself, which the floor sites are read from once the walk is done. */
+  readonly select: SqlAstNode;
   readonly tables: LangWatchQLTableReference[];
   readonly joins: LangWatchQLJoinEdge[];
   readonly filteredColumns: string[];
+  readonly lowerBoundedColumns: readonly string[];
+  readonly keyEqualities: readonly string[];
   readonly groupByColumns: string[];
   readonly referencedColumns: string[];
   readonly columnSetQualifiers: string[];

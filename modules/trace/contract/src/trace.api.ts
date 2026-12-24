@@ -29,6 +29,9 @@ import type {
   TraceSpendSummary,
 } from "./features/analytics/trace-model-spend.ts";
 import type {
+  TraceConversationPresence,
+  TraceTopicAssignmentPage,
+  TraceTopicAssignmentPageInput,
   TraceTopicClusteringCounts,
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
@@ -69,6 +72,7 @@ import type {
 } from "./features/export/trace-export.vocabulary.ts";
 import type { TraceOtlpIngestApi } from "./features/ingest/otlp-ingest.rest.ts";
 import type {
+  AssignEvaluationTopicInput,
   AssignTopicCommandData,
   RecordCapturedSpanInput,
   RecordMetricCorrelationCommandData,
@@ -76,6 +80,7 @@ import type {
 } from "./features/ingest/trace-processing.commands.ts";
 import type { LogRecordReceivedEventData } from "./features/ingest/trace-processing.events.ts";
 import type { TraceSummaryData } from "./features/ingest/trace-projection.ts";
+import type { SetTraceLabelsInput, TracePlatformLabel } from "./features/label/trace-labels.ts";
 import type {
   DiscoverResult,
   FacetValuesResult,
@@ -83,8 +88,16 @@ import type {
 } from "./features/list/trace-list-view.ts";
 import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
-import type { LangWatchQLTraceFilter } from "./features/query/trace-langwatch-ql-filter.ts";
-import type { TraceQueryEvaluationRun } from "./features/query/trace-query-evaluation.types.ts";
+import type {
+  LangWatchQLTraceConditions,
+  LangWatchQLTraceFilter,
+  LegacyFiltersQuery,
+} from "./features/query/trace-langwatch-ql-filter.ts";
+import type {
+  TraceQueryEvaluationRun,
+  TraceMatchSpans,
+  TraceQuerySpanRow,
+} from "./features/query/trace-query-evaluation.types.ts";
 import type {
   TraceQueryClassification,
   TraceQueryClassificationInput,
@@ -264,6 +277,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   resolveTraceSettleSettings(input: TraceIngestWaitInput): Promise<TraceSettleSettings>;
   getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan[]>;
   getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
+  /** One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239). */
+  getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
   /** The canonical trace record, closed under payload-parity review. */
   getById(input: TraceByIdInput): Promise<TraceRecord>;
   getFullRecord(input: TraceFullReadInput): Promise<TraceFullRecord>;
@@ -480,9 +495,9 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
   }): Promise<Trace[]>;
   /**
-   * Every trace of the named threads. `maxTraces` is the ceiling across all of
-   * them together: a caller asking for many threads at once sizes it by the
-   * threads, because a ceiling below what they hold drops the rest silently.
+   * The named threads' newest traces. `maxTraces` is the ceiling across all of them together;
+   * `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed
+   * before any span is read, always keeping the newest.
    */
   readThreadsTraces(input: {
     projectId: string;
@@ -490,9 +505,10 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]>;
   /**
-   * The trace ids of the named threads, one list per thread, oldest first. Reads
+   * The newest trace ids of the named threads, one list per thread, oldest first. Reads
    * the trace summaries' keys only: no content, so it needs no protections.
    * `maxTraces` is the ceiling across all of the threads together.
    */
@@ -536,6 +552,15 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */
     authorization?: Authorization;
   }): Promise<Protections>;
+  /**
+   * The redactions for a system reader standing in for the project's Admins: a scenario run's judge
+   * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+   */
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /** Adds and removes platform labels on one trace for one source; idempotent. */
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+  /** The platform labels one trace holds now, with who wrote each. */
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
@@ -866,6 +891,20 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter;
   /**
+   * The filter as a trace statement's WHERE conditions, one per top-level conjunct, values as
+   * literals; an evaluator group becomes an evaluations subquery (ADR-258).
+   */
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions;
+  /** A legacy `filters` document in the filter language, where its in-memory reading is equal. */
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery;
+  /**
+   * Whether two filters are valid and parse to the same canonical tree, so the in-memory
+   * matcher answers the same for both on every trace (ADR-258).
+   */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean;
+  /**
    * The trace ids a filter selects, newest first and capped: the predicate the
    * Explorer's table shows. What an Instant Eval run started from the Explorer
    * judges when its own dialect cannot compile the filter.
@@ -1119,6 +1158,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   recordMetricCorrelations(input: readonly RecordMetricCorrelationCommandData[]): Promise<void>;
   /** Sends trace_processing's assignTopic command; refuses where this process registered none. */
   assignTopic(input: AssignTopicCommandData): Promise<void>;
+  /** Labels one trace with a topic its project's default topic evaluation found (ADR-266). */
+  assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
   deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics>;
   /** A saved query against one folded trace, in memory; fails closed on anything it cannot read. */
   matchesFilterQuery(input: {
@@ -1126,6 +1167,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     foldState: TraceSummaryData;
     evaluations: TraceQueryEvaluationRun[] | null;
     events: DerivedTraceEvent[] | null;
+    /** The trace's spans; absent or null, span fields fail closed. */
+    spans?: TraceQuerySpanRow[] | null;
   }): boolean;
   /** A trigger's legacy trace filters against one folded trace; evaluation fields fail closed. */
   matchesTraceFilters(input: {
@@ -1137,6 +1180,14 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
   /** Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves. */
   readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
+  /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */
+  readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+  /** Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids. */
+  readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence>;
   /** The project's distinct traces over the last 24 hours. */
   countTracesInLastDay(input: { projectId: string }): Promise<number>;
   /**
@@ -1151,6 +1202,16 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   }): Promise<TraceIngestionCount[]>;
   /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
+  /**
+   * A staff investigation's trace start times (ADR-202, ADR-087): each named trace's latest
+   * summary `EarliestSpanStartMs`, or `OccurredAt` on a pre-anchor row or a trace with no span
+   * yet. The window `occurredAt` is matched on `OccurredAt`; unknown ids are absent.
+   */
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
   /** Whether any trace carrying `attribute` landed for the project at or after `sinceMs`. */
   hasTraceWithAttribute(input: {
     projectId: string;
@@ -1179,6 +1240,9 @@ export type TracePreconditionSampleInput = {
   preconditions: CheckPreconditions;
   expectedResults: number;
 };
+
+/** One trace's start in epoch ms: earliest span start, else `OccurredAt` (pre-anchor, no span). */
+export type TraceStartTime = { traceId: string; startedAt: number };
 
 export const TraceApi = moduleApi<TraceApi>()("trace");
 

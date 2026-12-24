@@ -143,6 +143,10 @@ export class LangyService {
     return this.conversations.getPage(input);
   }
 
+  findRecentTeamConversationIds(input: { projectId: string; limit: number }): Promise<string[]> {
+    return this.conversations.findRecentTeamConversationIds(input);
+  }
+
   getEventsAfter(input: {
     projectId: string;
     conversationId: string;
@@ -200,6 +204,15 @@ export class LangyService {
     userId: string;
   }): Promise<ContractConversationDetail> {
     return this.conversations.getById(input);
+  }
+
+  /** The conversation as the reader's list shows it, closed ones included (ADR-232). */
+  findShownById(input: {
+    id: string;
+    projectId: string;
+    userId: string;
+  }): Promise<ContractConversationDetail | null> {
+    return this.conversations.findShownById(input);
   }
 
   getAllByConversation(input: {

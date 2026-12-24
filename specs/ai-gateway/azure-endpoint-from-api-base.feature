@@ -107,3 +107,27 @@ Feature: Azure OpenAI provider routing through in-app dispatch paths
       And a credential for a provider that is not Azure follows it in the chain
       When the request fails over to that credential
       Then that provider is asked for the model id and not the Azure deployment name
+
+  Rule: gpt-6-luna on an Azure OpenAI resource is served through the v1 API
+
+    The Azure portal shows the v1 base URL, https://<resource>.openai.azure.com/openai/v1/,
+    so an operator may paste it as the endpoint. The gateway joins every route to the
+    resource root: a trailing slash is dropped, and on an Azure resource host (*.openai.azure.com,
+    *.cognitiveservices.azure.com, *.services.ai.azure.com) so is /openai or /openai/v1.
+    A proxy or APIM host keeps its path, since /openai may be its own prefix.
+
+    @unit
+    Scenario: A gpt-6-luna chat completion on an Azure credential reaches the resource's v1 chat route
+      Given an Azure credential whose endpoint ends in "/" and maps "gpt-6-luna" to "luna-eu-datazone"
+      When a chat completion for "azure/gpt-6-luna" with max_completion_tokens is dispatched
+      Then the resource receives it at /openai/v1/chat/completions with the api-key header
+      And the model field is "luna-eu-datazone" and max_completion_tokens arrives as sent
+      And the usage the resource reported is recorded
+
+    @unit
+    Scenario: A gpt-6-luna Responses call on an Azure credential reaches the resource's v1 Responses route
+      Given an Azure credential that maps "gpt-6-luna" to "luna-eu-datazone"
+      When a Responses call for "azure/gpt-6-luna" with reasoning effort "high" is dispatched
+      Then the resource receives it at /openai/v1/responses with the api-key header
+      And the model field is "luna-eu-datazone" and the reasoning effort arrives as sent
+      And the answer and its usage come back to the caller

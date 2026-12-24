@@ -1,6 +1,7 @@
 /** The reads the automation screens and drawers share, one hook per procedure. */
 
 import { datasetClient } from "@langwatch/dataset-client";
+import { monitorClient } from "@langwatch/monitor-client";
 
 import { api, automationApi, slackApi } from "./automation-api.ts";
 
@@ -16,6 +17,15 @@ export function useAutomationOverviewReads({ projectId }: { projectId: string })
     reportSchedules: api.automation.getReportSchedules.useQuery({ projectId }, options),
     activity: api.automation.getRecentActivity.useQuery({ projectId }, options),
   };
+}
+
+/** The project's online evaluations by id, for the subject chips; read only when one is named. */
+export function useMonitorNames({ projectId, enabled = true }: Scope): ReadonlyMap<string, string> {
+  const monitors = monitorClient.monitors.getAllForProject.useQuery(
+    { projectId },
+    { enabled: !!projectId && enabled },
+  );
+  return new Map((monitors.data ?? []).map((monitor) => [monitor.id, monitor.name]));
 }
 
 /** One automation, by id. */

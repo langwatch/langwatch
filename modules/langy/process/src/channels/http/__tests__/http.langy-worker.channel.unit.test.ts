@@ -118,6 +118,26 @@ describe("HttpLangyWorkerChannel", () => {
     );
   });
 
+  it.each(["person", "read_only", "team"] as const)(
+    "carries the %s key role to the worker manager in the dispatch credentials",
+    async (langwatchKeyRole) => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(null, { status: 202 }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await createWorker().dispatch({
+        ...dispatchInput,
+        credentials: { llmVirtualKey: "key", langwatchKeyRole },
+      });
+
+      const [, init] = fetchMock.mock.calls[0]!;
+      expect(JSON.parse(init?.body as string)).toMatchObject({
+        credentials: { langwatchKeyRole },
+      });
+    },
+  );
+
   it("returns true only for a valid live probe response", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -169,6 +189,7 @@ describe("HttpLangyWorkerChannel", () => {
       mirrorTier: "warm",
       harness: "opencode",
       llmVirtualKeyHash: "vk-hash",
+      langwatchKeyRole: "team",
     });
 
     const expectedBody = {
@@ -182,6 +203,7 @@ describe("HttpLangyWorkerChannel", () => {
       mirrorTier: "warm",
       harness: "opencode",
       llmVirtualKeyHash: "vk-hash",
+      langwatchKeyRole: "team",
     };
     expect(fetchMock).toHaveBeenCalledWith(
       "http://agent/worker/probe",

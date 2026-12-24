@@ -215,7 +215,7 @@ describe("a member's own placements on every sidebar", () => {
   });
 
   describe("when I tick areas in Star on", () => {
-    /** @scenario '"Star on…" places a board on any area, for me only' */
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
     it("places it on Gateway, Governance and one project, for me alone", async () => {
       const { appReading, board } = acme();
       const viewOnly = appReading([SHOP, OPS], ["analytics:view"]);
@@ -239,7 +239,7 @@ describe("a member's own placements on every sidebar", () => {
       await expect(libraryRow(viewOnly, teamSpend.id)).resolves.toEqual(before);
     });
 
-    /** @scenario '"Star on…" places a board on any area, for me only' */
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
     it("refuses a project I do not read as not found, storing nothing", async () => {
       const { appReading, board } = acme();
       const app = appReading([SHOP]);

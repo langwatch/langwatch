@@ -2,6 +2,7 @@ import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
 import type { Prisma } from "@langwatch/prisma-client/generated";
+import { toDate, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import {
@@ -9,9 +10,27 @@ import {
   type EvaluationCostReference,
   type EvaluationCostRepository,
   type EvaluationCostRow,
+  type EvaluationMonitorSpend,
+  type MonitorSpendWindow,
 } from "../evaluation-cost.repository.ts";
 
 const costIdSelect = { id: true } as const;
+
+/** A monitor's online runs that spent and count toward `capDay`, written in `[from, to)`. */
+function monitorSpendWhere(input: MonitorSpendWindow) {
+  return {
+    projectId: input.projectId,
+    costType: "TRACE_CHECK" as const,
+    referenceType: "CHECK" as const,
+    referenceId: input.monitorId,
+    amount: { gt: 0 },
+    extraInfo: { path: ["daily_cap_day"], equals: input.capDay },
+    createdAt: {
+      gte: toDate(Temporal.Instant.fromEpochMilliseconds(input.from)),
+      lt: toDate(Temporal.Instant.fromEpochMilliseconds(input.to)),
+    },
+  };
+}
 
 const prismaJsonInputSchema = z.custom<Prisma.InputJsonValue>((value) => value !== null);
 
@@ -40,7 +59,10 @@ export class PrismaEvaluationCostRepository
           referenceId: input.evaluatorId,
           amount: input.amount,
           currency: input.currency,
-          extraInfo: { trace_id: input.traceId },
+          extraInfo: {
+            trace_id: input.traceId,
+            ...(input.capDay === undefined ? {} : { daily_cap_day: input.capDay }),
+          },
         },
       });
     } catch (error) {
@@ -76,5 +98,17 @@ export class PrismaEvaluationCostRepository
     });
 
     return row ?? undefined;
+  }
+
+  async findMonitorSpend(input: MonitorSpendWindow): Promise<EvaluationMonitorSpend> {
+    const rows = await this.prisma.cost.findMany({
+      where: monitorSpendWhere(input),
+      select: { id: true, amount: true },
+    });
+    return {
+      amount: rows.reduce((total, row) => total + row.amount, 0),
+      calls: rows.length,
+      spendIds: rows.map((row) => row.id),
+    };
   }
 }

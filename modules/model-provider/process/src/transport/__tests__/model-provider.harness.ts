@@ -12,16 +12,15 @@ import type {
 } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { mintTestAuthorization, testAuthorizeDefaults } from "@langwatch/test-harness/trpc-members";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 
 import { createModelProviderTestApp } from "../../app/__tests__/model-provider.fixture.ts";
-import type {
-  ModelProviderModule,
-  ModelProviderCodexDeviceFlow,
-} from "../../app/model-provider.app.ts";
+import type { ModelProviderModule } from "../../app/model-provider.app.ts";
 import type {
   CodexDeviceCode,
   CodexPollResult,
 } from "../../features/codex/services/codex-account.service.ts";
+import type { CodexDeviceIssuer } from "../../features/codex/services/codex-device-sign-in.service.ts";
 import { ModelProviderCredentialProbe } from "../../features/credential-probe/services/http-model-provider-credential-probe.service.ts";
 import type { ModelCostPreviewSpanReader } from "../../features/model-cost/services/model-cost-preview.service.ts";
 import { MemoryModelProviderRepositories } from "../../repositories/memory/memory.model-provider.repositories.ts";
@@ -121,7 +120,7 @@ export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
 const VERIFIED: ModelProviderCredentialVerdict = { outcome: "verified", valid: true };
 
 /** The device flow as a suite decides it, with no issuer reached. */
-export class StubCodexAccounts implements ModelProviderCodexDeviceFlow {
+export class StubCodexAccounts implements CodexDeviceIssuer {
   static create(poll: CodexPollResult): StubCodexAccounts {
     return new StubCodexAccounts(poll);
   }
@@ -153,7 +152,7 @@ export function mountableModelProviderApp(options: {
   probe?: RecordingCredentialProbe;
   permits?: ModelProviderTestDecision;
   /** The device flow this suite decided, or none where it reaches no issuer. */
-  codexAccounts?: ModelProviderCodexDeviceFlow;
+  codexAccounts?: CodexDeviceIssuer;
 }): {
   app: ModelProviderApi;
   probe: RecordingCredentialProbe;
@@ -173,6 +172,9 @@ export function mountableModelProviderApp(options: {
         }),
         getStanding: async () => ({ person: true, organization: true }),
       }),
+      users: createApiFixture<UserApi>({
+        findById: async ({ id }: { id: string }) => codexStarterProfile(id),
+      }),
     },
     infrastructure: {
       credentialProbe: probe,
@@ -182,6 +184,22 @@ export function mountableModelProviderApp(options: {
   });
 
   return { app: { ...forwarded(real), ...options.modelProviders }, probe, repositories };
+}
+
+/** The signed-in person, whose confirmed email the stub's approving account carries. */
+function codexStarterProfile(id: string): UserProfile {
+  return {
+    id,
+    name: null,
+    email: "person@example.com",
+    emailVerified: true,
+    image: null,
+    pendingSsoSetup: false,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    lastLoginAt: null,
+    deactivatedAt: null,
+  };
 }
 
 /** Every operation of the real app, bound to it so its private state travels. */
@@ -210,14 +228,15 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     prepareEvaluatorModelEnv: (...args) => app.prepareEvaluatorModelEnv(...args),
     generateStructured: (...args) => app.generateStructured(...args),
     generateText: (...args) => app.generateText(...args),
+    judgeStructured: (input) => app.judgeStructured(input),
+    embedTexts: (input) => app.embedTexts(input),
     runPlaygroundCompletion: (...args) => app.runPlaygroundCompletion(...args),
     upsert: (...args) => app.upsert(...args),
     upsertUnattributed: (...args) => app.upsertUnattributed(...args),
     delete: (...args) => app.delete(...args),
     validateApiKey: (...args) => app.validateApiKey(...args),
     validateStoredKey: (...args) => app.validateStoredKey(...args),
-    startCodexDeviceSignIn: () => app.startCodexDeviceSignIn(),
-    pollCodexDeviceSignIn: (...args) => app.pollCodexDeviceSignIn(...args),
+    startCodexDeviceSignIn: (...args) => app.startCodexDeviceSignIn(...args),
     completeCodexDeviceSignIn: (...args) => app.completeCodexDeviceSignIn(...args),
     testConnection: (...args) => app.testConnection(...args),
     getCodexStatus: (...args) => app.getCodexStatus(...args),

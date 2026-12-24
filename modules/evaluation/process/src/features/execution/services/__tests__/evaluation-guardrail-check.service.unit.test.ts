@@ -156,6 +156,22 @@ describe("EvaluationGuardrailCheckService", () => {
       );
     });
 
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("names the saved evaluator a workflow guardrail runs", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({
+        ...checkInput,
+        evaluatorType: "workflow",
+        workflowId: "workflow_1",
+        evaluatorId: "evaluator_1",
+      });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ workflowId: "workflow_1", evaluatorId: "evaluator_1" }),
+      );
+    });
+
     it("passes input and output when the monitor maps nothing", async () => {
       const { service, runEvaluation } = serviceRunning(async () => failing);
 

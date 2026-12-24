@@ -2,6 +2,7 @@ import type {
   ExecuteEvaluationCommandData,
   EvaluationProcessingEvent,
 } from "@langwatch/evaluation-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { Command } from "@langwatch/eventing";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -10,9 +11,12 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
+import type { EvaluationDependentPresenceService } from "../../dependent/services/evaluation-dependent-presence.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
+import type { EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcome.service.ts";
 import {
   EvaluationExecutionPreparationService,
@@ -21,6 +25,7 @@ import {
 } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
+import type { EvaluationQueryMatchService } from "./evaluation-query-match.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 
@@ -33,6 +38,7 @@ export class EvaluationExecutionIntentService {
     const reportedEvents = EvaluationReportedEventService.create({
       inputsOffload: deps.inputsOffload,
       erasedTraces,
+      ...(deps.dependents ? { dependents: deps.dependents } : {}),
     });
 
     return new EvaluationExecutionIntentService({
@@ -45,10 +51,13 @@ export class EvaluationExecutionIntentService {
         retryWindowMs: deps.retryWindowMs,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+        ...(deps.dailyCap ? { dailyCap: deps.dailyCap } : {}),
+        ...(deps.batches ? { batches: deps.batches } : {}),
       }),
       reportedEvents,
       erasedTraces,
       ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+      ...(deps.batches ? { batches: deps.batches } : {}),
     });
   }
 
@@ -59,6 +68,7 @@ export class EvaluationExecutionIntentService {
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+      batches?: Pick<EvaluationBatchResultsService, "observe">;
     },
   ) {}
 
@@ -114,21 +124,37 @@ export class EvaluationExecutionIntentService {
     const columns = await this.parts.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType,
+      engine: resolved?.engine,
       threadId: data.threadId,
       judged: false,
     });
-    return this.parts.reportedEvents.emit(resolved ? { ...data, evaluatorType } : data, {
-      status: "skipped",
-      details,
-      evaluatorVersion: resolved?.evaluatorVersion ?? null,
-      ...(columns ? { columns } : {}),
-    });
+    const events = await this.parts.reportedEvents.emit(
+      resolved ? { ...data, evaluatorType } : data,
+      {
+        status: "skipped",
+        details,
+        evaluatorVersion: resolved?.evaluatorVersion ?? null,
+        ...(columns ? { columns } : {}),
+      },
+    );
+    // A batch item's monitor is its evaluator id: a reported skip counts toward its window too.
+    if (events.length > 0) {
+      await this.parts.batches?.observe({
+        data,
+        monitorId: data.evaluatorId,
+        status: "skipped",
+        reason: null,
+      });
+    }
+    return events;
   }
 }
 
 export interface ExecuteEvaluationCommandDeps {
   /** Throws `MonitorNotFoundError` when the monitor was deleted after the command was queued. */
   monitors: Pick<MonitorApi, "getById">;
+  /** Reads the evaluator version a micro-batch match was read at (ADR-246). */
+  evaluators: Pick<EvaluatorApi, "getById">;
   traces: Pick<TraceApi, "getEvaluationSpans" | "getEvaluationEvents" | "findErasedTraceIds">;
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
@@ -141,7 +167,18 @@ export interface ExecuteEvaluationCommandDeps {
   /** Sends the next attempt when the evaluator service was not up. */
   retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
   /** Counts each settled run toward its monitor's error rate; absent where nothing counts. */
-  monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+  monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
   /** The result columns an online run records; absent, runs record none. */
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+  /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
+  queryMatch?: Pick<
+    EvaluationQueryMatchService,
+    "decide" | "samplesByConversation" | "microbatchFlagFor"
+  >;
+  /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
+  dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+  /** Counts each batch item's outcome toward its window (ADR-261). */
+  batches?: Pick<EvaluationBatchResultsService, "observe">;
+  /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
+  dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

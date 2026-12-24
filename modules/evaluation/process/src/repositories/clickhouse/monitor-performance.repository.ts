@@ -1,8 +1,13 @@
-import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseColumns,
+  type ClickHouseClientResolver,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-client";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import { evaluatorErrorCodeSql } from "../../rules/evaluator-error-code.rules.ts";
 import { compareProjectEvaluators } from "../../rules/evaluator-project-usage.rules.ts";
 import {
@@ -14,10 +19,16 @@ import {
   type EvaluatorProjectUsageRowQuery,
   type EvaluatorTypeUsageRow,
   type EvaluatorTypeUsageRowQuery,
+  type EvaluatorTypeVersionRowQuery,
+  type EvaluatorTypeVersionRead,
+  type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
   type MonitorPerformanceBucketQuery,
 } from "../monitor-performance.repository.ts";
-import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
+import {
+  type EvaluationClickHouseResolver,
+  lateColumnsOf,
+} from "./clickhouse.evaluation-session.store.ts";
 
 /** A moment as a ClickHouse statement carries it. The client serialises this into
  *  `DateTime64(3)`; an instant serialises to `{}`, so the conversion is here. */
@@ -34,6 +45,18 @@ const ANALYTICS_CLICKHOUSE_SETTINGS = {
   max_execution_time: 15,
 } as const;
 
+/**
+ * A staff report over every tenant: the per-run dedup groups by the sort key, so it streams in
+ * order instead of spilling to disk. One attempt, capped under the client's 30 s request deadline.
+ */
+const STAFF_REPORT_CLICKHOUSE_SETTINGS = {
+  max_bytes_before_external_group_by: "500000000",
+  optimize_aggregation_in_order: 1,
+  max_execution_time: 25,
+} as const;
+/** The whole staff read, dropped-connection retries included, ends inside Cloudflare's 120 s. */
+const STAFF_REPORT_ABORT_MS = 90_000;
+
 function validateTimeZone(value: string): string {
   try {
     Intl.DateTimeFormat(undefined, { timeZone: value });
@@ -43,7 +66,17 @@ function validateTimeZone(value: string): string {
   }
 }
 
-const queryForTimeZone = (timeZone: string): string => `
+/** Goose 00141 and 00144 columns, read as NULL while the target lacks them (NO-HOLDS). */
+const PERFORMANCE_LATE_COLUMNS = {
+  ...ORIGIN_LATE_COLUMN,
+  ConversationId: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/**
+ * Each monitor's processed online results per day; a conversation-level one counts only each
+ * conversation's latest online run, as its results list does (ADR-260).
+ */
+const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }): string => `
   SELECT
     EvaluatorId,
     if(TraceOccurredAt >= {currentStart:DateTime64(3)}, 'current', 'previous') AS Period,
@@ -60,6 +93,9 @@ const queryForTimeZone = (timeZone: string): string => `
       evaluations.Score AS Score,
       evaluations.Passed AS Passed,
       evaluations.Label AS Label,
+      evaluations.IsGuardrail AS IsGuardrail,
+      evaluations.ConversationId AS ConversationId,
+      evaluations.ConversationRank AS ConversationRank,
       traces.TraceOccurredAt AS TraceOccurredAt
     FROM (
       SELECT
@@ -75,30 +111,61 @@ const queryForTimeZone = (timeZone: string): string => `
     ) AS traces
     INNER JOIN (
       SELECT
-        TenantId,
-        tupleElement(Latest, 1) AS TraceId,
-        tupleElement(Latest, 2) AS EvaluatorId,
-        tupleElement(Latest, 3) AS Status,
-        tupleElement(Latest, 4) AS Score,
-        tupleElement(Latest, 5) AS Passed,
-        tupleElement(Latest, 6) AS Label
+        *,
+        row_number() OVER (
+          PARTITION BY TenantId, EvaluatorId, ConversationId
+          ORDER BY ScheduledAt DESC, EvaluationId DESC
+        ) AS ConversationRank
       FROM (
         SELECT
           TenantId,
           EvaluationId,
-          argMax(tuple(TraceId, EvaluatorId, Status, Score, Passed, Label), UpdatedAt) AS Latest
-        FROM evaluation_runs
-        WHERE TenantId = {tenantId:String}
-          AND EvaluatorId IN {evaluatorIds:Array(String)}
-          AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
-          AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
-        GROUP BY TenantId, EvaluationId
+          tupleElement(Latest, 1) AS TraceId,
+          tupleElement(Latest, 2) AS EvaluatorId,
+          tupleElement(Latest, 3) AS Status,
+          tupleElement(Latest, 4) AS Score,
+          tupleElement(Latest, 5) AS Passed,
+          tupleElement(Latest, 6) AS Label,
+          tupleElement(Latest, 7) AS IsGuardrail,
+          tupleElement(Latest, 8) AS Origin,
+          tupleElement(Latest, 9) AS ConversationId,
+          tupleElement(Latest, 10) AS ScheduledAt
+        FROM (
+          SELECT
+            TenantId,
+            EvaluationId,
+            argMax(
+              tuple(
+                TraceId, EvaluatorId, Status, Score, Passed, Label, IsGuardrail, Origin,
+                ConversationId, ScheduledAt
+              ),
+              UpdatedAt
+            ) AS Latest
+          FROM (
+            SELECT
+              TenantId, EvaluationId, TraceId, EvaluatorId, Status, Score, Passed, Label,
+              IsGuardrail, UpdatedAt, ScheduledAt, ${late}
+            FROM evaluation_runs
+            WHERE TenantId = {tenantId:String}
+              AND EvaluatorId IN {evaluatorIds:Array(String)}
+              AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
+              AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
+              AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+          ) AS evaluation_runs
+          GROUP BY TenantId, EvaluationId
+        )
+        WHERE ${ONLINE_ORIGINS}
       )
     ) AS evaluations
       ON traces.TenantId = evaluations.TenantId
       AND traces.TraceId = evaluations.TraceId
   )
   WHERE Status = 'processed'
+    AND (
+      ifNull(ConversationId, '') = ''
+      OR NOT has({conversationEvaluatorIds:Array(String)}, EvaluatorId)
+      OR ConversationRank = 1
+    )
   GROUP BY EvaluatorId, Period, Day
   ORDER BY EvaluatorId, Period, Day
 `;
@@ -166,6 +233,15 @@ function isOverLimit(error: unknown): boolean {
   );
 }
 
+type ClickHouseTypeVersionRow = {
+  EvaluatorType: string;
+  Runs: string | number;
+  VersionedRuns: string | number;
+  Evaluators: string | number;
+  VersionedEvaluators: string | number;
+  MixedEvaluators: string | number;
+};
+
 type ClickHouseTypeUsageRow = {
   EvaluatorType: string;
   Projects: string;
@@ -212,6 +288,8 @@ const toLabelCounts = (
 
 type MonitorPerformanceClickHouseOptions = {
   resolveClient: EvaluationClickHouseResolver;
+  /** The client whose column list says whether the tenant's target has Origin yet. */
+  resolveQueryClient?: ClickHouseClientResolver;
   /** The organizations with a private ClickHouse; the shared one is always read too. */
   privateOrganizations?: () => readonly string[];
 };
@@ -228,6 +306,17 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     super();
   }
 
+  /** Origin and ConversationId, each its NULL default while the tenant's target lacks it. */
+  private lateColumns({ tenantId }: { tenantId: string }): Promise<string> {
+    const { resolveQueryClient } = this.options;
+    return lateColumnsOf({
+      resolveQueryClient,
+      tenantId,
+      table: "evaluation_runs",
+      columns: PERFORMANCE_LATE_COLUMNS,
+    });
+  }
+
   async findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]> {
     if (input.evaluatorIds.length === 0) return [];
     EventUtils.validateTenantId(
@@ -235,12 +324,13 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       "ClickHouseMonitorPerformanceRepository.findBuckets",
     );
     const client = await this.options.resolveClient(input.tenantId);
-    try {
+    const read = async (late: string) => {
       const result = await client.query({
-        query: queryForTimeZone(input.timeZone),
+        query: queryForTimeZone({ timeZone: input.timeZone, late }),
         query_params: {
           tenantId: input.tenantId,
           evaluatorIds: input.evaluatorIds,
+          conversationEvaluatorIds: input.conversationEvaluatorIds ?? [],
           previousStart: clickHouseMomentOf(input.previousStartMs),
           currentStart: clickHouseMomentOf(input.currentStartMs),
           end: clickHouseMomentOf(input.endMs),
@@ -248,18 +338,38 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         format: "JSONEachRow",
         clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
       });
-      return (await result.json<ClickHouseMonitorPerformanceRow>()).map(
-        (row): MonitorPerformanceBucket => ({
-          evaluatorId: row.EvaluatorId,
-          period: row.Period,
-          day: row.Day,
-          scoreSum: Number(row.ScoreSum),
-          scoreCount: Number(row.ScoreCount),
-          passSum: Number(row.PassSum),
-          passCount: Number(row.PassCount),
-          labelCounts: toLabelCounts(row.LabelCounts),
-        }),
-      );
+      // The session runs the statement when its rows are asked for, so json() is the read.
+      return result.json<ClickHouseMonitorPerformanceRow>();
+    };
+    try {
+      // An unreadable column list names the late columns; each one the target refuses reads its
+      // default on the next attempt, the others stay.
+      const missing = new Set<string>();
+      const readWithoutMissing = async (late: string): Promise<ClickHouseMonitorPerformanceRow[]> =>
+        read(late).catch((error: unknown) => {
+          const refused = Object.keys(PERFORMANCE_LATE_COLUMNS).find(
+            (column) => !missing.has(column) && ClickHouseColumns.isMissing({ error, column }),
+          );
+          if (refused === undefined) throw error;
+          missing.add(refused);
+          return readWithoutMissing(
+            ClickHouseColumns.named({
+              columns: PERFORMANCE_LATE_COLUMNS,
+              has: (name) => !missing.has(name),
+            }),
+          );
+        });
+      const rows = await readWithoutMissing(await this.lateColumns({ tenantId: input.tenantId }));
+      return rows.map((row): MonitorPerformanceBucket => ({
+        evaluatorId: row.EvaluatorId,
+        period: row.Period,
+        day: row.Day,
+        scoreSum: Number(row.ScoreSum),
+        scoreCount: Number(row.ScoreCount),
+        passSum: Number(row.PassSum),
+        passCount: Number(row.PassCount),
+        labelCounts: toLabelCounts(row.LabelCounts),
+      }));
     } catch (error) {
       logger.warn(
         {
@@ -382,7 +492,9 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -393,6 +505,96 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       errors: Number(row.Errors),
       skipped: Number(row.Skipped),
       errorsByCode: toLabelCounts(row.ErrorCodes),
+    }));
+  }
+
+  /** Every placement read on its own: one that cannot be read is counted, never fails the read. */
+  async findTypeVersionRows(
+    input: EvaluatorTypeVersionRowQuery,
+  ): Promise<EvaluatorTypeVersionRead> {
+    if (input.until <= input.since) return { rows: [], unreadServers: 0 };
+    const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
+    const results = await Promise.allSettled(
+      placements.map((organizationId) => this.findTypeVersionRowsOn({ input, organizationId })),
+    );
+    const rows: EvaluatorTypeVersionRow[] = [];
+    let unreadServers = 0;
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        rows.push(...result.value);
+        return;
+      }
+      unreadServers += 1;
+      logger.warn(
+        {
+          privatePlacement: placements[index] !== undefined,
+          errorName: result.reason instanceof Error ? result.reason.name : typeof result.reason,
+        },
+        "Evaluator version coverage could not read one ClickHouse server",
+      );
+    });
+    return { rows: mergeTypeVersionRows({ rows }), unreadServers };
+  }
+
+  private async findTypeVersionRowsOn({
+    input,
+    organizationId,
+  }: {
+    input: EvaluatorTypeVersionRowQuery;
+    organizationId: string | undefined;
+  }): Promise<EvaluatorTypeVersionRow[]> {
+    const client = await this.options.resolveClient("");
+    const result = await client.query({
+      ...(organizationId === undefined ? {} : { organizationId }),
+      // Every tenant's runs at their latest revision, per evaluator, then per evaluator type.
+      query: `
+  SELECT
+    EvaluatorType,
+    sum(EvaluatorRuns) AS Runs,
+    sum(EvaluatorVersionedRuns) AS VersionedRuns,
+    count() AS Evaluators,
+    countIf(EvaluatorVersionedRuns > 0) AS VersionedEvaluators,
+    countIf(EvaluatorVersionedRuns > 0 AND EvaluatorVersionedRuns < EvaluatorRuns) AS MixedEvaluators
+  FROM (
+    SELECT
+      TenantId,
+      tupleElement(Latest, 1) AS EvaluatorId,
+      tupleElement(Latest, 2) AS EvaluatorType,
+      count() AS EvaluatorRuns,
+      countIf(tupleElement(Latest, 3)) AS EvaluatorVersionedRuns
+    FROM (
+      SELECT
+        TenantId,
+        EvaluationId,
+        argMax(tuple(EvaluatorId, EvaluatorType, EvaluatorVersion IS NOT NULL), UpdatedAt) AS Latest
+      FROM evaluation_runs
+      WHERE ScheduledAt >= {since:DateTime64(3)}
+        AND ScheduledAt < {until:DateTime64(3)}
+      GROUP BY TenantId, EvaluationId
+    )
+    GROUP BY TenantId, EvaluatorId, EvaluatorType
+  )
+  GROUP BY EvaluatorType
+  ORDER BY Runs DESC, EvaluatorType
+`,
+      query_params: {
+        since: clickHouseMomentOf(input.since),
+        until: clickHouseMomentOf(input.until),
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
+      // A staff platform report (ADR-202): run counts per evaluator type over every tenant at once.
+      SKIP_TENANT_CHECK: true,
+    });
+    return (await result.json<ClickHouseTypeVersionRow>()).map((row): EvaluatorTypeVersionRow => ({
+      evaluatorType: row.EvaluatorType,
+      runs: Number(row.Runs),
+      versionedRuns: Number(row.VersionedRuns),
+      evaluators: Number(row.Evaluators),
+      versionedEvaluators: Number(row.VersionedEvaluators),
+      mixedEvaluators: Number(row.MixedEvaluators),
     }));
   }
 
@@ -443,13 +645,6 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       FROM evaluation_runs
       WHERE ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
-        AND (TenantId, EvaluationId) IN (
-          SELECT TenantId, EvaluationId
-          FROM evaluation_runs
-          WHERE ScheduledAt >= {since:DateTime64(3)}
-            AND ScheduledAt < {until:DateTime64(3)}
-            AND EvaluatorType = {evaluatorType:String}
-        )
       GROUP BY TenantId, EvaluationId
       HAVING tupleElement(Latest, 5) = {evaluatorType:String}
     )
@@ -466,7 +661,9 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): one evaluator type's runs over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -527,4 +724,32 @@ function mergeTypeUsageRows({
   return [...byType.values()]
     .toSorted((a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1))
     .slice(0, limit);
+}
+
+/** Per-placement version rows summed per evaluator type: no tenant sits on two placements. */
+function mergeTypeVersionRows({
+  rows,
+}: {
+  rows: readonly EvaluatorTypeVersionRow[];
+}): EvaluatorTypeVersionRow[] {
+  const byType = new Map<string, EvaluatorTypeVersionRow>();
+  for (const row of rows) {
+    const known = byType.get(row.evaluatorType);
+    byType.set(
+      row.evaluatorType,
+      known === undefined
+        ? row
+        : {
+            evaluatorType: row.evaluatorType,
+            runs: known.runs + row.runs,
+            versionedRuns: known.versionedRuns + row.versionedRuns,
+            evaluators: known.evaluators + row.evaluators,
+            versionedEvaluators: known.versionedEvaluators + row.versionedEvaluators,
+            mixedEvaluators: known.mixedEvaluators + row.mixedEvaluators,
+          },
+    );
+  }
+  return [...byType.values()].toSorted(
+    (a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1),
+  );
 }

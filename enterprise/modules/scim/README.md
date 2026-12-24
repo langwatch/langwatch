@@ -11,15 +11,15 @@ SCIM provisioning: directory connections, their tokens, and syncing users from a
 | Classification | enterprise (`modules/catalogue.json`)                                                       |
 | Subjects       | scim, scim-sync                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client) |
-| Api token      | `ScimApi` = `moduleApi<ScimApi>()("scim")`, `contract/src/scim.api.ts:294` (34 operations)  |
+| Api token      | `ScimApi` = `moduleApi<ScimApi>()("scim")`, `contract/src/scim.api.ts:298` (34 operations)  |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                  |
 
 ## What scim owns
 
 | Kind            | Name                                                                                                                                                                                                                                      | Declared at                                                      |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Stores required |                                                                                                                                                                                                                                           | `process/src/channels/scim-channels.registry.ts:34`              |
-| Stores required |                                                                                                                                                                                                                                           | `process/src/channels/scim-channels.registry.ts:53`              |
+| Stores required |                                                                                                                                                                                                                                           | `process/src/channels/scim-channels.registry.ts:38`              |
+| Stores required |                                                                                                                                                                                                                                           | `process/src/channels/scim-channels.registry.ts:57`              |
 | Stores required | prisma, operatorReads, eventReadSeat                                                                                                                                                                                                      | `process/src/repositories/prisma/prisma.scim.repositories.ts:17` |
 | Secrets         | `auth0WebhookSecret` (AUTH0_SCIM_WEBHOOK_SECRET), `tokenPepper` (CREDENTIALS_SECRET), `tokenPepperFallback` (NEXTAUTH_SECRET), `tokenPepperPrevious` (CREDENTIALS_SECRET_PREVIOUS), `internalSlackSignupsWebhook` (SLACK_CHANNEL_SIGNUPS) | `contract/src/scim.config.ts:27`                                 |
 | Config          | `provenOffboarding` (SCIM_V2_GRANTS), `publicBaseUrl` (BASE_HOST)                                                                                                                                                                         | `contract/src/scim.config.ts:19`                                 |

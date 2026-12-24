@@ -13,6 +13,8 @@ export type MonitorPerformanceBucket = {
 export type MonitorPerformanceBucketQuery = {
   tenantId: string;
   evaluatorIds: string[];
+  /** The evaluators whose runs count only each conversation's latest, as their lists do. */
+  conversationEvaluatorIds?: string[];
   previousStartMs: number;
   currentStartMs: number;
   endMs: number;
@@ -65,6 +67,22 @@ export type EvaluatorTypeUsageRowQuery = {
   limit: number;
 };
 
+/** Every tenant's runs of one evaluator type, split by whether the run names its version. */
+export type EvaluatorTypeVersionRow = {
+  evaluatorType: string;
+  runs: number;
+  versionedRuns: number;
+  evaluators: number;
+  versionedEvaluators: number;
+  mixedEvaluators: number;
+};
+
+/** The rows of every server read, and how many servers could not be read. */
+export type EvaluatorTypeVersionRead = {
+  rows: EvaluatorTypeVersionRow[];
+  unreadServers: number;
+};
+
 /** One project's runs of one evaluator type, at their latest revision. */
 export type EvaluatorProjectUsageRow = {
   tenantId: string;
@@ -74,6 +92,9 @@ export type EvaluatorProjectUsageRow = {
   /** Each evaluator behind the runs, once as a guardrail and once not where it ran both ways. */
   evaluators: { evaluatorId: string; guardrail: boolean }[];
 };
+
+/** A version coverage read: every type in the range, never cut, so totals stay whole. */
+export type EvaluatorTypeVersionRowQuery = { since: number; until: number };
 
 export type EvaluatorProjectUsageRowQuery = {
   evaluatorType: string;
@@ -94,6 +115,13 @@ export abstract class MonitorPerformanceRepository {
   abstract findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]>;
   /** Every tenant's runs scheduled in `[since, until)` at their latest revision, per type. */
   abstract findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]>;
+  /**
+   * Every tenant's runs scheduled in `[since, until)` at their latest revision, per type, with
+   * and without an evaluator version; a server that cannot be read is counted, never fails it.
+   */
+  abstract findTypeVersionRows(
+    input: EvaluatorTypeVersionRowQuery,
+  ): Promise<EvaluatorTypeVersionRead>;
   /** Every tenant's runs of one type scheduled in `[since, until)`, per tenant, busiest first. */
   abstract findTypeProjectRows(
     input: EvaluatorProjectUsageRowQuery,

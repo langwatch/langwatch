@@ -10,6 +10,7 @@ import {
   type OutputsFromMap,
 } from "@langwatch/api/web";
 import type { automationTrpc, emailSuppressionTrpc } from "@langwatch/automation-contract";
+import type { evaluationTrpc } from "@langwatch/evaluation-contract";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { slackIntegrationTrpc } from "@langwatch/slack-contract";
 
@@ -155,6 +156,7 @@ type BorrowedProcedures = {
 /** Everything this family calls: the declared namespaces plus the borrowed six. */
 export type AutomationApiMap = ContractApiMap<typeof automationTrpc> &
   ContractApiMap<typeof emailSuppressionTrpc> &
+  ContractApiMap<typeof evaluationTrpc> &
   BorrowedProcedures;
 
 /**

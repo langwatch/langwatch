@@ -196,7 +196,7 @@ describe("ScenarioChildSpawn.resolve", () => {
     });
 
     /** @scenario 'Processor spawns child process using tsx in development' */
-    it("runs the TypeScript source in node itself with tsx loaded, so a stop's signal ends it", () => {
+    it("invokes node itself with the tsx loader on the TypeScript source, keeping IPC and stop signals", () => {
       givenMtimes({ sourceMtimeMs: 1000 });
       const result = ScenarioChildSpawn.create().resolve(spawnOptions("development"));
 
@@ -218,8 +218,7 @@ describe("ScenarioChildSpawn.resolve", () => {
     it("falls back to development mode (tsx)", () => {
       const result = ScenarioChildSpawn.create().resolve(spawnOptions("test"));
 
-      expect(result.command).toBe("node");
-      expect(result.args.slice(0, 2)).toEqual(["--import", "tsx"]);
+      expect(result).toEqual({ command: "node", args: ["--import", "tsx", SOURCE_PATH] });
     });
   });
 
@@ -227,8 +226,7 @@ describe("ScenarioChildSpawn.resolve", () => {
     it("falls back to development mode (tsx)", () => {
       const result = ScenarioChildSpawn.create().resolve(spawnOptions(undefined));
 
-      expect(result.command).toBe("node");
-      expect(result.args.slice(0, 2)).toEqual(["--import", "tsx"]);
+      expect(result).toEqual({ command: "node", args: ["--import", "tsx", SOURCE_PATH] });
     });
   });
 });

@@ -85,6 +85,8 @@ interface InstantEvalRouteState {
 interface PendingRoute {
   payload: InstantEvalRoutePayload;
   key: string;
+  /** The maximum the estimate showed, which the run is held to; absent where it showed none. */
+  confirmedMaxPriceUsd?: number;
 }
 
 /**
@@ -167,6 +169,17 @@ function pendingChipQuery(payload: InstantEvalRoutePayload): string {
   });
 }
 
+/** The maximum an estimate showed, as the start sends it; nothing for a typical price. */
+function confirmedMaximumOf({
+  isPriceMaximum,
+  priceUsd,
+}: Pick<ExplorerInstantEvalEstimate, "isPriceMaximum" | "priceUsd">): Pick<
+  PendingRoute,
+  "confirmedMaxPriceUsd"
+> {
+  return isPriceMaximum ? { confirmedMaxPriceUsd: priceUsd } : {};
+}
+
 /** What the dialog shows when the estimate is at or over the auto-run line. */
 function confirmationOf({
   payload,
@@ -177,6 +190,7 @@ function confirmationOf({
     rows: number;
     isRowsCapped: boolean;
     priceUsd: number;
+    isPriceMaximum?: boolean;
     freeBudgetRemainingUsd?: number;
   };
 }): InstantEvalConfirmation {
@@ -186,6 +200,7 @@ function confirmationOf({
     rows: estimate.rows,
     isRowsCapped: estimate.isRowsCapped,
     priceUsd: estimate.priceUsd,
+    ...(estimate.isPriceMaximum ? { isPriceMaximum: true } : {}),
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),
@@ -319,19 +334,23 @@ function useInstantEvalStarter({
   );
 
   const startRun = useCallback(
-    ({ payload, key, seq }: PendingRoute & { seq: number }) => {
-      start.mutate(runInput(payload), {
-        onSuccess: (run) => {
-          if (seq !== seqRef.current) return;
-          pendingRef.current = null;
-          setConfirmation(null);
-          applyChip({ payload, key, runId: run.id });
+    ({ payload, key, seq, confirmedMaxPriceUsd }: PendingRoute & { seq: number }) => {
+      const confirmed = confirmedMaxPriceUsd === undefined ? {} : { confirmedMaxPriceUsd };
+      start.mutate(
+        { ...runInput(payload), ...confirmed },
+        {
+          onSuccess: (run) => {
+            if (seq !== seqRef.current) return;
+            pendingRef.current = null;
+            setConfirmation(null);
+            applyChip({ payload, key, runId: run.id });
+          },
+          onError: (error) => {
+            if (seq !== seqRef.current) return;
+            refuse({ error });
+          },
         },
-        onError: (error) => {
-          if (seq !== seqRef.current) return;
-          refuse({ error });
-        },
-      });
+      );
     },
     [applyChip, pendingRef, refuse, seqRef, setConfirmation, start],
   );
@@ -561,13 +580,15 @@ export function useInstantEvalRoute({
       estimate: result,
     }: PendingRoute & { seq: number; estimate: ExplorerInstantEvalEstimate }) => {
       if (seq !== seqRef.current) return;
+      const pending: PendingRoute = { payload, key, ...confirmedMaximumOf(result) };
+      pendingRef.current = pending;
       if (result.priceUsd < INSTANT_EVAL_AUTO_RUN_USD) {
-        startRun({ payload, key, seq });
+        startRun({ ...pending, seq });
         return;
       }
       setConfirmation(confirmationOf({ payload, estimate: result }));
     },
-    [setConfirmation, startRun],
+    [pendingRef, setConfirmation, startRun],
   );
 
   const askForEstimate = useCallback(

@@ -41,6 +41,10 @@ export function useProductFlagsByOrganization({
     queryOptions,
   );
 
+  const modelsByOrg = navigationApi.featureFlag.isEnabledForEachOrganization.useQuery(
+    { flag: "release_ui_models_enabled", organizationIds },
+    queryOptions,
+  );
   const dashboardsByOrg = navigationApi.featureFlag.isEnabledForEachOrganization.useQuery(
     { flag: "release_dashboards", organizationIds },
     queryOptions,
@@ -58,11 +62,15 @@ export function useProductFlagsByOrganization({
       if (gatewayByOrg.data?.enabledByOrganizationId?.[organizationId]) {
         products.push("gateway");
       }
+      if (modelsByOrg.data?.enabledByOrganizationId?.[organizationId]) {
+        products.push("models");
+      }
       return products;
     },
     hasOrganizationLibraryIn: (organizationId: string) =>
       dashboardsByOrg.data?.enabledByOrganizationId?.[organizationId] === true,
     isLoading:
-      enabled && [governanceByOrg, gatewayByOrg, dashboardsByOrg].some((read) => read.isLoading),
+      enabled &&
+      [governanceByOrg, gatewayByOrg, modelsByOrg, dashboardsByOrg].some((read) => read.isLoading),
   };
 }

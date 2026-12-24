@@ -203,6 +203,7 @@ export function WidgetFailedFace({
   shortMessage,
   shortNote,
   editsDisabled,
+  pausedNote,
   onRetry,
   onEditWithLangy,
   onEditCode,
@@ -217,6 +218,8 @@ export function WidgetFailedFace({
   shortNote?: string | undefined;
   /** Disables the edit actions while a board write runs; Retry stays live. */
   editsDisabled?: boolean | undefined;
+  /** Says auto-refresh stopped for this card; Retry runs it now. */
+  pausedNote?: string | undefined;
   onRetry: () => void;
   onEditWithLangy?: (() => void) | undefined;
   onEditCode?: (() => void) | undefined;
@@ -242,7 +245,7 @@ export function WidgetFailedFace({
         </Box>
         <Text textStyle="label">Couldn&apos;t load</Text>
       </VStack>
-      {(message || note) && (
+      {(message || note || pausedNote) && (
         <VStack gap={1.5} flexShrink={1} minHeight={0} overflow="hidden">
           {message && (
             <Text
@@ -266,6 +269,18 @@ export function WidgetFailedFace({
               }}
             >
               <Words full={message} short={shortMessage} />
+            </Text>
+          )}
+          {pausedNote && (
+            <Text
+              as="output"
+              textStyle="caption"
+              color="fg.muted"
+              maxWidth="380px"
+              lineClamp={2}
+              flexShrink={0}
+            >
+              {pausedNote}
             </Text>
           )}
           {note && (

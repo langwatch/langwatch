@@ -18,7 +18,28 @@ import (
 // the call cost and never what it read or answered.
 
 // @scenario "A decisions span carries usage and cost but no input or answers"
+// @scenario "A Gemini decisions span carries usage and cost but no input or answers"
 func TestEmitter_DecisionsSpan_CarriesUsageAndCostButNoContent(t *testing.T) {
+	t.Run("openai", func(t *testing.T) {
+		assertDecisionsSpanKeepsNoContent(t, aitrace.ProviderOpenAI, "gpt-6-luna",
+			`{"model":"gpt-6-luna","input":"PRIVATE-MESSAGE-TEXT","messages":[{"role":"user","content":"PRIVATE-MESSAGE-TEXT"}],`+
+				`"questions":[{"type":"predicate","name":"q","instructions":"PRIVATE-MESSAGE-TEXT"}]}`,
+			`{"answers":[{"type":"predicate","name":"PRIVATE-ANSWER-NAME","probability":0.8}],`+
+				`"usage":{"input_tokens":1234,"output_tokens":7}}`, 7)
+	})
+	t.Run("gemini", func(t *testing.T) {
+		assertDecisionsSpanKeepsNoContent(t, aitrace.ProviderGemini, "gemini-decision-2",
+			`{"model":"gemini-decision-2","input":"PRIVATE-MESSAGE-TEXT",`+
+				`"questions":{"q":{"type":"noul","instructions":"PRIVATE-MESSAGE-TEXT"}}}`,
+			`{"answers":{"PRIVATE-ANSWER-NAME":{"type":"noul","noul":0.8,"confidence":0.8}},`+
+				`"usage":{"total_input_tokens":1234}}`, 0)
+	})
+}
+
+func assertDecisionsSpanKeepsNoContent(
+	t *testing.T, provider aitrace.ProviderID, model, requestBody, responseBody string, outputTokens int,
+) {
+	t.Helper()
 	const input = "PRIVATE-MESSAGE-TEXT"
 	const answer = "PRIVATE-ANSWER-NAME"
 	sr := tracetest.NewSpanRecorder()
@@ -26,14 +47,12 @@ func TestEmitter_DecisionsSpan_CarriesUsageAndCostButNoContent(t *testing.T) {
 	e := &Emitter{tp: tp, tracer: tp.Tracer("test"), propagator: propagation.TraceContext{}}
 
 	params := aitrace.Params{
-		ProviderID:  aitrace.ProviderOpenAI,
-		Model:       "gpt-6-luna",
-		RequestType: aitrace.RequestTypeDecisions,
-		RequestBody: []byte(`{"model":"gpt-6-luna","input":"` + input + `","messages":[{"role":"user","content":"` + input + `"}],` +
-			`"questions":[{"type":"predicate","name":"q","instructions":"` + input + `"}]}`),
-		ResponseBody: []byte(`{"answers":[{"type":"predicate","name":"` + answer + `","probability":0.8}],` +
-			`"usage":{"input_tokens":1234,"output_tokens":7}}`),
-		Usage: aitrace.Usage{PromptTokens: 1234, CompletionTokens: 7, TotalTokens: 1241, CostMicroUSD: 42},
+		ProviderID:   provider,
+		Model:        model,
+		RequestType:  aitrace.RequestTypeDecisions,
+		RequestBody:  []byte(requestBody),
+		ResponseBody: []byte(responseBody),
+		Usage:        aitrace.Usage{PromptTokens: 1234, CompletionTokens: outputTokens, TotalTokens: 1234 + outputTokens, CostMicroUSD: 42},
 	}
 	ctx, _ := e.BeginSpan(context.Background(), "proj-test", params.RequestType)
 	e.EndSpan(ctx, params)
@@ -47,7 +66,7 @@ func TestEmitter_DecisionsSpan_CarriesUsageAndCostButNoContent(t *testing.T) {
 	assert.EqualValues(t, 1234, in)
 	out, ok := findIntAttr(span, "gen_ai.usage.output_tokens")
 	require.True(t, ok)
-	assert.EqualValues(t, 7, out)
+	assert.EqualValues(t, outputTokens, out)
 	cost, ok := findIntAttr(span, string(attrCost))
 	require.True(t, ok)
 	assert.EqualValues(t, 42, cost)

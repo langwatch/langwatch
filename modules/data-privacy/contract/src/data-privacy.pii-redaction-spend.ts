@@ -14,8 +14,11 @@ export const PII_REDACTION_SPEND_EVENT_VERSION = "2026-11-11" as const;
 /** The request type every PII redaction row carries on `gateway_spend`, the one the meter sums. */
 export const PII_REDACTION_REQUEST_TYPE = "pii_redaction";
 
-/** The model the ledger names for a PII redaction call. */
-export const PII_REDACTION_SPEND_MODEL = "pii-redaction-model";
+/**
+ * The model the ledger names for a PII redaction call: the public id it is listed under. Earlier
+ * rows keep `pii-redaction-model`; no backfill.
+ */
+export const PII_REDACTION_SPEND_MODEL = "langwatch/pii-redaction-1";
 
 /**
  * The most characters a batch's texts (one span's) hold together to go to the model in one call. A

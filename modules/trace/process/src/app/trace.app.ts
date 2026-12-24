@@ -159,7 +159,9 @@ import {
   DEFAULT_PII_REDACTION_LEVEL,
   explorerHiddenOrigins,
   FilterParseError,
+  type LangWatchQLTraceConditions,
   type LangWatchQLTraceFilter,
+  type LegacyFiltersQuery,
   type ResolvedInstantEvalRun,
   type TraceDateField,
   type TraceAttributedRecency,
@@ -183,10 +185,12 @@ import {
   type TraceSpendSummary,
   type TraceIngestionCount,
   type TracePresence,
+  type TraceStartTime,
   type TraceUsageCount,
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type TracesForProjectResult,
+  type AssignEvaluationTopicInput,
   type AssignTopicCommandData,
   type CanonicalizeLogRecordInput,
   type CanonicalizeLogRecordResult,
@@ -208,6 +212,9 @@ import {
   type TraceTopicClusteringPageInput,
   type TraceTopicLabelCounts,
   type TraceTopicLabelCountsInput,
+  type TraceConversationPresence,
+  type TraceTopicAssignmentPage,
+  type TraceTopicAssignmentPageInput,
   type TraceServerConfig,
   traceConfig,
   DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
@@ -246,6 +253,8 @@ import {
   type AgentCallGraph,
   type OwnedSpan,
   type TraceAgentSeen,
+  type SetTraceLabelsInput,
+  type TracePlatformLabel,
   type TraceWithholding,
   traceWithholdingOf,
   filtersReadSpanType,
@@ -332,6 +341,7 @@ import {
   TraceIngressCommand,
   type RecordSpanOutcome,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
+import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -347,6 +357,7 @@ import {
   type GenerateFilterConditionsResult,
   translateLegacyFilters,
 } from "../features/legacy/rules/trace-legacy-filter-conditions.rules.ts";
+import { translateLegacyFiltersToQuery } from "../features/legacy/rules/trace-legacy-filter-query.rules.ts";
 import {
   derivePromptStudioSpan,
   promptStudioRowFromStoredSpan,
@@ -386,7 +397,11 @@ import {
   type TraceQueryFieldValuesInput,
   type TraceQueryFieldValuesResult,
 } from "../features/query/repositories/query-field-values.repository.ts";
-import { compile as compileLangWatchQLTraceFilter } from "../features/query/rules/trace-query-langwatch-ql.rules.ts";
+import { sameTraceFilterTree } from "../features/query/rules/trace-query-filter-tree.rules.ts";
+import {
+  compile as compileLangWatchQLTraceFilter,
+  compileConditions as compileLangWatchQLTraceConditions,
+} from "../features/query/rules/trace-query-langwatch-ql.rules.ts";
 import { extractFreeTextTerms } from "../features/query/rules/trace-query.rules.ts";
 import { TraceAiQueryService } from "../features/query/services/trace-ai-query.service.ts";
 import {
@@ -436,6 +451,7 @@ import {
   type TraceSpanCostSuggestion,
 } from "../features/span/services/span-cost-suggestion.service.ts";
 import { SpanCostService } from "../features/span/services/span-cost.service.ts";
+import { TraceEvaluationTopicService } from "../features/topic/services/trace-evaluation-topic.service.ts";
 import { TraceTopicClusteringReadService } from "../features/topic/services/trace-topic-clustering-read.service.ts";
 import {
   ResolverTraceClickHouse,
@@ -543,6 +559,7 @@ import {
   type CollectorSpanIngestInput,
   type CollectorSpanIngestResult,
 } from "../features/ingestion/services/trace-collector-dispatch.service.ts";
+import { TraceIdAdmissionService } from "../features/ingestion/services/trace-id-admission.service.ts";
 import { TraceSharedReadService } from "../features/read/services/trace-shared-read.service.ts";
 import { TraceTranscriptReadService } from "../features/read/services/trace-transcript-read.service.ts";
 import {
@@ -839,7 +856,7 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
-    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds">;
+    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds" | "confirmedErasedTraceIds">;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -1165,6 +1182,10 @@ export class TraceModule implements TraceApi, CollectorApp {
       refusals: setup.repositories.planLimitRefusals,
     });
     app.#agentTraffic = setup.repositories.agentTraffic;
+    app.#labels = TraceLabelService.create({
+      labels: setup.repositories.labels,
+      retention: setup.dependencies.dataRetention,
+    });
     app.#spanAnalyticsFloor = setup.repositories.spanAnalyticsFloor;
     app.#managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({
       ledger: setup.repositories.managedPromptVersionLedger,
@@ -1207,6 +1228,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       anchors: traceAnchors,
       commands,
       logger: createLogger("langwatch:trace:evaluation-outcomes"),
+    });
+    app.#evaluationTopics = TraceEvaluationTopicService.create({
+      anchors: traceAnchors,
+      assign: (input) => app.assignTopic(input),
+      logger: createLogger("langwatch:trace:evaluation-topics"),
     });
     app.#evaluationOutcomesBackfill = TraceEvaluationOutcomesMigrationService.create({
       projects: setup.dependencies.projects,
@@ -1566,10 +1592,12 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   #processing: TraceProcessingRuntimeAdapter | null = null;
+  readonly #traceIdAdmission = TraceIdAdmissionService.create();
   #removal: TraceRemovalComposition | null = null;
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
   #evaluationOutcomesBackfill: TraceEvaluationOutcomesMigrationService | null = null;
+  #evaluationTopics: TraceEvaluationTopicService | null = null;
   #mediaOwnerLinks: TraceMediaOwnerLinkBackfillService | null = null;
   #retention: RetentionPolicyResolver | null = null;
   #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
@@ -1581,6 +1609,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #usageCount: TraceUsageCountRepository | null = null;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
+  #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
   #managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({ ledger: null });
   #preconditionSamples: TracePreconditionSampleService | null = null;
@@ -2089,6 +2118,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async recordCapturedSpan(input: RecordCapturedSpanInput): Promise<void> {
     const parsed = recordCapturedSpanInputSchema.parse(input);
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: parsed.span.trace_id,
+      entry: "module_api",
+      projectId: parsed.projectId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -2106,6 +2140,11 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   async recordSpan(input: RecordSpanCommandData): Promise<void> {
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: input.span.traceId,
+      entry: "module_api",
+      projectId: input.tenantId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -2131,6 +2170,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: traceContractModule.EvaluationTraceReadInput,
   ): Promise<EvaluationTraceEvent[]> {
     return this.#getTree().getEvaluationEvents(input);
+  }
+
+  getEvaluationMatchSpans(
+    input: traceContractModule.EvaluationTraceReadInput,
+  ): Promise<traceContractModule.TraceMatchSpans> {
+    return this.#getTree().getEvaluationMatchSpans(input);
   }
 
   async listTraces(input: TraceListTracesInput): Promise<TracesForProjectResult> {
@@ -2765,6 +2810,22 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.protections.resolveForApiKey(input);
   }
 
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.setTraceLabels(input);
+  }
+
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.findTraceLabels(input);
+  }
+
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections> {
+    if (!this.#dependencies.protections)
+      throw new Error("Trace protections service is unavailable");
+    return this.#dependencies.protections.resolveAsAdmins(input);
+  }
+
   /** A credential's read of another project: an access token is capped at its own project. */
   #publicProtectionsElsewhere(input: {
     projectId: string;
@@ -2861,6 +2922,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#composed("topicAssignment", "A topic assignment").assignTopic(input);
   }
 
+  async assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void> {
+    if (!this.#evaluationTopics) throw new Error("An evaluation topic reached Trace uncomposed");
+    return this.#evaluationTopics.assign(input);
+  }
+
   async deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics> {
     return this.#composed("scenarioRoleMetrics", "A scenario role metrics derivation").derive(
       input,
@@ -2872,12 +2938,13 @@ export class TraceModule implements TraceApi, CollectorApp {
     foldState: TraceSummaryData;
     evaluations: TraceQueryEvaluationRun[] | null;
     events: DerivedTraceEvent[] | null;
+    spans?: traceContractModule.TraceQuerySpanRow[] | null;
   }): boolean {
     return this.#queryEvaluation.traceMatchesQuery(input.query, {
       summary: input.foldState,
       evaluations: input.evaluations,
       events: input.events,
-      spans: null,
+      spans: input.spans ?? null,
     });
   }
 
@@ -2905,6 +2972,23 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#composed("topicClustering", "A topic label count").readLabelCounts(input);
   }
 
+  async readTopicAssignmentPage(
+    input: TraceTopicAssignmentPageInput,
+  ): Promise<TraceTopicAssignmentPage> {
+    return this.#composed("topicClustering", "A topic assignment read").readAssignmentPage(input);
+  }
+
+  async readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence> {
+    return this.#composed(
+      "topicClustering",
+      "A conversation presence read",
+    ).readConversationPresence(input);
+  }
+
   #composed<K extends "scenarioRoleMetrics" | "topicClustering" | "topicAssignment">(
     key: K,
     capability: string,
@@ -2928,11 +3012,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
 
-  async findErasedTraceIds({ projectId, traceIds }: ErasedTraceIdsInput): Promise<string[]> {
-    const erased = await this.#dependencies.traces.erasedIngest.erasedTraceIds({
-      tenantId: projectId,
-      traceIds,
-    });
+  async findErasedTraceIds({
+    projectId,
+    traceIds,
+    strict,
+  }: ErasedTraceIdsInput): Promise<string[]> {
+    const { erasedIngest } = this.#dependencies.traces;
+    const lookup = { tenantId: projectId, traceIds };
+    const erased = strict
+      ? await erasedIngest.confirmedErasedTraceIds(lookup)
+      : await erasedIngest.erasedTraceIds(lookup);
     return [...erased];
   }
 
@@ -3186,6 +3275,31 @@ export class TraceModule implements TraceApi, CollectorApp {
   /** The filter compiled against the LangWatchQL trace view, for a statement a caller runs. */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter {
     return compileLangWatchQLTraceFilter(input);
+  }
+
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions {
+    return compileLangWatchQLTraceConditions(input);
+  }
+
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery {
+    return translateLegacyFiltersToQuery(input);
+  }
+
+  /** Both must pass the gate the in-memory matcher runs first, else it fails closed on one. */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean {
+    const passesGate = (queryText: string): boolean => {
+      try {
+        return (
+          this.#queryTranslation.translateFilter({ queryText, timeRange: { from: 0, to: 0 } }) !==
+          null
+        );
+      } catch {
+        return false;
+      }
+    };
+    return passesGate(input.left) && passesGate(input.right) && sameTraceFilterTree(input);
   }
 
   /**
@@ -4121,6 +4235,14 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#ingestionCounts.countIngestionByProject(input);
   }
 
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    return this.#dependencies.traces.existence.findTraceStartTimes(input);
+  }
+
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]> {
     return this.#dependencies.traces.existence.findTracePresence(input);
   }
@@ -4332,6 +4454,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceId: string;
     metadata: TraceMetadataUpdate;
   }): Promise<void> {
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: input.traceId,
+      entry: "metadata",
+      projectId: input.projectId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -4768,6 +4895,13 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TrackedEventInvalidError("Bad request");
     }
     const body = this.#validTrackedEvent({ rawBody, projectId: input.projectId });
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: body.trace_id,
+      entry: "tracked_event",
+      projectId: input.projectId,
+      subject: "trace_id",
+      refuse: (message) => new TrackedEventInvalidError(message),
+    });
     const eventId = body.event_id ?? this.generateEventId();
     try {
       await this.recordTrackedEvent({ project: { id: input.projectId }, body, eventId });

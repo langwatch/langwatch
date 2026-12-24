@@ -101,6 +101,7 @@ function nurturingOverCopies() {
   const pipeline = buildNurturingPipeline({
     deliver: (input) => delivery.deliver(input),
     organizationMembers: async () => [],
+    projectOrganization: async () => null,
     guidedTurnFailed: (data) => delivery.deliverGuidedTurnFailed(data),
     usageReportReceived: (input) => delivery.deliverUsageReport(input),
     evaluationsCompleted: async () => undefined,

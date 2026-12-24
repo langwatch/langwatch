@@ -12,7 +12,11 @@ export const NOTIFY_TRIGGER_ACTIONS = new Set<TriggerAction>([
 export const PERSIST_TRIGGER_ACTIONS = new Set<TriggerAction>([
   "ADD_TO_DATASET",
   "ADD_TO_ANNOTATION_QUEUE",
+  "ADD_LABEL",
 ]);
+
+/** Persist actions that write idempotently: no TriggerSent claim and no daily ceiling slot. */
+export const UNCLAIMED_TRIGGER_ACTIONS = new Set<TriggerAction>(["ADD_LABEL"]);
 
 export function computeScheduledFor(input: {
   action: TriggerAction;

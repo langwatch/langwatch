@@ -56,6 +56,25 @@ describe("buildWorkerProbeArgs", () => {
       );
       expect(JSON.stringify(probe)).not.toContain("vk-stored");
     });
+
+    it("carries the role of the key the turn runs on, so another role's worker misses", () => {
+      const probe = LANGY_TURN_SHARED.buildWorkerProbeArgs({
+        projectId: "project-1",
+        actorUserId: "user-1",
+        conversationId: "conversation-1",
+        model: "m",
+        credentials: {
+          llmVirtualKey: "vk-stored",
+          gatewayBaseUrl: "https://gateway.example.test",
+          langwatchEndpoint: "https://app.example.test",
+          organizationId: "org-1",
+          langwatchKeyRole: "read_only",
+        },
+        disabledSkillIds: [],
+      });
+
+      expect(probe.langwatchKeyRole).toBe("read_only");
+    });
   });
 });
 
