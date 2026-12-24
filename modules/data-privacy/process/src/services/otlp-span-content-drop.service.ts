@@ -3,6 +3,7 @@ import {
   PRIVACY_DROPPED_ATTRIBUTES_MARKER_ATTR,
   PRIVACY_DROPPED_MARKER_ATTR,
   matchesAnyAttributePattern,
+  type ChatArrayRoleStrip,
   type CompiledAttributeMatcher,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
@@ -10,11 +11,12 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { OtlpInstrumentationScope, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import { stripToolsFromChatJson } from "../rules/tool-chat-content.rules.ts";
 import {
   flatToolMessages,
   isFlatToolContentKey,
-  isMessageEventContentKey,
   isToolContentKey,
+  isToolConversationKey,
   isToolSpan,
 } from "../rules/tool-span-content.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
@@ -112,21 +114,20 @@ export class OtlpSpanContentDropService {
     }
 
     const tally: DropTally = { droppedCount: 0, droppedAttributeKeys: new Set<string>() };
-    // Role-based categories (system, tools) also live inside the captured
-    // input/output conversation, so strip those roles from every surviving
-    // chat-message array. Done before canonicalization can re-derive
-    // gen_ai.system_instructions from a system turn that was left behind.
-    const roleStrip = this.policies.rolesDroppedFromChatArrays(policy);
+    // System turns also live inside the captured input/output conversation, so
+    // strip them from every surviving chat-message array. Done before
+    // canonicalization can re-derive gen_ai.system_instructions from one.
+    const roles = this.policies.rolesDroppedFromChatArrays(policy);
     // Read before the strip, which may remove the attributes that type the span.
     const dropsTools = policy.categories.tools.disposition === "drop";
     const onToolSpan = dropsTools && isToolSpan({ span, scopeName });
     const pass = (attributes: OtlpSpan["attributes"], eventName = ""): OtlpSpan["attributes"] => {
       const kept = this.stripKeys(attributes, { droppedKeys, dropMatchers }, tally);
-      const withoutTools = dropsTools
-        ? this.stripToolContent(kept, { onToolSpan, eventName }, tally)
-        : kept;
+      const withoutRoles = this.stripRoles(kept, roles, tally);
 
-      return this.stripRoles(withoutTools, { ...roleStrip, eventName }, tally);
+      return dropsTools
+        ? this.stripToolContent(withoutRoles, { onToolSpan, eventName }, tally)
+        : withoutRoles;
     };
 
     span.attributes = pass(span.attributes);
@@ -169,7 +170,7 @@ export class OtlpSpanContentDropService {
     });
   }
 
-  /** Drop a tool's arguments and result from one attribute list of the span. */
+  /** Drop tool content from one attribute list: whole attributes, then the messages in the rest. */
   private stripToolContent(
     attributes: OtlpSpan["attributes"],
     context: { onToolSpan: boolean; eventName: string },
@@ -182,33 +183,52 @@ export class OtlpSpanContentDropService {
     );
     tally.droppedCount += attributes.length - kept.length;
 
-    return kept;
+    return this.stripConversations(
+      kept,
+      {
+        isConversation: (key) =>
+          this.policies.isChatArrayKey(key) ||
+          isToolConversationKey({ key, eventName: context.eventName }),
+        strip: stripToolsFromChatJson,
+      },
+      tally,
+    );
   }
 
   /** Remove dropped message roles from every surviving conversation. */
   private stripRoles(
     attributes: OtlpSpan["attributes"],
-    roleStrip: { roles: Set<string>; stripToolCalls: boolean; eventName: string },
+    roles: ReadonlySet<string>,
     tally: DropTally,
   ): OtlpSpan["attributes"] {
-    if (roleStrip.roles.size === 0 && !roleStrip.stripToolCalls) {
-      return attributes;
-    }
+    if (roles.size === 0) return attributes;
 
+    return this.stripConversations(
+      attributes,
+      {
+        isConversation: (key) => this.policies.isChatArrayKey(key),
+        strip: (json) => this.policies.deriveRoleStrippedChatArrayJson(json, roles),
+      },
+      tally,
+    );
+  }
+
+  /** Rewrite the conversations of an attribute list, leaving every other value as it is. */
+  private stripConversations(
+    attributes: OtlpSpan["attributes"],
+    rule: {
+      isConversation: (key: string) => boolean;
+      strip: (json: string) => ChatArrayRoleStrip;
+    },
+    tally: DropTally,
+  ): OtlpSpan["attributes"] {
     return attributes.map((attr) => {
       const stringValue = attr.value?.stringValue;
-      const isConversation =
-        this.policies.isChatArrayKey(attr.key) ||
-        isMessageEventContentKey({ key: attr.key, eventName: roleStrip.eventName });
-      if (!isConversation || typeof stringValue !== "string") {
+      if (typeof stringValue !== "string" || !rule.isConversation(attr.key)) {
         return attr;
       }
 
-      const result = this.policies.deriveRoleStrippedChatArrayJson(
-        stringValue,
-        roleStrip.roles,
-        roleStrip.stripToolCalls,
-      );
+      const result = rule.strip(stringValue);
       if (result.kind === "unchanged") {
         return attr;
       }

@@ -46,6 +46,9 @@ const TOOL_SPAN_CONTENT: KeyRule = {
 /** Names a prompt template, so it is an identifier although its namespace holds content. */
 const PROMPT_NAME_KEY = "gen_ai.prompt.name";
 
+/** Outside the drop catalog, yet its conversation still carries tool parts. */
+const PYDANTIC_AI_HISTORY_KEY = "pydantic_ai.all_messages";
+
 const TOOL_MESSAGE_EVENT = "gen_ai.tool.message";
 
 /** Message events that on a tool step carry its arguments or its result. */
@@ -77,7 +80,8 @@ const FLAT_TOOL_CALL_FIELD =
 
 const FLAT_CONTENT_FIELD = /^contents?(?:\.|$)/;
 
-const TOOL_ROLES: ReadonlySet<string> = new Set(["tool", "function"]);
+/** The roles of a message that holds a tool's result. */
+export const TOOL_ROLES: ReadonlySet<string> = new Set(["tool", "function"]);
 
 /** Claude Code's record of a tool run, sent on the tool span or on its untyped execution child. */
 const TOOL_OUTPUT_EVENT = "tool.output";
@@ -221,14 +225,16 @@ export function isToolContentKey({
   return eventName === TOOL_MESSAGE_EVENT || (onToolSpan && MESSAGE_EVENTS.has(eventName));
 }
 
-/** Whether an attribute holds the content of a model's message event. */
-export function isMessageEventContentKey({
+/** Whether a key outside the chat-array keys holds messages that may carry tool content. */
+export function isToolConversationKey({
   key,
   eventName,
 }: {
   key: string;
   eventName: string;
 }): boolean {
+  if (key === PYDANTIC_AI_HISTORY_KEY) return true;
+
   return MESSAGE_EVENTS.has(eventName) && MESSAGE_CONTENT_KEYS.has(key);
 }
 

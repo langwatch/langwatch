@@ -12,13 +12,15 @@ import { OtlpSpanContentDropService } from "../otlp-span-content-drop.service.ts
  * Spec: modules/data-privacy/specs/span-content-drop.feature
  */
 
-function dropping(category: "system" | "tools"): ResolvedDataPrivacy {
-  const { categories } = PLATFORM_DEFAULT_DATA_PRIVACY;
+type DroppedCategory = "system" | "tools";
 
-  return {
-    ...PLATFORM_DEFAULT_DATA_PRIVACY,
-    categories: { ...categories, [category]: { ...categories[category], disposition: "drop" } },
-  };
+function dropping(dropped: DroppedCategory[]): ResolvedDataPrivacy {
+  const categories = { ...PLATFORM_DEFAULT_DATA_PRIVACY.categories };
+  for (const category of dropped) {
+    categories[category] = { ...categories[category], disposition: "drop" };
+  }
+
+  return { ...PLATFORM_DEFAULT_DATA_PRIVACY, categories };
 }
 
 const attributesOf = (values: Record<string, string>): OtlpSpan["attributes"] =>
@@ -30,11 +32,11 @@ const valuesOf = (attributes: OtlpSpan["attributes"]) =>
 function strip({
   attributes = {},
   event = { name: "event", attributes: {} },
-  category = "tools",
+  dropped = ["tools"],
 }: {
   attributes?: Record<string, string>;
   event?: { name: string; attributes: Record<string, string> };
-  category?: "system" | "tools";
+  dropped?: DroppedCategory[];
 }) {
   const time = { low: 0, high: 0 };
   const span: OtlpSpan = {
@@ -65,7 +67,7 @@ function strip({
     },
     nativePolicyEnforced: true,
   });
-  service.stripSpanContent({ span, policy: dropping(category) });
+  service.stripSpanContent({ span, policy: dropping(dropped) });
   const { [PRIVACY_DROPPED_MARKER_ATTR]: _marker, ...kept } = valuesOf(span.attributes);
 
   return { attributes: kept, event: valuesOf(span.events[0]!.attributes) };
@@ -81,6 +83,7 @@ function stripJson(key: string, value: unknown): unknown {
 const toolUse = { toolUseId: "c1", name: "search", input: { ref: "toolvalue" } };
 const toolResult = { toolUseId: "c1", content: [{ text: "toolvalue" }] };
 const calls = [{ id: "c1", function: { name: "search", arguments: "toolvalue" } }];
+const toolTurn = { role: "tool", tool_call_id: "c1", content: "toolvalue" };
 const said = { role: "assistant", content: "Let me check" };
 
 describe("OtlpSpanContentDropService message shapes", () => {
@@ -138,7 +141,7 @@ describe("OtlpSpanContentDropService message shapes", () => {
       });
 
       it("removes a lone tool message", () => {
-        expect(stripJson("langwatch.output", { role: "tool", content: "toolvalue" })).toEqual([]);
+        expect(stripJson("langwatch.output", toolTurn)).toEqual([]);
       });
 
       it("removes the tool calls of response choices", () => {
@@ -167,7 +170,7 @@ describe("OtlpSpanContentDropService message shapes", () => {
         expect(
           stripJson("langwatch.output", [
             text,
-            { type: "tool_use", input: "toolvalue" },
+            { type: "tool_use", id: "c1", input: "toolvalue" },
             { toolUse },
           ]),
         ).toEqual([text]);
@@ -183,14 +186,36 @@ describe("OtlpSpanContentDropService message shapes", () => {
         ).toEqual({ text: "Let me check" });
       });
 
-      it("removes OpenAI Responses function call items", () => {
+      it("removes function call items", () => {
         expect(
           stripJson("gen_ai.input.messages", [
             said,
             { type: "function_call", call_id: "c1", arguments: "toolvalue" },
             { type: "function_call_output", call_id: "c1", output: "toolvalue" },
+            { type: "function_call", name: "search", arguments: "toolvalue" },
+            { type: "tool_call_response", id: "c1", result: "toolvalue" },
           ]),
         ).toEqual([said]);
+      });
+
+      it("removes tool errors and function turns", () => {
+        const error = { type: "tool-error", toolCallId: "c1", error: "toolvalue" };
+        const text = { type: "text", text: "Let me check" };
+
+        expect(
+          stripJson("gen_ai.input.messages", [
+            { role: "assistant", content: [text, error] },
+            { role: "function", name: "search", content: "toolvalue" },
+          ]),
+        ).toEqual([{ role: "assistant", content: [text] }]);
+      });
+
+      it("reads past a message whose tool_calls is null", () => {
+        const withoutCalls = { ...said, tool_calls: null };
+
+        expect(stripJson("gen_ai.output.messages", [withoutCalls, toolTurn])).toEqual([
+          withoutCalls,
+        ]);
       });
 
       it("removes the legacy function_call of a message", () => {
@@ -206,7 +231,6 @@ describe("OtlpSpanContentDropService message shapes", () => {
       /** @scenario "A dropped tools category strips a message held inside a wrapper object" */
       it("removes its tool calls and tool turns and keeps the text", () => {
         const message = { ...said, tool_calls: calls };
-        const toolTurn = { role: "tool", content: "toolvalue" };
         const cases = [
           [{ value: message }, { value: said }],
           [{ value: { messages: [message, toolTurn] } }, { value: { messages: [said] } }],
@@ -243,6 +267,29 @@ describe("OtlpSpanContentDropService message shapes", () => {
             { ...row, tool_calls: [{ id: "c1", name: "search", args: "toolvalue" }] },
           ]),
         ).toEqual([row, row, row]);
+      });
+    });
+
+    describe("when a value only shares a type or role with tool content", () => {
+      /** @scenario "A row that only shares a type or role with tool content is kept" */
+      it("leaves the value byte for byte", () => {
+        const values = [
+          [
+            { type: "function_call", customer: "Bob", minutes: 3 },
+            { type: "sms", customer: "Bob" },
+          ],
+          [{ type: "tool_use", id: "7", customer: "Bob" }],
+          [{ toolUse: { input: "manual", hours: 3 } }],
+          { content: [{ type: "tool_call", customer: "Bob" }] },
+          { role: "tool", name: "hammer", content: "steel head" },
+          { value: { role: "tool", name: "hammer", content: "steel head" } },
+          { message: { role: "tool", name: "hammer", content: "steel head" } },
+        ].map((value) => JSON.stringify(value));
+        for (const value of values) {
+          expect(strip({ attributes: { "langwatch.input": value } }).attributes).toEqual({
+            "langwatch.input": value,
+          });
+        }
       });
     });
 
@@ -307,6 +354,10 @@ describe("OtlpSpanContentDropService message shapes", () => {
           ["gen_ai.choice", "message"],
           ["gen_ai.assistant.message", "content"],
           ["gen_ai.user.message", "content"],
+          ["gen_ai.assistant.message", "gen_ai.content"],
+          ["gen_ai.assistant.message", "gen_ai.event.content"],
+          ["gen_ai.assistant.message", "gen_ai.prompt.content"],
+          ["gen_ai.assistant.message", "text"],
         ] as const;
         for (const [name, key] of events) {
           const stripped = strip({ event: { name, attributes: { id: "e1", [key]: value } } });
@@ -333,20 +384,54 @@ describe("OtlpSpanContentDropService message shapes", () => {
   });
 
   describe("given a policy dropping only system instructions", () => {
-    describe("when an agent step carries Pydantic AI history", () => {
-      /** @scenario "A dropped system category strips system turns from Pydantic AI history" */
-      it("removes the system turns and leaves the rest", () => {
-        const key = "pydantic_ai.all_messages";
-        const rest = [
-          { role: "user", parts: [{ type: "text", content: "Where is my teapot?" }] },
-          { role: "assistant", parts: [{ type: "tool_call", id: "c1", arguments: "{}" }] },
-        ];
-        const system = { role: "system", parts: [{ type: "text", content: "Be brief" }] };
+    const system = { role: "system", content: "Be brief" };
+    const conversation = [system, { role: "user", content: "Where is my teapot?" }];
 
-        expect(
-          strip({ attributes: { [key]: JSON.stringify([system, ...rest]) }, category: "system" })
-            .attributes,
-        ).toEqual({ [key]: JSON.stringify(rest) });
+    describe("when a system turn sits outside a conversation list", () => {
+      /** @scenario "Dropping only system instructions reaches no further than a conversation list" */
+      it("leaves the value byte for byte", () => {
+        const values = [
+          system,
+          { messages: conversation },
+          { message: system },
+          { choices: [{ message: system }] },
+          { value: { messages: conversation } },
+          [{ message: system }],
+        ].map((value) => JSON.stringify(value));
+        for (const value of values) {
+          const attributes = { "langwatch.input": value };
+
+          expect(strip({ attributes, dropped: ["system"] }).attributes).toEqual(attributes);
+        }
+      });
+
+      it("leaves Pydantic AI history and message events byte for byte", () => {
+        const value = JSON.stringify(conversation);
+        const attributes = { "pydantic_ai.all_messages": value };
+        const event = { name: "gen_ai.user.message", attributes: { content: value } };
+
+        expect(strip({ attributes, event, dropped: ["system"] })).toEqual({
+          attributes,
+          event: event.attributes,
+        });
+      });
+    });
+
+    describe("when tool calls are dropped as well", () => {
+      /** @scenario "Dropping tool calls as well does not widen the system drop" */
+      it("removes system turns only from a conversation list", () => {
+        const messages = [...conversation, toolTurn];
+        const attributes = {
+          "langwatch.input": JSON.stringify(messages),
+          "langwatch.output": JSON.stringify({ messages }),
+          "pydantic_ai.all_messages": JSON.stringify(messages),
+        };
+
+        expect(strip({ attributes, dropped: ["system", "tools"] }).attributes).toEqual({
+          "langwatch.input": JSON.stringify(conversation.slice(1)),
+          "langwatch.output": JSON.stringify({ messages: conversation }),
+          "pydantic_ai.all_messages": JSON.stringify(conversation),
+        });
       });
     });
   });

@@ -12,8 +12,10 @@ import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DROPPED_TOOL_CALLS_NOTE } from "../../../model/data-privacy-labels.ts";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
+
+const NOTE =
+  "Removes tool steps and tool messages in common formats. Some formats can still keep tool values.";
 
 const available: DataPrivacyScopeAvailable = {
   organization: { id: "org-1", name: "Acme" },
@@ -48,10 +50,13 @@ describe("PrivacyRuleDrawer dropped tool calls note", () => {
 
   describe("when tool calls are Dropped", () => {
     /** @scenario The privacy rule drawer says what dropping tool calls covers */
-    it("shows what the drop covers", async () => {
+    it("shows what the drop covers and links to the docs", async () => {
       await choose({ category: "Tool calls", disposition: "Dropped" });
 
-      expect(await screen.findByText(DROPPED_TOOL_CALLS_NOTE)).toBeInTheDocument();
+      const link = await screen.findByRole("link", { name: "See the docs" });
+      expect(link.parentElement).toHaveTextContent(`${NOTE} See the docs`);
+      expect(link).toHaveAttribute("href", "https://langwatch.ai/docs/platform/data-privacy");
+      expect(link).toHaveAttribute("target", "_blank");
     });
   });
 
@@ -59,7 +64,8 @@ describe("PrivacyRuleDrawer dropped tool calls note", () => {
     it("does not show the note", async () => {
       await choose({ category: "Tool calls", disposition: "Restricted" });
 
-      expect(screen.queryByText(DROPPED_TOOL_CALLS_NOTE)).not.toBeInTheDocument();
+      expect(screen.queryByText(NOTE, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "See the docs" })).not.toBeInTheDocument();
     });
   });
 
@@ -67,7 +73,8 @@ describe("PrivacyRuleDrawer dropped tool calls note", () => {
     it("does not show the note", async () => {
       await choose({ category: "Input", disposition: "Dropped" });
 
-      expect(screen.queryByText(DROPPED_TOOL_CALLS_NOTE)).not.toBeInTheDocument();
+      expect(screen.queryByText(NOTE, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "See the docs" })).not.toBeInTheDocument();
     });
   });
 });

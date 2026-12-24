@@ -86,7 +86,7 @@ Feature: Dropping span content a project asked never to store
   @unit
   Scenario: A dropped tools category strips tool content from every known message shape
     Given a policy dropping tool calls
-    When tool content arrives in Bedrock blocks, a lone message, response choices, wrapped messages, a bare list of blocks, a Vercel AI SDK response, OpenAI Responses items or a legacy function call
+    When tool content arrives in Bedrock blocks, a lone message, response choices, wrapped messages, a bare list of blocks, a Vercel AI SDK response, function call items or a legacy function call
     Then the tool's arguments and results are removed and the text beside them is kept
 
   @unit
@@ -101,6 +101,14 @@ Feature: Dropping span content a project asked never to store
     When a list holds entries with no role and a field named like a tool call list
     Then the field is removed only when its entries look like tool calls
     And every entry is kept with its other fields
+
+  @unit
+  Scenario: A row that only shares a type or role with tool content is kept
+    Given a policy dropping tool calls
+    When a list entry without a role has a tool block's type, or a lone object has the role "tool"
+    And neither names a tool call id
+    And the entry has no name beside arguments, and no id beside an input, arguments, result, response or output
+    Then the value is left exactly as it arrived
 
   @unit
   Scenario: Ordinary JSON that shares a key name with a message is left alone
@@ -118,7 +126,7 @@ Feature: Dropping span content a project asked never to store
   @unit
   Scenario: A dropped tools category strips tool blocks from message events
     Given a policy dropping tool calls
-    When a model step's message event carries tool blocks beside text
+    When a model step's message event carries tool blocks beside text, under any key message events use for content
     Then the tool blocks are removed and the text is kept
 
   @unit
@@ -128,10 +136,24 @@ Feature: Dropping span content a project asked never to store
     Then those attributes are removed and the event's text and role are kept
 
   @unit
-  Scenario: A dropped system category strips system turns from Pydantic AI history
-    Given a policy dropping only system instructions
-    When an agent step carries its Pydantic AI message history
-    Then the system turns are removed and every other turn is kept, tool parts included
+  Scenario: Dropping only system instructions reaches no further than a conversation list
+    Given a policy dropping system instructions and not tool calls
+    When a system turn sits in a lone message, in an object's messages, message or choices, in Pydantic AI history or in a message event
+    Then the value is left exactly as it arrived
+
+  @unit
+  Scenario: Dropping tool calls as well does not widen the system drop
+    Given a policy dropping both system instructions and tool calls
+    When a value holds system and tool turns
+    Then its tool turns are removed
+    And its system turns are removed only where a system drop alone removes them
+
+  @unit
+  Scenario: Hiding tool calls when content is read leaves a lone object whole
+    Given a reader who may not see tool calls
+    When a stored value is a lone object, or an object around messages or choices
+    Then the value is shown exactly as it was stored
+    And tool turns and tool_calls in a conversation list are still hidden
 
   @unit
   Scenario: A conversation with no tool part is stored byte for byte
@@ -294,5 +316,6 @@ Feature: Dropping span content a project asked never to store
   Scenario: The privacy rule drawer says what dropping tool calls covers
     Given the privacy rule drawer
     When tool calls are set to "Dropped"
-    Then a line under that row names the message formats the drop covers
+    Then a line under that row says the drop reaches common formats and some can still keep tool values
+    And it links to the data privacy documentation in a new tab
     And the line is absent for restricted tool calls and for dropped input
