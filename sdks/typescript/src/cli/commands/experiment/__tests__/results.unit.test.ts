@@ -934,6 +934,27 @@ describe("experimentResultsCommand()", () => {
       });
 
       /** @scenario "User drops chosen rows by index" */
+      it("carries the row's trace id beside each verdict", async () => {
+        const [first, second, third] = sampleResults.dataset;
+        mockGetRunResults.mockResolvedValue({
+          ...sampleResults,
+          dataset: [first, second, { ...third, traceId: "trace-of-row-2" }],
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.evaluations).toEqual([
+          expect.objectContaining({
+            datasetRow: 2,
+            traceId: "trace-of-row-2",
+            details: "low score",
+          }),
+        ]);
+      });
+
+      /** @scenario "User drops chosen rows by index" */
       it("carries the dataset row beside each run index, in the answer and the table", async () => {
         mockGetRunResults.mockResolvedValue({ ...sampleResults, repeat: 2 });
         const result = await experimentResultsCommand({

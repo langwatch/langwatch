@@ -292,6 +292,12 @@ const withDatasetRow = <Item extends { index: number }>({
   datasetRow: datasetRowOf({ index: item.index, repeat }),
 });
 
+/** Puts the row's `traceId` on its verdict, so a failure and the trace to open read as one. */
+const besideTraceOf =
+  ({ traceId }: ExperimentRunDatasetEntry) =>
+  (evaluation: ExperimentRunEvaluation): ExperimentRunEvaluation & { traceId?: string } =>
+    traceId ? { ...evaluation, traceId } : evaluation;
+
 const storedSoFar = (pending: ExperimentRunCompleteness | null): string =>
   pending ? countPhrase({ ...pending.evaluations, noun: "evaluations" }) : "nothing yet";
 
@@ -642,9 +648,10 @@ export const experimentResultsCommand = async ({
       data: {
         ...results,
         dataset: rows.map((row) => withDatasetRow({ item: row.entry, repeat })),
-        evaluations: [...rows.flatMap((row) => row.evaluations), ...returnedRowIndependent].map(
-          (evaluation) => withDatasetRow({ item: evaluation, repeat }),
-        ),
+        evaluations: [
+          ...rows.flatMap((row) => row.evaluations.map(besideTraceOf(row.entry))),
+          ...returnedRowIndependent,
+        ].map((evaluation) => withDatasetRow({ item: evaluation, repeat })),
         completeness,
         meta: {
           /** False while the platform is still storing the run, or the run has not ended. */

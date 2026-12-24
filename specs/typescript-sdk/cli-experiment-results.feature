@@ -112,6 +112,7 @@ Feature: CLI evaluation results command
     And rows are matched by their index whatever --evaluator narrows
     And on a run that repeated every row, every repetition of rows 3 and 7 is dropped
     And every dataset entry and evaluation carries the dataset row those flags take as `datasetRow`
+    And every evaluation of a stored row carries that row's `traceId`, beside its verdict and details
 
   @unit
   Scenario: User keeps only chosen rows by index
