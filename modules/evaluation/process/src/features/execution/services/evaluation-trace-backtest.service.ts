@@ -21,8 +21,6 @@ import {
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationDraftTestService } from "./evaluation-draft-test.service.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 type EvaluationTraceBacktestDeps = Readonly<{
   tests: Pick<EvaluationDraftTestService, "judgeWindow" | "startDeadline">;
   runs: Pick<EvaluationRunRepository, "findTraceEvaluations">;
@@ -62,7 +60,7 @@ export class EvaluationTraceBacktestService {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult> {
-    const { projectId, draft, windowDays, limit, monitorId } =
+    const { projectId, draft, window, limit, traceIds, conversationIds, monitorId } =
       onlineEvaluationTraceBacktestInputSchema.parse(raw);
     if (draft.level === "batch" && isTopicClusteringEngine(draft.engine)) {
       throw new OnlineEvaluationBacktestTopicsUnsupportedError();
@@ -79,8 +77,10 @@ export class EvaluationTraceBacktestService {
     const judged = await this.deps.tests.judgeWindow({
       projectId,
       draft,
-      windowMs: windowDays * DAY_MS,
+      window,
       limit,
+      ...(traceIds === undefined ? {} : { traceIds }),
+      ...(conversationIds === undefined ? {} : { conversationIds }),
       by,
       signal,
     });

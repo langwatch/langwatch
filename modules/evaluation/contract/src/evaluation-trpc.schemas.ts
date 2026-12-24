@@ -4,6 +4,7 @@
  */
 import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
+import { Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import { evaluationInputsPreviewSchema } from "./evaluation-inputs-preview.ts";
@@ -110,7 +111,40 @@ export const customEvaluatorSchema: CustomEvaluatorSchema = customEvaluatorSchem
 export type CustomEvaluator = z.infer<typeof customEvaluatorSchema>;
 
 /** The most traces one test of an unsaved online evaluation runs on (ADR-244). */
-export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
+export const ONLINE_EVALUATION_TEST_MAX_TRACES = 50;
+
+/** The longest window a test or a backtest reads, in days. */
+export const ONLINE_EVALUATION_TEST_MAX_DAYS = 90;
+const TEST_MAX_WINDOW_MS = ONLINE_EVALUATION_TEST_MAX_DAYS * 24 * 60 * 60 * 1000;
+
+function windowMsOf({ from, to }: { from: string; to: string }): number {
+  return (
+    Temporal.Instant.from(to).epochMilliseconds - Temporal.Instant.from(from).epochMilliseconds
+  );
+}
+
+/**
+ * The window a member picks to test on: the last `days`, or from one instant to another. Absent,
+ * a test reads the last 7 days, and a batch draft its schedule's latest closed window.
+ */
+const onlineEvaluationTestWindowSchemaDefinition = z.union([
+  z.object({ days: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_DAYS) }).strict(),
+  z
+    .object({ from: z.iso.datetime(), to: z.iso.datetime() })
+    .strict()
+    .refine(({ from, to }) => windowMsOf({ from, to }) > 0, {
+      message: "The range must start before it ends.",
+      path: ["to"],
+    })
+    .refine(({ from, to }) => windowMsOf({ from, to }) <= TEST_MAX_WINDOW_MS, {
+      message: `The range must be ${ONLINE_EVALUATION_TEST_MAX_DAYS} days or shorter.`,
+      path: ["from"],
+    }),
+]);
+export type OnlineEvaluationTestWindow = z.infer<typeof onlineEvaluationTestWindowSchemaDefinition>;
+
+/** The project's retention in days when it cut the window short; null when it did not. */
+const cutToDaysSchema = z.number().int().positive().nullable();
 
 /**
  * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
@@ -151,6 +185,7 @@ const onlineEvaluationTestInputSchemaDefinition = z
     projectId: z.string().min(1),
     draft: onlineEvaluationDraftSchemaDefinition,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+    window: onlineEvaluationTestWindowSchemaDefinition.optional(),
     /**
      * The previewed traces to judge, in place of the first `limit` matches. An id the query no
      * longer matches in the window is not judged and is left out of the answer.
@@ -189,6 +224,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
       .strict()
       .optional(),
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+    window: onlineEvaluationTestWindowSchemaDefinition.optional(),
   })
   .strict();
 export interface OnlineEvaluationTestPreviewInputSchema extends Named<
@@ -214,6 +250,7 @@ export type OnlineEvaluationTestPreviewTrace = z.infer<
 const onlineEvaluationTestPreviewSchemaDefinition = z.object({
   /** The window the passes read, ISO 8601. */
   window: z.object({ from: z.string(), to: z.string() }),
+  cutToDays: cutToDaysSchema,
   traces: z.array(onlineEvaluationTestPreviewTraceSchema),
   /** Whether the query matched more traces than the preview lists. */
   hasMore: z.boolean(),
@@ -322,20 +359,20 @@ export const onlineEvaluationBacktestResultSchema: OnlineEvaluationBacktestResul
   onlineEvaluationBacktestResultSchemaDefinition;
 export type OnlineEvaluationBacktestResult = z.infer<typeof onlineEvaluationBacktestResultSchema>;
 
-/** The windows a backtest on past traces offers, in days. */
-export const ONLINE_EVALUATION_TRACE_BACKTEST_WINDOW_DAYS = [7, 30, 90] as const;
-
 /**
  * An unsaved online evaluation run on the latest traces (conversations, at conversation level)
- * its query matched over the last `windowDays`. Given the saved evaluation's `monitorId`, each
- * verdict is compared with the one that evaluation stored for the same trace.
+ * its query matched in the window, or on the listed ones it names. Given the saved evaluation's
+ * `monitorId`, each verdict is compared with the one that evaluation stored for the same trace.
  */
 const onlineEvaluationTraceBacktestInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
     draft: onlineEvaluationDraftSchemaDefinition,
-    windowDays: z.number().int().min(1).max(90).default(7),
-    limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS).default(20),
+    window: onlineEvaluationTestWindowSchemaDefinition.default({ days: 7 }),
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(20),
+    /** The previewed traces to judge, in place of the latest `limit` matches, as a test names. */
+    traceIds: onlineEvaluationTestInputSchemaDefinition.shape.traceIds,
+    conversationIds: onlineEvaluationTestInputSchemaDefinition.shape.conversationIds,
     /** The saved evaluation being edited; null for a new one, and nothing is compared. */
     monitorId: z.string().min(1).nullable().default(null),
   })

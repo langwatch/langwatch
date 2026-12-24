@@ -1,11 +1,8 @@
 /**
- * When Test it may run and on how many traces. Pure.
+ * When Test it may run. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import type { JudgeWrite } from "./online-evaluation-judge.ts";
-
-/** How many traces one press of Run tests on. */
-export const TEST_TRACE_LIMIT = 5;
 
 /** Why Run cannot start yet, in words the panel shows; undefined when it can. */
 export function testBlockedReason({

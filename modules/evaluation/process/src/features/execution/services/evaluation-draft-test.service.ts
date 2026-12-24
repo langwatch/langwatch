@@ -4,6 +4,7 @@ import type {
   OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
+  OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
@@ -64,11 +65,12 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit, traceIds, conversationIds } = input;
+    const { projectId, draft, limit, window, traceIds, conversationIds } = input;
     const result = await this.run({
       projectId,
       draft,
       limit,
+      ...(window === undefined ? {} : { window }),
       ...(traceIds === undefined ? {} : { traceIds }),
       ...(conversationIds === undefined ? {} : { conversationIds }),
       userId: by.id,
@@ -82,26 +84,24 @@ export class EvaluationDraftTestService {
 
   /**
    * The draft judged on the latest `limit` traces (conversations, at conversation level) its query
-   * matched over the last `windowMs`, whatever its level or schedule: a backtest's read. Costs come
-   * back as written; the caller hides them from a member without `cost:view`.
+   * matched in the window, or on the listed ones it names: a backtest's read. Costs come back as
+   * written; the caller hides them from a member without `cost:view`.
    */
   async judgeWindow({
-    projectId,
-    draft,
-    windowMs,
-    limit,
     by,
-    signal,
+    ...run
   }: {
     projectId: string;
     draft: Draft;
-    windowMs: number;
+    window: OnlineEvaluationTestWindow;
     limit: number;
+    traceIds?: readonly string[];
+    conversationIds?: readonly string[];
     by: Readonly<{ id: string }>;
     /** The deadline of `startDeadline`, already running for the caller's own reads. */
     signal: AbortSignal;
   }): Promise<OnlineEvaluationTestResult> {
-    return this.run({ projectId, draft, limit, windowMs, userId: by.id, signal });
+    return this.run({ ...run, userId: by.id });
   }
 
   /** The one deadline a request has, and a guard that refuses a read once it passes. */
@@ -123,19 +123,21 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit, mapped } = input;
+    const { projectId, level, query, schedule, limit, mapped, window: asked } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
-    const { window, traces, hasMore } = await this.reads.read({
+    const { window, cutToDays, traces, hasMore } = await this.reads.read({
       projectId,
       level,
       query,
       schedule,
       limit,
       mapped,
+      ...(asked === undefined ? {} : { window: asked }),
       userId: by.id,
       signal,
     });
-    return { window, traces: traces.map(({ mapped: _input, ...trace }) => trace), hasMore };
+    const listed = traces.map(({ mapped: _input, ...trace }) => trace);
+    return { window, cutToDays, traces: listed, hasMore };
   }
 
   private async run({
@@ -144,7 +146,7 @@ export class EvaluationDraftTestService {
     limit,
     traceIds,
     conversationIds,
-    windowMs,
+    window: asked,
     userId,
     signal = AbortSignal.timeout(this.deadlineMs()),
   }: {
@@ -153,7 +155,7 @@ export class EvaluationDraftTestService {
     limit: number;
     traceIds?: readonly string[];
     conversationIds?: readonly string[];
-    windowMs?: number;
+    window?: OnlineEvaluationTestWindow;
     userId: string;
     signal?: AbortSignal;
   }): Promise<OnlineEvaluationTestResult> {
@@ -171,7 +173,7 @@ export class EvaluationDraftTestService {
       ...(named === undefined ? {} : { traceIds: named }),
       ...(isTopics && traceIds !== undefined ? { sampleIncludes: traceIds } : {}),
       ...(conversationIds === undefined ? {} : { conversationIds }),
-      ...(windowMs === undefined ? {} : { windowMs }),
+      ...(asked === undefined ? {} : { window: asked }),
       userId: by.id,
       signal,
     });

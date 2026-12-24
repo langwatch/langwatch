@@ -17,6 +17,7 @@ import {
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreviewInput,
+  type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
@@ -100,7 +101,10 @@ function harness({
   pageRowCap = Number.POSITIVE_INFINITY,
   mapped = {},
   droppedCategories = [],
+  keptDays = 0,
 }: {
+  /** How many days the project keeps traces; 0 keeps them for good. */
+  keptDays?: number;
   /** What every trace lost at ingestion. */
   droppedCategories?: string[];
   /** What the draft's own mappings build for each trace; a trace left out gives a skip. */
@@ -222,6 +226,7 @@ function harness({
     },
     topics,
     traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
+    retention: { getRetentionDays: async () => keptDays },
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
@@ -310,6 +315,109 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
   });
 
+  describe("given a member who picks the range the test reads", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const over = (window: OnlineEvaluationTestWindow) => ({ ...inputOf(), window });
+    const newest = (keyPasses: readonly LangWatchQLPassInput[]) =>
+      keyPasses.map(({ pass }) =>
+        pass.kind === "keys" ? [pass.newestSinceMs, pass.newestUntilMs] : [],
+      );
+
+    /** @scenario "A test reads the range the member picks, newest first" */
+    it("reads both passes over the last 30 days, the newest matches first", async () => {
+      const { service, keyPasses, pages } = harness();
+
+      const result = await service.test({ input: over({ days: 30 }), by: USER });
+
+      expect(keyPasses[0]?.window).toEqual({ fromMs: NOW - 30 * DAY_MS });
+      expect(pages[0]?.window).toEqual({ fromMs: NOW - 30 * DAY_MS });
+      expect(newest(keyPasses)).toEqual([
+        [NOW - DAY_MS, undefined],
+        [NOW - 30 * DAY_MS, undefined],
+      ]);
+      expect(result.window.to).toBe("2026-12-13T12:00:00Z");
+    });
+
+    /** @scenario "A custom range ends where the member ends it" */
+    it("takes only the matches before the end of a custom range", async () => {
+      const { service, keyPasses } = harness();
+
+      const result = await service.test({
+        input: over({ from: "2026-12-01T00:00:00Z", to: "2026-12-05T00:00:00Z" }),
+        by: USER,
+      });
+
+      const [from, to] = [Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 5)];
+      expect(newest(keyPasses)).toEqual([
+        [to - DAY_MS, to],
+        [from, to],
+      ]);
+      expect(result.window).toEqual({ from: "2026-12-01T00:00:00Z", to: "2026-12-05T00:00:00Z" });
+    });
+
+    /** @scenario "A range never reads past the project's retention" */
+    it("starts the range at the oldest day the project keeps and says so", async () => {
+      const { service, keyPasses } = harness({ keptDays: 14 });
+
+      const listed = await service.preview({
+        input: { ...previewOf(), window: { days: 90 } },
+        by: USER,
+      });
+      const within = await service.preview({
+        input: { ...previewOf(), window: { days: 7 } },
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.window).toEqual({ fromMs: NOW - 14 * DAY_MS });
+      expect(listed.cutToDays).toBe(14);
+      expect(within.cutToDays).toBeNull();
+    });
+
+    /** @scenario "A range never reads past the project's retention" */
+    it("reads nothing for a custom range that ended before the oldest kept day", async () => {
+      const { service, keyPasses, runs } = harness({ keptDays: 14 });
+
+      const result = await service.test({
+        input: over({ from: "2026-10-01T00:00:00Z", to: "2026-10-05T00:00:00Z" }),
+        by: USER,
+      });
+
+      expect(result.traces).toEqual([]);
+      expect(keyPasses).toEqual([]);
+      expect(runs).toEqual([]);
+    });
+
+    /** @scenario "A range longer than 90 days, or one that ends before it starts, is refused" */
+    it("refuses an unbounded, a reversed and an over long range before any read", () => {
+      const refused: unknown[] = [
+        { days: 91 },
+        { days: 0 },
+        { from: "2026-12-01T00:00:00Z" },
+        { from: "2026-12-05T00:00:00Z", to: "2026-12-01T00:00:00Z" },
+        { from: "2026-01-01T00:00:00Z", to: "2026-12-01T00:00:00Z" },
+      ];
+      for (const window of refused) {
+        expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), window })).toBe(false);
+      }
+    });
+
+    /** @scenario "A batch draft tested over a picked range reads it as one period" */
+    it("binds a batch draft's period to the picked range", async () => {
+      const { service, keyPasses } = harness();
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+
+      await service.test({
+        input: { ...inputOf({ level: "batch", schedule }), window: { days: 7 } },
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.timeWindow).toEqual({
+        start: "2026-12-06T12:00:00.000Z",
+        end: "2026-12-13T12:00:00.000Z",
+      });
+    });
+  });
+
   describe("given a deterministic draft whose query selects matched", () => {
     /** @scenario "Test it reads the result from the page pass without calling an evaluator" */
     it("reads Matched and No match from each row at no cost, with no evaluator call", async () => {
@@ -347,7 +455,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   });
 
   describe("when the member asks for 3 traces of a project with 5 matches", () => {
-    /** @scenario "A test reads at most the number of traces it asks for, up to 10" */
+    /** @scenario "A test reads at most the number of traces it asks for, up to 50" */
     it("asks the keys pass for 3 ids, one more to learn there are more, and runs 3", async () => {
       const traces = Object.fromEntries(
         ["t1", "t2", "t3", "t4", "t5"].map((id) => [id, { input: id, output: id }]),
@@ -361,7 +469,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.hasMore).toBe(true);
     });
 
-    /** @scenario "A test reads at most the number of traces it asks for, up to 10" */
+    /** @scenario "A test reads at most the number of traces it asks for, up to 50" */
     it("reads on past rows that repeat a trace until it has distinct traces", async () => {
       const traces = Object.fromEntries(
         ["t1", "t2", "t3"].map((id) => [id, { input: id, output: id }]),
@@ -379,9 +487,9 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.hasMore).toBe(true);
     });
 
-    it("refuses a test asking for more than 10 traces before any read", () => {
-      expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 10))).toBe(true);
-      expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 11 })).toBe(false);
+    it("refuses a test asking for more than 50 traces before any read", () => {
+      expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 50))).toBe(true);
+      expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 51 })).toBe(false);
     });
   });
 
@@ -501,7 +609,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     /** @scenario "A test stops starting calls once its time is up" */
     it("aborts the running calls and skips the traces not started", async () => {
       const traces = Object.fromEntries(
-        ["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => [id, { input: id }]),
+        Array.from({ length: 11 }, (_, i) => [`t${i + 1}`, { input: `t${i + 1}` }]),
       );
       const aborted: string[] = [];
       const { service, runs } = harness({
@@ -515,15 +623,15 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
           }),
       });
 
-      const result = await service.test({ input: inputOf({}, 6), by: USER });
+      const result = await service.test({ input: inputOf({}, 11), by: USER });
 
-      expect(runs).toHaveLength(5);
-      expect(aborted).toEqual(["t1", "t2", "t3", "t4", "t5"]);
-      expect(result.traces.slice(0, 5).map((trace) => trace.details)).toEqual(
-        Array(5).fill("The test ran out of time while this trace was being judged."),
+      expect(runs).toHaveLength(10);
+      expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
+      expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(
+        Array(10).fill("The test ran out of time while this trace was being judged."),
       );
-      expect(result.traces[5]).toMatchObject({
-        traceId: "t6",
+      expect(result.traces[10]).toMatchObject({
+        traceId: "t11",
         status: "skipped",
         details: "The test ran out of time before this trace was judged.",
       });
@@ -646,6 +754,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
           { traceId: "trace-b", variables: traces["trace-b"] },
         ],
         hasMore: false,
+        cutToDays: null,
       });
       expect(runs).toEqual([]);
       expect(costs).toEqual([]);
@@ -696,8 +805,8 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    it("refuses a preview asking for more than 10 traces before any read", () => {
-      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 11 })).toBe(
+    it("refuses a preview asking for more than 50 traces before any read", () => {
+      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 51 })).toBe(
         false,
       );
     });
@@ -763,8 +872,8 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces[0]?.details).toContain("larger than a test can read");
     });
 
-    it("refuses an empty list or more than 10 named traces", () => {
-      const ids = Array.from({ length: 11 }, (_, index) => `t${index}`);
+    it("refuses an empty list or more than 50 named traces", () => {
+      const ids = Array.from({ length: 51 }, (_, index) => `t${index}`);
       for (const traceIds of [[], ids]) {
         expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), traceIds })).toBe(false);
       }

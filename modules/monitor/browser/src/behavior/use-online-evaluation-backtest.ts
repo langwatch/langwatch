@@ -1,11 +1,12 @@
 /**
- * Backtest: the unsaved online evaluation run on the past traces its query matched, or on a
- * dataset's first rows with each variable read from a picked column. Nothing is reported; each
- * priced call is an EVALUATION_TEST cost row, as a test's are.
+ * Backtest: the unsaved online evaluation run on the past traces its query matched, a few requests
+ * at a time so verdicts show as they come, or on a dataset's first rows with each variable read
+ * from a picked column. Nothing is reported; each priced call is an EVALUATION_TEST cost row.
  */
 import { datasetClient } from "@langwatch/dataset-client";
 import type {
   OnlineEvaluationBacktestResult,
+  OnlineEvaluationTestWindow,
   OnlineEvaluationTraceBacktestResult,
 } from "@langwatch/evaluation-contract";
 import { useRef, useState } from "react";
@@ -13,10 +14,17 @@ import { useRef, useState } from "react";
 import {
   BACKTEST_ROW_LIMIT,
   type BacktestColumns,
-  type BacktestWindowDays,
+  traceBacktestProgressOf,
+  type TraceBacktestProgress,
 } from "../model/online-evaluation-backtest.ts";
 import { monitorApi } from "./monitor-api.ts";
-import { type StartInput, testDraftOf } from "./use-online-evaluation-test.ts";
+import {
+  type ListedRowInput,
+  runInRequests,
+  selectionOf,
+  type StartInput,
+  testDraftOf,
+} from "./use-online-evaluation-test.ts";
 
 export type BacktestRun =
   | Readonly<{ status: "idle" }>
@@ -72,14 +80,16 @@ export function useOnlineEvaluationBacktest({ projectId }: { projectId: string }
 
 export type TraceBacktestRun =
   | Readonly<{ status: "idle" }>
-  | Readonly<{ status: "running" }>
-  | Readonly<{ status: "done"; result: OnlineEvaluationTraceBacktestResult }>
+  /** `result` holds the verdicts so far; absent while the traces are being listed. */
+  | Readonly<{ status: "running"; result?: TraceBacktestProgress }>
+  | Readonly<{ status: "done"; result: TraceBacktestProgress }>
   | Readonly<{ status: "failed"; error: unknown }>;
 
-/** One backtest on past traces: the draft, the window, and the saved evaluation if any. */
+/** One backtest on past traces: the draft, what it reads, and the saved evaluation if any. */
 export type TraceBacktestRequest = Readonly<{
   draft: StartInput;
-  windowDays: BacktestWindowDays;
+  window: OnlineEvaluationTestWindow;
+  limit: number;
   /** The evaluation being edited, whose stored verdicts each one is compared with. */
   monitorId: string | undefined;
 }>;
@@ -88,32 +98,99 @@ function traceRequestKeyOf(request: TraceBacktestRequest): string {
   return JSON.stringify({ ...request, draft: testDraftOf(request.draft) });
 }
 
+/** The read that lists the traces a run judges, the latest of the range first. */
+function listInputOf({ projectId, request }: { projectId: string; request: TraceBacktestRequest }) {
+  const { window, limit } = request;
+  const { level, query, schedule, evaluatorType, mappings, settings } = testDraftOf(request.draft);
+  return {
+    projectId,
+    level,
+    query,
+    ...(schedule ? { schedule } : {}),
+    ...(mappings ? { mapped: { evaluatorType, mappings, settings } } : {}),
+    window,
+    limit,
+  };
+}
+
+/**
+ * Judges the rows a few requests at a time. Traces a failed request left out are counted in the
+ * pane, so only a run with no answer at all fails.
+ */
+async function judgedRowsOf({
+  rows,
+  isCurrent,
+  judge,
+  onAnswer,
+}: {
+  rows: readonly ListedRowInput[];
+  isCurrent: () => boolean;
+  judge: (rows: readonly ListedRowInput[]) => Promise<OnlineEvaluationTraceBacktestResult>;
+  onAnswer: (soFar: OnlineEvaluationTraceBacktestResult[]) => void;
+}): Promise<OnlineEvaluationTraceBacktestResult[]> {
+  const answers: OnlineEvaluationTraceBacktestResult[] = [];
+  const errors: unknown[] = [];
+  await runInRequests({
+    rows,
+    isCurrent,
+    run: async (chunk) => {
+      try {
+        answers.push(await judge(chunk));
+        onAnswer(answers);
+      } catch (error) {
+        errors.push(error);
+      }
+    },
+  });
+  if (answers.length === 0 && errors.length > 0) throw errors[0];
+  return answers;
+}
+
 export function useOnlineEvaluationTraceBacktest({ projectId }: { projectId: string }) {
   const [run, setRun] = useState<TraceBacktestRun>({ status: "idle" });
-  // The request the shown run answered; a run for an older draft or window is not shown.
+  // The request the shown run answered; a run for an older draft or range is not shown.
   const [ranFor, setRanFor] = useState<string | undefined>(undefined);
   const latest = useRef(0);
   const backtest = monitorApi.evaluations.backtestOnlineEvaluationOnTraces.useMutation();
+  const utils = monitorApi.useUtils();
+
+  const list = (request: TraceBacktestRequest) =>
+    utils.evaluations.previewOnlineEvaluationTest.fetch(listInputOf({ projectId, request }));
+  const judge = (request: TraceBacktestRequest, rows: readonly ListedRowInput[]) =>
+    backtest.mutateAsync({
+      projectId,
+      draft: testDraftOf(request.draft),
+      window: request.window,
+      limit: request.limit,
+      ...selectionOf(rows),
+      monitorId: request.monitorId ?? null,
+    });
 
   const start = async (request: TraceBacktestRequest) => {
     const attempt = ++latest.current;
+    const isCurrent = () => attempt === latest.current;
     setRanFor(traceRequestKeyOf(request));
     setRun({ status: "running" });
     try {
-      const result = await backtest.mutateAsync({
-        projectId,
-        draft: testDraftOf(request.draft),
-        windowDays: request.windowDays,
-        limit: BACKTEST_ROW_LIMIT,
-        monitorId: request.monitorId ?? null,
+      const { traces, hasMore, cutToDays } = await list(request);
+      const listing = { traceIds: traces.map(({ traceId }) => traceId), hasMore, cutToDays };
+      const show = (status: "running" | "done", answers: OnlineEvaluationTraceBacktestResult[]) => {
+        if (isCurrent()) setRun({ status, result: traceBacktestProgressOf({ listing, answers }) });
+      };
+      show("running", []);
+      const answers = await judgedRowsOf({
+        rows: traces,
+        isCurrent,
+        judge: (rows) => judge(request, rows),
+        onAnswer: (soFar) => show("running", soFar),
       });
-      if (attempt === latest.current) setRun({ status: "done", result });
+      show("done", answers);
     } catch (error) {
-      if (attempt === latest.current) setRun({ status: "failed", error });
+      if (isCurrent()) setRun({ status: "failed", error });
     }
   };
 
-  /** The run, or idle when the draft or the window changed since it started. */
+  /** The run, or idle when the draft, the range or the count changed since it started. */
   const runFor = (request: TraceBacktestRequest): TraceBacktestRun =>
     ranFor === traceRequestKeyOf(request) ? run : { status: "idle" };
 

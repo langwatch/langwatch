@@ -707,6 +707,7 @@ export class EvaluationModule implements EvaluationApiContract {
       costs,
       topics: channels.topics,
       traces: dependencies.traces,
+      retention: dependencies.retention,
     });
     const microbatchFlag = EvaluationMicrobatchFlagService.create({
       flags: dependencies.featureFlags,

@@ -42,6 +42,7 @@ import {
   testRowReadingOf,
   TURN_ROLE_WORDS,
 } from "../../model/online-evaluation-test-row.ts";
+import { TestRangeControls, type TestRangeControlsProps } from "../blocks/test-range-controls.tsx";
 import { BacktestPane, type BacktestPaneProps } from "./backtest-pane.tsx";
 
 const USD = new Intl.NumberFormat("en-US", {
@@ -595,35 +596,36 @@ function toggled({
   return next;
 }
 
-/** The window the panel reads, the fails and cost so far, and the Test it button. */
+/** The listed rows a run left without a verdict: their request failed, or they match no longer. */
+function notRunWordsOf(rows: readonly (RowRun | undefined)[]): string {
+  const notRun = rows.filter((row) => row?.status === "failed" || row?.status === "gone").length;
+  return notRun === 0 ? "" : ` · ${notRun} did not run`;
+}
+
+/** What the panel reads and how many of it, the plan or the verdicts so far, and Test it. */
 function TestToolbar({
-  windowLine,
+  reads,
   summary,
   isRunning,
   isBlocked,
   onRun,
 }: {
-  windowLine: string;
+  reads: TestReadsView;
   summary: string | undefined;
   isRunning: boolean;
   isBlocked: boolean;
   onRun: () => void;
 }) {
+  const plan = [reads.batchLine, reads.planLine].filter(Boolean).join(" · ");
   return (
-    <HStack justify="space-between" gap={2} minHeight="32px">
-      <Text textStyle="xs" color="fg.muted" truncate minWidth={0}>
-        {windowLine}
-      </Text>
-      <HStack gap={3} flexShrink={0}>
-        {summary !== undefined && (
-          <Text textStyle="xs" color="fg.muted" data-testid="test-summary">
-            {summary}
-          </Text>
-        )}
+    <VStack align="stretch" gap={1.5}>
+      <HStack justify="space-between" gap={2} minHeight="32px">
+        <TestRangeControls {...reads.controls} />
         <Button
-          size="sm"
+          size="xs"
           variant="outline"
           bg="bg.panel"
+          flexShrink={0}
           onClick={onRun}
           loading={isRunning}
           disabled={isBlocked}
@@ -632,7 +634,24 @@ function TestToolbar({
           <Play size={12} /> Test it
         </Button>
       </HStack>
-    </HStack>
+      {(plan !== "" || summary !== undefined) && (
+        <HStack justify="space-between" gap={2} flexWrap="wrap" rowGap={0}>
+          <Text textStyle="xs" color="fg.muted" data-testid="test-plan">
+            {plan}
+          </Text>
+          {summary !== undefined && (
+            <Text textStyle="xs" color="fg.muted" data-testid="test-summary">
+              {summary}
+            </Text>
+          )}
+        </HStack>
+      )}
+      {reads.cutNote !== undefined && (
+        <Text textStyle="xs" color="fg.muted" data-testid="test-range-cut">
+          {reads.cutNote}
+        </Text>
+      )}
+    </VStack>
   );
 }
 
@@ -645,7 +664,7 @@ function YourTraces({
   onRunOne,
   reading,
   canViewCost,
-  windowLine,
+  reads,
   judgedOn,
   statement = "",
 }: TestItPanelProps) {
@@ -665,10 +684,10 @@ function YourTraces({
   return (
     <VStack align="stretch" gap={2.5}>
       <TestToolbar
-        windowLine={windowLine}
+        reads={reads}
         summary={
           judged.length > 0
-            ? `${summaryOf({ traces: judged, reading })} · ${costText({ costUsd: totalCost, canViewCost })}`
+            ? `${summaryOf({ traces: judged, reading })}${notRunWordsOf(traces.map((one) => one.row))} · ${costText({ costUsd: totalCost, canViewCost })}`
             : undefined
         }
         isRunning={run.status === "running" || isRunningRows}
@@ -767,9 +786,18 @@ export type TestPreview =
       }>[];
     }>;
 
+/** The range and count controls, and what a run of them will read and is expected to cost. */
+export type TestReadsView = Readonly<{
+  controls: TestRangeControlsProps;
+  /** The latest batch's own dates, while that is the range. */
+  batchLine?: string | undefined;
+  planLine: string;
+  /** Said when the project no longer keeps the start of the range. */
+  cutNote?: string | undefined;
+}>;
+
 type TestItPanelProps = Readonly<{
-  /** What the panel reads, such as "Last 7 days, matching the filters". */
-  windowLine: string;
+  reads: TestReadsView;
   run: TestRun;
   /** Listed traces run on their own, by trace id. */
   rows: Readonly<Record<string, RowRun>>;

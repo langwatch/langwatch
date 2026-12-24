@@ -8759,6 +8759,9 @@ importers:
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../../../packages/time
       '@langwatch/topic-contract':
         specifier: workspace:*
         version: link:../../topic/contract

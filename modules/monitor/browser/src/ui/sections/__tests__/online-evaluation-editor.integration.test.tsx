@@ -22,6 +22,7 @@ import {
 } from "@langwatch/monitor-client";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { toZonedDateTime } from "@langwatch/time";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
@@ -1336,6 +1337,7 @@ describe("given Test it", () => {
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
       projectId: "proj-1",
       limit: 5,
+      window: { days: 7 },
       draft: {
         level: "trace",
         query: START,
@@ -1507,8 +1509,119 @@ describe("given Test it", () => {
     expect(screen.getByTestId("run-test")).toHaveTextContent("Test it");
     expect(within(rows).getByTestId("test-run-trace_1")).toBeInTheDocument();
     expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
-    expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
+    expect(store.previewed.at(-1)).toMatchObject({
+      projectId: "proj-1",
+      query: START,
+      window: { days: 7 },
+      limit: 5,
+    });
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it reads the range the member picks" */
+  it("lists and runs over the picked range, and over a custom start and end", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("test-range"));
+    await user().click(await screen.findByText("Last 24 hours"));
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ window: { days: 1 } }));
+
+    await user().click(screen.getByTestId("test-range"));
+    fireEvent.change(await screen.findByLabelText("Start date"), {
+      target: { value: "2026-12-01T00:00" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-12-05T00:00" } });
+    const custom = {
+      from: toZonedDateTime("2026-12-01T00:00").toInstant().toString(),
+      to: toZonedDateTime("2026-12-05T00:00").toInstant().toString(),
+    };
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ window: custom }));
+    expect(screen.getByTestId("test-range")).toHaveTextContent("1 Dec to 5 Dec");
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() =>
+      expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ window: custom }),
+    );
+  });
+
+  /** @scenario "A custom range that cannot be read says why" */
+  it("blocks the run and reads nothing for a range that ends before it starts", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("test-range"));
+    fireEvent.change(await screen.findByLabelText("End date"), {
+      target: { value: "2020-01-01T00:00" },
+    });
+    const listed = store.previewed.length;
+
+    expect(await screen.findByTestId("test-blocked")).toHaveTextContent(
+      "The start date must be before the end date.",
+    );
+    expect(screen.getByTestId("run-test")).toBeDisabled();
+    expect(store.previewed).toHaveLength(listed);
+  });
+
+  /** @scenario "Test it runs on as many examples as the member picks" */
+  /** @scenario "Test it says how many matched and what a run is expected to cost" */
+  it("runs 50 listed traces a few to a request, each judged once", async () => {
+    const traces = Array.from({ length: 50 }, (_, index) => ({
+      traceId: `trace_${index}`,
+      variables: { input: `question ${index}` },
+    }));
+    const verdict = TEST_RESULT.traces[0];
+    store.preview = { window: TEST_RESULT.window, traces, hasMore: true, cutToDays: null };
+    store.test = {
+      kind: "answer",
+      result: { ...TEST_RESULT, traces: traces.map((trace) => ({ ...verdict, ...trace })) },
+    };
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 180, isAtLeast: false },
+      calls: { perDay: 180, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.07,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().selectOptions(screen.getByTestId("test-count"), "50");
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ limit: 50 }));
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("test-plan")).toHaveTextContent(
+          "Latest 50 of about 1,260 · about $0.02 to run",
+        ),
+      { timeout: 3_000 },
+    );
+    await user().click(screen.getByTestId("run-test"));
+
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(10));
+    const named = wrote("evaluations.testOnlineEvaluation").flatMap(
+      (input) => input.traceIds as string[],
+    );
+    expect(new Set(named).size).toBe(50);
+    expect(named).toHaveLength(50);
+    await waitFor(() => expect(screen.getAllByTestId("test-verdict")).toHaveLength(50));
+  });
+
+  /** @scenario "Listed traces that did not run are counted" */
+  it("counts a listed trace the run left out beside the verdicts", async () => {
+    const listed = [...TEST_RESULT.traces, { traceId: "trace_gone", variables: { input: "Hi" } }];
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: listed.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+      cutToDays: 14,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(await screen.findByTestId("test-range-cut")).toHaveTextContent(
+      "This project keeps traces for 14 days, so older ones are not read.",
+    );
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() =>
+      expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 did not run"),
+    );
   });
 
   /** @scenario "Test runs every listed trace side by side" */
@@ -1817,9 +1930,7 @@ describe("given Save on a new evaluation", () => {
     const view = renderNew({ editorEnabled: true });
     await user().hover(screen.getByTestId("engine-hint-specialised"));
     expect(
-      await screen.findByText(
-        "Ready-made evaluators, such as RAG checks and content safety.",
-      ),
+      await screen.findByText("Ready-made evaluators, such as RAG checks and content safety."),
     ).toBeInTheDocument();
     expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
     await user().click(screen.getByTestId("engine-specialised"));

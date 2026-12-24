@@ -1,8 +1,10 @@
 import { type AnalyticsApi, type LangWatchQLRunCaller } from "@langwatch/analytics-contract";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreview,
+  type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import {
   MonitorQueryInvalidError,
@@ -17,6 +19,7 @@ import {
   DRAFT_TEST_DEADLINE_MS,
   DRAFT_TEST_KEY_PAGES,
   DRAFT_TEST_WINDOW_MS,
+  draftAskedPeriodOf,
   draftBatchReadOf,
   draftBatchScheduleOf,
   draftConversationsOf,
@@ -59,6 +62,8 @@ export type EvaluationDraftTraceReadDeps = Readonly<{
   execution: Pick<EvaluationExecutionService, "readInputs">;
   /** What the member may read, and whether they hold `cost:view`, as trace reads decide it. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
+  /** How long the project keeps traces, which a picked window is cut to. */
+  retention: Pick<DataRetentionApi, "getRetentionDays">;
   now?: () => number;
   deadlineMs?: number;
 }>;
@@ -67,6 +72,7 @@ export type EvaluationDraftTraceReadDeps = Readonly<{
 type DraftRead = Readonly<{
   caller: LangWatchQLRunCaller;
   plan: MonitorMatchPlan;
+  cutToDays: number | null;
 }> &
   DraftReadBounds;
 
@@ -100,7 +106,7 @@ export class EvaluationDraftTraceReadService {
     conversationIds: wantedConversations,
     sampleIncludes = [],
     schedule,
-    windowMs,
+    window: asked,
     mapped,
     userId,
     signal,
@@ -114,8 +120,8 @@ export class EvaluationDraftTraceReadService {
     conversationIds?: readonly string[];
     /** Listed traces the capped sample keeps while the query still matches them. */
     sampleIncludes?: readonly string[];
-    /** A backtest's window in place of the level's own: the last 7 days, or a batch's period. */
-    windowMs?: number;
+    /** The picked window in place of the level's own: the last 7 days, or a batch's period. */
+    window?: OnlineEvaluationTestWindow;
     mapped: DraftMappings | undefined;
     userId: string;
     signal: AbortSignal;
@@ -127,7 +133,7 @@ export class EvaluationDraftTraceReadService {
     }
     const hasMappings = canReadMappings({ level, mapped });
     const read = await bounded(
-      this.readOf({ projectId, level, query, schedule, windowMs, userId, hasMappings }),
+      this.readOf({ projectId, level, query, schedule, asked, userId, hasMappings }),
     );
     const sql = query;
     const matched =
@@ -139,7 +145,7 @@ export class EvaluationDraftTraceReadService {
               want: limit + 1,
               signal,
               byConversation: draftReadsByConversation({ level, query }),
-              isNewestFirst: windowMs !== undefined,
+              isNewestFirst: asked !== undefined,
             }),
           )
         : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
@@ -148,8 +154,11 @@ export class EvaluationDraftTraceReadService {
         ? draftSampleOf({ ids: matched.ids, limit, includes: sampleIncludes })
         : matched.ids;
     const window = { from: isoOf(read.shown.fromMs), to: isoOf(read.shown.toMs) };
+    const { cutToDays } = read;
     const hasMore = matched.ids.length > traceIds.length || matched.more;
-    if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
+    if (traceIds.length === 0) {
+      return { window, cutToDays, traces: [], hasMore, tooLarge: new Set() };
+    }
 
     const { byTrace, tooLarge } = await this.pageRowsOf({
       read,
@@ -181,7 +190,7 @@ export class EvaluationDraftTraceReadService {
         traces,
       }),
     );
-    return { window, traces: built, hasMore, tooLarge };
+    return { window, cutToDays, traces: built, hasMore, tooLarge };
   }
 
   /**
@@ -238,7 +247,7 @@ export class EvaluationDraftTraceReadService {
     return { byTrace, tooLarge: new Set() };
   }
 
-  /** The traces a run reads: a backtest's are the newest, a test's any the query matched. */
+  /** The traces a run reads: the newest of a picked window, else any the query matched. */
   private pickedTraceIds({
     isNewestFirst,
     ...pick
@@ -300,8 +309,8 @@ export class EvaluationDraftTraceReadService {
   }
 
   /**
-   * The newest `want` matched traces, a backtest's read: the last day first, then the whole window
-   * when it held too few, so a busy project never orders its whole window.
+   * The newest `want` matched traces of a picked window: its last day first, then the whole window
+   * when that day held too few, so a busy project never orders its whole window.
    */
   private async newestTraceIds({
     read,
@@ -317,7 +326,11 @@ export class EvaluationDraftTraceReadService {
     byConversation: boolean;
   }): Promise<{ ids: string[]; more: boolean; conversations: Map<string, string> }> {
     let rows: readonly Record<string, unknown>[] = [];
-    for (const newestSinceMs of newestReadStartsOf(read.shown)) {
+    const { fromMs, toMs } = read.shown;
+    const isPast = toMs < (this.deps.now ?? Date.now)();
+    // A window that ended before the project's oldest kept trace holds none.
+    const starts = fromMs < toMs ? newestReadStartsOf(read.shown) : [];
+    for (const newestSinceMs of starts) {
       signal.throwIfAborted();
       await this.deps.analytics.assertLangWatchQLWithinBounds({
         projectId: read.caller.project.id,
@@ -331,6 +344,7 @@ export class EvaluationDraftTraceReadService {
           keyColumns: byConversation ? [DRAFT_CONVERSATION_KEY] : [],
           limit: want,
           newestSinceMs,
+          ...(isPast ? { newestUntilMs: toMs } : {}),
         },
         ...read.bound,
       });
@@ -347,7 +361,7 @@ export class EvaluationDraftTraceReadService {
     level,
     query,
     schedule,
-    windowMs,
+    asked: window,
     userId,
     hasMappings,
   }: {
@@ -355,7 +369,7 @@ export class EvaluationDraftTraceReadService {
     level: Draft["level"];
     query: string;
     schedule: Draft["schedule"];
-    windowMs?: number | undefined;
+    asked: OnlineEvaluationTestWindow | undefined;
     userId: string;
     hasMappings: boolean;
   }): Promise<DraftRead> {
@@ -381,17 +395,27 @@ export class EvaluationDraftTraceReadService {
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
     const nowMs = (this.deps.now ?? Date.now)();
+    const asked = window && (await this.askedPeriod({ projectId, window, nowMs }));
+    const read = { caller, plan: described.matchPlan, cutToDays: asked?.cutToDays ?? null };
     if (batchSchedule) {
-      const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs, windowMs });
-      return { caller, plan: described.matchPlan, ...bounds };
+      return { ...read, ...draftBatchReadOf({ schedule: batchSchedule, nowMs, asked }) };
     }
-    const fromMs = nowMs - (windowMs ?? DRAFT_TEST_WINDOW_MS);
-    return {
-      caller,
-      plan: described.matchPlan,
-      bound: { window: { fromMs } },
-      shown: { fromMs, toMs: nowMs },
-    };
+    const { fromMs, toMs } = asked ?? { fromMs: nowMs - DRAFT_TEST_WINDOW_MS, toMs: nowMs };
+    return { ...read, bound: { window: { fromMs } }, shown: { fromMs, toMs } };
+  }
+
+  /** The picked window as instants, never further back than the project keeps traces. */
+  private async askedPeriod({
+    projectId,
+    window,
+    nowMs,
+  }: {
+    projectId: string;
+    window: OnlineEvaluationTestWindow;
+    nowMs: number;
+  }) {
+    const keptDays = await this.deps.retention.getRetentionDays({ projectId, category: "traces" });
+    return draftAskedPeriodOf({ window, nowMs, keptDays });
   }
 
   private passCaller({ caller }: DraftRead) {

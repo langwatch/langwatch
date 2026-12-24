@@ -168,6 +168,7 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
     costs: { recordEntry: async ({ id }) => ({ id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: { resolveViewerProtections: async () => ({ canSeeCosts: true }) as never },
+    retention: { getRetentionDays: async () => 0 },
   });
   const result = await service.test({
     input: onlineEvaluationTestInputSchema.parse({

@@ -10,6 +10,7 @@ import {
   LWQL_PASS_AFTER_SPAN_PARAMETER,
   LWQL_PASS_AFTER_TRACE_PARAMETER,
   LWQL_PASS_NEWEST_SINCE_PARAMETER,
+  LWQL_PASS_NEWEST_UNTIL_PARAMETER,
   LWQL_PASS_SAMPLE_BUCKET_PARAMETER,
   type LangWatchQLPassKeyColumn,
 } from "@langwatch/analytics-contract";
@@ -477,6 +478,21 @@ describe("given a keys pass asking for the newest traces", () => {
       );
       expect(pass.sql.split(`{${LWQL_PASS_NEWEST_SINCE_PARAMETER}:Int64}`)).toHaveLength(3);
       expect(pass.parameters).toEqual({ [LWQL_PASS_NEWEST_SINCE_PARAMETER]: 1_000 });
+    });
+  });
+
+  describe("when the window ends before now", () => {
+    it("cuts both reads at that end too", () => {
+      const pass = langWatchQLPassSql({
+        sql: SQL,
+        pass: { ...newest([]), newestUntilMs: 5_000 },
+      });
+
+      expect(pass.sql.split(`{${LWQL_PASS_NEWEST_UNTIL_PARAMETER}:Int64}`)).toHaveLength(3);
+      expect(pass.parameters).toEqual({
+        [LWQL_PASS_NEWEST_SINCE_PARAMETER]: 1_000,
+        [LWQL_PASS_NEWEST_UNTIL_PARAMETER]: 5_000,
+      });
     });
   });
 

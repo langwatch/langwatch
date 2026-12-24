@@ -534,6 +534,37 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And no judge runs until the member presses Run on a trace or Test
 
   @integration
+  Scenario: Test it reads the range the member picks
+    Given Test it reads the last 7 days by default
+    When the member picks the last 24 hours, 30 days or 90 days, or a custom start and end date
+    Then Test it lists the latest traces of that range the query matches, and runs over it
+
+  @integration
+  Scenario: A custom range that cannot be read says why
+    When the member picks a start after the end, an unfinished date or more than 90 days
+    Then Test it says what to change, reads nothing and Test it is disabled
+
+  @integration
+  Scenario: Test it runs on as many examples as the member picks
+    Given Test it lists 5 matches by default
+    When the member picks 10, 20 or 50
+    Then that many of the latest matches are listed and Test it runs every one
+    And at most 10 are judged at once, each verdict showing as its request answers
+
+  @integration
+  Scenario: Test it says how many matched and what a run is expected to cost
+    Given more traces matched than Test it lists
+    Then it says how many it lists, of about how many where the cost estimate already counted them
+    And it says what running the listed ones is expected to cost when a judge call has a price
+    And no read is made for either
+
+  @integration
+  Scenario: Listed traces that did not run are counted
+    Given a run whose request failed, or a listed trace the query no longer matches
+    Then the summary says how many did not run beside the verdicts
+    And a range that starts before the project's retention says how many days the project keeps
+
+  @integration
   Scenario: Test it says when it cannot list the matching traces and offers Retry
     When reading the traces the query matches fails before any was listed
     Then Test it says it couldn't list them and Retry reads them again without running the judge
@@ -666,6 +697,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the pane says how the verdicts fell
 
   @integration
+  Scenario: Backtest on past traces takes a range and a count, as Your traces does
+    Given Backtest runs on 20 traces of the last 7 days by default
+    When the member picks another range or 5, 10 or 50 traces
+    Then that many of the range's latest matches are judged
+    And the pane says what the run is expected to cost, and after it when more traces matched
+
+  @integration
+  Scenario: Backtest on past traces shows each verdict as it comes and counts what did not run
+    When a backtest's requests answer one after another and one fails
+    Then each verdict shows as its request answers, with how many are judged so far
+    And at the end the pane says how many traces did not run
+
+  @integration
   Scenario: Backtest on a saved evaluation counts how many verdicts agree with the current version
     Given the member edits a saved online evaluation
     When the member runs Backtest on past traces
@@ -677,7 +721,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Backtest on past traces says when no trace matched in the window
     Given the query matched no trace in the picked window
     When the member runs Backtest on past traces
-    Then the pane says the query matched no trace in that many days
+    Then the pane says no trace in the range matches the query
 
   @integration
   Scenario: Backtest on past traces says why it was refused

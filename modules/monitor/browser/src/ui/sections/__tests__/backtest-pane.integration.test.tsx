@@ -19,10 +19,39 @@ const store = vi.hoisted(() => ({
   sent: [] as Record<string, unknown>[],
   refusal: undefined as string | undefined,
   result: undefined as unknown,
-  traceSent: [] as Record<string, unknown>[],
+  listed: [] as Record<string, unknown>[],
+  cutToDays: null as number | null,
+  hasMore: false,
+  traceSent: [] as { traceIds: string[] }[],
   traceRefusal: undefined as string | undefined,
-  traceResult: undefined as unknown,
+  /** The traces whose request fails while the others answer. */
+  failing: [] as string[],
+  /** Holds each request until its first trace is released. */
+  held: undefined as Map<string, () => void> | undefined,
+  traceRows: [] as { traceId: string; agrees: boolean | null }[],
 }));
+
+/** The rows a request names, their agreement counted over them alone. */
+async function answerTraces(input: { traceIds: string[] }) {
+  store.traceSent.push(input);
+  const { held } = store;
+  if (held) await new Promise<void>((resolve) => held.set(input.traceIds[0] ?? "", resolve));
+  if (store.traceRefusal !== undefined) throw new Error(store.traceRefusal);
+  if (input.traceIds.some((traceId) => store.failing.includes(traceId))) throw new Error("boom");
+  const rows = store.traceRows.filter(({ traceId }) => input.traceIds.includes(traceId));
+  const compared = rows.filter(({ agrees }) => agrees !== null);
+  return {
+    window: { from: "2026-11-22T12:00:00Z", to: "2026-12-22T12:00:00Z" },
+    rows,
+    hasMore: false,
+    agreement: {
+      matched: compared.filter(({ agrees }) => agrees).length,
+      compared: compared.length,
+    },
+    totalCostUsd: 0.001 * rows.length,
+    hasLateCosts: false,
+  };
+}
 
 vi.mock("@langwatch/dataset-client", () => ({
   datasetClient: createApiFixture(
@@ -60,17 +89,25 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             }),
           },
           backtestOnlineEvaluationOnTraces: {
-            useMutation: () => ({
-              mutateAsync: async (input: Record<string, unknown>) => {
-                store.traceSent.push(input);
-                if (store.traceRefusal !== undefined) throw new Error(store.traceRefusal);
-                return store.traceResult;
-              },
-            }),
+            useMutation: () => ({ mutateAsync: answerTraces }),
           },
         } as never,
         "monitorApi.evaluations",
       ),
+      useUtils: () => ({
+        evaluations: {
+          previewOnlineEvaluationTest: {
+            fetch: async (input: Record<string, unknown>) => {
+              store.listed.push(input);
+              return {
+                traces: store.traceRows.map(({ traceId }) => ({ traceId, variables: {} })),
+                hasMore: store.hasMore,
+                cutToDays: store.cutToDays,
+              };
+            },
+          },
+        },
+      }),
     } as never,
     "monitorApi",
   ),
@@ -131,18 +168,16 @@ const STORED_FAIL = { status: "processed", passed: false, score: null, label: nu
 beforeEach(() => {
   store.traceSent = [];
   store.traceRefusal = undefined;
-  store.traceResult = {
-    window: { from: "2026-11-22T12:00:00Z", to: "2026-12-22T12:00:00Z" },
-    rows: [
-      traceRowOf("trace_1", "Torn jacket, refund 129", { passed: true }),
-      traceRowOf("trace_2", "Where is my order?", { passed: false }),
-      traceRowOf("trace_3", "Gift return", { passed: true }),
-    ],
-    hasMore: false,
-    agreement: { matched: 0, compared: 0 },
-    totalCostUsd: 0.003,
-    hasLateCosts: false,
-  };
+  store.failing = [];
+  store.held = undefined;
+  store.listed = [];
+  store.cutToDays = null;
+  store.hasMore = false;
+  store.traceRows = [
+    traceRowOf("trace_1", "Torn jacket, refund 129", { passed: true }),
+    traceRowOf("trace_2", "Where is my order?", { passed: false }),
+    traceRowOf("trace_3", "Gift return", { passed: true }),
+  ];
   store.datasets = [REFUND_QA];
   store.sent = [];
   store.refusal = undefined;
@@ -169,8 +204,14 @@ function renderPane({ monitorId }: { monitorId?: string } = {}) {
       blockedReason={undefined}
       canViewCost
       monitorId={monitorId}
+      estimate={{ costPerCallUsd: 0.002 }}
     />,
   );
+}
+
+async function pickRange(name: string) {
+  await user().click(screen.getByTestId("test-range"));
+  await user().click(await screen.findByText(name));
 }
 
 async function pickDataset() {
@@ -231,7 +272,7 @@ describe("given the Backtest tab", () => {
 
     await user().click(screen.getByText("Past traces"));
     expect(screen.getByTestId("backtest-row-trace_2")).toBeInTheDocument();
-    expect(store.traceSent).toHaveLength(1);
+    expect(store.listed).toHaveLength(1);
     await user().click(screen.getByText("Dataset"));
     expect(screen.getByTestId("backtest-dataset")).toHaveValue("dataset_1");
     expect(screen.getByTestId("backtest-expected")).toHaveValue("label");
@@ -268,46 +309,88 @@ describe("given the Backtest tab on past traces", () => {
     renderPane();
 
     expect(screen.queryByTestId("backtest-dataset")).not.toBeInTheDocument();
-    await user().selectOptions(screen.getByTestId("backtest-window"), "30");
+    await pickRange("Last 30 days");
     await user().click(screen.getByTestId("run-backtest"));
 
-    await waitFor(() => expect(store.traceSent).toHaveLength(1));
+    await waitFor(() => expect(store.traceSent).toHaveLength(3));
+    expect(store.listed).toEqual([
+      expect.objectContaining({ query: DRAFT.statement, window: { days: 30 }, limit: 20 }),
+    ]);
     expect(store.traceSent[0]).toMatchObject({
       projectId: "project_1",
-      windowDays: 30,
+      window: { days: 30 },
+      traceIds: ["trace_1"],
       monitorId: null,
       draft: { evaluatorType: "langevals/llm_boolean", query: DRAFT.statement },
     });
     const row = await screen.findByTestId("backtest-row-trace_2");
     expect(within(row).getByTestId("backtest-verdict")).toHaveTextContent("fail");
-    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent("pass 2, fail 1");
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-waiting")).toHaveTextContent("pass 2, fail 1"),
+    );
+  });
+
+  /** @scenario "Backtest on past traces takes a range and a count, as Your traces does" */
+  it("runs as many traces as picked and says what they are expected to cost", async () => {
+    renderPane();
+    expect(screen.getByTestId("test-count")).toHaveValue("20");
+    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent("Costs about $0.04 to run.");
+    await user().selectOptions(screen.getByTestId("test-count"), "50");
+    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent("Costs about $0.10 to run.");
+    store.hasMore = true;
+    store.cutToDays = 14;
+    await user().click(screen.getByTestId("run-backtest"));
+
+    await waitFor(() => expect(store.listed.at(-1)).toMatchObject({ limit: 50 }));
+    const notes = await screen.findByTestId("backtest-notes");
+    await waitFor(() => expect(notes).toHaveTextContent("Ran on the latest 3 traces"));
+    expect(notes).toHaveTextContent("This project keeps traces for 14 days");
+  });
+
+  /** @scenario "Backtest on past traces shows each verdict as it comes and counts what did not run" */
+  it("shows the verdicts so far, then counts the traces whose request failed", async () => {
+    store.failing = ["trace_3"];
+    store.held = new Map();
+    renderPane();
+    await user().click(screen.getByTestId("run-backtest"));
+    await waitFor(() => expect(store.held?.size).toBe(3));
+
+    store.held.get("trace_2")?.();
+    expect(await screen.findByTestId("backtest-row-trace_2")).toBeInTheDocument();
+    expect(screen.queryByTestId("backtest-row-trace_1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("backtest-notes")).toHaveTextContent("1 of 3 traces judged so far.");
+
+    store.held.get("trace_1")?.();
+    store.held.get("trace_3")?.();
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-notes")).toHaveTextContent("1 of them did not run."),
+    );
+    expect(screen.getByTestId("backtest-row-trace_1")).toBeInTheDocument();
   });
 
   /** @scenario "Backtest on a saved evaluation counts how many verdicts agree with the current version" */
   it("counts the agreeing verdicts and strikes through the stored one that changed", async () => {
-    store.traceResult = {
-      ...(store.traceResult as object),
-      rows: [
-        traceRowOf("trace_1", "Torn jacket, refund 129", {
-          passed: true,
-          previous: { ...STORED_FAIL, passed: true },
-          agrees: true,
-        }),
-        traceRowOf("trace_3", "Gift return", {
-          passed: true,
-          previous: STORED_FAIL,
-          agrees: false,
-        }),
-      ],
-      agreement: { matched: 1, compared: 2 },
-    };
+    store.traceRows = [
+      traceRowOf("trace_1", "Torn jacket, refund 129", {
+        passed: true,
+        previous: { ...STORED_FAIL, passed: true },
+        agrees: true,
+      }),
+      traceRowOf("trace_3", "Gift return", {
+        passed: true,
+        previous: STORED_FAIL,
+        agrees: false,
+      }),
+    ];
     renderPane({ monitorId: "monitor_1" });
     await user().click(screen.getByTestId("run-backtest"));
 
-    await waitFor(() => expect(store.traceSent).toHaveLength(1));
-    expect(store.traceSent[0]).toMatchObject({ monitorId: "monitor_1", windowDays: 7 });
-    expect(await screen.findByTestId("backtest-agreement")).toHaveTextContent(
-      "1 of 2 agree with the current version",
+    await waitFor(() => expect(store.traceSent).toHaveLength(2));
+    expect(store.traceSent[0]).toMatchObject({ monitorId: "monitor_1", window: { days: 7 } });
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-agreement")).toHaveTextContent(
+        "1 of 2 agree with the current version",
+      ),
     );
     const changed = screen.getByTestId("backtest-row-trace_3");
     expect(within(changed).getByTestId("backtest-was")).toHaveTextContent("was fail");
@@ -318,14 +401,15 @@ describe("given the Backtest tab on past traces", () => {
 
   /** @scenario "Backtest on past traces says when no trace matched in the window" */
   it("says the query matched no trace in the window", async () => {
-    store.traceResult = { ...(store.traceResult as object), rows: [] };
+    store.traceRows = [];
     renderPane();
-    await user().selectOptions(screen.getByTestId("backtest-window"), "90");
+    await pickRange("Last 90 days");
     await user().click(screen.getByTestId("run-backtest"));
 
     expect(await screen.findByTestId("backtest-empty")).toHaveTextContent(
-      "The query matched no trace in the last 90 days.",
+      "No trace in this range matches the query.",
     );
+    expect(store.traceSent).toEqual([]);
   });
 
   /** @scenario "Backtest on past traces says why it was refused" */
@@ -337,6 +421,6 @@ describe("given the Backtest tab on past traces", () => {
     const failed = await screen.findByTestId("backtest-failed");
     expect(failed).toHaveTextContent("Fix it in What to evaluate.");
     await user().click(within(failed).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(store.traceSent).toHaveLength(2));
+    await waitFor(() => expect(store.listed).toHaveLength(2));
   });
 });

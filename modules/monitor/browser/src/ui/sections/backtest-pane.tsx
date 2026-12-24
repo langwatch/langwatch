@@ -36,15 +36,13 @@ import {
 import type { StartInput } from "../../behavior/use-online-evaluation-test.ts";
 import {
   agreementLineOf,
-  BACKTEST_WINDOW_DAYS,
+  BACKTEST_ROW_LIMIT,
   type BacktestColumns,
   backtestFailureWordsOf,
   backtestRowTitleOf,
   backtestVerdictWordsOf,
   backtestWaitingWordsOf,
   type BacktestSource,
-  type BacktestWindowDays,
-  backtestWindowOf,
   changedFromWordsOf,
   columnOf,
   columnsForDataset,
@@ -52,10 +50,21 @@ import {
   verdictTallyLineOf,
 } from "../../model/online-evaluation-backtest.ts";
 import {
+  LAST_SEVEN_DAYS,
+  testCostWordsOf,
+  type TestCount,
+  testCutNoteOf,
+  type TestEstimate,
+  type TestRange,
+  testRangeIssueOf,
+  testWindowOf,
+} from "../../model/online-evaluation-test-range.ts";
+import {
   filterTextsOf,
   testRowLinesOf,
   testRowReadingOf,
 } from "../../model/online-evaluation-test-row.ts";
+import { TestRangeControls } from "../blocks/test-range-controls.tsx";
 
 const SOURCES = [
   { value: "traces", label: "Past traces" },
@@ -82,6 +91,10 @@ export type BacktestPaneProps = Readonly<{
   canViewCost: boolean;
   /** The saved evaluation being edited, whose stored verdicts past traces are compared with. */
   monitorId?: string | undefined;
+  /** What the cost strip counted, for the expected cost of a run. */
+  estimate?: TestEstimate | undefined;
+  /** What one example is called: "traces" or "conversations". */
+  noun?: string;
 }>;
 
 function ColumnSelect({
@@ -531,26 +544,17 @@ function TraceBacktestRows({
 
 function TraceRunResult({
   run,
-  windowDays,
+  noun,
   canViewCost,
   onRetry,
   filterTexts,
 }: {
   filterTexts: readonly string[];
   run: TraceBacktestRun;
-  windowDays: BacktestWindowDays;
+  noun: string;
   canViewCost: boolean;
   onRetry: () => void;
 }) {
-  if (run.status === "running") {
-    return (
-      <VStack align="stretch" gap={1.5} data-testid="backtest-running">
-        {Array.from({ length: 3 }, (_unused, index) => (
-          <Skeleton key={index} height="40px" borderRadius="md" />
-        ))}
-      </VStack>
-    );
-  }
   if (run.status === "failed") {
     return (
       <Alert.Root status="error" size="sm" data-testid="backtest-failed">
@@ -564,17 +568,33 @@ function TraceRunResult({
       </Alert.Root>
     );
   }
-  if (run.status !== "done") return null;
+  if (run.status === "idle") return null;
   const { result } = run;
-  if (result.rows.length === 0) {
+  const isRunning = run.status === "running";
+  if (result === undefined || (isRunning && result.rows.length === 0)) {
+    return (
+      <VStack align="stretch" gap={1.5} data-testid="backtest-running">
+        {Array.from({ length: 3 }, (_unused, index) => (
+          <Skeleton key={index} height="40px" borderRadius="md" />
+        ))}
+      </VStack>
+    );
+  }
+  const cutNote = testCutNoteOf(result.cutToDays) ?? "";
+  if (result.traceIds.length === 0) {
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
-        {`The query matched no trace in the last ${windowDays} days.`}
+        {["No trace in this range matches the query.", cutNote].filter(Boolean).join(" ")}
       </Text>
     );
   }
+  const listed = result.traceIds.length;
+  const notRun = listed - result.rows.length;
   const notes = [
-    result.hasMore ? `Ran on the latest ${result.rows.length} traces the query matched.` : "",
+    isRunning ? `${result.rows.length} of ${listed} ${noun} judged so far.` : "",
+    !isRunning && result.hasMore ? `Ran on the latest ${listed} ${noun} the query matched.` : "",
+    !isRunning && notRun > 0 ? `${notRun} of them did not run. Run the backtest again.` : "",
+    cutNote,
     result.hasLateCosts ? "Some calls ran out of time." : "",
     canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
   ].filter((note) => note !== "");
@@ -590,16 +610,12 @@ function TraceRunResult({
   );
 }
 
-const WINDOW_OPTIONS = BACKTEST_WINDOW_DAYS.map((days) => ({
-  value: String(days),
-  label: `Last ${days} days`,
-}));
-
-/** The past traces source's run and window, held by the pane as the dataset's are. */
+/** The past traces source's run, range and count, held by the pane as the dataset's picks are. */
 function useTracesSource({ projectId }: { projectId: string }) {
   const backtest = useOnlineEvaluationTraceBacktest({ projectId });
-  const [windowDays, setWindowDays] = useState<BacktestWindowDays>(BACKTEST_WINDOW_DAYS[0]);
-  return { backtest, windowDays, setWindowDays };
+  const [range, setRange] = useState<TestRange>(LAST_SEVEN_DAYS);
+  const [count, setCount] = useState<TestCount>(BACKTEST_ROW_LIMIT);
+  return { backtest, range, setRange, count, setCount };
 }
 
 function TracesBacktest({
@@ -607,38 +623,37 @@ function TracesBacktest({
   blockedReason,
   canViewCost,
   monitorId,
+  estimate,
+  noun = "traces",
   source,
 }: BacktestPaneProps & { source: ReturnType<typeof useTracesSource> }) {
-  const { backtest, windowDays, setWindowDays } = source;
-  const request = { draft, windowDays, monitorId };
+  const { backtest, range, setRange, count, setCount } = source;
+  // An unreadable custom range blocks the run, so the fallback window is never sent.
+  const window = testWindowOf(range) ?? { days: 7 };
+  const request = { draft, window, limit: count, monitorId };
+  const waiting = blockedReason ?? testRangeIssueOf(range);
   const run = backtest.runFor(request);
   const start = () => void backtest.start(request);
-  const done = run.status === "done" ? run.result : undefined;
+  const done = run.status === "done" || run.status === "running" ? run.result : undefined;
+  const cost = testCostWordsOf({ count, costPerCallUsd: estimate?.costPerCallUsd });
   const agreement = done === undefined ? "" : traceAgreementLineOf(done);
   const tally = done === undefined ? "" : verdictTallyLineOf(done.rows);
   const intro =
     monitorId === undefined
       ? "Runs the judge on the latest traces the query matched."
       : "Runs the judge on the latest traces the query matched, beside the current version.";
-  const status = blockedReason ?? (agreement || tally || intro);
+  const plan = cost === "" ? intro : `${intro} Costs ${cost} to run.`;
+  const status = waiting ?? (agreement || tally || plan);
   return (
     <VStack align="stretch" gap={2.5}>
       <HStack justify="space-between" gap={2}>
-        <NativeSelect.Root size="xs" width="auto">
-          <NativeSelect.Field
-            aria-label="Window"
-            value={String(windowDays)}
-            onChange={(event) => setWindowDays(backtestWindowOf(event.target.value))}
-            data-testid="backtest-window"
-          >
-            {WINDOW_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
+        <TestRangeControls
+          range={range}
+          onRangeChange={setRange}
+          count={count}
+          onCountChange={setCount}
+          noun={noun}
+        />
         <Button
           size="xs"
           variant="outline"
@@ -646,7 +661,7 @@ function TracesBacktest({
           flexShrink={0}
           onClick={start}
           loading={run.status === "running"}
-          disabled={blockedReason !== undefined}
+          disabled={waiting !== undefined}
           data-testid="run-backtest"
         >
           <Play size={12} /> Run backtest
@@ -669,7 +684,7 @@ function TracesBacktest({
       </VStack>
       <TraceRunResult
         run={run}
-        windowDays={windowDays}
+        noun={noun}
         canViewCost={canViewCost}
         onRetry={start}
         filterTexts={filterTextsOf(draft.statement)}

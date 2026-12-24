@@ -75,7 +75,7 @@ function inputOf(overrides: Partial<OnlineEvaluationTraceBacktestInput> = {}) {
   return {
     projectId: PROJECT_ID,
     draft: DRAFT,
-    windowDays: 30,
+    window: { days: 30 },
     monitorId: MONITOR_ID,
     ...overrides,
   } satisfies OnlineEvaluationTraceBacktestInput;
@@ -221,6 +221,7 @@ function harness({
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: protections,
+    retention: { getRetentionDays: async () => 0 },
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
@@ -335,6 +336,23 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       const period = { start: "2026-11-22T12:00:00.000Z", end: "2026-12-22T12:00:00.000Z" };
       expect(keyPasses[0]?.timeWindow).toEqual(period);
       expect(pages[0]?.timeWindow).toEqual(period);
+    });
+
+    /** @scenario "A backtest on past traces may judge only the listed traces it names" */
+    it("judges the named traces alone, each beside its stored verdict", async () => {
+      const { backtest, keyPasses, runs } = harness({
+        traces: tracesOf(5),
+        stored: [storedRun({ traceId: "trace-002", passed: false })],
+      });
+
+      const result = await backtest(inputOf({ traceIds: ["trace-002", "trace-003"] }));
+
+      expect(keyPasses).toEqual([]);
+      expect(runs).toHaveLength(2);
+      expect(result.rows.map((row) => [row.traceId, row.agrees])).toEqual([
+        ["trace-002", false],
+        ["trace-003", null],
+      ]);
     });
 
     /** @scenario "A Test it run keeps its own 7 day window" */
@@ -561,15 +579,15 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
     /** @scenario "Traces not started before the deadline answer as out of time" */
     it("answers running calls as out of time and skips the traces not started", async () => {
       const { backtest } = harness({
-        traces: tracesOf(6),
+        traces: tracesOf(11),
         deadlineMs: 20,
         run: () => new Promise(() => undefined),
       });
 
       const result = await backtest(inputOf());
 
-      expect(result.rows.slice(0, 5).map((row) => row.status)).toEqual(Array(5).fill("error"));
-      expect(result.rows[5]).toMatchObject({ status: "skipped", agrees: null });
+      expect(result.rows.slice(0, 10).map((row) => row.status)).toEqual(Array(10).fill("error"));
+      expect(result.rows[10]).toMatchObject({ status: "skipped", agrees: null });
       expect(result.hasLateCosts).toBe(true);
     });
   });

@@ -97,6 +97,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
           evaluators: { listVersions: invalidate },
+          evaluations: {
+            previewOnlineEvaluationTest: {
+              fetch: () => Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null }),
+            },
+          },
         })) as never,
         monitors: createApiFixture(
           {

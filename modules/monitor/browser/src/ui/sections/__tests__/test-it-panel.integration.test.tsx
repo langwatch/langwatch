@@ -3,12 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import { LAST_SEVEN_DAYS } from "../../../model/online-evaluation-test-range.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
-import { TestItPanel } from "../test-it-panel.tsx";
+import { TestItPanel, type TestReadsView } from "../test-it-panel.tsx";
 
 const TRACE_ID = "d4e5f60718293a4b5c6d7e8f7f3a91c2";
 const TRANSCRIPT = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi";
 const OTHER_TRACE_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+const READS: TestReadsView = {
+  controls: {
+    range: LAST_SEVEN_DAYS,
+    onRangeChange: () => undefined,
+    count: 5,
+    onCountChange: () => undefined,
+    noun: "traces",
+  },
+  planLine: "",
+};
 const WINDOW = { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" };
 
 describe("TestItPanel after a whole run at conversation level", () => {
@@ -46,7 +57,7 @@ describe("TestItPanel after a whole run at conversation level", () => {
           status: "ready",
           traces: [{ traceId: OTHER_TRACE_ID, conversationId: "qa-run5", variables }],
         }}
-        windowLine="Last 7 days, matching the filters"
+        reads={READS}
         blockedReason={undefined}
         reading={{ failOn: [], isCategory: false }}
         canViewCost
@@ -90,7 +101,7 @@ describe("TestItPanel at trace level", () => {
         run={{ status: "idle" }}
         rows={{ [TRACE_ID]: { status: "done", trace, hasLateCosts: false } }}
         preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
-        windowLine="Last 7 days, matching the filters"
+        reads={READS}
         blockedReason={undefined}
         reading={{ failOn: [], isCategory: false }}
         canViewCost
@@ -137,7 +148,7 @@ describe("TestItPanel after a trace is judged again", () => {
               status: "ready",
               traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }],
             }}
-            windowLine="Last 7 days, matching the filters"
+            reads={READS}
             blockedReason={undefined}
             reading={{ failOn: [], isCategory: false }}
             canViewCost

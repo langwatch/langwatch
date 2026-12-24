@@ -167,6 +167,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Then the period it reads runs from 30 days ago to now, not the latest closed batch period
 
   @unit
+  Scenario: A backtest on past traces may judge only the listed traces it names
+    Given a preview that listed traces the draft's query matches
+    When the member backtests the draft on two of them
+    Then no keys pass runs and the draft runs on those two alone
+    And each is set beside the saved evaluation's stored verdict
+
+  @unit
   Scenario: A Test it run keeps its own 7 day window
     When the member tests the draft
     Then both passes read from 7 days ago

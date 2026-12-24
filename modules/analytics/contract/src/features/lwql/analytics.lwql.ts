@@ -389,6 +389,9 @@ export const LWQL_PASS_AFTER_SPAN_PARAMETER = "instant_eval_after_span_id";
 export const LWQL_PASS_SAMPLE_BUCKET_PARAMETER = "instant_eval_buckets";
 export const LWQL_PASS_NEWEST_SINCE_PARAMETER = "lwql_pass_newest_since_ms";
 
+/** The parameter a newest-first pass ends its window at. */
+export const LWQL_PASS_NEWEST_UNTIL_PARAMETER = "lwql_pass_newest_until_ms";
+
 const passRowCountSchema = z.number().int().positive();
 const passKeyColumnsSchema = z.array(langWatchQLPassKeyColumnSchema).readonly();
 
@@ -413,6 +416,8 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
        * the trace's own time. One page: it takes no cursor.
        */
       newestSinceMs: z.number().int().nonnegative().optional(),
+      /** With `newestSinceMs`: only the traces before this time. */
+      newestUntilMs: z.number().int().nonnegative().optional(),
     })
     .strict(),
   z

@@ -12,7 +12,7 @@ import {
   batchStatusOf,
   batchWindowOf,
   noBatchYetOf,
-  testWindowLineOf,
+  testBatchLineOf,
 } from "../online-evaluation-batch-words.ts";
 import {
   batchHintOf,
@@ -510,15 +510,10 @@ describe("batchLimitNoteOf", () => {
   });
 });
 
-describe("testWindowLineOf", () => {
+describe("testBatchLineOf", () => {
   /** @scenario "Test it at batch level names the window it reads" */
-  it("names the latest batch at batch level and the last 7 days otherwise", () => {
+  it("reads the dates the latest batch covers", () => {
     const window = { from: "2026-12-17T00:00:00Z", to: "2026-12-18T00:00:00Z" };
-    expect(testWindowLineOf({ window, timeZone: "UTC" })).toBe(
-      "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters",
-    );
-    expect(testWindowLineOf({ window: undefined, timeZone: "UTC" })).toBe(
-      "Last 7 days, matching the filters",
-    );
+    expect(testBatchLineOf({ window, timeZone: "UTC" })).toBe("17 Dec, 00:00 to 18 Dec, 00:00");
   });
 });

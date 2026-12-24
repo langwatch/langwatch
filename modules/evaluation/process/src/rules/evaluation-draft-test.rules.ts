@@ -14,6 +14,7 @@ import {
   type EvaluationDispatchData,
   type OnlineEvaluationTestResult,
   type OnlineEvaluationTestTrace,
+  type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
@@ -23,6 +24,7 @@ import {
   type MonitorQueryIssue,
   type MonitorSchedule,
 } from "@langwatch/monitor-contract";
+import { Temporal } from "@langwatch/time";
 
 import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
 
@@ -30,8 +32,8 @@ import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batc
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long one test may run, reads and evaluator calls together. */
 export const DRAFT_TEST_DEADLINE_MS = 60_000;
-/** How many evaluator calls one test runs at once. */
-export const DRAFT_TEST_CONCURRENCY = 5;
+/** How many evaluator calls one test runs at once: 50 fit the deadline at 12 seconds a call. */
+export const DRAFT_TEST_CONCURRENCY = 10;
 /** How many traces of its window a topic clustering draft's test groups. */
 export const DRAFT_TOPIC_TEST_TRACES = 100;
 /** How many key pages a test reads when rows repeat a trace, before it stops looking. */
@@ -234,6 +236,39 @@ export type DraftReadBounds = Readonly<{
   shown: Readonly<{ fromMs: number; toMs: number }>;
 }>;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The period a member asked a test to read, cut to what the project still keeps. */
+export type DraftAskedPeriod = Readonly<{
+  fromMs: number;
+  toMs: number;
+  /** The project's retention in days when it cut the period short, else null. */
+  cutToDays: number | null;
+}>;
+
+export function draftAskedPeriodOf({
+  window,
+  nowMs,
+  keptDays,
+}: {
+  window: OnlineEvaluationTestWindow;
+  nowMs: number;
+  /** How many days the project keeps traces; 0 keeps them for good. */
+  keptDays: number;
+}): DraftAskedPeriod {
+  const asked =
+    "days" in window
+      ? { fromMs: nowMs - window.days * DAY_MS, toMs: nowMs }
+      : { fromMs: msOf(window.from), toMs: Math.min(msOf(window.to), nowMs) };
+  const keptFromMs = keptDays > 0 ? nowMs - keptDays * DAY_MS : 0;
+  if (asked.fromMs >= keptFromMs) return { ...asked, cutToDays: null };
+  return { ...asked, fromMs: keptFromMs, cutToDays: keptDays };
+}
+
+function msOf(iso: string): number {
+  return Temporal.Instant.from(iso).epochMilliseconds;
+}
+
 /** A batch draft with no schedule yet reads its latest closed day (ADR-261). */
 const DRAFT_BATCH_SCHEDULE: MonitorSchedule = { cron: "0 0 * * *", timezone: "UTC" };
 
@@ -255,17 +290,17 @@ export function newestReadStartsOf({ fromMs, toMs }: DraftReadBounds["shown"]): 
 export function draftBatchReadOf({
   schedule,
   nowMs,
-  windowMs,
+  asked,
 }: {
   schedule: MonitorSchedule;
   nowMs: number;
-  /** A backtest's window, read as one period up to now in place of the latest closed one. */
-  windowMs?: number | undefined;
+  /** The period the member picked, read as one in place of the latest closed one. */
+  asked?: DraftAskedPeriod | undefined;
 }): DraftReadBounds {
   const period =
-    windowMs === undefined
+    asked === undefined
       ? getLatestClosedBatchWindow({ schedule, nowMs })
-      : { startMs: nowMs - windowMs, endMs: nowMs };
+      : { startMs: asked.fromMs, endMs: asked.toMs };
   return {
     bound: { timeWindow: batchTimeWindowOf(period) },
     shown: { fromMs: period.startMs, toMs: period.endMs },

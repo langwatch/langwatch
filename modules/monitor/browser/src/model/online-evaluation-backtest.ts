@@ -1,7 +1,7 @@
 /**
- * Backtest in the editor's Test it column, pure: the window past traces are read over, which
- * column each dataset variable reads, what keeps the run from starting, how a verdict reads, and
- * the agreement and tally lines.
+ * Backtest in the editor's Test it column, pure: which column each dataset variable reads, what
+ * keeps the run from starting, how a verdict reads, a run's answers so far, and the agreement and
+ * tally lines.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import type {
@@ -11,17 +11,8 @@ import type {
   OnlineEvaluationTraceBacktestRow,
 } from "@langwatch/evaluation-contract";
 
-/** How many dataset rows, or past traces, one backtest runs on. */
+/** How many dataset rows one backtest runs on, and past traces until another count is picked. */
 export const BACKTEST_ROW_LIMIT = 20;
-
-/** The windows past traces can be read over, in days, the first being the default. */
-export const BACKTEST_WINDOW_DAYS = [7, 30, 90] as const;
-export type BacktestWindowDays = (typeof BACKTEST_WINDOW_DAYS)[number];
-
-/** A window picked by its value, or the default for anything else. */
-export function backtestWindowOf(value: string): BacktestWindowDays {
-  return BACKTEST_WINDOW_DAYS.find((days) => String(days) === value) ?? BACKTEST_WINDOW_DAYS[0];
-}
 
 /** What a backtest reads: past traces the query matched, or a dataset's rows. */
 export type BacktestSource = "traces" | "dataset";
@@ -143,8 +134,45 @@ export function backtestRowTitleOf(
   return text.replace(/\s+/g, " ").trim() || `Row ${row.rowId}`;
 }
 
+/** The traces a backtest lists before it judges them. */
+export type TraceBacktestListing = Readonly<{
+  traceIds: readonly string[];
+  hasMore: boolean;
+  /** The project's retention in days when it cut the range short. */
+  cutToDays: number | null;
+}>;
+
+/** A backtest on past traces as far as it got: its requests answer a few traces each. */
+export type TraceBacktestProgress = TraceBacktestListing &
+  Pick<OnlineEvaluationTraceBacktestResult, "rows" | "agreement" | "totalCostUsd" | "hasLateCosts">;
+
+/** The answers so far as one, its rows in the order they were listed. */
+export function traceBacktestProgressOf({
+  listing,
+  answers,
+}: {
+  listing: TraceBacktestListing;
+  answers: readonly OnlineEvaluationTraceBacktestResult[];
+}): TraceBacktestProgress {
+  const byTrace = new Map(answers.flatMap(({ rows }) => rows.map((row) => [row.traceId, row])));
+  const costs = answers.flatMap(({ totalCostUsd }) => totalCostUsd ?? []);
+  return {
+    ...listing,
+    rows: listing.traceIds.flatMap((traceId) => byTrace.get(traceId) ?? []),
+    agreement: {
+      matched: answers.reduce((sum, { agreement }) => sum + agreement.matched, 0),
+      compared: answers.reduce((sum, { agreement }) => sum + agreement.compared, 0),
+    },
+    // One hidden cost hides them all: the member may not see costs.
+    totalCostUsd: costs.length < answers.length ? null : costs.reduce((sum, cost) => sum + cost, 0),
+    hasLateCosts: answers.some((answer) => answer.hasLateCosts),
+  };
+}
+
 /** "12 of 15 agree with the current version", or "" when no verdict could be compared. */
-export function traceAgreementLineOf(result: OnlineEvaluationTraceBacktestResult): string {
+export function traceAgreementLineOf(
+  result: Pick<OnlineEvaluationTraceBacktestResult, "agreement">,
+): string {
   const { matched, compared } = result.agreement;
   if (compared === 0) return "";
   return `${matched} of ${compared} agree with the current version`;

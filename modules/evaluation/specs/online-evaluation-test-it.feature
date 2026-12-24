@@ -32,11 +32,11 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the draft evaluator runs on each with those variables
 
   @unit
-  Scenario: A test reads at most the number of traces it asks for, up to 10
+  Scenario: A test reads at most the number of traces it asks for, up to 50
     When the member tests a draft asking for 3 traces
     Then the keys pass asks for 3 trace ids
     And rows that repeat a trace count once, the keys read going on after the last trace id
-    And a test asking for more than 10 is refused before any read
+    And a test asking for more than 50 is refused before any read
 
   @unit
   Scenario: Each trace read counts against the project's LangWatchQL limit
@@ -55,6 +55,35 @@ Feature: Test an unsaved online evaluation on the project's own traces
   Scenario: The keys and page passes read the last 7 days only
     When the member tests a draft whose stored query has no time bound
     Then both passes cut every view the statement reads at 7 days ago on its time column
+
+  @unit
+  Scenario: A test reads the range the member picks, newest first
+    When the member tests the draft over the last 30 days
+    Then both passes cut every view the statement reads at 30 days ago
+    And the newest matches are asked for over the last day, then over the 30 days
+
+  @unit
+  Scenario: A custom range ends where the member ends it
+    When the member tests the draft from 1 December to 5 December
+    Then only matches between those two instants are picked, the newest first
+    And the answer names those two instants as the window it read
+
+  @unit
+  Scenario: A range never reads past the project's retention
+    Given a project that keeps traces for 14 days
+    When the member previews the query over the last 90 days
+    Then the passes start 14 days ago and the preview says the project keeps 14 days
+    And a range that ended before then lists nothing and reads nothing
+
+  @unit
+  Scenario: A range longer than 90 days, or one that ends before it starts, is refused
+    When the member tests the draft over such a range, or one with no end
+    Then the test is refused before any read
+
+  @unit
+  Scenario: A batch draft tested over a picked range reads it as one period
+    When the member tests a batch-level draft over the last 7 days
+    Then its period parameters run from 7 days ago to now, not over its latest closed window
 
   @unit
   Scenario: A windowed pass cuts every view at its time column

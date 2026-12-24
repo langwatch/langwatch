@@ -12,6 +12,7 @@ import {
   LWQL_PASS_AFTER_SPAN_PARAMETER,
   LWQL_PASS_AFTER_TRACE_PARAMETER,
   LWQL_PASS_NEWEST_SINCE_PARAMETER,
+  LWQL_PASS_NEWEST_UNTIL_PARAMETER,
   LWQL_PASS_SAMPLE_BUCKET_PARAMETER,
   type LangWatchQLPass,
   type LangWatchQLPassKeyColumn,
@@ -189,26 +190,36 @@ const TRACE_TIMES_VIEW = "trace_metrics";
 
 /**
  * The newest traces the statement answers, one row each. The statement need not output a time, so
- * the time is the trace's own. Both reads are cut at `newestSinceMs`, which bounds the id set.
+ * the time is the trace's own. Both reads are cut at `newestSinceMs`, which bounds the id set,
+ * and at `newestUntilMs` when the window ends before now.
  * @see modules/evaluation/specs/online-evaluation-backtest.feature
  */
 function newestKeys({
   sql,
   pass,
   newestSinceMs,
+  newestUntilMs,
 }: {
   sql: string;
   pass: KeyedPass;
   newestSinceMs: number;
+  newestUntilMs: number | undefined;
 }): LangWatchQLComposedPass {
-  const since = `OccurredAt >= fromUnixTimestamp64Milli({${LWQL_PASS_NEWEST_SINCE_PARAMETER}:Int64})`;
+  const inWindow =
+    `OccurredAt >= fromUnixTimestamp64Milli({${LWQL_PASS_NEWEST_SINCE_PARAMETER}:Int64})` +
+    (newestUntilMs === undefined
+      ? ""
+      : ` AND OccurredAt < fromUnixTimestamp64Milli({${LWQL_PASS_NEWEST_UNTIL_PARAMETER}:Int64})`);
   const newest =
     `SELECT t.TraceId AS TraceId, t.OccurredAt AS OccurredAt` +
-    `\nFROM (SELECT TraceId, OccurredAt FROM ${TRACE_TIMES_VIEW} WHERE ${since}) AS t` +
+    `\nFROM (SELECT TraceId, OccurredAt FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow}) AS t` +
     `\nWHERE t.TraceId IN (\nSELECT k.TraceId FROM (\n${sql}\n) AS k` +
-    `\nWHERE k.TraceId IN (SELECT TraceId FROM ${TRACE_TIMES_VIEW} WHERE ${since})\n)` +
+    `\nWHERE k.TraceId IN (SELECT TraceId FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow})\n)` +
     `\nORDER BY t.OccurredAt DESC, t.TraceId DESC\nLIMIT 1 BY t.TraceId\nLIMIT ${pass.limit}`;
-  const parameters = { [LWQL_PASS_NEWEST_SINCE_PARAMETER]: newestSinceMs };
+  const parameters = {
+    [LWQL_PASS_NEWEST_SINCE_PARAMETER]: newestSinceMs,
+    ...(newestUntilMs === undefined ? {} : { [LWQL_PASS_NEWEST_UNTIL_PARAMETER]: newestUntilMs }),
+  };
   const order = `ORDER BY n.OccurredAt DESC, n.TraceId DESC`;
   if (pass.keyColumns.length === 0) {
     return { sql: `SELECT n.TraceId AS TraceId\nFROM (\n${newest}\n) AS n\n${order}`, parameters };
@@ -389,7 +400,12 @@ export function langWatchQLPassSql({
     case "keys":
       return pass.newestSinceMs === undefined
         ? boundedKeys({ sql, pass })
-        : newestKeys({ sql, pass, newestSinceMs: pass.newestSinceMs });
+        : newestKeys({
+            sql,
+            pass,
+            newestSinceMs: pass.newestSinceMs,
+            newestUntilMs: pass.newestUntilMs,
+          });
     case "sample":
       return boundedKeys({ sql, pass });
     case "page":
