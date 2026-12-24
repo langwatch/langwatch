@@ -16,6 +16,7 @@ import {
   apiResponseEvaluatorSchema,
   archivedEvaluatorResponseSchema,
   createEvaluatorInputSchema,
+  decisionAsksOf,
   EvaluatorApi,
   evaluatorIdOrSlugParamsSchema,
   evaluatorIdParamsSchema,
@@ -25,6 +26,8 @@ import {
   EvaluatorTypeImmutableError,
   type EvaluatorCaller,
   type EvaluatorWithFields,
+  isJudgeEngine,
+  recordedEvaluatorEngineSchema,
   evaluatorLabelRemovedSchema,
   evaluatorLabelResponseSchema,
   evaluatorLabelRestBodySchema,
@@ -54,11 +57,15 @@ function evaluatorWire(params: {
   evaluator: unknown;
 }): z.infer<typeof evaluatorWireSchema> {
   const parsed = apiResponseEvaluatorSchema.parse(params.evaluator);
+  const { engine } = recordedEvaluatorEngineSchema.parse(params.evaluator);
+  const decisionAsks = decisionAsksOf(engine);
   // The evaluators page opens a code evaluator in its own editor, so the link must too.
   const drawer = parsed.type === "code" ? "codeEvaluatorEditor" : "evaluatorEditor";
 
   return {
     ...parsed,
+    failOn: (engine && isJudgeEngine(engine) && engine.failOn) || null,
+    decisionAsks: Object.keys(decisionAsks).length > 0 ? decisionAsks : null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
       path: `/evaluators?drawer.open=${drawer}&drawer.evaluatorId=${parsed.id}`,
@@ -106,6 +113,8 @@ async function createEvaluator(params: {
     type: params.input.type,
     config: params.input.config,
     ...(params.input.workflowId !== void 0 && { workflowId: params.input.workflowId }),
+    ...(params.input.failOn !== void 0 && { failOn: params.input.failOn }),
+    ...(params.input.decisionAsks !== void 0 && { decisionAsks: params.input.decisionAsks }),
     caller: params.caller,
   });
   const enriched = await app.findByIdOrSlugWithFields({ idOrSlug: created.id, projectId });
@@ -155,6 +164,8 @@ async function updateEvaluator(params: {
     projectId,
     data,
     commitMessage: input.commitMessage,
+    ...(input.failOn !== void 0 && { failOn: input.failOn }),
+    ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
     caller: params.caller,
   });
   const enriched = await app.findByIdOrSlugWithFields({ idOrSlug: updated.id, projectId });

@@ -56,10 +56,10 @@ describe("an online evaluation that runs one evaluator", () => {
   });
 
   /** @scenario "An evaluation moved to another evaluator says since when it runs it" */
-  it.each<[string, MonitorPatchInput["changes"]]>([
-    ["a rename", { name: "Kind" }],
-    ["a save with the same evaluator", { evaluatorId: "evaluator-1" }],
-  ])("keeps that time after %s", async (_what, changes) => {
+  it.each([
+    { what: "a rename", changes: { name: "Kind" } },
+    { what: "a save with the same evaluator", changes: { evaluatorId: "evaluator-1" } },
+  ])("keeps that time after $what", async ({ changes }) => {
     expect(await sinceAfter(changes)).toBe(MOVED.getTime());
   });
 });

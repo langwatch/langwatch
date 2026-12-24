@@ -5,6 +5,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import {
   WorkflowExecutionFailedError,
+  WorkflowExecutionTimedOutError,
   type StudioClientEvent,
   type WorkflowApi,
 } from "@langwatch/workflow-contract";
@@ -48,6 +49,8 @@ function unusedRepository(): EvaluatorRepository {
     findByIdOrSlug: notUsedHere,
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
+    countByModel: notUsedHere,
+    findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
     update: notUsedHere,
@@ -135,6 +138,7 @@ describe("EvaluatorCodeService execute", () => {
       });
 
       expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+      expect(result).not.toHaveProperty("reason");
       expect(started).toEqual([]);
     });
   });
@@ -165,6 +169,24 @@ describe("EvaluatorCodeService execute when the evaluator was archived", () => {
   });
 });
 
+describe("EvaluatorCodeService execute when the engine never finishes the run", () => {
+  /** @scenario "A run the engine never finished is not filed as the customer's own error" */
+  it.each([
+    [new WorkflowExecutionTimedOutError({ timeoutMs: 1000 }), "evaluator_timeout"],
+    [new Error("engine returned 401 for this run"), "evaluator_internal_error"],
+  ])("files %s under %s", async (error, reason) => {
+    const service = buildService({ execute: () => Promise.reject(error) });
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      data: { output: "boom" },
+    });
+
+    expect(result).toMatchObject({ status: "error", reason });
+  });
+});
+
 describe("EvaluatorCodeService execute when the engine cannot start", () => {
   /** @scenario "A code evaluator whose engine cannot start logs the runtime's error type" */
   it("answers an error result and logs the evaluator, the engine and the runtime's error type", async () => {
@@ -187,7 +209,11 @@ describe("EvaluatorCodeService execute when the engine cannot start", () => {
       data: { output: "boom" },
     });
 
-    expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+    expect(result).toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
+      reason: "evaluator_internal_error",
+    });
     expect(lines.findLine("error", "Code evaluator run failed")).toMatchObject({
       projectId: "test-project-id",
       evaluatorId: "evaluator_code_errors_test",
@@ -347,7 +373,8 @@ describe("EvaluatorCodeService execute at a version", () => {
   });
 
   describe("when the named version does not exist", () => {
-    it("answers an error and runs nothing", async () => {
+    /** @scenario "A code evaluator that no longer exists is not filed as the customer's own error" */
+    it("answers the missing version as its cause and runs nothing", async () => {
       const { service, sent } = serviceOverVersions();
 
       const result = await service.execute({
@@ -357,7 +384,7 @@ describe("EvaluatorCodeService execute at a version", () => {
         data: { output: "hi" },
       });
 
-      expect(result.status).toBe("error");
+      expect(result).toMatchObject({ status: "error", reason: "evaluator_not_found" });
       expect(sent).toEqual([]);
     });
   });

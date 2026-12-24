@@ -378,6 +378,13 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then that window keeps what it matched and sent, and reads 0 judged, capped, skipped and failed
 
   @unit
+  Scenario: A window whose runs passed their retention says its results are gone
+    Given a window that sent items, finished 7 or more days ago and has no run left that carries it
+    When a member reads the evaluation's batches
+    Then the window is marked as one whose results are no longer kept
+    And a window that finished later, sent nothing or still has a run is not marked
+
+  @unit
   Scenario: Reading the batches needs the editor flag and evaluations:view
     Given release_online_evaluations_editor is off
     When a member reads the evaluation's batches

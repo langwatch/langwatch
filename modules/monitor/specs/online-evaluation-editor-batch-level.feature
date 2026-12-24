@@ -128,6 +128,11 @@ Feature: Batch level in the online evaluation editor
     And once the total is known it reads "Judging, 317 of 1,200 so far"
 
   @unit
+  Scenario: A batch whose results are no longer kept never reads as 0 judged
+    Given a judged and a capped batch whose results are no longer kept
+    Then they read "312 of 312 sent, results no longer kept" and "Capped, 120 of 312 sent, results no longer kept"
+
+  @unit
   Scenario: Test it at batch level names the window it reads
     Given a batch-level draft whose preview read 17 Dec, 00:00 to 18 Dec, 00:00 UTC
     When Test it says what it reads

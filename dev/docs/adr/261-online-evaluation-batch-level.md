@@ -88,7 +88,9 @@ level, customer copy says traces or conversations, never "runs".
    with an error counts as failed. "120 of 312 judged" is that judged count over matched. A lost
    write elsewhere cannot change the counts: they are the results. A window none of whose runs
    carries it reads 0: its runs have not landed yet, seconds behind, or were written before the
-   column. A window whose worker stopped is stored as `crashed` and shown as failed with "Took
+   column. Runs follow the project's retention and the window row does not, so a window that sent
+   items, finished at least 7 days ago (the shortest retention) and has no run left reads
+   "312 of 312 sent, results no longer kept" instead of 0 judged. A window whose worker stopped is stored as `crashed` and shown as failed with "Took
    longer than an hour"; only a crashed window may run again (ADR-266). `BatchPeriodEnd` stays out of the LangWatchQL
    `evaluations` view, like the judge token columns.
 8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch

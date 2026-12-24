@@ -3,6 +3,7 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
@@ -10,11 +11,11 @@ import {
   CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
   DEFAULT_PROMPTS,
+  estimateEngineOf,
   isSameJudge,
   judgeIssuesOf,
   judgeOfEvaluator,
   judgeWriteOf,
-  promptVariablesOf,
   withCategories,
   withCodeInputs,
   withFailOnToggled,
@@ -406,6 +407,21 @@ describe("given a draft to save", () => {
       },
     });
     expect(write.settings.model).toBe("langwatch/instant-evals");
+  });
+
+  it("prices the verdict, four extra questions and the reasons as six", () => {
+    const questions = [1, 2, 3, 4].map((index) => ({
+      id: `question_${index}`,
+      kind: "boolean" as const,
+      instructions: "Did it ask for the order?",
+    }));
+    const engine = estimateEngineOf({
+      ...DEFAULT_JUDGE,
+      engine: "decision",
+      questions,
+      reasons: ["wrong_order_status"],
+    });
+    expect(engine?.questions).toBe(6);
   });
 
   it("writes no failing answers for a score judge", () => {

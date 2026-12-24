@@ -4,15 +4,14 @@
  * @see modules/monitor/specs/online-evaluation-editor-moved.feature
  */
 import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/dataset-contract";
-import { AVAILABLE_EVALUATORS, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  isLlmJudgeEvaluator,
+  promptVariablesOf,
+} from "@langwatch/evaluator-contract";
 
 import type { EditOrigin } from "./online-evaluation-edit.ts";
-import {
-  judgePromptText,
-  judgeWriteOf,
-  promptVariablesOf,
-  type JudgeDraft,
-} from "./online-evaluation-judge.ts";
+import { judgePromptText, judgeWriteOf, type JudgeDraft } from "./online-evaluation-judge.ts";
 
 export type OwnInputs = Readonly<{
   evaluatorType: string;

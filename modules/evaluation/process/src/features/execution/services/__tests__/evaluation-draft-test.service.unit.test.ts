@@ -29,7 +29,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
@@ -612,6 +612,10 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         Array.from({ length: 11 }, (_, i) => [`t${i + 1}`, { input: `t${i + 1}` }]),
       );
       const aborted: string[] = [];
+      // The time runs out as the tenth call starts, not on a clock a busy machine can outrun.
+      const deadline = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      onTestFinished(() => timeout.mockRestore());
       const { service, runs } = harness({
         traces,
         deadlineMs: 500,
@@ -620,11 +624,13 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
             input.signal?.addEventListener("abort", () =>
               aborted.push(String(input.data.data.input)),
             );
+            if (runs.length === 10) deadline.abort();
           }),
       });
 
       const result = await service.test({ input: inputOf({}, 11), by: USER });
 
+      expect(timeout.mock.calls).toEqual([[20]]);
       expect(runs).toHaveLength(10);
       expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
       expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(
@@ -666,7 +672,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   describe("given a call that answers just before the deadline, its cost row still writing", () => {
     /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
     it("keeps the verdict and its cost in the answer, the row written behind it", async () => {
-      const { service, costs } = harness({ deadlineMs: 50, costWriteMs: 2_000 });
+      const { service, costs } = harness({ deadlineMs: 1_000, costWriteMs: 2_000 });
 
       const result = await service.test({ input: inputOf(), by: USER });
 

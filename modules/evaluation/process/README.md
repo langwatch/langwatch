@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:26`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:28`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:84`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:89`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -156,10 +156,10 @@ findMonitorPerformance(input: MonitorPerformanceForProjectInput): Promise<Online
 
 #### `estimateOnlineEvaluationCost`
 
-Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243).
+Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243), counted with what the member or the API key asking may read.
 
 ```typescript
-estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationEstimate>;
+estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: OnlineEvaluationEstimateReader): Promise<OnlineEvaluationEstimate>;
 ```
 
 #### `listOnlineEvaluationSummaries`
@@ -417,6 +417,40 @@ type Body = Record<string, unknown>;
 type Response = unknown;
 ```
 
+### `onlineEvaluationEstimateRest`
+
+|             |                                                       |
+| ----------- | ----------------------------------------------------- |
+| Declared at | `src/transport/online-evaluation-estimate.rest.ts:23` |
+| Base URL    | `/api/monitors`, twin `/api/v1/monitors`              |
+| Addressing  | dated                                                 |
+| Credential  | project                                               |
+| Versions    | `2026-08-07`                                          |
+
+#### `POST /estimate` · `postApiMonitorsEstimate`
+
+Count what a query matches
+
+Permission `evaluations:view and traces:view`. Declared at `src/transport/online-evaluation-estimate.rest.ts:28`.
+
+Answers at `/api/monitors/estimate`, `/api/v1/monitors/estimate`; also, undocumented, `/api/monitors/2026-08-07/estimate`, `/api/v1/monitors/2026-08-07/estimate`, `/api/monitors/latest/estimate`, `/api/v1/monitors/latest/estimate`.
+
+```typescript
+// Body: inline, src/transport/online-evaluation-estimate.rest.ts:35
+interface Body {
+  level: "trace" | "conversation" | "batch";
+  query: string;
+  sample?: number;
+  engine: {
+    kind: "llm_judge" | "decision" | "agent" | "code" | "query" | "specialised" | "pii";
+    model?: string;
+    prompt?: string;
+    questions?: number;
+  };
+}
+type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:537
+```
+
 ## tRPC transport
 
 ### `evaluations`
@@ -518,7 +552,7 @@ type Output =
   | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:475
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:484
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
@@ -531,7 +565,7 @@ interface Input {
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:528
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:537
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:176
@@ -570,10 +604,10 @@ interface Input {
   monitorId: string;
   limit?: number;
 }
-type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:404
+type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:406
 
 // evaluations.listOnlineEvaluationTopics
-// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:437
+// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:439
 interface Input {
   projectId: string;
   monitorId: string;
@@ -581,7 +615,7 @@ interface Input {
   end: number;
   outcomeMonitorId?: string;
 }
-type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:495
+type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:497
 ```
 
 ## Sockets
@@ -659,8 +693,8 @@ Declared at `src/eventing/evaluation-provider-spend.pipeline.ts:50`. Events: `ev
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:397`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:398`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:398`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:399`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

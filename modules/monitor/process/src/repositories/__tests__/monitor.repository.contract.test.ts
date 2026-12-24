@@ -33,10 +33,14 @@ type Backend = Readonly<{
   projectId: () => string;
   otherProjectId: () => string;
   evaluatorId: () => string;
+  /** A saved evaluator with a model of its own. */
+  judgeId: () => string;
   workflowEvaluator: () => Readonly<{ id: string; workflowId: string }>;
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
+
+const JUDGE_CONFIG = { settings: { model: "openai/gpt-6-luna" } };
 
 /** A match plan as the monitor module derives and stores it. */
 const STORED_PLAN: MonitorMatchPlan = {
@@ -210,6 +214,24 @@ function contractCases(backend: Backend): void {
       await expect(
         backend.repository().findIdByName({ projectId: backend.projectId(), name: "Free" }),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when staff count the monitors holding a model of their own", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("counts the ones that run it, and leaves out those whose evaluator holds another", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation(), parameters: { model } });
+      for (const evaluatorId of [backend.judgeId(), backend.workflowEvaluator().id]) {
+        await repository.create({ ...creation({ evaluatorId }), parameters: { model } });
+      }
+
+      await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
+        { model, projectId: backend.projectId(), monitors: 2 },
+      ]);
     });
   });
 
@@ -944,13 +966,18 @@ function contractCases(backend: Backend): void {
 
 describe("given the memory monitor repository", () => {
   const workflowEvaluator = { id: "evaluator_memory_workflow", workflowId: "workflow_memory" };
-  const evaluatorRow = (row: { id: string; type: string; workflowId: string | null }) =>
+  const evaluatorRow = (row: {
+    id: string;
+    type: string;
+    workflowId: string | null;
+    config?: unknown;
+  }) =>
     evaluatorSchema.parse({
+      config: {},
       ...row,
       projectId: "project_memory_a",
       name: row.id,
       slug: row.id,
-      config: {},
       copiedFromEvaluatorId: null,
       archivedAt: null,
       createdAt: new Date(),
@@ -959,6 +986,12 @@ describe("given the memory monitor repository", () => {
   const evaluators = [
     evaluatorRow({ id: "evaluator_memory", type: "evaluator", workflowId: null }),
     evaluatorRow({ ...workflowEvaluator, type: "workflow" }),
+    evaluatorRow({
+      id: "evaluator_memory_judge",
+      type: "evaluator",
+      workflowId: null,
+      config: JUDGE_CONFIG,
+    }),
   ];
   let repository = MemoryMonitorRepository.create({ evaluators });
 
@@ -971,6 +1004,7 @@ describe("given the memory monitor repository", () => {
     projectId: () => "project_memory_a",
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
+    judgeId: () => "evaluator_memory_judge",
     workflowEvaluator: () => workflowEvaluator,
   });
 
@@ -1076,6 +1110,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   let projectId = "";
   let otherProjectId = "";
   let evaluatorId = "";
+  let judgeId = "";
   let workflowEvaluator = { id: "", workflowId: "" };
 
   const clean = () =>
@@ -1110,6 +1145,11 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       select: { id: true },
     });
     evaluatorId = evaluator.id;
+    const judge = await database().evaluator.create({
+      data: { projectId, name: `${namespace}-judge`, type: "evaluator", config: JUDGE_CONFIG },
+      select: { id: true },
+    });
+    judgeId = judge.id;
     const workflow = await database().workflow.create({
       data: { projectId, name: namespace, icon: "", description: "" },
       select: { id: true },
@@ -1132,7 +1172,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   afterAll(async () => {
     await clean();
     await cleanupTestRows(database(), [
-      ["evaluator", { id: { in: [evaluatorId, workflowEvaluator.id] } }],
+      ["evaluator", { id: { in: [evaluatorId, judgeId, workflowEvaluator.id] } }],
       ["workflow", { id: workflowEvaluator.workflowId }],
       ["project", { id: { in: [projectId, otherProjectId] } }],
       ["team", { slug: namespace }],
@@ -1281,6 +1321,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
     projectId: () => projectId,
     otherProjectId: () => otherProjectId,
     evaluatorId: () => evaluatorId,
+    judgeId: () => judgeId,
     workflowEvaluator: () => workflowEvaluator,
   });
 });

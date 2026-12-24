@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  promptWithRename,
-  variableRenameOf,
-  type NamedExpression,
-} from "../online-evaluation-variable-rename.ts";
+import { promptWithRename, variableRenameOf } from "../online-evaluation-variable-rename.ts";
 
 const RENAME = { from: "output", to: "answer" };
 const INPUT = { name: "input", expression: "CapturedInput" };
@@ -28,7 +24,7 @@ describe("online evaluation variable rename", () => {
   });
 
   /** @scenario "A rename reaches only the variable's own references" */
-  it.each<{ change: string; before: NamedExpression[]; after: NamedExpression[] }>([
+  it.each([
     { change: "added", before: [INPUT], after: [INPUT, ANSWER] },
     { change: "removed", before: [INPUT, OUTPUT], after: [INPUT] },
     { change: "reordered", before: [INPUT, OUTPUT], after: [OUTPUT, INPUT] },

@@ -1,4 +1,4 @@
-import type { Authorization } from "@langwatch/authorization";
+import type { Authorization, RestProjectCredentialPrincipal } from "@langwatch/authorization";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -80,6 +80,11 @@ import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
 
+/** Who asks for an estimate: a member, or the credential of a REST request. */
+export type OnlineEvaluationEstimateReader =
+  | Readonly<{ id: string }>
+  | Readonly<{ credential: RestProjectCredentialPrincipal }>;
+
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
   /** Every evaluator, with what this install and this project are missing for it. */
@@ -144,10 +149,13 @@ export interface EvaluationApi {
   findMonitorPerformance(
     input: MonitorPerformanceForProjectInput,
   ): Promise<OnlineEvaluationPerformance[]>;
-  /** Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243). */
+  /**
+   * Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243), counted
+   * with what the member or the API key asking may read.
+   */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(

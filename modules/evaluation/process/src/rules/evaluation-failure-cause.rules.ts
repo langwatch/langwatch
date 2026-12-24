@@ -30,7 +30,7 @@ const CAUSE_OF_CODE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
   ["trace_not_evaluatable", "evaluator_trace_not_evaluatable"],
 ]);
 
-/** The engines that run a customer's own code, whose errors are the customer's own words. */
+/** The engines that answer the customer's own errors, so what they throw is our side failing. */
 const CUSTOMER_ENGINES: ReadonlySet<string> = new Set(["code", "workflow"]);
 
 function deriveConfigCause(meta: Record<string, unknown>): EvaluatorFailureCause | undefined {
@@ -59,7 +59,7 @@ export function deriveThrownFailureCause({
     return named;
   }
   return CUSTOMER_ENGINES.has(evaluatorEngineNameOf({ engine, evaluatorType }))
-    ? "evaluator_error"
+    ? "evaluator_internal_error"
     : undefined;
 }
 

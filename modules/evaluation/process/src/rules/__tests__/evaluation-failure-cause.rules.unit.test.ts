@@ -95,10 +95,11 @@ describe("deriveThrownFailureCause()", () => {
     expect(deriveThrownFailureCause({ error, ...CODE })).toBeUndefined();
   });
 
-  it("files anything else a customer's engine throws under evaluator_error", () => {
-    const error = new Error("order 401 has no items");
+  /** @scenario "A run the engine never finished is not filed as the customer's own error" */
+  it("files anything else a customer's engine throws as our own failure", () => {
+    const error = new TypeError("fetch failed: 401");
 
     expect(deriveThrownFailureCause({ error, ...LANGEVALS })).toBeUndefined();
-    expect(deriveThrownFailureCause({ error, ...CODE })).toBe("evaluator_error");
+    expect(deriveThrownFailureCause({ error, ...CODE })).toBe("evaluator_internal_error");
   });
 });

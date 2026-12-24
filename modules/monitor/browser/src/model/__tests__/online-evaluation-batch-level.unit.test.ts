@@ -435,6 +435,16 @@ describe("batchStatusOf", () => {
     );
   });
 
+  /** @scenario "A batch whose results are no longer kept never reads as 0 judged" */
+  it("says the results are gone, not that nothing was judged", () => {
+    const line = (overrides: Partial<OnlineEvaluationBatch>) =>
+      batchStatusOf({ batch: batch({ judged: 0, resultsGone: true, ...overrides }) }).line;
+    expect(line({})).toBe("312 of 312 sent, results no longer kept");
+    expect(line({ status: "capped", sent: 120 })).toBe(
+      "Capped, 120 of 312 sent, results no longer kept",
+    );
+  });
+
   /** @scenario "A batch still judging without a known total reads how many it judged so far" */
   it("leaves the total out of a judging window whose total is not known", () => {
     const line = (overrides: Partial<OnlineEvaluationBatch>) =>
