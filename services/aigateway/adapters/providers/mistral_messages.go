@@ -11,22 +11,22 @@ import (
 
 // answerTranslatedMessages sends a whole /v1/messages call the way its provider
 // takes it. A Mistral one goes out as the chat completion Mistral reads.
-func (r *BifrostRouter) answerTranslatedMessages(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) (*bfschemas.BifrostResponsesResponse, error) {
-	if cred.ProviderID != domain.ProviderMistral {
-		resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
+func (r *BifrostRouter) answerTranslatedMessages(call messagesCall) (*bfschemas.BifrostResponsesResponse, error) {
+	if call.cred.ProviderID != domain.ProviderMistral {
+		resp, berr := r.bf.ResponsesRequest(call.bfCtx, call.bfReq)
 		if berr != nil {
 			return nil, anthropicErrorFromBifrost(berr)
 		}
 		return resp, nil
 	}
-	chat, err := chatFromResponses(bfCtx, bfReq)
+	chat, err := chatFromResponses(call.bfCtx, call.bfReq)
 	if err == nil {
-		err = mistralChat{bfCtx: bfCtx, bfReq: chat, cred: cred}.settle(bfCtx)
+		err = call.mistralChat(chat).settle(call.bfCtx)
 	}
 	if err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
-	answer, berr := r.bf.ChatCompletionRequest(bfCtx, chat)
+	answer, berr := r.completeChat(call.bfCtx, chat, call.cred)
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}

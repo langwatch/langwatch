@@ -126,6 +126,47 @@ Feature: Mistral model provider
     And the name and the reasoning, which Mistral refuses, are left out
 
   @unit
+  Scenario: A seed reaches Mistral under its own name
+    Given a Mistral credential
+    When a chat call sets a seed
+    Then Mistral receives it as "random_seed", the name its API has for it
+
+  @unit
+  Scenario: Parameters Mistral refuses are dropped and named
+    Given a Mistral credential
+    When a call sets "user" or "logit_bias"
+    Then Mistral receives neither
+    And the dropped-parameters header names each one the caller set
+    And a chat answer names them in its body too
+
+  @unit
+  Scenario: Parameters Mistral refuses are refused in strict mode
+    Given a Mistral credential
+    When a call sets "user" and turns dropping parameters off
+    Then the gateway answers 400 and names the parameter
+    And the call never reaches Mistral
+
+  @unit
+  Scenario: A whole Mistral answer has its content as a string
+    Given Mistral answers a whole chat call with a list of thinking and text parts, or with thinking and a tool call
+    When the gateway returns the chat completion
+    Then the content is a string with the text alone
+    And the thinking text is the message's reasoning
+    And the token counts are those Mistral reported
+
+  @unit
+  Scenario: The thinking in a whole Mistral answer is reasoning on every endpoint
+    Given Mistral answers a whole call with a list of thinking and text parts
+    When the gateway returns it on /v1/responses or /v1/messages
+    Then the thinking and the text each appear once
+
+  @unit
+  Scenario: A file streamed to /v1/messages over a private endpoint reaches Mistral as a document
+    Given a Mistral credential bound to a private endpoint
+    When a streamed /v1/messages call sends a PDF
+    Then the endpoint receives it as a document
+
+  @unit
   Scenario: A request that already fits reaches Mistral unchanged
     Given a Mistral credential with a base URL
     When a chat call holds only what Mistral reads

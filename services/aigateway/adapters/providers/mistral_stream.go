@@ -45,6 +45,8 @@ type mistralStreamCall struct {
 	dropped []string
 	// inbound is the caller's chat body, nil for a converted request.
 	inbound []byte
+	// asked is the caller's body in its own API.
+	asked []byte
 }
 
 // dispatchMistralChatStream sends the request Bifrost would have built to
@@ -204,7 +206,7 @@ const mistralTLSHandshakeTimeout = 10 * time.Second
 // mistralStreamRequest builds the outbound request with the body a whole call
 // sends, so parameters and messages are handled alike.
 func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralStreamCall) (*http.Request, error) {
-	chat := mistralChat{bfCtx: call.bfCtx, bfReq: call.bfReq, cred: call.cred, stream: true, inbound: call.inbound}
+	chat := mistralChat{bfCtx: call.bfCtx, bfReq: call.bfReq, cred: call.cred, stream: true, inbound: call.inbound, asked: call.asked}
 	body, _, err := chat.body(ctx)
 	if err != nil {
 		return nil, err
@@ -329,17 +331,22 @@ func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 // chunk into a content string and, when there is thinking, a reasoning
 // string. A chunk whose content is already a string is returned unchanged.
 func foldMistralContentParts(payload string) string {
-	for i, choice := range gjson.Get(payload, "choices").Array() {
-		parts := choice.Get("delta.content")
-		if !parts.IsArray() {
-			continue
-		}
-		text, thinking := splitMistralParts(parts)
-		prefix := fmt.Sprintf("choices.%d.delta.", i)
-		payload, _ = sjson.Set(payload, prefix+"content", text)
-		if thinking != "" {
-			payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
-		}
+	for i := range gjson.Get(payload, "choices").Array() {
+		payload = foldMistralParts(payload, fmt.Sprintf("choices.%d.delta.", i))
+	}
+	return payload
+}
+
+// foldMistralParts folds the content list of the message found at the prefix.
+func foldMistralParts(payload, prefix string) string {
+	parts := gjson.Get(payload, prefix+"content")
+	if !parts.IsArray() {
+		return payload
+	}
+	text, thinking := splitMistralParts(parts)
+	payload, _ = sjson.Set(payload, prefix+"content", text)
+	if thinking != "" {
+		payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
 	}
 	return payload
 }

@@ -249,7 +249,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, err := r.answerTranslatedMessages(bfCtx, bfReq, cred)
+	resp, err := r.answerTranslatedMessages(messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	if err != nil {
 		return nil, err
 	}
@@ -338,8 +338,8 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	if usesMistralStreamLane(cred, bfReq.Provider) {
-		return r.dispatchMistralMessagesStream(ctx, mistralMessagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	if cred.ProviderID == domain.ProviderMistral {
+		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {

@@ -31,6 +31,8 @@ type mistralChat struct {
 	// inbound is the caller's chat body, nil when the request was converted
 	// from another API. It holds the parts Bifrost has no type for.
 	inbound []byte
+	// asked is the caller's body in its own API, which names what is dropped.
+	asked []byte
 }
 
 // settle makes Bifrost send the request Mistral reads. A request that needs no
@@ -48,17 +50,26 @@ func (c mistralChat) settle(ctx context.Context) error {
 	return nil
 }
 
+// settleStream is settle for a stream Bifrost sends, which reports its usage.
+func (c mistralChat) settleStream(ctx context.Context) error {
+	if c.bfReq.Params == nil {
+		c.bfReq.Params = &bfschemas.ChatParameters{}
+	}
+	c.bfReq.Params.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
+	c.stream = true
+	return c.settle(ctx)
+}
+
 // body is the request Mistral gets, and whether it differs from the one
 // Bifrost would send.
 func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err error) {
-	wire, given := c.bfReq.RawRequestBody, c.bfReq.RawRequestBody
-	if len(wire) == 0 {
-		if wire, err = c.converted(ctx); err != nil {
-			return nil, false, err
-		}
-		if given, err = c.given(); err != nil {
-			return nil, false, mistralBadRequest(ctx, err.Error())
-		}
+	wire, given, err := c.bodies(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	wire, renamed, err := c.withOwnParams(ctx, wire)
+	if err != nil {
+		return nil, false, err
 	}
 	sent := gjson.GetBytes(wire, "messages")
 	settled, err := mistralMessages(ctx, sent, gjson.GetBytes(given, "messages"))
@@ -73,7 +84,22 @@ func (c mistralChat) body(ctx context.Context) (body []byte, changed bool, err e
 	if err != nil {
 		return nil, false, mistralBadRequest(ctx, err.Error())
 	}
-	return body, changed, nil
+	return body, changed || renamed, nil
+}
+
+// bodies are the request Bifrost would send and the messages as they were
+// given: the same bytes when the caller's body goes out as it came.
+func (c mistralChat) bodies(ctx context.Context) (wire, given []byte, err error) {
+	if raw := c.bfReq.RawRequestBody; len(raw) > 0 {
+		return raw, raw, nil
+	}
+	if wire, err = c.converted(ctx); err != nil {
+		return nil, nil, err
+	}
+	if given, err = c.given(); err != nil {
+		return nil, nil, mistralBadRequest(ctx, err.Error())
+	}
+	return wire, given, nil
 }
 
 // withNamedTool puts back the tool the caller named. Bifrost sends "any" in its

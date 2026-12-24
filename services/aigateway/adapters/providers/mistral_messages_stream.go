@@ -11,8 +11,8 @@ import (
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
-// mistralMessagesCall is one /v1/messages stream for the Mistral lane.
-type mistralMessagesCall struct {
+// messagesCall is one /v1/messages call on its way to another provider.
+type messagesCall struct {
 	bfCtx *bfschemas.BifrostContext
 	bfReq *bfschemas.BifrostResponsesRequest
 	req   *domain.Request
@@ -20,16 +20,21 @@ type mistralMessagesCall struct {
 	cred  domain.Credential
 }
 
-// dispatchMistralMessagesStream reads a Mistral stream for /v1/messages through
-// the Mistral lane, as chat and /v1/responses do (#10985). The chat chunks
-// become Responses events the way /v1/responses makes them, then Anthropic's.
-func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call mistralMessagesCall) (domain.StreamIterator, error) {
+// mistralChat is the call as the chat completion Mistral reads.
+func (c messagesCall) mistralChat(chat *bfschemas.BifrostChatRequest) mistralChat {
+	return mistralChat{bfCtx: c.bfCtx, bfReq: chat, cred: c.cred, asked: c.req.Body}
+}
+
+// dispatchMistralMessagesStream reads a Mistral stream for /v1/messages as chat
+// and /v1/responses do (#10985). The chat chunks become Responses events the
+// way /v1/responses makes them, then Anthropic's.
+func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call messagesCall) (domain.StreamIterator, error) {
 	chat, err := chatFromResponses(ctx, call.bfReq)
 	if err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 	laneCtx, cancel := context.WithCancel(ctx)
-	ch, stop, err := r.startMistralChat(laneCtx, mistralStreamCall{bfCtx: call.bfCtx, bfReq: chat, cred: call.cred})
+	ch, stop, err := r.openMistralMessagesChat(laneCtx, call.mistralChat(chat))
 	if err != nil {
 		cancel()
 		return nil, anthropicStreamOpenError(err)
@@ -43,6 +48,23 @@ func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call 
 		framer: newAnthropicStreamFramer("", modelForClient(call.req, call.model)),
 		logger: r.logger,
 	}, nil
+}
+
+// openMistralMessagesChat opens the chat stream: through the Mistral lane, or
+// through Bifrost for a credential bound to a private endpoint, whose address
+// Bifrost pins.
+func (r *BifrostRouter) openMistralMessagesChat(ctx context.Context, c mistralChat) (chan *bfschemas.BifrostStreamChunk, context.CancelFunc, error) {
+	if usesMistralStreamLane(c.cred, c.bfReq.Provider) {
+		return r.startMistralChat(ctx, mistralStreamCall{bfCtx: c.bfCtx, bfReq: c.bfReq, cred: c.cred, asked: c.asked})
+	}
+	if err := c.settleStream(ctx); err != nil {
+		return nil, nil, err
+	}
+	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, c.bfReq)
+	if berr != nil {
+		return nil, nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
+	}
+	return ch, func() {}, nil
 }
 
 // pumpResponsesChunks hands a converted Responses stream to the Messages

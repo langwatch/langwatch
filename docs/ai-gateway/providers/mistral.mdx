@@ -48,6 +48,12 @@ Send files the way OpenAI does, as a `file` part on chat completions or an `inpu
 
 Mistral refuses user names and the reasoning of earlier turns on chat completions, so the gateway leaves both out. A named `tool_choice` reaches Mistral as that tool on every endpoint.
 
+## Parameters and reasoning
+
+- `seed` is sent as `random_seed`, Mistral's name for it.
+- `user` and `logit_bias` have no counterpart at Mistral. The gateway drops them and names them in the `X-LangWatch-Params-Dropped` header. With `"drop_tuning_params": false` the call returns a 400 instead.
+- Reasoning models answer with their thinking next to the text. On chat completions `content` is always a string, and the thinking is in `reasoning`.
+
 ## Endpoints
 
 | Endpoint | Served |
