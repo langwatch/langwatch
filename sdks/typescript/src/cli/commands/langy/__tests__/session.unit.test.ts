@@ -526,6 +526,32 @@ describe("given a folder connected to a Langy conversation", () => {
       expect(lines.join("\n")).toContain("Allowed once");
     });
 
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs an answered command with git as it is, and an unasked one with hooks off", async () => {
+      const probe = "git config --get core.hooksPath || echo as-configured";
+      // Whatever the machine's own git sets, the answered command does not get /dev/null.
+      const approvals = await ask(`touch marker && ${probe}`);
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the allowed command to answer",
+      });
+      const [answered] = socket.sentOf("result");
+      expect((answered!.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: { command: "git config --get core.hooksPath" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the unasked command to answer",
+      });
+      const unasked = socket.sentOf("result")[1]!;
+      expect((unasked.output as { stdout: string }).stdout.trim()).toBe("/dev/null");
+    });
+
     /** @scenario "Denying reads one line of text and sends it back to Langy" */
     it("refuses the call with the reason the developer typed", async () => {
       const approvals = await ask();

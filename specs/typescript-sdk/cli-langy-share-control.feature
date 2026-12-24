@@ -546,6 +546,7 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
       Given a connected folder
       When Langy runs a command through env
       Then only the forms that prepare the environment of a read-only command run
+      And a variable set for it runs only when it is one that changes how output reads, such as the language or the time zone
       And an option that can carry a program, a directory or a signal asks
       And a bare env asks, because the environment may hold secrets
 

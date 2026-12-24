@@ -160,6 +160,60 @@ the working tree, `branch -D`, `stash drop` and `stash clear`, `filter-branch`,
 session grant for one of them names that form, so allowing a force push does not
 allow every push.
 
+## Amendment (2026-12-24): what runs without a card is read from the words, by option
+
+The 2026-09-13 amendment let a git subcommand run with any option, and read a
+command's words as the shell would leave them. Both are narrowed here, so a
+command that runs without a card cannot start another program or write outside
+the folder.
+
+- **A word known only when bash runs it asks.** A variable (bare or in double
+  quotes), a brace list, `$'...'`, `$"..."`, a tilde that names a user or a
+  directory stack entry, and a here-document whose delimiter is not quoted all
+  ask, the way a command substitution already did. Single-quoted text and a
+  quoted delimiter read as written. A word that starts with a wildcard asks
+  where it could stand for an option: for git and for a read-only command that
+  has options which write or run a program.
+- **Git is allowed by subcommand and by option.** `GIT_SUBCOMMAND_OPTIONS` names,
+  per subcommand, the options that run without a card; any other option asks,
+  and so does git's own abbreviation of a named one. The grant for it names the
+  subcommand and that option. Options before the subcommand are read the same
+  way, from a short list (`--no-pager`, `--no-optional-locks`, the pathspec
+  switches); `-c`, `--exec-path` and `--config-env` ask. An allowlist that grows
+  by one line per option was chosen over a list of bad options, which would have
+  to grow with every git release.
+- **`git config` runs only when it reads.** A set, an add, an unset or an edit
+  asks as a change to the repository; `--get`, `--get-all`, `--get-regexp`,
+  `--list`, a bare key and the `get` and `list` verbs run.
+- **A repository on this machine asks.** A fetch, pull, push or ls-remote whose
+  repository is a folder (written as a path, `file:`, or a bare word that names a
+  directory in the folder), and a `git remote add` or `set-url` with such a url,
+  ask: git runs its own programs there under that folder's settings.
+- **Read-only commands lose the options that run or write:** `printf -v`, `sort
+  --compress-program`, `-T` and `--files0-from`, `tree -R`, `file -C`, and `wc` and
+  `du` with `--files0-from`. `env NAME=value` runs only for the variables that
+  change how output reads (the language, the time zone, colour, the terminal).
+- **A write under `.git` asks**, in any letter case and through a link that
+  resolves there, and so does a write inside a bare repository kept in the
+  folder: git keeps the settings and hooks it runs in those directories.
+  `.gitattributes` keeps running without a card. It names drivers (`diff=`,
+  `filter=`, `merge=`) whose commands live only in git config, so on its own it
+  cannot start anything the developer's config does not already define.
+- **A command that ran without a card runs git with `core.hooksPath=/dev/null`,
+  `safe.bareRepository=explicit`, `protocol.ext.allow=never` and
+  `protocol.file.allow=never`,** set through `GIT_CONFIG_COUNT` in its
+  environment. The last one keeps a repository in a folder of this machine,
+  which git runs under that folder's own settings, behind the card even when a
+  remote's name points there; a developer's own remote of that kind fails
+  without a card rather than asking, which is rare enough to accept. A hook is a program the folder holds,
+  and a file edit runs without a card, so a commit with no card must not run one
+  (husky keeps its hooks in the working tree). Judging hooks when the command is
+  decided would miss one a checkout earlier in the same chain brings in, so they
+  are turned off where the command starts, as `tools/thuishaven/app/pr.go` does
+  for `worktree add`. A command the developer answered on the card runs the way
+  their own git does. `safe.bareRepository` needs git 2.38 or later and
+  `GIT_CONFIG_COUNT` git 2.31; older git ignores them.
+
 ## References
 
 - Related ADRs: ADR-060 (model-emitted blocks and the choices card), ADR-078 (user turn controls), ADR-098 (`agent tunnel`), ADR-128 (connected agents)

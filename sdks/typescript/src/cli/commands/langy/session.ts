@@ -276,9 +276,12 @@ class SharedFolderSession {
   }
 
   /** Runs one call that the policy already allowed. */
-  private async execute(call: LocalCall): Promise<void> {
+  private async execute(
+    call: LocalCall,
+    { answered = false }: { answered?: boolean } = {},
+  ): Promise<void> {
     if (call.tool === "local_bash") {
-      await this.executeCommand(call);
+      await this.executeCommand(call, { answered });
       return;
     }
     try {
@@ -317,7 +320,10 @@ class SharedFolderSession {
     });
   }
 
-  private async executeCommand(call: LocalCall): Promise<void> {
+  private async executeCommand(
+    call: LocalCall,
+    { answered }: { answered: boolean },
+  ): Promise<void> {
     if (call.tool !== "local_bash") return;
     let command: RunningCommand;
     try {
@@ -327,6 +333,7 @@ class SharedFolderSession {
         callId: call.callId,
         ...(call.params.timeout === undefined ? {} : { timeout: call.params.timeout }),
         ...(call.params.background === true ? { background: true } : {}),
+        answered,
       });
     } catch (error) {
       this.failCall(call, error);
@@ -538,7 +545,7 @@ class SharedFolderSession {
       for (const pattern of waiting.patterns) this.grants.add(pattern);
     }
     if (decision !== "allow_once" && decision !== "allow_pattern") return false;
-    void this.execute(waiting.call);
+    void this.execute(waiting.call, { answered: true });
     return true;
   }
 

@@ -50,6 +50,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And no permission card is rendered
       And a chain of those commands runs the same way
       And a path outside the folder, a redirect or a substitution is still judged on its own
+      And an option that is not named for the subcommand still asks
 
     @unit
     Scenario: Destructive git forms still ask
@@ -96,6 +97,57 @@ Feature: The CLI decides what Langy may run on the developer's machine
     Scenario: Only a bare command name can be read-only
       When Langy runs a read-only command by its path instead of its name
       Then the command asks for permission
+
+    # What runs without a card is read from the words the command line
+    # carries. A word the shell fills in when it runs is not one of them.
+    @unit
+    Scenario: A word the shell fills in when it runs asks
+      When Langy runs a command with a variable, a brace list, a $'...' quote, a tilde with a user name, or an unquoted here-document that fills in a value
+      Then the command asks for permission
+      And the reason says what it does is not known before it runs
+      And the same text in single quotes, or in a here-document with a quoted delimiter, is read as it is written
+      And a wildcard where an option could stand asks for git and for a read-only command that has options which write or run a program
+
+    # Git runs without a card by subcommand and by option: each subcommand names
+    # the options it runs with, so an option git adds later asks until it is named.
+    @unit
+    Scenario: A git option that is not named for its subcommand asks
+      When Langy runs an ordinary git subcommand with an option that is not named for it, an abbreviated option, or a git option before the subcommand that is not named
+      Then the command asks for permission
+      And the session grant names the subcommand and that option
+      And the ordinary forms of the same subcommand still run at once
+
+    @unit
+    Scenario: Setting a git config value asks and reading one runs
+      When Langy sets, adds, unsets or edits a git config value in the folder
+      Then the command asks for permission, as a change to the repository
+      And reading a value, listing the values or showing where a value comes from runs at once
+
+    @unit
+    Scenario: A read-only command with an option that runs a program or writes asks
+      When Langy runs printf with -v, sort with a compress program or a temporary directory, tree writing its HTML pages, or file compiling a magic file
+      Then the command asks for permission
+      And an option that reads a list of file names from a file asks as well
+
+    @unit
+    Scenario: Writing under the git directory asks
+      When Langy writes or edits a file under .git, by that path in any letter case or through a link that resolves there
+      Then the write asks for permission
+      And a write inside a bare repository kept in the folder asks as well
+      And reading a file there runs as before, except the config, which may hold secrets
+      And writing .gitattributes, .gitignore or a file under .husky runs at once
+
+    # A hook is a program the folder holds, and an edit runs without a card.
+    # Turning hooks off at the invocation keeps ordinary git cardless in a
+    # repository that has them. See dev/docs/adr/129-langy-local-control.md.
+    @unit
+    Scenario: Git that runs without a card leaves the repository's hooks and layout alone
+      When a git command runs without a card
+      Then it runs with the repository's hooks turned off
+      And a folder laid out as a bare repository is not read as one unless git is pointed at it
+      And an ext:: remote is refused
+      And a repository kept in a folder of this machine is not reached, whatever name the remote has
+      And a command I answered on the card runs the way my own git runs it
 
   Rule: Anything else asks in the chat, and the answer resumes the same turn
 

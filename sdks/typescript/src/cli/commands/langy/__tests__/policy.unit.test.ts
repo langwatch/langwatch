@@ -8,10 +8,13 @@ import { describe, expect, it } from "vitest";
 
 import type { LocalToolCall } from "../../../../agent/local-control-protocol";
 import {
+  ALLOWED_GIT_SUBCOMMANDS,
   decide,
+  GIT_SUBCOMMAND_OPTIONS,
   grantPatternFor,
   grantsAllow,
   isPathCandidate,
+  READ_ONLY_GIT_SUBCOMMANDS,
   isSecretFileName,
   isTextArgument,
   looksLikeAPath,
@@ -22,14 +25,26 @@ import {
 const ROOT = "/work/acme";
 const HOME = "/home/dev";
 
-/** `/work/acme/outside-link` is a symlink to `/work/other`. */
+/**
+ * `/work/acme/outside-link` is a symlink to `/work/other`, and
+ * `/work/acme/hooks-link` one to the repository's `.git/hooks`.
+ */
 const realpath = (target: string): string => {
+  if (target.startsWith(`${ROOT}/hooks-link`)) {
+    return target.replace(`${ROOT}/hooks-link`, `${ROOT}/.git/hooks`);
+  }
   if (target === `${ROOT}/outside-link`) return "/work/other";
   if (target.startsWith(`${ROOT}/outside-link/`)) {
     return target.replace(`${ROOT}/outside-link`, "/work/other");
   }
   return target;
 };
+
+/** `/work/acme/bare-dir` is the one directory of the folder the fixture knows. */
+const isDirectory = (target: string): boolean => target === `${ROOT}/bare-dir`;
+
+/** `/work/acme/backup.git` is a bare repository kept inside the folder. */
+const isGitDirectory = (directory: string): boolean => directory === `${ROOT}/backup.git`;
 
 const at = (
   call: LocalToolCall,
@@ -41,6 +56,8 @@ const at = (
     grants: new Set(options.grants ?? []),
     skipPermissions: options.skipPermissions ?? false,
     realpath,
+    isDirectory,
+    isGitDirectory,
     homedir: HOME,
   });
 
@@ -105,17 +122,13 @@ describe("given a folder shared with a Langy conversation", () => {
         ),
       ).toEqual({ kind: "run" });
 
-      // Ordinary git work in the folder needs no answer: a repo-scoped config
-      // value and the remote's branch list are part of it.
-      for (const command of [
-        "git config user.name Riley",
-        "git config --unset user.name",
-        "git ls-remote origin",
-      ]) {
-        expect(bash(command), command).toEqual({ kind: "run" });
-      }
+      // The remote's branch list is ordinary git work; a config value that is
+      // set names what git runs next, so it asks like a moved reference.
+      expect(bash("git ls-remote origin")).toEqual({ kind: "run" });
 
       const writes = [
+        "git config user.name Riley",
+        "git config --unset user.name",
         "git symbolic-ref HEAD refs/heads/main",
         "git symbolic-ref --delete refs/remotes/origin/HEAD",
       ];
@@ -196,7 +209,6 @@ describe("given a folder shared with a Langy conversation", () => {
       "git worktree add langy-work -b langy/add-tracing",
       "git init",
       "git remote add upstream https://example.test/acme.git",
-      "git config user.email dev@example.test",
       "git config --get user.email",
       "git cherry-pick a1b2c3d",
       "git revert a1b2c3d",
@@ -1385,6 +1397,342 @@ describe("when a file may hold secrets", () => {
     for (const target of ordinary) {
       expect(at({ tool: "local_read", params: { path: target } }).kind).toBe("run");
       expect(bash(`cat ${target}`).kind, `cat ${target}`).toBe("run");
+    }
+  });
+});
+
+describe("when a command carries a word the shell fills in when it runs", () => {
+  const filledIn: readonly string[] = [
+    "git diff ${U:---output=out.txt}",
+    'git diff "${U:---output=out.txt}"',
+    "git diff {--output=out.txt,--stat}",
+    'git fetch {"--upload-pack=true x",origin}',
+    "git fetch {--upload-pack=true\\ x,origin}",
+    "git diff --stat{,}",
+    "git diff $'--output=out.txt'",
+    'git diff $"--output=out.txt"',
+    "echo ${x@P}",
+    "echo $HOME",
+    'echo "$HOME"',
+    "cat $FILE",
+    "ls {1..3}",
+    "cat ~root/.profile",
+    "cat ~+/README.md",
+    "cat ~-/README.md",
+    "cat <<EOF\n$(date)\nEOF",
+    "cat <<EOF\n`date`\nEOF",
+    "cat <<EOF\nhello $USER\nEOF",
+  ];
+
+  /** @scenario "A word the shell fills in when it runs asks" */
+  it("asks, since what the command does is not known before it runs", () => {
+    for (const command of filledIn) {
+      const decision = bash(command);
+      expect(decision.kind, command).toBe("ask");
+      if (decision.kind !== "ask") continue;
+      expect(decision.reason, command).toContain("not knowable before it runs");
+    }
+  });
+
+  /** @scenario "A word the shell fills in when it runs asks" */
+  it("reads the same text as written when it is quoted", () => {
+    const literal: readonly string[] = [
+      "echo '${x@P} $HOME {a,b}'",
+      "printf '%s\\n' '$(date)'",
+      "cat <<'EOF'\n$(date) $USER\nEOF",
+      'cat <<"EOF"\n$(date)\nEOF',
+      "git show HEAD@{1}",
+      "git log --format='%h %s' -3",
+      "ls *.py",
+      "git add -- *.py",
+    ];
+    for (const command of literal) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+  });
+
+  /** @scenario "A word the shell fills in when it runs asks" */
+  it("asks for a wildcard where an option could stand, for git and option-sensitive commands", () => {
+    for (const command of ["git diff *", "git add *.py", "git log ?x", "sort *", "sort [a-z]*"]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+  });
+});
+
+describe("when Langy runs git with an option", () => {
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("asks for an option that is not named for the subcommand", () => {
+    const unnamed: [string, string][] = [
+      ["git fetch --upload-pack='true' ./", "git fetch --upload-pack"],
+      ["git fetch --upload-pack true origin", "git fetch --upload-pack"],
+      ["git pull --upload-pack=true origin main", "git pull --upload-pack"],
+      ["git ls-remote --upload-pack=true .", "git ls-remote --upload-pack"],
+      ["git push --receive-pack=true . HEAD:x", "git push --receive-pack"],
+      ["git push --exec=true origin", "git push --exec"],
+      ["git rebase --exec 'make' origin/main", "git rebase --exec"],
+      ["git rebase -x make origin/main", "git rebase -x"],
+      ["git rebase -i origin/main", "git rebase -i"],
+      ["git init --template=tpl", "git init --template"],
+      ["git diff --output=out.txt", "git diff --output"],
+      ["git diff --out=out.txt", "git diff --out"],
+      ["git log --output=out.txt", "git log --output"],
+      ["git show --ext-diff HEAD", "git show --ext-diff"],
+      ["git commit --template=msg.txt", "git commit --template"],
+      ["git merge -s custom origin/main", "git merge -s"],
+      ["git checkout --pathspec-from-file=list.txt", "git checkout --pathspec-from-file"],
+      ["git status --frobnicate", "git status --frobnicate"],
+    ];
+    for (const [command, pattern] of unnamed) {
+      const decision = bash(command);
+      expect(decision.kind, command).toBe("ask");
+      if (decision.kind !== "ask") continue;
+      expect(decision.pattern, command).toBe(pattern);
+      expect(decision.reason, command).toBe(
+        "This uses a git option that is not on the list that runs without asking.",
+      );
+    }
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("asks for a git option before the subcommand that is not named", () => {
+    for (const command of [
+      "git --exec-path=. status",
+      "git -c core.pager=less log",
+      "git --config-env=core.pager=PAGER log",
+      "git --namespace=x log",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("runs the ordinary options of each subcommand at once", () => {
+    const ordinary: readonly string[] = [
+      "git --no-pager log --oneline -5",
+      "git -P diff --stat",
+      "git log -p -3 --stat --author=dev",
+      "git log --graph --decorate --all -n 20",
+      "git status -sb",
+      "git status --short --branch --untracked-files=all",
+      "git diff --cached --name-only",
+      "git diff --name-status HEAD~1 HEAD",
+      "git show --stat HEAD",
+      "git show HEAD:README.md",
+      'git commit -am "Add tracing"',
+      "git commit --amend --no-edit",
+      "git push -u origin HEAD",
+      "git push --set-upstream origin langy/x",
+      "git fetch --all --prune",
+      "git pull --rebase origin main",
+      "git checkout -b langy/x origin/main",
+      "git switch -c langy/x",
+      "git stash push -u -m wip",
+      "git stash show -p",
+      "git branch -vv",
+      "git tag -a v1.2.0 -m release",
+      "git rev-parse --show-toplevel",
+      "git ls-files --others --exclude-standard",
+      "git blame -L 1,20 README.md",
+      "git merge --no-ff origin/main",
+      "git rebase --continue",
+      "git cherry-pick -x a1b2c3d",
+      "git rm --cached old.py",
+      "git ls-remote --heads origin",
+      "git status -uno",
+      "git status -uall",
+      "git tag -n5",
+      "git log -M50% --stat",
+      "git diff --no-ext-diff --no-textconv",
+      "git commit -F -",
+      "git commit -F-",
+    ];
+    for (const command of ordinary) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+  });
+});
+
+describe("when a git subcommand runs without a card", () => {
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("names the options it runs with, so none runs with whatever option it is given", () => {
+    for (const subcommand of [...ALLOWED_GIT_SUBCOMMANDS, ...READ_ONLY_GIT_SUBCOMMANDS]) {
+      expect(GIT_SUBCOMMAND_OPTIONS.has(subcommand), subcommand).toBe(true);
+    }
+  });
+});
+
+describe("when Langy fetches from or pushes to a repository in a folder", () => {
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("asks when the repository is a folder on this machine", () => {
+    for (const command of [
+      "git push -u ./bare-dir feat",
+      "git push . HEAD:refs/heads/copy",
+      "git push -o ci.skip ./bare-dir feat",
+      "git push -u bare-dir feat",
+      "git fetch /work/acme/bare-dir",
+      "git fetch file:///work/acme/bare-dir",
+      "git pull ./bare-dir main",
+      "git ls-remote ./bare-dir",
+      "git remote add copy ./bare-dir",
+      "git remote set-url origin bare-dir",
+      "git remote add --mirror copy bare-dir",
+      "git remote add --mirror=push copy https://example.test/acme.git",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("runs a remote by its name or by a network address", () => {
+    for (const command of [
+      "git push -u origin langy/x",
+      "git push origin HEAD:refs/heads/langy/x",
+      "git push https://example.test/acme.git HEAD",
+      "git fetch git@example.test:acme/app.git",
+      "git fetch --depth 1 origin main",
+      "git remote add upstream https://example.test/acme.git",
+    ]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+  });
+});
+
+describe("when Langy sets or reads a git config value", () => {
+  /** @scenario "Setting a git config value asks and reading one runs" */
+  it("asks for a value that is set, added, unset or edited", () => {
+    for (const command of [
+      "git config user.name Riley",
+      "git config core.fsmonitor 'true'",
+      "git config --unset user.name",
+      "git config --add remote.origin.fetch x",
+      "git config set user.name Riley",
+      "git config --local core.pager less",
+      "git config -e",
+      "git config edit",
+      "git config unset user.name",
+    ]) {
+      const decision = bash(command);
+      expect(decision.kind, command).toBe("ask");
+    }
+    const set = bash("git config user.name Riley");
+    if (set.kind !== "ask") throw new Error("unreachable: asserted above");
+    expect(set.reason).toBe("This changes the git repository.");
+  });
+
+  /** @scenario "Setting a git config value asks and reading one runs" */
+  it("runs a read, a listing and where a value comes from", () => {
+    for (const command of [
+      "git config user.email",
+      "git config --get user.email",
+      "git config --get-all remote.origin.fetch",
+      "git config --get-regexp '^remote'",
+      "git config --list",
+      "git config -l --show-origin",
+      "git config --show-scope --get user.name",
+      "git config get user.name",
+      "git config list",
+    ]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+  });
+});
+
+describe("when a read-only command carries an option that runs a program or writes", () => {
+  /** @scenario "A read-only command with an option that runs a program or writes asks" */
+  it("asks for the option however it is written", () => {
+    for (const command of [
+      "printf -v name %s 1",
+      "printf -v 'a[1]' %s 1",
+      "sort --compress-program=gzip package.json",
+      "sort -T tmp package.json",
+      "sort -Ttmp package.json",
+      "sort --temporary-directory=tmp package.json",
+      "sort --files0-from=list package.json",
+      "wc --files0-from=list",
+      "du --files0-from=list",
+      "tree -R -H . -L 1",
+      "file -C -m magic",
+      "file --compile -m magic",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+  });
+
+  /** @scenario "A read-only command with an option that runs a program or writes asks" */
+  it("runs the same commands without those options", () => {
+    for (const command of [
+      "printf '%s\\n' hello",
+      "sort -t, -k2 package.json",
+      "sort -rn package.json",
+      "tree -L 2",
+      "file package.json",
+      "wc -l package.json",
+      "du -sh src",
+    ]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+  });
+});
+
+describe("when env sets a variable for a read-only command", () => {
+  /** @scenario "An env option that can carry a program asks" */
+  it("runs only for a variable that changes how output reads", () => {
+    const forms: [string, PolicyDecision["kind"]][] = [
+      ["env NODE_ENV=test ls", "run"],
+      ["env LANG=C sort package.json", "run"],
+      ["env LC_ALL=C ls", "run"],
+      ["env TZ=UTC date", "run"],
+      ["env GIT_EXTERNAL_DIFF=true git diff", "ask"],
+      ["env GIT_PAGER=less git log", "ask"],
+      ["env LD_PRELOAD=./lib.so ls", "ask"],
+      ["env PAGER=less git log", "ask"],
+      ["env TMPDIR=tmp sort package.json", "ask"],
+    ];
+    for (const [command, kind] of forms) {
+      expect(bash(command).kind, command).toBe(kind);
+    }
+  });
+});
+
+describe("when Langy writes under the git directory", () => {
+  const write = (target: string): PolicyDecision =>
+    at({ tool: "local_write", params: { path: target, content: "x" } });
+
+  /** @scenario "Writing under the git directory asks" */
+  it("asks for every write there, in any letter case or through a link", () => {
+    for (const target of [
+      ".git/hooks/pre-commit",
+      ".git/info/attributes",
+      ".git/HEAD",
+      ".GIT/hooks/pre-commit",
+      "vendor/lib/.git/hooks/post-checkout",
+      "hooks-link/pre-commit",
+      "backup.git/hooks/pre-receive",
+      "backup.git/config",
+    ]) {
+      const decision = write(target);
+      expect(decision.kind, target).toBe("ask");
+      if (decision.kind !== "ask") continue;
+      expect(decision.reason, target).toContain("git");
+    }
+    const edit = at({
+      tool: "local_edit",
+      params: { path: ".git/HEAD", edits: [{ oldText: "a", newText: "b" }] },
+    });
+    expect(edit.kind).toBe("ask");
+  });
+
+  /** @scenario "Writing under the git directory asks" */
+  it("runs a read there and the files git keeps in the working tree", () => {
+    expect(at({ tool: "local_read", params: { path: ".git/HEAD" } }).kind).toBe("run");
+    for (const target of [
+      ".gitattributes",
+      ".gitignore",
+      ".github/workflows/ci.yml",
+      ".husky/pre-commit",
+      "src/git/client.ts",
+    ]) {
+      expect(write(target), target).toEqual({ kind: "run" });
     }
   });
 });
