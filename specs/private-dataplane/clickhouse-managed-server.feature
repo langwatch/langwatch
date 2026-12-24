@@ -239,7 +239,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
   @unit
   Scenario: The reader on a managed server is given no row of other users' statements
     When LangWatchQL is provisioned on a managed server and on a self-run server
-    Then the managed server's reader has a policy that shows it no row of each system table holding statements
+    Then the managed server's reader has a policy that shows it no row of each system table holding other users' work
     And of each older copy of one that an upgrade renamed, as query_log_0
     And no policy the server gives every user can show those rows again
     And those policies are written before the reader is granted any table
@@ -251,6 +251,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When it counts the rows of system.query_log
     Then it sees none
     And another user still sees the log
+
+  @integration
+  Scenario: A managed reader finds no other project's id in the text of a delete
+    Given a delete that names another project on a table the managed reader may read
+    When the reader counts the rows of system.mutations
+    Then it sees none
+    And another user still sees the delete
 
   # ---------------------------------------------------------------------------
   # Operations

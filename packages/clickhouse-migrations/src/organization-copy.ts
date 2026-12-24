@@ -45,11 +45,15 @@ import { type RepeatSettings, repeatSettingsOf } from "./organization-copy.serve
 import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
 import { literal, quoted } from "./organization-copy.sql.ts";
 
-/** Long copies keep the HTTP connection alive with progress headers and never time out. */
+/**
+ * Long copies keep the HTTP connection alive with progress headers and never time out. A block
+ * may hold rows of every week the organization has, and the server's own limit is 100 (Code 252).
+ */
 const COPY_SETTINGS = {
   send_progress_in_http_headers: 1,
   http_headers_progress_interval_ms: "60000",
   max_execution_time: 0,
+  max_partitions_per_insert_block: 0,
 } as const;
 
 /** A pushed insert reaches the target as blocks and is written before it answers. */
@@ -57,6 +61,9 @@ const PUSH_SETTINGS = { async_insert: 0, distributed_foreground_insert: 1 } as c
 
 /** On a Replicated target: a read of a helper table fails rather than miss a quorum insert. */
 const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
+
+/** Fetching a large part can take a replica longer than a server waits by default. */
+const SYNC_REPLICAS_SETTINGS = { distributed_ddl_task_timeout: 3600, receive_timeout: 3600 };
 
 interface ApplyingStates {
   added: string[];
@@ -636,7 +643,24 @@ export class ClickHouseOrganizationCopy {
         ...(pendingId === undefined ? {} : { query_id: applyQueryIdOf({ pendingId }) }),
         clickhouse_settings: this.settingsOf(statement),
       });
+      if (statement.fills !== undefined) await this.syncReplicas({ table: statement.fills });
     }
+  }
+
+  /** The cluster of a managed target with several replicas, any of which may answer next. */
+  private managedReplicas(): string | undefined {
+    const { targetCluster, targetReplicas = 1 } = this.options;
+    return this.targetReplicated && targetReplicas > 1 ? targetCluster : undefined;
+  }
+
+  /** Waits until every replica of a managed target holds the rows of `table`. */
+  private async syncReplicas({ table }: { table: string }): Promise<void> {
+    const cluster = this.managedReplicas();
+    if (cluster === undefined) return;
+    await this.options.target.command({
+      query: `SYSTEM SYNC REPLICA ON CLUSTER ${quoted({ identifier: cluster })} ${table} LIGHTWEIGHT`,
+      clickhouse_settings: { ...COPY_SETTINGS, ...SYNC_REPLICAS_SETTINGS },
+    });
   }
 
   private settingsOf({ runsOn, sync, quorum, consistent }: CopyTableStatement) {
@@ -698,13 +722,27 @@ export class ClickHouseOrganizationCopy {
       };
     }
     const sourceRows = await this.count({ plan, side: "source" });
-    const targetRowsAfter = await this.count({ plan, side: "target" });
+    const targetRowsAfter = await this.countAfterCopy({ plan, sourceRows });
     const verdict = verdictOf({ sourceRows, targetRowsAfter });
     const note =
       plan.action === "refill" && verdict === "target has fewer"
         ? "refilled by a view: its rows on shared can outlive their source rows"
         : null;
     return { ...report, sourceRows, targetRowsAfter, verdict, note };
+  }
+
+  /** The target's rows, counted again on caught-up replicas where the first count is short. */
+  private async countAfterCopy({
+    plan,
+    sourceRows,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" | "refill" }>;
+    sourceRows: number;
+  }): Promise<number> {
+    const rows = await this.count({ plan, side: "target" });
+    if (rows >= sourceRows || this.managedReplicas() === undefined) return rows;
+    await this.syncReplicas({ table: this.targetTable({ table: plan.table }) });
+    return this.count({ plan, side: "target" });
   }
 
   private filterOf({

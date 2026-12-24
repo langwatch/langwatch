@@ -249,6 +249,20 @@ describe("given a managed organisation's server holding two tenants' rows", () =
       expect(await selectRows<{ some: number }>(harness.admin, count)).toEqual([{ some: 1 }]);
       expect(await selectRows<{ some: number }>(reader, count)).toEqual([{ some: 0 }]);
     });
+
+    /** @scenario "A managed reader finds no other project's id in the text of a delete" */
+    it("sees no delete on a table it may read while another user still does", async () => {
+      await harness.applyAsAdmin([
+        `ALTER TABLE ${database}.${SOURCE_TABLE} DELETE WHERE TenantId = 'a_project_that_left'`,
+        `GRANT SELECT ON system.mutations TO ${READER.username}`,
+      ]);
+      const count =
+        "SELECT count() > 0 AS some FROM system.mutations " +
+        `WHERE database = '${database}' AND command LIKE '%a_project_that_left%'`;
+
+      expect(await selectRows<{ some: number }>(harness.admin, count)).toEqual([{ some: 1 }]);
+      expect(await selectRows<{ some: number }>(reader, count)).toEqual([{ some: 0 }]);
+    });
   });
 
   describe("when the reader counts rows", () => {

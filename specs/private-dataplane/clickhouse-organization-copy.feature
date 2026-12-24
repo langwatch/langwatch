@@ -42,6 +42,10 @@ Feature: Moving an organization's ClickHouse data to its own server
   the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
+  The copy runs one statement at a time, and every statement and count keeps to two limits on both
+  servers: --max-threads (2) and --max-read-mib-per-second (50 MiB/s from disk). 0 lifts a limit.
+  Raise them for the last deltas, where the time the organization is paused counts most.
+
   A rolling deploy runs old and new processes side by side, and each writes to the server its own
   route names. Stored events and spans are safe: the last delta copy brings them across. A trace
   folded by both is not: each server keeps a summary of its own part, and the newer part wins. So the
@@ -150,6 +154,20 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the copy is planned
     Then that table is not filtered by a write-time column
     And a staged target replaces the organization's rows in it, while a live target refuses it
+
+  @unit
+  Scenario: The copy reads the shared server slowly unless told otherwise
+    When the copy's arguments name no limit
+    Then every statement reads with 2 threads and at most 50 MiB a second from disk
+    And --max-threads and --max-read-mib-per-second change them, and 0 lifts one
+    And anything but a whole number is refused
+
+  # The tables are partitioned by week, and a server refuses a block of more than 100 partitions.
+  @integration
+  Scenario: An organization with years of history is copied
+    Given an organization whose rows fall in 150 weeks
+    When the full copy runs
+    Then every row of every week is on the target
 
   @unit
   Scenario: The target comes from the staged route, or the live one after cut-over
@@ -288,6 +306,22 @@ Feature: Moving an organization's ClickHouse data to its own server
     When a helper table is written on it
     Then the insert waits for a majority of them, and for none where there is one replica
     And a server that reports no replica is refused
+
+  # A service may write one insert from several threads. Their blocks start two quorum writes at
+  # once, and ClickHouse refuses the second (Code 286).
+  @unit
+  Scenario: A helper table larger than one block reaches its quorum
+    When a helper table is written with a quorum of replicas
+    Then one thread writes it, whatever the server's own number of insert threads
+
+  # A majority leaves one replica of three behind. It refuses a consistent read until it has the
+  # rows (Code 289), and a plain count on it is short.
+  @integration
+  Scenario: Every replica of a managed server catches up before the copy reads it
+    Given a managed server of three replicas, where the one that answers lags
+    When the copy writes a helper table and then reads it
+    Then it waits for every replica first
+    And a table whose first count is short is counted again after every replica caught up
 
   @integration
   Scenario: Shared fills a managed server with only the organization's rows

@@ -88,6 +88,7 @@ describe("given a target database that is Replicated", () => {
       expect(statement.consistent === true).toBe(
         helper.test(source) || /NOT IN/.test(statement.query),
       );
+      expect(statement.fills).toBe(helper.test(target) ? target : undefined);
     }
     // The live table takes the base's rows, never a second read of the source.
     expect(replace.at(-1)?.query).toBe(
@@ -146,6 +147,16 @@ describe("given how many replicas the target has", () => {
       expect(quorumSettingsOf({ targetReplicas: undefined })).toEqual({
         insert_quorum: "auto",
         insert_quorum_parallel: 0,
+        max_insert_threads: "1",
+      });
+    });
+
+    /** @scenario "A helper table larger than one block reaches its quorum" */
+    it("writes from one thread wherever it waits for a quorum", () => {
+      expect(quorumSettingsOf({ targetReplicas: 3 })).toEqual({
+        insert_quorum: "2",
+        insert_quorum_parallel: 0,
+        max_insert_threads: "1",
       });
     });
   });

@@ -30,8 +30,9 @@ export function privateTenantSettingOf({
 }
 
 /**
- * The system tables that hold other users' statements, and with them other projects' key hashes.
- * A managed service lets a user with no grant read them; a self-run server refuses that itself.
+ * The system tables that hold other users' work: their statements with other projects' key hashes,
+ * and in `mutations` the text of a delete, which names a project. A managed service lets a user
+ * with no grant read them; a self-run server refuses that itself.
  */
 export const LWQL_MANAGED_HIDDEN_SYSTEM_TABLES = [
   "asynchronous_insert_log",
@@ -40,7 +41,9 @@ export const LWQL_MANAGED_HIDDEN_SYSTEM_TABLES = [
   "distributed_ddl_queue",
   "error_log",
   "errors",
+  "mutations",
   "opentelemetry_span_log",
+  "part_log",
   "processes",
   "query_cache",
   "query_log",
@@ -48,6 +51,8 @@ export const LWQL_MANAGED_HIDDEN_SYSTEM_TABLES = [
   "query_views_log",
   "session_log",
   "text_log",
+  "trace_log",
+  "user_processes",
 ] as const;
 
 /** A log whose columns an upgrade changed keeps its old rows as `<name>_<n>`. */

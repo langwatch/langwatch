@@ -96,8 +96,9 @@ export interface CopyTransport {
 
 /**
  * One statement, run on the target unless `runsOn` says the source. On a Replicated target,
- * `quorum` waits until the insert reached a quorum of replicas, and `consistent` reads only what
- * quorum inserts left, so a statement on another replica still sees every row of a helper table.
+ * `quorum` waits for a majority of replicas and `consistent` reads only what quorum inserts left.
+ * A replica outside the majority refuses that read until it catches up, so `fills` names the
+ * helper table every replica holds before the next statement runs.
  */
 export interface CopyTableStatement {
   query: string;
@@ -107,6 +108,7 @@ export interface CopyTableStatement {
   apply?: boolean;
   quorum?: boolean;
   consistent?: boolean;
+  fills?: string;
 }
 
 /**
@@ -141,6 +143,7 @@ export function replaceStatements({
       query: `INSERT INTO ${transport.into("base")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
       ...runsOnOf(transport),
       quorum: true,
+      fills: base,
     },
     {
       query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${base} WHERE ${where}`,
@@ -190,6 +193,7 @@ export function catchUpStatements({
             ...runsOnOf(transport),
             quorum: true,
             consistent: true,
+            fills: pending,
           },
         ]
       : [
@@ -197,8 +201,9 @@ export function catchUpStatements({
             query: `INSERT INTO ${pending} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
             quorum: true,
             consistent: true,
+            fills: pending,
           },
-          { query: fromSource, ...runsOnOf(transport), quorum: true },
+          { query: fromSource, ...runsOnOf(transport), quorum: true, fills: pending },
         ];
   return [
     { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
@@ -224,16 +229,19 @@ export function runsOnOf({ runsOn }: CopyTransport): { runsOn?: "source" } {
 /**
  * What a helper table's insert waits for on a Replicated target: a majority of its replicas,
  * counted by the server, or here where the count is known. One replica has none to wait for.
+ * One thread writes: a second block sent before the first reached its quorum fails (Code 286).
  */
 export function quorumSettingsOf({ targetReplicas }: { targetReplicas: number | undefined }): {
   insert_quorum?: string;
   insert_quorum_parallel?: 0;
+  max_insert_threads?: "1";
 } {
-  if (targetReplicas === undefined) return { insert_quorum: "auto", insert_quorum_parallel: 0 };
-  if (targetReplicas <= 1) return {};
+  if (targetReplicas !== undefined && targetReplicas <= 1) return {};
   return {
-    insert_quorum: String(Math.floor(targetReplicas / 2) + 1),
+    insert_quorum:
+      targetReplicas === undefined ? "auto" : String(Math.floor(targetReplicas / 2) + 1),
     insert_quorum_parallel: 0,
+    max_insert_threads: "1",
   };
 }
 

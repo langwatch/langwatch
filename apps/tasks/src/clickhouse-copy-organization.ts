@@ -17,6 +17,7 @@ import { ClickHousePasswordFile } from "@langwatch/process-stores/clickhouse-pas
 
 import {
   parseCopyOrganizationArguments,
+  readLimitSettingsOf,
   type CopyDirection,
   type CopyOrganizationArguments,
 } from "./clickhouse-copy-organization.arguments.ts";
@@ -113,12 +114,27 @@ async function sharedPasswordOf({ environment }: { environment: TaskInput["envir
   return path ? ClickHousePasswordFile.open({ path }).current() : undefined;
 }
 
-/** A client for one server; the password file's password only where the URL carries none. */
-function clientOf({ url, password }: { url: string; password?: string | undefined }) {
+/**
+ * A client for one server, whose statements all keep to the read limits. The password file's
+ * password is used only where the URL carries none.
+ */
+function clientOf({
+  url,
+  password,
+  parsed,
+}: {
+  url: string;
+  password?: string | undefined;
+  parsed: CopyOrganizationArguments;
+}) {
   return createClient({
     url,
     ...(password && !new URL(url).password ? { password } : {}),
     ...COPY_CLIENT_OPTIONS,
+    clickhouse_settings: {
+      ...COPY_CLIENT_OPTIONS.clickhouse_settings,
+      ...readLimitSettingsOf(parsed),
+    },
   });
 }
 
@@ -228,8 +244,8 @@ async function copyOut({
     database: databaseOf(input),
     organizationId: parsed.organizationId,
   });
-  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword });
-  const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }) });
+  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword, parsed });
+  const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }), parsed });
   const isManaged = endpoints.targetKind === "managed";
   const managedTarget = isManaged
     ? await findManagedCopyTarget({ client: target }).catch(async (error: unknown) => {
@@ -293,8 +309,8 @@ async function copyBack({
   const recorded = endpoints.sourceRetired
     ? await recordedLabelOf({ database, organizationId, label })
     : null;
-  const source = clientOf({ url: endpoints.sourceUrl });
-  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword });
+  const source = clientOf({ url: endpoints.sourceUrl, parsed });
+  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword, parsed });
   const phase = endpoints.sourceRetired
     ? `after the flip back: ${endpoints.sourceVariable} is retired and shared takes the organization's writes`
     : `before the flip back: ${endpoints.sourceVariable} still routes the organization`;
