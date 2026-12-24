@@ -463,6 +463,8 @@ describe("given a new online evaluation", () => {
     });
     let conversationsInProject = 0;
     store.preview = (query: string) => {
+      if (!/ AS \w+/.test(query))
+        throw new Error("The preview refuses a statement with no variable");
       if (query.includes("FROM traces")) return listOf(1);
       return listOf(query.includes("WHERE") ? 0 : conversationsInProject);
     };

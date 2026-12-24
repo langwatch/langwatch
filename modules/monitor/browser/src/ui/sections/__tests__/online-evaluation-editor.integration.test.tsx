@@ -545,7 +545,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
                 if ((input as { query: string }).query.includes("media_refs")) {
-                  return answered({ traces: store.hasImages ? [{ traceId: "trace_1" }] : [] });
+                  const selectsVariable = /TraceId, .+ AS \w+ FROM/.test(
+                    (input as { query: string }).query,
+                  );
+                  return answered({
+                    traces: store.hasImages && selectsVariable ? [{ traceId: "trace_1" }] : [],
+                  });
                 }
                 store.previewed.push(input);
                 if (store.previewFails) {

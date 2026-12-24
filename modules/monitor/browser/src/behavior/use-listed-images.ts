@@ -26,7 +26,7 @@ export function useListedImages({
   const ids = traceIds.map(quoteLiteral).join(", ");
   const images = useOnlineEvaluationPreview({
     projectId,
-    statement: `SELECT TraceId FROM traces WHERE TraceId IN (${ids}) AND (${IMAGE_CONDITION})`,
+    statement: `SELECT TraceId, TraceId AS id FROM traces WHERE TraceId IN (${ids}) AND (${IMAGE_CONDITION})`,
     ...(window ? { window } : {}),
     limit: 1,
     parses: readsText && traceIds.length > 0,
