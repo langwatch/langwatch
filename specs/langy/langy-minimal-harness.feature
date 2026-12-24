@@ -101,3 +101,18 @@ Feature: Langy minimal worker
       refusal, not an internal error
     And on a denial reason of owner-ceiling, no-membership or membership-disabled it tells
       Langy the access was removed or reduced, with no retry
+
+  # The card and the click live on the platform. The worker sees neither, so
+  # the next message is its cue to try the command again.
+  @unit
+  Scenario: The prompt runs a confirmed delete again on the next message
+    When the prompt asset is checked
+    Then the delete rule says to run the command once more on the user's next message, unless it says no
+    And it says a typed yes is not a click
+
+  @unit
+  Scenario: The prompt sends a declined access change to an admin in Settings
+    When the prompt asset is checked
+    Then the rule about members, roles, API keys and secrets says an admin can change them in Settings
+    And it names the Settings pages
+    And it says rotating a key is declined
