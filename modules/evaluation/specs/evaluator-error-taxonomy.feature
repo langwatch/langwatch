@@ -94,7 +94,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
 
   @unit
   Scenario: A run the engine never finished is not filed as the customer's own error
-    Given a code or workflow evaluator whose engine fails on our side or answers too late
+    Given a code or workflow evaluator whose engine fails on our side, cannot be reached or answers too late
     When its error is stored
     Then its cause is evaluator_internal_error or evaluator_timeout
     And a caller that stopped waiting names no cause

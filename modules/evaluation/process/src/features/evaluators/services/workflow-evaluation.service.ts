@@ -10,12 +10,8 @@ import {
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import {
-  WorkflowExecutionFailedError,
-  WorkflowExecutionTimedOutError,
-  type ExecutionStatus,
-  type WorkflowApi,
-} from "@langwatch/workflow-contract";
+import { HandledError } from "@langwatch/handled-error";
+import type { ExecutionStatus, WorkflowApi } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
@@ -50,11 +46,20 @@ function nodeFailureCauseOf(error: unknown): EvaluatorFailureCause {
   return isModelCall ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause : "evaluator_error";
 }
 
-/** Why a run threw: the engine timed out or failed on our side, else nothing is known. */
-function deriveThrownCause(error: unknown): EvaluatorFailureCause | undefined {
-  if (error instanceof WorkflowExecutionTimedOutError) return "evaluator_timeout";
-  const isOurs = error instanceof WorkflowExecutionFailedError && error.fault === "platform";
-  return isOurs ? "evaluator_internal_error" : undefined;
+/**
+ * Why a run threw: the workflow's own errors come back as answers, so a throw is our side failing,
+ * unless its caller stopped waiting or it refused something the customer set.
+ */
+function deriveThrownCause({
+  error,
+  signal,
+}: {
+  error: unknown;
+  signal: AbortSignal | undefined;
+}): EvaluatorFailureCause | undefined {
+  if (signal?.aborted) return undefined;
+  if (HandledError.isHandled(error) && error.fault === "customer") return undefined;
+  return "evaluator_internal_error";
 }
 
 /** What a run that gives no message of its own reads as. */
@@ -79,6 +84,15 @@ function workflowErrorAnswerOf(response: z.infer<typeof workflowExecutionRespons
   });
   return { status: response.status, result: { ...errored, reason: cause } };
 }
+
+/** A finished run whose answer is no verdict: the workflow's own output is what is wrong. */
+const UNREADABLE_RESULT: CausedEvaluationResult = {
+  status: "error",
+  details: WORKFLOW_FAILED,
+  error_type: WORKFLOW_ERROR_TYPE,
+  traceback: [],
+  reason: "evaluator_error",
+};
 
 /** Runs an evaluator workflow through WorkflowApi and answers Evaluation's result contract. */
 export class WorkflowEvaluationService {
@@ -134,7 +148,7 @@ export class WorkflowEvaluationService {
       if (pending && input.waitForPendingGrant === false) throw error;
       // Nothing of the caught error leaves: this result is served back to the browser, and its
       // message or stack can carry absolute server paths.
-      const cause = deriveThrownCause(error);
+      const cause = deriveThrownCause({ error, signal: input.signal });
       const result: CausedEvaluationResult = {
         status: "error",
         details: WORKFLOW_FAILED,
@@ -153,24 +167,22 @@ export class WorkflowEvaluationService {
     const response = workflowExecutionResponseSchema.parse(value);
     // A failed node answers with no result, so the error is read before a result is required.
     if (response.status !== "success") return workflowErrorAnswerOf(response);
-    if (!response.result) {
-      throw new Error("Workflow execution returned an invalid result.");
-    }
+    if (!response.result) return { status: "error", result: UNREADABLE_RESULT };
 
     const score = response.result.score;
     const passed = response.result.passed;
-    return {
-      status: response.status,
-      result: singleEvaluationResultSchema.parse({
-        ...response.result,
-        ...(typeof score === "number" || typeof score === "string"
-          ? { score: Number.parseFloat(String(score)) || 0 }
-          : {}),
-        ...(typeof passed === "boolean" || typeof passed === "string"
-          ? { passed: passed === true || passed === "true" }
-          : {}),
-        status: "processed",
-      }),
-    };
+    const verdict = singleEvaluationResultSchema.safeParse({
+      ...response.result,
+      ...(typeof score === "number" || typeof score === "string"
+        ? { score: Number.parseFloat(String(score)) || 0 }
+        : {}),
+      ...(typeof passed === "boolean" || typeof passed === "string"
+        ? { passed: passed === true || passed === "true" }
+        : {}),
+      status: "processed",
+    });
+    return verdict.success
+      ? { status: response.status, result: verdict.data }
+      : { status: "error", result: UNREADABLE_RESULT };
   }
 }

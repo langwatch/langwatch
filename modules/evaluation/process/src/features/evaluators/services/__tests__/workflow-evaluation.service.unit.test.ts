@@ -7,7 +7,7 @@ import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   WorkflowExecutionFailedError,
-  WorkflowExecutionTimedOutError,
+  WorkflowResultTooLargeError,
   type WorkflowApi,
 } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -181,9 +181,9 @@ describe("WorkflowEvaluationService.run", () => {
   describe("given the engine never finished the run", () => {
     /** @scenario "A run the engine never finished is not filed as the customer's own error" */
     it.each([
-      [new WorkflowExecutionTimedOutError({ timeoutMs: 1000 }), "evaluator_timeout"],
-      [new WorkflowExecutionFailedError(), "evaluator_internal_error"],
-    ])("files %s under %s", async (error, reason) => {
+      ["could not be reached", new TypeError("fetch failed")],
+      ["answered with an error", new WorkflowExecutionFailedError()],
+    ])("files an engine that %s as our own failure", async (_name, error) => {
       const workflows = stubWorkflows(() => Promise.reject(error));
 
       const { result } = await WorkflowEvaluationService.create(workflows).run({
@@ -192,7 +192,41 @@ describe("WorkflowEvaluationService.run", () => {
         inputs: {},
       });
 
-      expect(result).toMatchObject({ details: "Workflow execution failed", reason });
+      expect(result).toMatchObject({
+        details: "Workflow execution failed",
+        reason: "evaluator_internal_error",
+      });
+    });
+
+    it("names no cause for a failure that is the customer's to fix", async () => {
+      const workflows = stubWorkflows(() => Promise.reject(new WorkflowResultTooLargeError()));
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).not.toHaveProperty("reason");
+    });
+  });
+
+  describe("given a finished workflow whose answer is no verdict", () => {
+    it.each([[null], [{ details: 42 }]])("files %j as the workflow's own error", async (answer) => {
+      const workflows = stubWorkflows(() =>
+        Promise.resolve({ status: "success", result: answer } as never),
+      );
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({
+        details: "Workflow execution failed",
+        reason: "evaluator_error",
+      });
     });
   });
 
@@ -211,6 +245,7 @@ describe("WorkflowEvaluationService.run", () => {
       });
 
       expect(outcome.status).toBe("error");
+      expect(outcome.result).not.toHaveProperty("reason");
       expect(run).not.toHaveBeenCalled();
     });
   });
