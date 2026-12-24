@@ -52,6 +52,23 @@ Feature: Guardrails Drawer
     And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
     Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
 
+  # The three scenarios below ride release_online_evaluations_editor (ADR-281).
+  Scenario: The snippets send the variables the evaluator reads
+    Given release_online_evaluations_editor is on
+    And I selected an LLM judge whose prompt names {{output}} and {{order}}
+    When I switch through every snippet language
+    Then every snippet sends "output" and "order"
+
+  Scenario: An evaluator that reads the conversation is sent a thread
+    Given release_online_evaluations_editor is on
+    And I selected an LLM judge whose prompt names {{conversation}}
+    Then every snippet sends the thread's id instead of a conversation
+
+  Scenario: A Deterministic evaluator shows why it cannot be a guardrail
+    Given release_online_evaluations_editor is on
+    When I select a Deterministic evaluator
+    Then the drawer says it cannot be a guardrail and shows no code
+
   Scenario: Python code shows async by default
     Given the guardrails code block is displayed
     Then the Python tab should be active by default

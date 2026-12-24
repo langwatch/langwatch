@@ -1,0 +1,91 @@
+/** @see specs/monitors/guardrails-drawer.feature */
+import { describe, expect, it } from "vitest";
+
+import {
+  type GuardrailLanguage,
+  guardrailSnippetOf,
+  guardrailVariablesOf,
+  readsStoredResults,
+} from "../guardrail-snippets.ts";
+
+const LANGUAGES: GuardrailLanguage[] = ["python-async", "python", "typescript", "go", "bash"];
+
+const field = (identifier: string, optional?: boolean) => ({
+  identifier,
+  type: "str",
+  ...(optional ? { optional } : {}),
+});
+
+const snippet = (language: GuardrailLanguage, variables: string[], hasThread = false) =>
+  guardrailSnippetOf({
+    language,
+    slug: "evaluators/refund-policy",
+    name: "Refund policy",
+    variables,
+    hasThread,
+    endpoint: "https://langwatch.test",
+  });
+
+describe("guardrailVariablesOf", () => {
+  describe("given an evaluator that declares required and optional fields", () => {
+    it("asks for the required ones", () => {
+      expect(
+        guardrailVariablesOf({ config: null, fields: [field("reply"), field("note", true)] }),
+      ).toEqual({ variables: ["reply"], hasThread: false });
+    });
+  });
+
+  describe("given a judge whose prompt names variables", () => {
+    it("asks for each of them once", () => {
+      const config = { settings: { prompt: "Is {{output}} right for {{order}}? {{output}}" } };
+
+      expect(guardrailVariablesOf({ config, fields: [field("input", true)] })).toEqual({
+        variables: ["output", "order"],
+        hasThread: false,
+      });
+    });
+
+    it("sends the thread instead of the conversation", () => {
+      const config = { settings: { prompt: "Judge {{conversation}}" } };
+
+      expect(guardrailVariablesOf({ config, fields: [] })).toEqual({
+        variables: [],
+        hasThread: true,
+      });
+    });
+  });
+
+  describe("given an evaluator that names nothing", () => {
+    it("asks for the input", () => {
+      expect(guardrailVariablesOf({ config: null })).toEqual({
+        variables: ["input"],
+        hasThread: false,
+      });
+    });
+  });
+});
+
+describe("readsStoredResults", () => {
+  it.each([
+    ["langwatch/query", true],
+    ["langwatch/topic_clustering", true],
+    ["langevals/llm_boolean", false],
+  ])("answers for %s", (evaluatorType, expected) => {
+    expect(readsStoredResults({ config: { evaluatorType } })).toBe(expected);
+  });
+});
+
+describe("guardrailSnippetOf", () => {
+  it.each(LANGUAGES)("sends every variable in %s", (language) => {
+    const code = snippet(language, ["input", "order"]);
+
+    expect(code).toContain("evaluators/refund-policy");
+    expect(code).toMatch(/"?input"?: /);
+    expect(code).toMatch(/"?order"?: /);
+    expect(code).not.toMatch(/thread/i);
+  });
+
+  it.each(LANGUAGES)("sends the thread's id in %s", (language) => {
+    expect(snippet(language, [], true)).toMatch(/thread_id=|threadId,|"thread_id":/);
+  });
+});

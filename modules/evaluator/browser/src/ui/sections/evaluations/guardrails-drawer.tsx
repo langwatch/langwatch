@@ -1,16 +1,24 @@
-import type { WireOf } from "@langwatch/api/web";
 import { setFlowCallbacks, useDrawer } from "@langwatch/browser-host/drawer";
+import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { Link } from "@langwatch/browser-host/link";
+import { Banner } from "@langwatch/design-system/banner";
 import { CodePreview } from "@langwatch/design-system/code-preview";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { HorizontalFormControl } from "@langwatch/design-system/horizontal-form-control";
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { langwatchEndpoint } from "@langwatch/design-system/langwatch-endpoint-env";
 import { Box, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import {
+  type GuardrailEvaluator,
+  type GuardrailLanguage,
+  guardrailSnippetOf,
+  guardrailVariablesOf,
+  readsStoredResults,
+} from "../../../model/evaluations/guardrail-snippets.ts";
 import { EvaluatorSelectionBox } from "../../elements/evaluations/evaluator-selection-box.tsx";
 
 export type GuardrailsDrawerProps = {
@@ -24,8 +32,8 @@ export type GuardrailsDrawerProps = {
  */
 // Module-level state to persist across drawer navigation (component unmounts/remounts)
 let guardrailsDrawerState: {
-  selectedEvaluator: WireOf<Evaluator> | null;
-  activeLanguage: string;
+  selectedEvaluator: GuardrailEvaluator | null;
+  activeLanguage: GuardrailLanguage;
 } | null = null;
 
 /** Clear persisted drawer state (for testing) */
@@ -40,10 +48,10 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
   const isOpen = props.open !== false && props.open !== undefined;
 
   // Initialize from persisted state or defaults
-  const [selectedEvaluator, setSelectedEvaluator] = useState<WireOf<Evaluator> | null>(
+  const [selectedEvaluator, setSelectedEvaluator] = useState<GuardrailEvaluator | null>(
     () => guardrailsDrawerState?.selectedEvaluator ?? null,
   );
-  const [activeLanguage, setActiveLanguage] = useState(
+  const [activeLanguage, setActiveLanguage] = useState<GuardrailLanguage>(
     () => guardrailsDrawerState?.activeLanguage ?? "python-async",
   );
 
@@ -67,15 +75,15 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
   }, [isOpen, selectedEvaluator, activeLanguage]);
 
   // Clear persisted state when drawer truly closes (via close button, not navigation)
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     guardrailsDrawerState = null;
     onClose();
-  }, [onClose]);
+  };
 
-  const handleSelectEvaluator = useCallback(() => {
+  const handleSelectEvaluator = () => {
     // Set flow callback for evaluator selection
     setFlowCallbacks("evaluatorList", {
-      onSelect: (evaluator: WireOf<Evaluator>) => {
+      onSelect: (evaluator: GuardrailEvaluator) => {
         setSelectedEvaluator(evaluator);
         // Also update persisted state immediately
         guardrailsDrawerState = {
@@ -87,206 +95,25 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
       },
     });
     openDrawer("evaluatorList", {});
-  }, [openDrawer, activeLanguage, goBack]);
-
-  // A bare slug is read as a monitor slug; saved evaluators answer under evaluators/.
-  const evaluatorSlug = `evaluators/${selectedEvaluator?.slug ?? "your-evaluator-slug"}`;
-  const evaluatorName = selectedEvaluator?.name ?? "My Guardrail";
-
-  // Code snippets using environment variable
-  const pythonAsyncCode = `import langwatch
-
-# Uses LANGWATCH_API_KEY environment variable
-
-async def llm_step(user_input: str):
-    # ... your existing code
-
-    guardrail = await langwatch.evaluation.async_evaluate(
-        "${evaluatorSlug}",
-        data={
-            "input": user_input
-        },
-        name="${evaluatorName}",
-        as_guardrail=True,
-    )
-
-    if not guardrail.passed:
-        # handle the guardrail here
-        return "I'm sorry, I can't do that."
-
-    # ... continue with your LLM call`;
-
-  const pythonSyncCode = `import langwatch
-
-# Uses LANGWATCH_API_KEY environment variable
-
-def llm_step(user_input: str):
-    # ... your existing code
-
-    guardrail = langwatch.evaluation.evaluate(
-        "${evaluatorSlug}",
-        data={
-            "input": user_input
-        },
-        name="${evaluatorName}",
-        as_guardrail=True,
-    )
-
-    if not guardrail.passed:
-        # handle the guardrail here
-        return "I'm sorry, I can't do that."
-
-    # ... continue with your LLM call`;
-
-  const typescriptCode = `import { LangWatch } from "langwatch";
-
-// Uses LANGWATCH_API_KEY environment variable
-const langwatch = new LangWatch();
-
-async function llmStep(message: string): Promise<string> {
-    // ... your existing code
-
-    // call the guardrail
-    const guardrail = await langwatch.evaluations.evaluate(
-      "${evaluatorSlug}",
-      {
-        data: {
-          input: message
-        },
-        name: "${evaluatorName}",
-        asGuardrail: true,
-      }
-    );
-
-    if (!guardrail.passed) {
-        // handle the guardrail here
-        return "I'm sorry, I can't do that.";
-    }
-
-    // ... continue with your LLM call
-}`;
-
-  // The Go tracing SDK has no "run this evaluator by slug" helper, so the Go
-  // example posts the same request the curl tab does, authenticated with
-  // `Authorization: Bearer <LANGWATCH_API_KEY>` (never the legacy X-Auth-Token).
-  const goCode = `package main
-
-import (
-\t"bytes"
-\t"context"
-\t"encoding/json"
-\t"fmt"
-\t"net/http"
-\t"os"
-)
-
-// Uses LANGWATCH_API_KEY environment variable
-
-func llmStep(userInput string) (string, error) {
-\tctx := context.Background()
-
-\tbody, _ := json.Marshal(map[string]any{
-\t\t"name":         "${evaluatorName}",
-\t\t"data":         map[string]any{"input": userInput},
-\t\t"as_guardrail": true,
-\t})
-
-\treq, err := http.NewRequestWithContext(ctx, http.MethodPost,
-\t\t"${langwatchEndpoint()}/api/evaluations/${evaluatorSlug}/evaluate",
-\t\tbytes.NewReader(body))
-\tif err != nil {
-\t\treturn "", err
-\t}
-\treq.Header.Set("Authorization", "Bearer "+os.Getenv("LANGWATCH_API_KEY"))
-\treq.Header.Set("Content-Type", "application/json")
-
-\tresp, err := http.DefaultClient.Do(req)
-\tif err != nil {
-\t\treturn "", err
-\t}
-\tdefer resp.Body.Close()
-
-\tvar guardrail struct {
-\t\tPassed bool \`json:"passed"\`
-\t}
-\tif err := json.NewDecoder(resp.Body).Decode(&guardrail); err != nil {
-\t\treturn "", err
-\t}
-
-\tif !guardrail.Passed {
-\t\t// handle the guardrail here
-\t\treturn "I'm sorry, I can't do that.", nil
-\t}
-
-\t// ... continue with your LLM call
-\treturn "", nil
-}
-
-func main() {
-\tout, err := llmStep("input content")
-\tif err != nil {
-\t\tpanic(err)
-\t}
-\tfmt.Println(out)
-}`;
-
-  const curlCode = `# Set your API key
-API_KEY="$LANGWATCH_API_KEY"
-
-# Use curl to send the POST request
-curl -X POST "${langwatchEndpoint()}/api/evaluations/${evaluatorSlug}/evaluate" \\
-     -H "Authorization: Bearer $API_KEY" \\
-     -H "Content-Type: application/json" \\
-     -d @- <<EOF
-{
-  "name": "${evaluatorName}",
-  "data": {
-    "input": "input content"
-  },
-  "as_guardrail": true
-}
-EOF
-
-# Response:
-# {
-#   "status": "processed",
-#   "passed": true,
-#   "score": 1,
-#   "details": "possible explanation"
-# }`;
-
-  const getCode = () => {
-    switch (activeLanguage) {
-      case "python-async":
-        return pythonAsyncCode;
-      case "python":
-        return pythonSyncCode;
-      case "typescript":
-        return typescriptCode;
-      case "go":
-        return goCode;
-      case "bash":
-        return curlCode;
-      default:
-        return pythonAsyncCode;
-    }
   };
 
-  const getLanguageForHighlight = () => {
-    switch (activeLanguage) {
-      case "python-async":
-      case "python":
-        return "python";
-      case "typescript":
-        return "typescript";
-      case "go":
-        return "go";
-      case "bash":
-        return "bash";
-      default:
-        return "python";
-    }
-  };
+  const editorOn = useUiFlags().flag(FrontendFlags.release_online_evaluations_editor) === true;
+  const { variables, hasThread } =
+    editorOn && selectedEvaluator
+      ? guardrailVariablesOf(selectedEvaluator)
+      : { variables: ["input"], hasThread: false };
+  const cannotGuard =
+    editorOn && selectedEvaluator !== null && readsStoredResults(selectedEvaluator);
+  const code = guardrailSnippetOf({
+    language: activeLanguage,
+    // A bare slug is read as a monitor slug; saved evaluators answer under evaluators/.
+    slug: `evaluators/${selectedEvaluator?.slug ?? "your-evaluator-slug"}`,
+    name: selectedEvaluator?.name ?? "My Guardrail",
+    variables,
+    hasThread,
+    endpoint: langwatchEndpoint(),
+  });
+  const highlighted = activeLanguage === "python-async" ? "python" : activeLanguage;
 
   // Settings are global (org-scoped), not project-scoped — prefixing
   // with the project slug yields a 404. The API key lives on the
@@ -312,8 +139,15 @@ EOF
           />
         </HorizontalFormControl>
 
+        {cannotGuard && (
+          <Banner status="warning" title="This evaluator cannot be a guardrail">
+            It reads results LangWatch has already stored, so it cannot judge a request while it
+            waits. Choose a code, decision model, LLM judge or guardrail evaluator instead.
+          </Banner>
+        )}
+
         {/* Code Integration - only shown when evaluator is selected */}
-        {selectedEvaluator && (
+        {selectedEvaluator && !cannotGuard && (
           <HorizontalFormControl
             label="Integration Code"
             helper="Use the code below to integrate this guardrail into your application"
@@ -327,7 +161,7 @@ EOF
               <NativeSelect.Root width="170px">
                 <NativeSelect.Field
                   value={activeLanguage}
-                  onChange={(e) => setActiveLanguage(e.target.value)}
+                  onChange={(e) => setActiveLanguage(e.target.value as GuardrailLanguage)}
                 >
                   <option value="python-async">Python (async)</option>
                   <option value="python">Python</option>
@@ -339,7 +173,7 @@ EOF
               </NativeSelect.Root>
 
               <Box borderRadius="md" overflow="hidden" width="full">
-                <CodePreview code={getCode()} language={getLanguageForHighlight()} />
+                <CodePreview code={code} language={highlighted} />
               </Box>
 
               <Text fontSize="sm" color="fg.muted">
