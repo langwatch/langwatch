@@ -94,7 +94,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     Then each table with a tenant column is copied
     And the materialized view itself is skipped
     And the view's target table is refilled by the view, not copied
-    And goose's history and the LangWatchQL key map are skipped
+    And goose's history, the LangWatchQL key map and a pushed server's project keys are skipped
 
   # The view fires on every copied row of its source whatever --exclude says, so an excluded target
   # would keep the organization's old rows beside the ones the view adds again.
