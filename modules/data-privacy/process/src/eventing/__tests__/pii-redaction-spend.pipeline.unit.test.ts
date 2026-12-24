@@ -10,9 +10,11 @@ import {
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { MemoryPiiRedactionSpendTotalRepository } from "../../repositories/memory/memory.pii-redaction-spend-total.repository.ts";
+import type { PiiRedactionSpendService } from "../../services/pii-redaction-spend.service.ts";
 import { buildPiiRedactionSpendPipeline } from "../pii-redaction-spend.pipeline.ts";
 
 const ORGANIZATION_ID = "organization-1";
@@ -40,6 +42,8 @@ function harness() {
   const registered = eventing.register(
     buildPiiRedactionSpendPipeline({
       spendTotals: MemoryPiiRedactionSpendTotalRepository.create(),
+      spend: createApiFixture<Pick<PiiRedactionSpendService, "recordKept">>(),
+      pruneRecorded: async () => void 0,
     }),
   );
   const stored = () =>

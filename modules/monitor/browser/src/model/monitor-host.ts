@@ -9,6 +9,8 @@ import { createContext, useContext } from "react";
 export type MonitorScope = {
   projectId: string | undefined;
   projectSlug: string | undefined;
+  /** The project's organization, whose plan words a paused online evaluation. */
+  organizationId?: string | undefined;
 };
 
 /** One project the reader may replicate a monitor into. */

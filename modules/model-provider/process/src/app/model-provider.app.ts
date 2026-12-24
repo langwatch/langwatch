@@ -37,6 +37,7 @@ import {
   type ModelProviderTestConnectionRequest,
   type ModelProviderRequester,
   type ModelProviderWriteRequest,
+  type ModelProviderCreateRequest,
   type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostListInput,
@@ -80,6 +81,7 @@ import {
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
   type ModelProviderOpsFacts,
+  type ModelDefaultModelCount,
   type ModelProviderUsageCount,
   type ModelProviderCustomKeys,
   type OrganizationPrivateModelEndpoint,
@@ -885,6 +887,13 @@ export class ModelProviderModule implements ModelProviderApi {
     return saved;
   }
 
+  /** A key's new row, asked of the key at every scope it names; no stored row is written over. */
+  async createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    const saved = await this.#modelProviders.createForKey(input);
+    this.#refreshServedModels(saved);
+    return saved;
+  }
+
   /** Removes a provider row, attributed to the caller. */
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void> {
     return this.#modelProviders.delete({ ...input, actorId: by.id });
@@ -1061,6 +1070,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.#modelProviders.countUsage(input);
+  }
+
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    return this.#modelProviders.countDefaultsByModel(input);
   }
 
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {

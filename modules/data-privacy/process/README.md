@@ -415,21 +415,22 @@ Declared at `src/eventing/data-privacy-facts.pipeline.ts:31`.
 
 ### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
 
-Declared at `src/eventing/pii-redaction-spend.pipeline.ts:41`. Events: `piiRedactionSpendPricedEventSchema`.
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:61`. Events: `piiRedactionSpendPricedEventSchema`.
 
-| Kind                | Name                                                         | Handles | Declared at                                       |
-| ------------------- | ------------------------------------------------------------ | ------- | ------------------------------------------------- |
-| command             | `recordSpendPriced`                                          | –       | `src/eventing/pii-redaction-spend.pipeline.ts:47` |
-| Postgres projection | `≈ piiRedactionSpendTotalProjection({ store: spendTotals })` | –       | `src/eventing/pii-redaction-spend.pipeline.ts:46` |
+| Kind                | Name                                                         | Handles                                                                                                                                         | Declared at                                       |
+| ------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| command             | `recordSpendPriced`                                          | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:67` |
+| process manager     | `piiRedactionSpend`                                          | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:68` |
+| Postgres projection | `≈ piiRedactionSpendTotalProjection({ store: spendTotals })` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:66` |
 
 ## Configuration
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:177`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:179`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:180`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:181`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:184`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:186`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:187`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:188`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

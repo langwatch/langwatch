@@ -57,6 +57,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
     },
+    "analytics:reprovision-lwql-traces-window-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

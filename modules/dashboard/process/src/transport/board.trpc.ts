@@ -75,7 +75,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
       }),
     )
 
-    // Making it and setting its scope, in one write: both grants, asked at the door.
+    // Making it and setting its scope and Data from, in one write: every grant those ask.
     .procedure("createAtScope")
     .withPermission(["analytics:create", "analytics:update"])
     .handle(async ({ app, input, actor }) =>
@@ -84,6 +84,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         name: input.name,
         createdById: actor.id,
         scope: input.scope,
+        ...(input.dataFrom === undefined ? {} : { dataFrom: input.dataFrom }),
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
         ...(input.starred === true ? { starred: true } : {}),
       }),

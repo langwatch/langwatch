@@ -47,6 +47,7 @@ import type { EvaluationExecutionMetricsService } from "./evaluation-execution-m
 import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
+  type EvaluationPlanReader,
 } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
@@ -106,6 +107,8 @@ export interface EvaluationExecutionDeps {
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
   llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
+  plans?: EvaluationPlanReader;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
 }
 

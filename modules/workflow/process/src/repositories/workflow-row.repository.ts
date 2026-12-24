@@ -1,5 +1,5 @@
 /** Bare workflow row before its first version; the first write in a two-step copy. */
-import type { WorkflowUsageCount } from "@langwatch/workflow-contract";
+import type { WorkflowModelCount, WorkflowUsageCount } from "@langwatch/workflow-contract";
 
 /** The stored workflow a copy lands in, before its first version exists. */
 export type WorkflowRowDraft = {
@@ -21,4 +21,10 @@ export abstract class WorkflowRowRepository {
     projectIds: readonly string[];
     since?: number;
   }): Promise<WorkflowUsageCount>;
+
+  /** Unarchived workflows whose latest, current, published or a pinned version names a model. */
+  abstract countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]>;
 }

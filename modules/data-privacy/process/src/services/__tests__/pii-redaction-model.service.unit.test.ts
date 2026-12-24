@@ -56,7 +56,10 @@ import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.servic
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
-import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
+import {
+  type PiiRedactionSpendOutbox,
+  PiiRedactionSpendService,
+} from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
@@ -209,6 +212,7 @@ function setup({
   planFails = false,
   creditsReleased = false,
   payer = "credits",
+  spendStalls = false,
 }: {
   modelConfigured?: boolean;
   allowlisted?: boolean;
@@ -232,6 +236,8 @@ function setup({
   creditsReleased?: boolean;
   /** Who billing says pays, when asked. */
   payer?: CreditPayer;
+  /** Neither the queue nor the outbox ever answers a spend write. */
+  spendStalls?: boolean;
 } = {}) {
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
   const memoryModel = MemoryPresidioChannel.create(
@@ -316,7 +322,11 @@ function setup({
     requestIdKey: piiRedactionRequestIdKey("test-key-pepper"),
     recordSpendPriced: async (fact) => {
       priced.push(fact);
+      if (spendStalls) await new Promise<never>(() => void 0);
     },
+    outbox: createApiFixture<PiiRedactionSpendOutbox>(
+      spendStalls ? { keep: () => new Promise<never>(() => void 0) } : {},
+    ),
   });
 
   const analysis = PiiAnalysisService.create({
@@ -550,6 +560,40 @@ describe("PiiRedactionModelService", () => {
         [prompt, "ask Rui"],
       ]);
       expect(second?.[0]).not.toContain("Ana Silva");
+    });
+  });
+
+  describe("when one call holds 64 spans and neither the queue nor the outbox answers", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A call holding many spans waits for their spend writes together" */
+    it("returns the redaction within one fact's bound, each span's fact tried three times", async () => {
+      vi.useFakeTimers();
+      const { analysis, memoryModel, priced } = setup({ spendStalls: true });
+      const texts = Array.from({ length: 64 }, (_, span) => `call Ana Silva, order ${span}`);
+      memoryModel.answerWith(maskedNames(texts));
+      let settled = false;
+
+      const clearing = analysis
+        .clearPresidio({
+          ...strictBatch(),
+          texts,
+          recordKeys: texts.map((_, span) => `trace-1:span-${span}`),
+        })
+        .finally(() => {
+          settled = true;
+        });
+      // Three writes of 500 ms, 300 ms of waits between them, then the outbox's 5 s.
+      await vi.advanceTimersByTimeAsync(6_799);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(settled).toBe(true);
+      expect(await clearing).toEqual(texts.map((_, span) => `call [PERSON], order ${span}`));
+      expect(priced).toHaveLength(3 * 64);
+      expect(new Set(priced.map(({ requestId }) => requestId)).size).toBe(64);
     });
   });
 

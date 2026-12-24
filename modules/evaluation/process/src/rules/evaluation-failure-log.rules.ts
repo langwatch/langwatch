@@ -58,6 +58,11 @@ export function isSetupFailure(error: { code: string }): boolean {
   return SETUP_FAILURE_CODES.has(error.code);
 }
 
+/** A refusal the customer clears by a change of their own; no later attempt would. */
+export function isCustomerFixable(error: unknown): error is HandledError {
+  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
+}
+
 /** The caught error's stack with secrets and internal addresses taken out, for the log line. */
 export function scrubbedStackOf(error: unknown): { stack?: string } {
   return error instanceof Error && error.stack ? { stack: scrubbedErrorText(error.stack) } : {};
@@ -70,8 +75,4 @@ export function scrubbedStackOf(error: unknown): { stack?: string } {
 export function isRetriedLater(error: HandledError): boolean {
   if (!error.retryable) return false;
   return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
-}
-
-export function isCustomerFixable(error: unknown): error is HandledError {
-  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
 }

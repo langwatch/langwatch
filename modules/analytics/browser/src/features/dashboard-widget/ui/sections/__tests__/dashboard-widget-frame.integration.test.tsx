@@ -1181,4 +1181,17 @@ describe("given a widget whose card wants to know when it is empty", () => {
     render(boardWidget({ onEmptyChange }));
     expect(onEmptyChange).toHaveBeenLastCalledWith(false);
   });
+
+  /** @scenario "The frame tells its card when the widget shows no data" */
+  it("says not empty once an empty widget's frame leaves its card", async () => {
+    const onEmptyChange = vi.fn();
+    const run = frameRuns(() => Promise.resolve(resultWith(report({}))));
+    const { unmount } = render(boardWidget({ onEmptyChange }));
+    await run();
+    expect(onEmptyChange).toHaveBeenLastCalledWith(true);
+
+    unmount();
+
+    expect(onEmptyChange).toHaveBeenLastCalledWith(false);
+  });
 });
