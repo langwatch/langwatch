@@ -116,6 +116,8 @@ generate/api-client:
 		--output-path .tmp/api-client \
 		--custom-template-path openapi-templates \
 		--overwrite
+	@echo "Checking that the client reads what its types say..."
+	@python3 scripts/spec-for-python-generator.py --check-client .tmp/api-client/lang_watch_api_client
 	@echo "Copying necessary files to SDK..."
 	@mkdir -p src/langwatch/generated/langwatch_rest_api_client
 	@cp -R .tmp/api-client/lang_watch_api_client/. src/langwatch/generated/langwatch_rest_api_client/

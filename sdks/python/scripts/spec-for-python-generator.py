@@ -22,8 +22,12 @@ the long way round, and this says it the way the generator understands.
 
 Only the generator's input copy is rewritten. The published spec, and the
 TypeScript client generated from it, are untouched.
+
+With `--check-client <dir>` it reads the generated client instead, and fails when
+a parser cannot do what its type says: see `client_faults`.
 """
 
+import ast
 import json
 import sys
 from pathlib import Path
@@ -42,6 +46,25 @@ def flatten_self_reference(node, ref):
     if isinstance(node, list):
         return [flatten_self_reference(value, ref) for value in node]
     return node
+
+
+def hoist_union_arms(schemas):
+    """Give each arm of a component that is a union its own component, under the name it had.
+
+    The generator builds the arms of such a union twice. Where an arm holds objects of its own the
+    second build fails on their names, and the arm's model is dropped while its imports stay, so
+    every trace with a span raised ModuleNotFoundError. A component of its own is built once.
+    """
+    hoisted = {}
+    for name, schema in schemas.items():
+        arms = schema.get("anyOf") if isinstance(schema, dict) else None
+        if not arms or any("$ref" in arm for arm in arms):
+            hoisted[name] = schema
+            continue
+        named = {f"{name}Type{index}": arm for index, arm in enumerate(arms)}
+        hoisted.update(named)
+        hoisted[name] = {**schema, "anyOf": [{"$ref": f"#/components/schemas/{arm}"} for arm in named]}
+    return hoisted
 
 
 def relax_prompt_schema(node):
@@ -128,13 +151,67 @@ def is_registry_event_feed(path):
     return "/governance/registry/" in path and path.endswith(("/events", "/versions"))
 
 
+def unreachable_lines(tree):
+    """The lines after a return or a raise in the same block, which never run."""
+    for node in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(node, field, None)
+            if not isinstance(block, list):
+                continue
+            for statement, following in zip(block, block[1:]):
+                if isinstance(statement, (ast.Return, ast.Raise)):
+                    yield following.lineno
+
+
+def missing_modules(tree, path):
+    """The relative imports whose module was not generated."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or not node.level or not node.module:
+            continue
+        target = path.parents[node.level - 1].joinpath(*node.module.split("."))
+        if not target.is_dir() and not target.with_suffix(".py").is_file():
+            yield node.lineno, node.module
+
+
+def client_faults(root):
+    """What the generated parsers cannot do, though their types say they can.
+
+    Unreachable code in a parser means a union returns or raises on its first arm: a list of
+    constants then accepts only the first value. A missing module means the generator dropped a
+    model that others import, so reading an answer that holds one raises.
+    """
+    faults = []
+    for path in sorted(Path(root).rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        name = path.relative_to(root)
+        faults += [
+            f"{name}:{line}: unreachable, so only the first arm of the union is accepted"
+            for line in unreachable_lines(tree)
+        ]
+        faults += [
+            f"{name}:{line}: imports {module}, which was not generated"
+            for line, module in missing_modules(tree, path)
+        ]
+    return faults
+
+
+def check_client(root) -> int:
+    faults = client_faults(root)
+    for fault in faults:
+        print(f"spec-for-python-generator: {fault}", file=sys.stderr)
+    return 1 if faults else 0
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(
-            "usage: spec-for-python-generator.py <source-spec> <destination-spec>",
+            "usage: spec-for-python-generator.py <source-spec> <destination-spec>\n"
+            "       spec-for-python-generator.py --check-client <generated-client>",
             file=sys.stderr,
         )
         return 2
+    if sys.argv[1] == "--check-client":
+        return check_client(sys.argv[2])
 
     source, destination = Path(sys.argv[1]), Path(sys.argv[2])
     spec = json.loads(source.read_text())
@@ -165,6 +242,7 @@ def main() -> int:
         schemas["SpanInputOutput"] = flatten_self_reference(
             schemas["SpanInputOutput"], "#/components/schemas/SpanInputOutput"
         )
+    spec["components"]["schemas"] = hoist_union_arms(schemas)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(spec, indent=2))
     print(f"spec-for-python-generator: wrote {destination}")

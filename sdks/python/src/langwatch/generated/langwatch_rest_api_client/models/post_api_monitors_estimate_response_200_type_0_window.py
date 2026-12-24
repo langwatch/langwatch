@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import ItemsView, Iterator, KeysView, Mapping
 from typing import Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
@@ -46,14 +46,12 @@ class PostApiMonitorsEstimateResponse200Type0Window:
         d = dict(src_dict)
 
         def _parse_days(data: object) -> Literal[1] | Literal[7]:
-            days_type_0 = cast(Literal[1], data)
-            if days_type_0 != 1:
-                raise ValueError(f"days_type_0 must match const 1, got '{days_type_0}'")
-            return days_type_0
-            days_type_1 = cast(Literal[7], data)
-            if days_type_1 != 7:
-                raise ValueError(f"days_type_1 must match const 7, got '{days_type_1}'")
-            return days_type_1
+            if data in (
+                1,
+                7,
+            ):
+                return cast(Literal[1] | Literal[7], data)
+            raise ValueError(f"days must be one of 1, 7, got '{data}'")
 
         days = _parse_days(d.pop("days"))
 
@@ -68,3 +66,21 @@ class PostApiMonitorsEstimateResponse200Type0Window:
         )
 
         return post_api_monitors_estimate_response_200_type_0_window
+
+    def __getitem__(self, key: str) -> Any:
+        return self.to_dict()[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self.to_dict()
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.to_dict())
+
+    def keys(self) -> KeysView[str]:
+        return self.to_dict().keys()
+
+    def items(self) -> ItemsView[str, Any]:
+        return self.to_dict().items()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self.to_dict().get(key, default)

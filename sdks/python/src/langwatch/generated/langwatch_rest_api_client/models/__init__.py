@@ -12404,11 +12404,16 @@ from .search_response_pagination import SearchResponsePagination
 from .set_staff_access_feature_flag_rule_body import SetStaffAccessFeatureFlagRuleBody
 from .set_staff_access_feature_flag_rule_response_200 import SetStaffAccessFeatureFlagRuleResponse200
 from .span_input_output_type_0 import SpanInputOutputType0
+from .span_input_output_type_1 import SpanInputOutputType1
+from .span_input_output_type_1_value_item import SpanInputOutputType1ValueItem
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_0 import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType0,
 )
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_1 import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType1,
+)
+from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_2 import (
+    SpanInputOutputType1ValueItemContentType0Type1ItemType2,
 )
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_2_image_url import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType2ImageUrl,
@@ -12428,8 +12433,14 @@ from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_6 impo
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_7 import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType7,
 )
+from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_8 import (
+    SpanInputOutputType1ValueItemContentType0Type1ItemType8,
+)
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_8_input_audio import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType8InputAudio,
+)
+from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_9 import (
+    SpanInputOutputType1ValueItemContentType0Type1ItemType9,
 )
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_9_source import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType9Source,
@@ -12440,12 +12451,16 @@ from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_10 imp
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_11 import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType11,
 )
+from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_12 import (
+    SpanInputOutputType1ValueItemContentType0Type1ItemType12,
+)
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_12_file import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType12File,
 )
 from .span_input_output_type_1_value_item_function_call_type_0 import SpanInputOutputType1ValueItemFunctionCallType0
 from .span_input_output_type_1_value_item_parts_item_type_0 import SpanInputOutputType1ValueItemPartsItemType0
 from .span_input_output_type_1_value_item_parts_item_type_1 import SpanInputOutputType1ValueItemPartsItemType1
+from .span_input_output_type_1_value_item_parts_item_type_2 import SpanInputOutputType1ValueItemPartsItemType2
 from .span_input_output_type_1_value_item_parts_item_type_2_image_url import (
     SpanInputOutputType1ValueItemPartsItemType2ImageUrl,
 )
@@ -12454,22 +12469,31 @@ from .span_input_output_type_1_value_item_parts_item_type_4 import SpanInputOutp
 from .span_input_output_type_1_value_item_parts_item_type_5 import SpanInputOutputType1ValueItemPartsItemType5
 from .span_input_output_type_1_value_item_parts_item_type_6 import SpanInputOutputType1ValueItemPartsItemType6
 from .span_input_output_type_1_value_item_parts_item_type_7 import SpanInputOutputType1ValueItemPartsItemType7
+from .span_input_output_type_1_value_item_parts_item_type_8 import SpanInputOutputType1ValueItemPartsItemType8
 from .span_input_output_type_1_value_item_parts_item_type_8_input_audio import (
     SpanInputOutputType1ValueItemPartsItemType8InputAudio,
 )
+from .span_input_output_type_1_value_item_parts_item_type_9 import SpanInputOutputType1ValueItemPartsItemType9
 from .span_input_output_type_1_value_item_parts_item_type_9_source import (
     SpanInputOutputType1ValueItemPartsItemType9Source,
 )
 from .span_input_output_type_1_value_item_parts_item_type_10 import SpanInputOutputType1ValueItemPartsItemType10
 from .span_input_output_type_1_value_item_parts_item_type_11 import SpanInputOutputType1ValueItemPartsItemType11
+from .span_input_output_type_1_value_item_parts_item_type_12 import SpanInputOutputType1ValueItemPartsItemType12
 from .span_input_output_type_1_value_item_parts_item_type_12_file import (
     SpanInputOutputType1ValueItemPartsItemType12File,
 )
+from .span_input_output_type_1_value_item_tool_calls_type_0_item import SpanInputOutputType1ValueItemToolCallsType0Item
 from .span_input_output_type_1_value_item_tool_calls_type_0_item_function import (
     SpanInputOutputType1ValueItemToolCallsType0ItemFunction,
 )
+from .span_input_output_type_2 import SpanInputOutputType2
+from .span_input_output_type_2_value import SpanInputOutputType2Value
 from .span_input_output_type_2_value_cost_type_0 import SpanInputOutputType2ValueCostType0
+from .span_input_output_type_3 import SpanInputOutputType3
+from .span_input_output_type_3_value import SpanInputOutputType3Value
 from .span_input_output_type_3_value_cost_type_0 import SpanInputOutputType3ValueCostType0
+from .span_input_output_type_4 import SpanInputOutputType4
 from .span_input_output_type_4_value_type_0_type_3 import SpanInputOutputType4ValueType0Type3
 from .span_input_output_type_5 import SpanInputOutputType5
 from .span_input_output_type_6 import SpanInputOutputType6
@@ -19063,36 +19087,52 @@ __all__ = (
     "SetStaffAccessFeatureFlagRuleBody",
     "SetStaffAccessFeatureFlagRuleResponse200",
     "SpanInputOutputType0",
+    "SpanInputOutputType1",
+    "SpanInputOutputType1ValueItem",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType0",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType1",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType10",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType11",
+    "SpanInputOutputType1ValueItemContentType0Type1ItemType12",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType12File",
+    "SpanInputOutputType1ValueItemContentType0Type1ItemType2",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType2ImageUrl",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType3",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType4",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType5",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType6",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType7",
+    "SpanInputOutputType1ValueItemContentType0Type1ItemType8",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType8InputAudio",
+    "SpanInputOutputType1ValueItemContentType0Type1ItemType9",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType9Source",
     "SpanInputOutputType1ValueItemFunctionCallType0",
     "SpanInputOutputType1ValueItemPartsItemType0",
     "SpanInputOutputType1ValueItemPartsItemType1",
     "SpanInputOutputType1ValueItemPartsItemType10",
     "SpanInputOutputType1ValueItemPartsItemType11",
+    "SpanInputOutputType1ValueItemPartsItemType12",
     "SpanInputOutputType1ValueItemPartsItemType12File",
+    "SpanInputOutputType1ValueItemPartsItemType2",
     "SpanInputOutputType1ValueItemPartsItemType2ImageUrl",
     "SpanInputOutputType1ValueItemPartsItemType3",
     "SpanInputOutputType1ValueItemPartsItemType4",
     "SpanInputOutputType1ValueItemPartsItemType5",
     "SpanInputOutputType1ValueItemPartsItemType6",
     "SpanInputOutputType1ValueItemPartsItemType7",
+    "SpanInputOutputType1ValueItemPartsItemType8",
     "SpanInputOutputType1ValueItemPartsItemType8InputAudio",
+    "SpanInputOutputType1ValueItemPartsItemType9",
     "SpanInputOutputType1ValueItemPartsItemType9Source",
+    "SpanInputOutputType1ValueItemToolCallsType0Item",
     "SpanInputOutputType1ValueItemToolCallsType0ItemFunction",
+    "SpanInputOutputType2",
+    "SpanInputOutputType2Value",
     "SpanInputOutputType2ValueCostType0",
+    "SpanInputOutputType3",
+    "SpanInputOutputType3Value",
     "SpanInputOutputType3ValueCostType0",
+    "SpanInputOutputType4",
     "SpanInputOutputType4ValueType0Type3",
     "SpanInputOutputType5",
     "SpanInputOutputType6",
