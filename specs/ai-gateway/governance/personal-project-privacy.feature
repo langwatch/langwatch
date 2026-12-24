@@ -273,7 +273,7 @@ Feature: A personal project is private to its owner
     @unit
     Scenario: PP28b An admin writes a role with the right only in an opened organisation
       Given Adam does not hold the right
-      When "Acme" is opened and he creates a role with it, or adds it to a role nobody holds
+      When "Acme" is opened and he creates a role with it
       Then the role is written
       When "Acme" is not opened, or a key or staff signed in as him ask
       Then nothing is written
@@ -298,12 +298,19 @@ Feature: A personal project is private to its owner
       Then he is refused, and nothing is written
       And for a group or a key he is told that only a person can have it, opened or not
 
+    @unit @integration
+    Scenario: PP28f Editing a role never adds or removes the right
+      Given a role that is stored, whether somebody holds it or not
+      When Adam or a key adds the right to it, or takes the right out of it
+      Then it is refused, and the role is unchanged
+      But it can be renamed, and its other permissions changed
+
     @unit
-    Scenario: PP28f Editing a role somebody holds never gives or takes the right
-      Given a role somebody holds
-      When Adam adds the right to it, or takes the right out of it
-      Then he is told the role is in use, and it is unchanged
-      And he can still rename it
+    Scenario: PP28j The import never adds or removes the right on a role it stated before
+      Given a stored role, and an old row of it that differs in the right and in other permissions
+      When the import states the role again
+      Then the role keeps the right, or stays without it, and takes the rest from the old row
+      And the import can finish
 
     @unit
     Scenario: PP28g A key is never saved with the right
@@ -321,14 +328,19 @@ Feature: A personal project is private to its owner
       When a role with it is refused because "Acme" is not opened
       Then they read that an admin can request overseer access in Settings, and no permission's name
       And whatever else they lack is still named
-      When a change is refused because the role is in use
+      When a role is not deleted because it is in use
       Then they read how many times it is assigned, and to take it away first
+      When an edit would add or remove the right
+      Then they read that it is set when a role is created, and to create a new role to change it
+      And that removing the role from somebody takes the right from them
 
-    @integration
+    @unit @integration
     Scenario: PP29 The right can always be taken away
-      Given Vera holds the right, and "Acme" is opened or closed again
-      When Adam, staff signed in as him, an organisation key or the directory sync takes it away
+      Given Vera has a role with the right, and "Acme" is opened or closed again
+      When Adam, staff signed in as him, a key or the directory sync removes that role from Vera
       Then Vera may no longer look
+      When Adam or an organisation key deletes a role with the right that nobody holds
+      Then the role is gone
 
     @unit
     Scenario: PP29b Once the right is taken away, it stops within 30 seconds
@@ -336,19 +348,26 @@ Feature: A personal project is private to its owner
       When Adam, an organisation key or the directory sync takes the right from her
       Then her next request there, 30 seconds later, is refused
 
-    @integration
+    @unit @integration
     Scenario: PP30 Giving and taking the right each leave a row
       Given "Acme" is opened
       When the right is given to Vera, and taken away by a revoke, a swap, a key or the directory sync
       Then each writes one "personal_project.right_given" or "personal_project.right_taken" row
       And the row names who did it, the key or the sync included, whose right it is, and the role
       And a right someone gives themselves is marked as such
-      And the role's name stays when the role is renamed or deleted, and a redelivery adds no row
+      And the role's id is the one given or taken, and its name is the one when the row is written
+      And a written row stays when the role is renamed or deleted, and a redelivery adds no row
 
     @integration
     Scenario: PP30b A change to a role without the right leaves the rows it always left
       When Adam gives Vera a role without the right, and takes it away
       Then only the grant's own two rows are written
+
+    @unit
+    Scenario: PP30e The clocks of two servers hide no row
+      Given a role stamped a few milliseconds after the grant that names it, by another server
+      When it is given to Vera, taken from her, or swapped for or with a role without the right
+      Then that writes its row
 
     @unit @integration
     Scenario: PP30c The audit log names whose right it was, and every project of a look
@@ -369,10 +388,19 @@ Feature: A personal project is private to its owner
       Given Adam writes a role
       When "Acme" is not opened, or that cannot be read
       Then the editor does not offer the right, but shows it on a role that already has it
+      And a role made without it is never offered it
       When "Acme" is opened
       Then it offers one switch, which says that looks are recorded in the audit log
       And exactly one of "None" and "Read" is marked as chosen, on a role that has it too
       And full access to projects leaves it off
+
+    @integration
+    Scenario: PP31b The role editor shows the right as fixed on a stored role
+      Given a stored role with the right and other permissions
+      When Adam opens it in the editor
+      Then the right's line is disabled at "Read", and reads "Set when the role was created."
+      When he clears every permission, or changes another one, and saves
+      Then the role is saved with the right still in it
 
   Rule: Only the operators turn overseer access on
 
@@ -535,6 +563,12 @@ Feature: A personal project is private to its owner
       And it names the member of our staff acting as Adam, when one is
       But nothing is recorded for a project whose details are hidden from the reader, or that the answer shows nothing of
       And a webhook and a pushed security event name no reader, and show nothing from inside
+
+    @unit @integration
+    Scenario: PP18j Two processes recording one look at once write one row
+      Given "Acme" is open
+      When two processes each answer Adam's first look at the same moment, on either side of a window's edge
+      Then one row is written
 
     @unit @integration
     Scenario: PP19 A look that cannot be recorded is refused
