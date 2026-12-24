@@ -6,7 +6,7 @@ import { useOrganizationDashboardsRead } from "../../behavior/use-organization-d
 
 const TITLE = "Couldn't load Dashboards";
 
-/** The shared line says we were notified, and a failed read only writes a server log line. */
+/** The shared line says we were notified; this page can't know that, so it doesn't say so. */
 const DESCRIPTION =
   "We couldn't check whether your organization has Dashboards. Try again in a moment.";
 

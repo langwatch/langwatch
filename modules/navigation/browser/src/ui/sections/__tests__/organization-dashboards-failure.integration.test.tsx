@@ -4,6 +4,7 @@
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
+import { MAX_QUERY_RETRIES } from "@langwatch/browser-host/query-retry";
 import { createUiQueryClient } from "@langwatch/browser/query-client";
 import { answeringUiTransport, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
@@ -136,14 +137,14 @@ describe("a Dashboards address whose organization flag cannot be read", () => {
         answerFlagRead = fails;
         openShellAt(pathname);
         await failureTitle();
-        const readsBefore = flagReads.mock.calls.length;
 
         expect(screen.getByRole("button", { name: "Switch product" })).toBeVisible();
         expect(screen.getByRole("link", { name: "All dashboards" })).toBeVisible();
         expect(screen.getByTestId("sidebar-bottom-block")).toBeVisible();
         // Long enough for a read the menu's own mount would have sent.
         await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-        expect(flagReads).toHaveBeenCalledTimes(readsBefore);
+        // The first read and its retries, and nothing more.
+        expect(flagReads).toHaveBeenCalledTimes(1 + MAX_QUERY_RETRIES);
         expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
       },
     );
