@@ -23,6 +23,7 @@ import type {
   SsoArrivalMemberships,
   SsoArrivalNotifications,
 } from "../rules/sso-arrival-contract.rules.ts";
+import { ARRIVAL_WAIT_MS, settlesInTime } from "./sso-arrival-wait.service.ts";
 import { recordJoinFactInTime } from "./sso-join-fact.service.ts";
 
 const logger = createLogger("langwatch:identity:sso-arrival");
@@ -58,7 +59,10 @@ interface SsoArrivalServiceDeps {
 type ArrivalProof = Pick<
   SsoArrivalAdmission,
   "user" | "account" | "assertedEmail" | "mintedSessionId"
->;
+> & { wait: ArrivalWait };
+
+/** `over` once the sign-in stopped waiting and went on without this arrival. */
+type ArrivalWait = { over: boolean };
 
 /**
  * Applies a connection's arrival answer after authentication, then adopts an
@@ -73,19 +77,35 @@ export class SsoArrivalService {
 
   private constructor(private readonly deps: SsoArrivalServiceDeps) {}
 
-  async admit({
+  /**
+   * Runs the arrival under one time limit. Past it the person is signed in and the arrival goes on
+   * by itself; what it leaves unfinished, the next sign-in through the connection retries.
+   */
+  async admit(arrival: SsoArrivalAdmission): Promise<void> {
+    const wait: ArrivalWait = { over: false };
+    const work = this.runArrival({ ...arrival, wait });
+    if (await settlesInTime({ work, waitMs: ARRIVAL_WAIT_MS })) return;
+    wait.over = true;
+    logger.error(
+      { userId: arrival.user.id, connectionId: arrival.connectionId, domain: arrival.domain },
+      "a single sign-on arrival did not finish in time; the sign-in went on without it",
+    );
+  }
+
+  private async runArrival({
     user,
     connectionId,
     domain,
     account,
     assertedEmail,
     mintedSessionId,
-  }: SsoArrivalAdmission): Promise<void> {
+    wait,
+  }: SsoArrivalAdmission & { wait: ArrivalWait }): Promise<void> {
     try {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
-      const proof = { user, account, assertedEmail, mintedSessionId };
+      const proof = { user, account, assertedEmail, mintedSessionId, wait };
       if (!(await this.confirmedOnLiveConnection({ ...proof, decision, connectionId }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
@@ -266,6 +286,7 @@ export class SsoArrivalService {
     account,
     assertedEmail,
     mintedSessionId,
+    wait,
   }: ArrivalProof): Promise<boolean> {
     if (!assertedEmail || !sameAddress(assertedEmail, user.email)) {
       logger.info(
@@ -280,10 +301,15 @@ export class SsoArrivalService {
       vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
       vouchingLinkWritten: true,
     };
-    const earlierSessions = { userId: user.id, exceptSessionId: mintedSessionId };
+    const endEarlierSessions = async () => {
+      // Once the wait is over the sign-in's own session exists, and unnamed it would end too.
+      if (wait.over && !mintedSessionId) throw new Error("the sign-in stopped waiting");
+      const earlier = { userId: user.id, exceptSessionId: mintedSessionId };
+      await this.deps.sessions.revokeAllBrowserSessions(earlier);
+    };
     try {
       if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
-        await this.deps.sessions.revokeAllBrowserSessions(earlierSessions);
+        await endEarlierSessions();
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
       if (adoption.outcome === "already_confirmed") return true;
@@ -304,7 +330,7 @@ export class SsoArrivalService {
         removedAccountIds: adoption.removedAccountIds,
       });
       // The SSO engine commits this sign-in's own session before the link hook runs, so it stays.
-      await this.deps.sessions.revokeAllBrowserSessions(earlierSessions);
+      await endEarlierSessions();
       if (!retirement.complete) {
         logger.warn(
           { userId: user.id },
