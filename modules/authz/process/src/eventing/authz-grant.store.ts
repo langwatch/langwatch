@@ -15,6 +15,7 @@ import {
   GRANT_SOURCE_BRAID,
   GrantValidationError,
   PlatformPermissionNotAssignableError,
+  RoleViewerRightFixedError,
   PLATFORM_OPERATOR_ROLE_ID,
   PLATFORM_TENANT_ID,
   type AuthzAttachSharedProjectGrantInput,
@@ -1095,9 +1096,9 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
   }
 
   /**
-   * An edit never gives or takes the right to look inside personal projects while somebody holds
-   * the role (ADR-272). The role module asks first and says who; this decides, under the role's
-   * lock.
+   * A custom role carries the right to look inside personal projects from its creation, or never
+   * (ADR-272). A role not stored here is being created, or is an old row not imported yet: the
+   * role module compares that row before it asks for an edit.
    */
   private async refuseMovedViewerRight({
     organizationId,
@@ -1109,15 +1110,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     permissions: readonly string[];
   }): Promise<void> {
     const found = await this.options.reads.findLiveRole({ roleId, organizationId });
-    if (carriesViewerRight(found?.permissions) === carriesViewerRight(permissions)) return;
-    const holders = await this.options.reads.findLiveGrantIds({
-      where: { organizationId, roleKey: roleKeyFor({ role: "CUSTOM", customRoleId: roleId }) },
-    });
-    if (holders.length === 0) return;
-    throw new GrantValidationError(
-      "A role somebody holds cannot gain or lose the right to look inside personal projects",
-      { roleId },
-    );
+    if (!found || carriesViewerRight(found.permissions) === carriesViewerRight(permissions)) return;
+    throw new RoleViewerRightFixedError({ roleId });
   }
 
   /**

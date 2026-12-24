@@ -27815,6 +27815,8 @@ Names beginning with `apikey:` are reserved for LangWatch's own use and are refu
 
 `PATCH` is partial at the field level: send `name` alone and only the name changes. A `permissions` list, when you send one, replaces the whole set rather than adding to it, so what you send is what the role has afterward. That is what lets a declarative tool converge without reading first.
 
+One permission is different: a role's right to look inside personal projects, `personalProjects:view`, is set when the role is created, so a `permissions` list that adds or drops it is refused with 400 `grant_validation_failed`. See [Naming an overseer](/platform/rbac#naming-an-overseer).
+
 ## Deleting a role something still holds
 
 A role that a role binding or a team assignment still points at cannot be deleted. The refusal is 409 `custom_role_in_use`, with the counts in `meta` so you know how much is holding it:
@@ -27838,6 +27840,7 @@ A role that a role binding or a team assignment still points at cannot be delete
 | `custom_role_in_use`        | 409    | Something still holds the role                                                        |
 | `role_is_built_in`          | 409    | `admin`, `member` and `viewer` cannot be changed or deleted                           |
 | `role_exceeds_caller_permissions` | 403 | The role would carry permissions you do not hold                                  |
+| `grant_validation_failed`   | 400    | The update would add or drop `personalProjects:view`, which is set at creation        |
 
 ---
 
@@ -74121,7 +74124,7 @@ Sign-ins are not logged. Other reads of product data (opening a trace, running a
 
 A look into a personal project is one row per person or key, reason and set of projects every five minutes, however many pages are opened. The row holds who looked, whose project it was, the permission used and why it was allowed. It never holds what was searched for or seen. When LangWatch support looked while acting as a user, the row names both; when a LangWatch staff access key looked, it reads "LangWatch staff".
 
-The owner's own reads are not logged, whether they are signed in or use a key that they made and nobody else has rotated.
+The owner's own reads are not logged, whether they are signed in or use an API key that counts as theirs. A key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too.
 
 ## What a row contains
 
@@ -75409,11 +75412,11 @@ With overseer access on:
 
 `personalProjects:view` lets a person look inside other people's personal projects. It is read only: it does not change, share or run what is inside, and it does not open shared projects. It can be given, and does something, only while overseer access is on.
 
-No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
+No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Create a custom role with it, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
 
 `personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and every key it was made through, and nobody else has rotated any of them.
 
-Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
+Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. A role has this permission from its creation or never: editing a role cannot add or remove it. To change it, create a new role. To take the right from somebody, remove this role from them.
 
 Giving it and taking it away are both in the [audit log](/platform/audit-log).
 

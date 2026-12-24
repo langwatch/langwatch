@@ -17,6 +17,7 @@ import type { AuthModule } from "../app/auth.app.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
 import {
   RecordAppPageOpenedCommand,
+  RecordSessionRenewedCommand,
   RecordSessionStartedCommand,
   RecordSignedUpCommand,
   RecordSignUpBlockedCommand,
@@ -26,6 +27,7 @@ import {
   appPageOpenedEventSchema,
   AUTH_LIFECYCLE_PIPELINE_NAME,
   AUTH_USER_AGGREGATE_TYPE,
+  sessionRenewedEventSchema,
   sessionStartedEventSchema,
   signedUpEventSchema,
   signUpBlockedEventSchema,
@@ -43,12 +45,14 @@ function lifecycleCommands() {
       signedUpEventSchema,
       appPageOpenedEventSchema,
       signUpBlockedEventSchema,
+      sessionRenewedEventSchema,
     ])
     .withCommand("recordSessionStarted", RecordSessionStartedCommand)
     .withCommand("recordSsoAutoAdded", RecordSsoAutoAddedCommand)
     .withCommand("recordSignedUp", RecordSignedUpCommand)
     .withCommand("recordAppPageOpened", RecordAppPageOpenedCommand)
-    .withCommand("recordSignUpBlocked", RecordSignUpBlockedCommand);
+    .withCommand("recordSignUpBlocked", RecordSignUpBlockedCommand)
+    .withCommand("recordSessionRenewed", RecordSessionRenewedCommand);
 }
 
 export type AuthLifecycleDefinition = ReturnType<ReturnType<typeof lifecycleCommands>["build"]>;

@@ -16,8 +16,6 @@ import {
   type InsightEntry,
   insightFolder,
   type InsightRunBoard,
-  type InsightRunOutcome,
-  type InsightRunReason,
   type InsightTone,
 } from "@langwatch/insight-contract";
 import { format } from "@langwatch/time";
@@ -148,33 +146,59 @@ const PERSONAL_VIOLATIONS: ReadonlySet<string> = new Set<LangWatchQLViolationCod
   "WILDCARD_NOT_ALLOWED",
 ]);
 
-/** Whether a violation is known to refuse the query for anyone; one that cannot be read is not. */
-function refusesAnyone(violation: unknown): boolean {
-  if (typeof violation !== "object" || violation === null) return false;
-  const { code } = violation as { code?: unknown };
-  if (typeof code !== "string" || PERSONAL_VIOLATIONS.has(code)) return false;
-  return findLangWatchQLMissingGates([violation]).length === 0;
+/** The violations known to refuse the query for anyone, by code; one that cannot be read is not. */
+function codesRefusingAnyone(violations: unknown): string[] {
+  if (!Array.isArray(violations)) return [];
+  return violations.flatMap((violation: unknown) => {
+    if (typeof violation !== "object" || violation === null) return [];
+    const { code } = violation as { code?: unknown };
+    if (typeof code !== "string" || PERSONAL_VIOLATIONS.has(code)) return [];
+    return findLangWatchQLMissingGates([violation]).length === 0 ? [code] : [];
+  });
+}
+
+/**
+ * What a refused query lacks, by violation: something to add, and nothing to take out. The fault
+ * keeps its reason, which names its card, so a card already open is not filed twice.
+ */
+const MISSING_PART_WORDS: ReadonlyMap<string, string> = new Map<LangWatchQLViolationCode, string>([
+  ["TIME_RANGE_REQUIRED", "Its query needs a time range."],
+  ["LIMIT_REQUIRED_PER_BRANCH", "Each part of its query needs its own row limit."],
+]);
+
+/** What the query lacks, when that is all that is wrong; undefined beside any other refusal. */
+function describeMissingParts(codes: readonly string[]): string | undefined {
+  if (!codes.every((code) => MISSING_PART_WORDS.has(code))) return undefined;
+  return [...new Set(codes.map((code) => MISSING_PART_WORDS.get(code)))].join(" ");
+}
+
+/** What this failure tells beyond its code; undefined when the code's own words say it all. */
+function describeFailureDetail({
+  code,
+  meta,
+}: Pick<HandledError, "code" | "meta">): string | undefined {
+  if (code === "lwql_not_permitted") {
+    return describeMissingParts(codesRefusingAnyone(meta?.violations));
+  }
+  const field = code === "lwql_unknown_identifier" ? meta?.identifier : undefined;
+  if (typeof field !== "string" || field.trim() === "") return undefined;
+  const name = oneLine({ text: field, max: MAX_FIELD_NAME_LENGTH });
+  return `Its query asks for a field named "${name}", which does not exist.`;
 }
 
 /** Whether a query failed because it is broken itself, and what is broken about it. */
 export function readQueryFailure(error: unknown): QueryFailure {
   if (!HandledError.isHandled(error)) return NOT_THE_QUERY;
   const { code, meta } = error;
-  if (code === "lwql_not_permitted") {
-    // Refused only for what this person may not see, the query may run for someone who may.
-    const violations: unknown = meta?.violations;
-    if (!Array.isArray(violations) || !violations.some(refusesAnyone)) return NOT_THE_QUERY;
+  // Refused only for what this person may not see, the query may run for someone who may.
+  if (code === "lwql_not_permitted" && codesRefusingAnyone(meta?.violations).length === 0) {
+    return NOT_THE_QUERY;
   }
   const known = Object.hasOwn(FAULTS, code) ? FAULTS[code] : undefined;
   if (!known) return NOT_THE_QUERY;
-  const { isFromStatementAlone, mayBeFromValue = false, ...fault } = known;
-  const field = code === "lwql_unknown_identifier" ? meta?.identifier : undefined;
-  if (typeof field !== "string" || field.trim() === "") {
-    return { isBroken: true, isFromStatementAlone, mayBeFromValue, fault };
-  }
-  const name = oneLine({ text: field, max: MAX_FIELD_NAME_LENGTH });
-  const words = `Its query asks for a field named "${name}", which does not exist.`;
-  return { isBroken: true, isFromStatementAlone, mayBeFromValue, fault: { ...fault, words } };
+  const { isFromStatementAlone, mayBeFromValue = false, reason } = known;
+  const words = describeFailureDetail({ code, meta }) ?? known.words;
+  return { isBroken: true, isFromStatementAlone, mayBeFromValue, fault: { reason, words } };
 }
 
 /** The fault of an empty widget that reads attributes no trace has had; `keys` is never empty. */
@@ -365,21 +389,4 @@ export function boardCheckCards({
       ? []
       : [noTrafficCard({ since: quietSince })];
   return [...quiet, ...widgetCards({ broken, openKeys, kind })];
-}
-
-/**
- * A run's end with the cards its board check filed counted in. A run that found nothing else
- * still filed something; one that was skipped or failed stays so, and says how many it filed.
- */
-export function withBoardCheckFiled<
-  End extends Readonly<{
-    outcome: InsightRunOutcome;
-    reason: InsightRunReason | null;
-    filedCount: number;
-  }>,
->({ end, checkFiled }: { end: End; checkFiled: number }): End {
-  if (checkFiled === 0) return end;
-  const filedCount = end.filedCount + checkFiled;
-  if (end.outcome !== "nothing") return { ...end, filedCount };
-  return { ...end, outcome: "filed", reason: null, filedCount };
 }

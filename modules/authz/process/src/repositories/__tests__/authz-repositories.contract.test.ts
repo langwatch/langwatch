@@ -25,6 +25,7 @@ import { MemoryAuthzGrantProjectionRepository } from "../memory/memory.authz-gra
 import { MemoryAuthzLedgerReadRepository } from "../memory/memory.authz-ledger-read.repository.ts";
 import { MemoryAuthzLineageEpochRepository } from "../memory/memory.authz-lineage-epoch.repository.ts";
 import { MemoryAuthzListingRepository } from "../memory/memory.authz-listing.repository.ts";
+import { MemoryAuthzLookRecordRepository } from "../memory/memory.authz-look-record.repository.ts";
 import { MemoryAuthzManagedGrantRepository } from "../memory/memory.authz-managed-grant.repository.ts";
 import { MemoryAuthzMembershipStampRepository } from "../memory/memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzMigrationRepository } from "../memory/memory.authz-migration.repository.ts";
@@ -75,6 +76,7 @@ const backends: readonly Backend[] = [
         ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
         braidLocks: MemoryAuthzBraidLockRepository.create(),
         braidWrites: MemoryAuthzBraidWriteRepository.create(),
+        lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
         organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
       };
     },
