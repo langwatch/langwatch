@@ -19,6 +19,12 @@ const canonicalisers = orderedSpanCanonicalisers({
 /** Strands' own scope, which its spans always arrive under beside their `gen_ai.system`. */
 const STRANDS_SCOPE = "strands.telemetry.tracer";
 
+/** Strands identifying attributes, typed so each spread stays a plain string record. */
+const STRANDS_IDENTITY_KEYS: Record<string, string>[] = [
+  { "gen_ai.system": "strands-agents" },
+  { "gen_ai.agent.name": "Strands Agents" },
+];
+
 function canonicalType({ name = "step", scope = "test", attributes }: Signal): unknown {
   return canonicaliseSpanAttributes({
     canonicalisers,
@@ -89,7 +95,7 @@ const TOOL_SIGNALS: Signal[] = [
   { name: "ai.generateText", scope: "ai", attributes: { type: "tool" } },
   { scope: "@mastra/otel", attributes: { "mastra.span.type": "tool_call" } },
   // Canonicalisation consumes these keys before Strands could be recognised by them.
-  ...[{ "gen_ai.system": "strands-agents" }, { "gen_ai.agent.name": "Strands Agents" }].map(
+  ...STRANDS_IDENTITY_KEYS.map(
     (key): Signal => ({
       attributes: { ...key, "langwatch.span.type": "tool", "gen_ai.operation.name": "chat" },
     }),
@@ -148,7 +154,7 @@ const OTHER_SIGNALS: Signal[] = [
     { name, attributes: { "langwatch.span.type": "tool", "ai.model": "gpt-5-mini" } },
   ]),
   { name: "ai.toolCall", attributes: { "langwatch.span.type": "llm" } },
-  ...[{ "gen_ai.system": "strands-agents" }, { "gen_ai.agent.name": "Strands Agents" }].map(
+  ...STRANDS_IDENTITY_KEYS.map(
     (key): Signal => ({
       attributes: { ...key, "langwatch.span.type": "llm", "gen_ai.operation.name": "execute_tool" },
     }),
