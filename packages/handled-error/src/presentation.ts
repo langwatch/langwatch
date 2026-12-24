@@ -3441,6 +3441,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  engine_not_realtime: {
+    title: "This evaluation cannot run as a guardrail",
+    describe: () =>
+      "It reads stored traces, so it cannot answer while a request is running. Use an LLM judge, a decision, code or a specialised evaluator as the guardrail.",
+  },
   evaluation_response_timeout: {
     title: "The judge took too long to answer",
     describe: () =>

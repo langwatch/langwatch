@@ -396,3 +396,30 @@ describe("Feature: A conversation-level decision judge reads the transcript", ()
     );
   });
 });
+
+describe("a guardrail run on a decision judge", () => {
+  describe("when the call sends a variable beside the judge's own fields", () => {
+    /** @scenario "A decision judges the variables sent beside its own fields" */
+    it("sends the variable's text to the decision model", async () => {
+      const { service, calls } = buildService();
+
+      await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        settings: {
+          model: INSTANT_EVAL_JUDGE_MODEL_ID,
+          prompt: "Is {{output}} right for {{order}}?",
+        },
+        data: {
+          type: "default",
+          data: { output: "Refunded" },
+          placeholders: { order: "Order A-1 is past its window" },
+        },
+        isGuardrail: true,
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(JSON.stringify(calls[0])).toContain("Order A-1 is past its window");
+    });
+  });
+});

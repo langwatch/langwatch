@@ -4,7 +4,7 @@
  * process installs it. Only the outbound langevals call and the peers' stores are stood in.
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -39,7 +39,7 @@ import {
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const RESULT_PREFIX = "event: result\ndata: ";
@@ -143,12 +143,16 @@ async function bootEvaluation({
   const door = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
       }),
     },
   }).mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => evaluation,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });

@@ -10,7 +10,12 @@ import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluat
  * the six canonical fields, a custom or code evaluator whatever it declares.
  */
 export type EvaluationDispatchData =
-  | Readonly<{ type: "default"; data: Record<string, unknown> }>
+  | Readonly<{
+      type: "default";
+      data: Record<string, unknown>;
+      /** Other fields the caller sent, which an LLM judge's prompt may name. */
+      placeholders?: Record<string, unknown>;
+    }>
   | Readonly<{ type: "custom"; data: Record<string, unknown> }>;
 
 /** One saved or configured monitor, as the evaluate doors read it. */
@@ -20,6 +25,8 @@ export type EvaluationMonitorSummary = Readonly<{
   checkType: string;
   parameters: unknown;
   enabled: boolean;
+  /** What one run judges: `trace`, `thread` or `batch`, a whole window of traces. */
+  level?: string | undefined;
   /** The saved evaluator the monitor runs; absent when it runs a bare check type. */
   evaluatorId?: string | null | undefined;
   /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
