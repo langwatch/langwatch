@@ -1303,10 +1303,10 @@ async function readerTermsOn({
 }): Promise<LwqlReaderTerms> {
   if (plan.serverKind !== "managed") return {};
   const limits = DEFAULT_LWQL_RESOURCE_LIMITS;
-  const cap = (await repository.readThreadCap()) ?? limits.maxThreads;
+  const maxThreads = await repository.getThreadCap({ wanted: limits.maxThreads });
   const renamed = await repository.queryRows(LWQL_RENAMED_SYSTEM_TABLES_SQL);
   return {
-    limits: { ...limits, maxThreads: Math.min(limits.maxThreads, cap) },
+    limits: { ...limits, maxThreads },
     hiddenSystemTables: hiddenSystemTablesOf({ renamed: renamed.map(({ name }) => String(name)) }),
     serverSettings: MANAGED_SERVER_QUERY_SETTINGS,
   };

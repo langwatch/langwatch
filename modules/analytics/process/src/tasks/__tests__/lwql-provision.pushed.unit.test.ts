@@ -65,11 +65,11 @@ function pushedServer({
   keyMapEngine?: string;
 }) {
   const statements: string[] = [];
-  const readThreadCap = vi.fn(async () => 2);
+  const getThreadCap = vi.fn(async () => 2);
   const repository = createApiFixture<LangWatchQLProvisioningRepository>(
     {
       inventoryConfigStore: async () => [],
-      readThreadCap,
+      getThreadCap,
       queryRows: async (sql) => {
         // The managed guard looking for the user or function it has just created.
         if (sql.includes("hostName()")) return [{ hosts: String(hosts) }];
@@ -93,7 +93,7 @@ function pushedServer({
     },
     "PushedServer",
   );
-  return { repository, statements, readThreadCap };
+  return { repository, statements, getThreadCap };
 }
 
 async function convergedStatements({
@@ -243,7 +243,7 @@ describe("given a pushed organisation's two-replica server on a Replicated datab
 
 describe("given a pushed organisation's server that is managed, and the same one self-run", () => {
   const converged = async (serverKind: "managed" | "self-run") => {
-    const { repository, statements, readThreadCap } = pushedServer({
+    const { repository, statements, getThreadCap } = pushedServer({
       databaseEngine: "Replicated",
     });
     await convergeLwqlPrivateRepository({
@@ -255,7 +255,7 @@ describe("given a pushed organisation's server that is managed, and the same one
         settings: { LWQL_ACCESS_MODEL_MODE: "sql" },
       },
     });
-    return { statements, readThreadCap };
+    return { statements, getThreadCap };
   };
   const profileOf = (statements: readonly string[]) =>
     statements.find((statement) => statement.startsWith("CREATE SETTINGS PROFILE"));
@@ -267,7 +267,7 @@ describe("given a pushed organisation's server that is managed, and the same one
 
     expect(profileOf(managed.statements)).toContain("max_threads = 2 CONST");
     expect(profileOf(selfRun.statements)).toContain("max_threads = 4 CONST");
-    expect(selfRun.readThreadCap).not.toHaveBeenCalled();
+    expect(selfRun.getThreadCap).not.toHaveBeenCalled();
   });
 
   /** @scenario "The reader on a managed server is given no row of other users' statements" */

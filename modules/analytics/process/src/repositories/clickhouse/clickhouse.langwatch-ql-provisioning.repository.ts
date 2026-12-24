@@ -427,8 +427,9 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return this.client.rows(sql);
   }
 
-  async readThreadCap(): Promise<number | undefined> {
-    return threadCapOf(await this.client.rows(THREAD_CAP_QUERY));
+  async getThreadCap({ wanted }: { wanted: number }): Promise<number> {
+    const cap = threadCapOf(await this.client.rows(THREAD_CAP_QUERY));
+    return Math.min(wanted, cap ?? wanted);
   }
 
   async findRowPolicies({ tables }: { tables: readonly string[] }): Promise<LwqlRowPolicy[]> {
