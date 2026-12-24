@@ -154,7 +154,10 @@ function buildService({
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
-      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
+      models: createApiFixture<ModelProviderApi>({
+        judgeStructured,
+        assertEvaluatorModelEnabled: async () => {},
+      }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       projects,
       evaluators,
@@ -779,6 +782,26 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       expect(JSON.stringify(online?.messages)).toContain("Never promise refunds.");
       expect(tested?.messages).toEqual(online?.messages);
       expect(tested?.system).toEqual(online?.system);
+    });
+
+    /** @scenario "A re-score reads the trace's system instructions as an online run does" */
+    it("judges a re-score here with the request an online run sends", async () => {
+      const { service, calls, evaluate } = buildService({
+        trace: buildTrace({ spans: [agentSpan] as Trace["spans"] }),
+      });
+      const { monitor: _monitor, ...run } = judgeRun;
+
+      await service.execute(judgeRun);
+      const rescored = await service.rescoreTrace({
+        input: run,
+        protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
+      });
+
+      const [online, again] = calls;
+      expect(JSON.stringify(again?.messages)).toContain("Never promise refunds.");
+      expect(again?.messages).toEqual(online?.messages);
+      expect(rescored).toMatchObject({ status: "processed", passed: true });
+      expect(evaluate).not.toHaveBeenCalled();
     });
 
     /** @scenario A trace with only system instructions has nothing to evaluate */
