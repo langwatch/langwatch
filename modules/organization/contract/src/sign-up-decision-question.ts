@@ -135,8 +135,8 @@ const SIGN_UP_DECISION_MAX_TOKENS = 200;
 
 /**
  * The Messages body sent to the gateway's `/v1/messages` (ADR-223 v23): the prompt's words as the
- * system text, the sign-up's text as the one user turn, and a forced `answer` tool. The eval
- * measured exactly this body, so its words change only with a new eval run.
+ * system text, the sign-up's text as the one user turn, and a forced `answer` tool. The bands
+ * rest on the eval of this body, so its words change only with a new eval run.
  */
 export function signUpDecisionMessagesBodyOf({
   model,
@@ -163,6 +163,8 @@ export function signUpDecisionMessagesBodyOf({
             label: { type: "string", enum: [...SIGN_UP_DECISION_OPTION_NAMES] },
             refuse_probability: {
               type: "number",
+              minimum: 0,
+              maximum: 100,
               description: "0 to 100: how likely this sign-up should be refused",
             },
           },
@@ -179,7 +181,11 @@ export type SignUpDecisionToolAnswer =
   | Readonly<{ kind: "answered"; refuseProbability: number }>
   | Readonly<{ kind: "no_answer" }>;
 
-/** Reads the `answer` tool call's `refuse_probability`, a percentage from 0 to 100. */
+/**
+ * Reads the `answer` tool call's `refuse_probability`, a percentage from 0 to 100. A label the
+ * bands contradict (refuse below the allow band, allow past the refuse band) is no answer: the
+ * number is on another scale, as 0.92 meant as 92%, and would otherwise read as allow.
+ */
 export function signUpDecisionToolAnswerOf({ body }: { body: unknown }): SignUpDecisionToolAnswer {
   const noAnswer = { kind: "no_answer" } as const;
   if (!isRecord(body) || !Array.isArray(body.content)) return noAnswer;
@@ -188,11 +194,15 @@ export function signUpDecisionToolAnswerOf({ body }: { body: unknown }): SignUpD
       isRecord(block) && block.type === "tool_use" && block.name === SIGN_UP_DECISION_TOOL_NAME,
   );
   if (!isRecord(call) || !isRecord(call.input)) return noAnswer;
-  const value = call.input.refuse_probability;
+  const { label, refuse_probability: value } = call.input;
+  if (!SIGN_UP_DECISION_OPTION_NAMES.some((name) => name === label)) return noAnswer;
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
     return noAnswer;
   }
-  return { kind: "answered", refuseProbability: value / 100 };
+  const refuseProbability = value / 100;
+  const banded = signUpDecisionAnswerOf({ refuseProbability });
+  if (banded !== "unsure" && banded !== label) return noAnswer;
+  return { kind: "answered", refuseProbability };
 }
 
 /** The model's answer from its probability of refuse: allow, unsure between the bands, refuse. */

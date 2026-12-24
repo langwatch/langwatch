@@ -7,6 +7,10 @@ import {
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import {
+  createRecordingMeterProvider,
+  type RecordingMeterProvider,
+} from "@langwatch/observability/metrics/testing";
+import {
   SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
 } from "@langwatch/organization-contract";
@@ -335,6 +339,32 @@ describe("SignUpDecisionModelService", () => {
     const recorded = JSON.stringify(span?.attributes);
     expect(recorded).not.toContain("xkqzvbtw");
     expect(recorded).not.toContain("Sam Jones");
+  });
+
+  describe("when its calls are counted", () => {
+    let meter: RecordingMeterProvider;
+    beforeEach(() => {
+      meter = createRecordingMeterProvider();
+      meter.install();
+    });
+    afterEach(() => {
+      meter.uninstall();
+    });
+
+    /** @scenario "Every decision model call is counted by its result" */
+    it("counts the answer, or the reason there was none", async () => {
+      channel.reply = judged(0.9);
+      await model().decide(QUESTION);
+      channel.reply = async () => instantEvalSkipped("classifier_rate_limited");
+      await model().decide(QUESTION);
+      await model().decide(QUESTION);
+
+      const counted = (result: string) =>
+        meter.valueOf("langwatch_sign_up_screening_model_results_total", { result });
+      expect(counted("refuse")).toBe(1);
+      expect(counted("model_capped")).toBe(2);
+      expect(counted("model_timed_out")).toBe(0);
+    });
   });
 
   describe("when the AI gateway refuses or cannot answer", () => {

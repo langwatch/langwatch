@@ -6,6 +6,9 @@
 > sign-ups, one for company names. Code never mints them. Until the sign-up
 > key is set, the decision model is off and the score's bands decide alone.
 
+On LangWatch Cloud the AWS credential comes first: langwatch/langwatch-saas#2116
+creates it. Do not deploy ADR-223 v23 before both screening keys answer on it.
+
 It needs the gateway's `POST /v1/messages` with Bedrock credentials and the key
 setting `traceContent` deployed first. Order: mint the keys, then ship the
 organization change with the new secrets in the same rollout.
@@ -18,18 +21,25 @@ the key's Bedrock provider answers. A key serves one of them at a time.
 
 1. Set `SIGN_UP_SCREENING_MODEL=watch`.
 2. Bind the eval key (`sign-up-screening-eval`) to the Bedrock provider and
-   run `dev/dogfood/signup-screening`. The bands (0.40 and 0.75) passed on this
-   model and body, so the gate should pass without a change.
+   run `dev/dogfood/signup-screening`. This is the first run through the
+   gateway: the numbers in ADR-223 v23 came from a script that called Bedrock
+   directly. Continue only when the gate passes.
 3. Mint two new keys bound to the Bedrock provider as below, keeping the old
    keys, and put the new secrets in the store in the same rollout as the
-   organization change. The secret is read at process start, so a running old
+   organization change, once the real call in the Check step answers on each
+   new key. The secret is read at process start, so a running old
    pod keeps its old key, but an old pod that restarts after the swap starts on
    the Bedrock key and gets no model answer (`model_failed`, reported) until
    the rollout replaces it; the score decides for it. Keep the rollout short
    and watch those reports. Keep the old keys, and a copy of their secret
    values outside the store, until the rollback window has passed; then revoke
    them.
-4. Set `SIGN_UP_SCREENING_MODEL=enforce` again.
+4. Set `SIGN_UP_SCREENING_MODEL=enforce` again only after new sign-ups show
+   model answers (`screening_model_answer` on the root span, or the counter
+   below rising under `allow`, `unsure` or `refuse`) for an hour with no
+   `model_failed`. New pods serving is not enough, and neither is a passing
+   "Sign-up screening keys" row: it reads the key's model list, which looks the
+   same before and after the provider changes.
 
 To roll back, keep `SIGN_UP_SCREENING_MODEL=watch`, restore the old secrets
 and the previous image, deploy, and only then set `enforce` again.
@@ -38,7 +48,7 @@ and the previous image, deploy, and only then set `enforce` again.
 
 | Piece            | Where                                                             | What it holds                                                                     |
 | ---------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Bedrock provider | the screening prompt project (`SIGN_UP_SCREENING_PROMPT_PROJECT`) | AWS credentials limited to EU regions and the Haiku model, encrypted              |
+| Bedrock provider | the screening prompt project (`SIGN_UP_SCREENING_PROMPT_PROJECT`) | AWS credentials limited to EU regions, encrypted                                  |
 | routing policy   | the same project                                                  | the alias `sign-up-screening` pointing at `bedrock/eu.anthropic.claude-haiku-5-5` |
 | sign-up key      | a virtual key in that project                                     | its own per-minute limit, monthly budget, pinned model                            |
 | company key      | a second virtual key in that project                              | the same, apart from the sign-up key                                              |
@@ -54,10 +64,12 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
 1. **Add the Bedrock provider.** In the screening project, open Settings,
    Model providers, add AWS Bedrock with region `eu-central-1` and credentials
-   whose IAM policy allows `bedrock:InvokeModel` only on the EU inference
-   profile `eu.anthropic.claude-haiku-5-5` and its EU foundation models, with
-   an `aws:RequestedRegion` condition naming EU regions only. The EU inference
-   profile keeps every call inside EU regions.
+   whose IAM policy allows `bedrock:InvokeModel` only on EU inference profiles,
+   with an `aws:RequestedRegion` condition naming EU regions only. The EU
+   inference profile keeps every call inside EU regions. On LangWatch Cloud this
+   is the shared credential from langwatch/langwatch-saas#2116, which allows
+   every `eu.anthropic.*` model, so the limit to Haiku is each key's
+   `modelsAllowed`, not IAM. Never leave `modelsAllowed` out.
 2. **Add the routing policy.** Open AI Gateway, Routing Policies, and create a
    policy scoped to the screening project. Its only provider is Bedrock.
    Under Model name mapping add `sign-up-screening` →
@@ -124,7 +136,36 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
      -H "Authorization: Bearer $SIGN_UP_SCREENING_GATEWAY_KEY" | jq -r '.data[].id'
    ```
 
-   It lists `sign-up-screening`. Then watch a sign-up's screening fact carry a
+   It lists `sign-up-screening`. The list does not show which provider answers,
+   so send one real call too, first on the eval key and then on each screening
+   key, with a made-up sign-up:
+
+   ```bash
+   curl -sS "https://gateway.langwatch.ai/v1/messages" \
+     -H "Authorization: Bearer $SIGN_UP_SCREENING_GATEWAY_KEY" \
+     -H "anthropic-version: 2023-06-01" -H "content-type: application/json" \
+     -d '{
+       "model": "sign-up-screening",
+       "max_tokens": 200,
+       "messages": [{ "role": "user", "content": "door: email\nemail: sam@acme.io\nname: Sam Jones" }],
+       "tools": [{
+         "name": "answer",
+         "description": "Record the decision on this sign-up.",
+         "input_schema": {
+           "type": "object",
+           "properties": {
+             "label": { "type": "string", "enum": ["allow", "refuse"] },
+             "refuse_probability": { "type": "number", "minimum": 0, "maximum": 100 }
+           },
+           "required": ["label", "refuse_probability"]
+         }
+       }],
+       "tool_choice": { "type": "tool", "name": "answer" }
+     }' | jq '{model, answer: (.content[0].input // .error)}'
+   ```
+
+   It prints a `label` and a `refuse_probability`. Anything else means the key
+   is not ready: do not ship its secret. Then watch a sign-up's screening fact carry a
    model answer rather than `model_unavailable`, and the key's spend move on
    its page.
 
@@ -148,10 +189,23 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 | key refused (401), the provider's own 402   | no model answer (`model_failed`), reported            |
 | route or alias the gateway lacks (404, 400) | no model answer (`model_failed`), reported            |
 | answer without the `answer` tool call       | no model answer (`model_failed`), reported            |
+| label its probability contradicts           | no model answer (`model_failed`), reported            |
+| the shared AWS spend stop fired             | no model answer (`model_failed`), reported            |
 
 With no answer the score's bands decide (ADR-223 v18). There is no fallback to
 another key or model. A spent budget is quiet by design: watch the key's spend page,
 and raise the budget or wait for its window to reset.
+
+On LangWatch Cloud the AWS credential is shared with other LangWatch models and
+has its own monthly spend stop (langwatch/langwatch-saas#2116). When that stop
+fires, both screening keys lose the model whatever their own budgets, and it
+stays off into the next month until an operator reverses the stop.
+
+The counter `langwatch_sign_up_screening_model_results_total` counts every call
+under `result`: `allow`, `unsure` or `refuse`, or the reason there was no
+answer (`model_timed_out`, `model_failed`, `model_capped`,
+`model_unavailable`, `prompt_unavailable`). Alert on the share with no answer:
+timeouts and spent budgets are reported nowhere else.
 
 ## Rotate a key
 

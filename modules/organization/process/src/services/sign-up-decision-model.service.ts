@@ -7,10 +7,12 @@ import type {
   InstantEvalJudgement,
   InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
+import { counter } from "@langwatch/observability/metrics";
 import {
   SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
   signUpDecisionTextOf,
+  signUpModelNoAnswerReasonSchema,
   type SignUpDecisionSubject,
   type SignUpDoor,
   type SignUpModelAnswerValue,
@@ -28,6 +30,21 @@ import type { SignUpDecisionPromptService } from "./sign-up-decision-prompt.serv
 
 /** How long a sign-up waits on the model before the address stays unsure. */
 export const SIGN_UP_MODEL_TIMEOUT_MS = 2_000;
+
+const SIGN_UP_MODEL_RESULTS = [
+  "allow",
+  "unsure",
+  "refuse",
+  ...signUpModelNoAnswerReasonSchema.options,
+] as const;
+
+/** The metric name is an external interface: an alert reads the share of no answers from it. */
+const signUpScreeningModelResultsTotal = counter({
+  name: "langwatch_sign_up_screening_model_results_total",
+  description:
+    "Sign-up screening decision model calls by result: the answer, or why there was none",
+  zeroSeries: SIGN_UP_MODEL_RESULTS.map((result) => ({ result })),
+});
 
 /** The screening id names the trace the gateway call joins; it is never shown to the model. */
 export type SignUpModelQuestion = SignUpDecisionSubject &
@@ -89,6 +106,9 @@ export class SignUpDecisionModelService {
         } else {
           span.setAttribute("signup.screening.model.reason", answer.reason);
         }
+        signUpScreeningModelResultsTotal.inc({
+          result: answer.outcome === "answered" ? answer.answer : answer.reason,
+        });
         return answer;
       },
     );

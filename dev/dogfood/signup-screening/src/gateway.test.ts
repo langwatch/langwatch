@@ -35,14 +35,14 @@ const row = parseRow({
   where: "test",
 });
 
-/** A Messages answer whose forced `answer` tool call holds this refuse probability. */
-const answerOf = (refuseProbability: unknown) => ({
+/** A Messages answer whose forced `answer` tool call holds this probability and label. */
+const answerOf = (refuseProbability: unknown, label = "refuse") => ({
   content: [
     {
       type: "tool_use",
       id: "toolu_test",
       name: "answer",
-      input: { label: "refuse", refuse_probability: refuseProbability },
+      input: { label, refuse_probability: refuseProbability },
     },
   ],
   usage: { input_tokens: 825, output_tokens: 60 },
@@ -108,7 +108,7 @@ describe("what the gateway's answer says", () => {
       refuseProbability: 0.82,
       exact: true,
     });
-    expect(gatewayVerdictOf({ status: 200, body: answerOf(1) })).toMatchObject({
+    expect(gatewayVerdictOf({ status: 200, body: answerOf(1, "allow") })).toMatchObject({
       label: "allow",
       refuseProbability: 0.01,
     });
@@ -118,6 +118,10 @@ describe("what the gateway's answer says", () => {
     for (const value of [101, -1, "82", null]) {
       expect(gatewayVerdictOf({ status: 200, body: answerOf(value) })).toEqual(noAnswer);
     }
+  });
+
+  it("is no answer when the label contradicts the probability, as production reads it", () => {
+    expect(gatewayVerdictOf({ status: 200, body: answerOf(0.92) })).toEqual(noAnswer);
   });
 
   it("is no answer when the model did not call the answer tool", () => {
@@ -141,7 +145,7 @@ describe("asking through the gateway", () => {
     const sent: { url: string; init: RequestInit | undefined }[] = [];
     const fetch: GatewayFetch = async (url, init) => {
       sent.push({ url, init });
-      return new Response(JSON.stringify(answerOf(5)), { status: 200 });
+      return new Response(JSON.stringify(answerOf(5, "allow")), { status: 200 });
     };
 
     const verdict = await askThroughGateway({

@@ -134,10 +134,15 @@ key (`SIGNUP_SCREENING_GATEWAY_KEY`, minted as the runbook
 `dev/docs/runbooks/sign-up-screening-gateway-keys.md` says), so a run never spends production's
 limits or budget. It reads the answer tool's refuse probability with production's reader, so a
 row reads the same here as in production. A refusal from the gateway (401, 402, 429, 5xx)
-or a timeout is no answer, named by its status only. The other candidates are comparisons, asked
-through the evaluate route below.
+or a timeout is no answer, named by its status only, and so is a label the probability
+contradicts.
 
-## The comparison candidates: through the evaluate route
+## Comparison candidates: through the evaluate route
+
+The committed plan has no comparison candidate, so every row goes only to Bedrock in the EU. To
+compare another model, write a plan outside the repository and name it in
+`SIGNUP_SCREENING_RUN_PLAN`. Its evaluate-route candidates send each row to that model's provider,
+so use a dataset of made-up rows for any provider that is not approved for sign-up data.
 
 `experiment.evaluate` logs a result but returns nothing, so the harness calls the same evaluate
 route through `langwatch.evaluations.evaluate`, reads the label, and logs its own metrics inside
@@ -238,5 +243,6 @@ when it meets every mark.
   moves (above); the weekly run catches the rest. It builds the SDK first.
 - It reads the secrets `SIGNUP_SCREENING_LANGWATCH_API_KEY`, `SIGNUP_SCREENING_LANGWATCH_PROJECT_ID`,
   `SIGNUP_SCREENING_LANGWATCH_ENDPOINT`, `SIGNUP_SCREENING_DATASET` (a secret so the slug is
-  masked in logs), `SIGNUP_SCREENING_GATEWAY_URL` and `SIGNUP_SCREENING_GATEWAY_KEY`. Without any
-  of the six it skips with a notice, so forks stay green.
+  masked in logs), `SIGNUP_SCREENING_GATEWAY_URL` and `SIGNUP_SCREENING_GATEWAY_KEY`. Without all
+  six, a weekly run or a manual full run fails and names the missing ones. A dry run skips with a
+  notice, and the job never runs on a fork's schedule.

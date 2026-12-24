@@ -427,6 +427,19 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the one tool is "answer", holding a label of "allow" or "refuse" and a refuse probability from 0 to 100, and the model must call it
     And the answer tool's refuse probability reads back as a share from 0 to 1, and an answer without it reads back as none
 
+  # A model answering on a 0 to 1 scale would read as almost certain to allow.
+  @unit
+  Scenario: An answer whose label its refuse probability contradicts gives no model answer
+    When the model answers "refuse" with a probability below the allow band, "allow" with one past the refuse band, or no known label
+    Then the answer reads back as none, so the score's bands decide and it is reported
+    And between the two bands either label is accepted and the answer is unsure
+
+  @unit
+  Scenario: Every decision model call is counted by its result
+    When the sign-up screening asks the decision model
+    Then one count is recorded under "allow", "unsure" or "refuse", or under the reason there was no answer
+    And a timeout and a spent rate or budget are counted too, though neither is reported as an error
+
   @unit
   Scenario: An established GitHub account weighs against a random-looking address
     Given the GitHub account behind the sign-up is three years old with ten public repositories

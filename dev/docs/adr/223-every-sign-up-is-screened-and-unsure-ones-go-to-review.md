@@ -549,10 +549,13 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   AWS Bedrock provider limited to EU regions, its alias `sign-up-screening` pointing at the EU
   inference profile `eu.anthropic.claude-haiku-5-5`. On the eval set the bar was Jev's own result
   (98.1% bad sign-ups refused, 99.0% real allowed at 0.75); this body scored 100% and 100% in three
-  of three runs, with no banned row allowed and no real row refused at the 0.40/0.75 bands, 5 to 7
+  of three runs of a one-off script that called Bedrock directly and is not kept, with no banned row allowed and no real row refused at the 0.40/0.75 bands, 5 to 7
   rows unsure, p95 0.6 to 0.7 s and about 0.11 USD per 1,000 sign-ups. The bands stay. OpenAI's
   Decisions API and Claude Sonnet missed the real-allowed mark; per-option probabilities from Haiku
   missed it in two of three runs. A forced tool call turns Haiku's thinking off, which keeps it under
-  the 2-second limit. The old code asks `/v1/decisions` and the new code `/v1/messages`, so the keys
+  the 2-second limit. An answer whose label its probability contradicts at the bands is no answer, so
+  a model answering on a 0 to 1 scale is not read as allow; the schema's 0 and 100 bounds came after
+  those runs. The repeatable check is `dev/dogfood/signup-screening` through the gateway, which must
+  pass before `enforce`. The old code asks `/v1/decisions` and the new code `/v1/messages`, so the keys
   are rebound in the same rollout that ships this, with `SIGN_UP_SCREENING_MODEL` at `watch` until the
   new pods serve. Amends decision 6 and v22.

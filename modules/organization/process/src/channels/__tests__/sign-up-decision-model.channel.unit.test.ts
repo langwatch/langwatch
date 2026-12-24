@@ -70,8 +70,8 @@ function request(door: SignUpDecisionModelRequest["door"] = "email"): SignUpDeci
   };
 }
 
-/** A Messages answer whose forced `answer` tool call holds this refuse probability. */
-function toolAnswer(refuseProbability: unknown): Response {
+/** A Messages answer whose forced `answer` tool call holds this probability and label. */
+function toolAnswer(refuseProbability: unknown, label: unknown = "refuse"): Response {
   return Response.json({
     type: "message",
     role: "assistant",
@@ -80,7 +80,7 @@ function toolAnswer(refuseProbability: unknown): Response {
         type: "tool_use",
         id: "toolu_test",
         name: "answer",
-        input: { label: "refuse", refuse_probability: refuseProbability },
+        input: { label, refuse_probability: refuseProbability },
       },
     ],
     usage: { input_tokens: 825, output_tokens: 60 },
@@ -287,6 +287,11 @@ describe("the http sign-up decision model channel", () => {
         "classifier_failed",
       ],
       ["answers a probability out of range", async () => toolAnswer(140), "classifier_failed"],
+      [
+        "answers refuse with a share in place of a percentage",
+        async () => toolAnswer(0.92),
+        "classifier_failed",
+      ],
     ] as const)("reads a gateway that %s as %s", async (_case, answer, skip) => {
       const { channel } = httpLane({ answer });
 
@@ -403,7 +408,11 @@ describe("the sign-up question as a Messages body", () => {
         input_schema: expect.objectContaining({
           properties: {
             label: { type: "string", enum: ["allow", "refuse"] },
-            refuse_probability: expect.objectContaining({ type: "number" }),
+            refuse_probability: expect.objectContaining({
+              type: "number",
+              minimum: 0,
+              maximum: 100,
+            }),
           },
           required: ["label", "refuse_probability"],
         }),
@@ -419,8 +428,8 @@ describe("the sign-up question as a Messages body", () => {
     const noAnswer = { kind: "no_answer" };
 
     await expect(read(toolAnswer(82))).resolves.toEqual(answered(0.82));
-    await expect(read(toolAnswer(1))).resolves.toEqual(answered(0.01));
-    await expect(read(toolAnswer(0))).resolves.toEqual(answered(0));
+    await expect(read(toolAnswer(1, "allow"))).resolves.toEqual(answered(0.01));
+    await expect(read(toolAnswer(0, "allow"))).resolves.toEqual(answered(0));
     await expect(read(toolAnswer(100))).resolves.toEqual(answered(1));
     await expect(read(toolAnswer("82"))).resolves.toEqual(noAnswer);
     await expect(read(toolAnswer(-1))).resolves.toEqual(noAnswer);
@@ -428,5 +437,20 @@ describe("the sign-up question as a Messages body", () => {
     await expect(read(Response.json({ content: [{ type: "text", text: "82" }] }))).resolves.toEqual(
       noAnswer,
     );
+  });
+
+  /** @scenario "An answer whose label its refuse probability contradicts gives no model answer" */
+  it.each([
+    ["refuse", 0.92, { kind: "no_answer" }],
+    ["refuse", 39, { kind: "no_answer" }],
+    ["allow", 75, { kind: "no_answer" }],
+    ["maybe", 50, { kind: "no_answer" }],
+    [undefined, 90, { kind: "no_answer" }],
+    ["refuse", 40, { kind: "answered", refuseProbability: 0.4 }],
+    ["allow", 74, { kind: "answered", refuseProbability: 0.74 }],
+  ])("reads the label %s at %s as %o", async (label, probability, expected) => {
+    const answer = toolAnswer(probability, label === undefined ? null : label);
+
+    expect(signUpDecisionToolAnswerOf({ body: await answer.json() })).toEqual(expected);
   });
 });
