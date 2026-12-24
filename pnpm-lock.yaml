@@ -2558,6 +2558,9 @@ importers:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)
     devDependencies:
+      '@langwatch/account-suspension-contract':
+        specifier: workspace:*
+        version: link:../../modules/account-suspension/contract
       '@langwatch/automation-contract':
         specifier: workspace:*
         version: link:../../modules/automation/contract
@@ -2624,6 +2627,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness
+      '@langwatch/topic-contract':
+        specifier: workspace:*
+        version: link:../../modules/topic/contract
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../modules/trace/contract
@@ -8815,6 +8821,9 @@ importers:
       '@langwatch/dataset-contract':
         specifier: workspace:*
         version: link:../../dataset/contract
+      '@langwatch/entitlement-contract':
+        specifier: workspace:*
+        version: link:../../entitlement/contract
       '@langwatch/evaluation-contract':
         specifier: workspace:*
         version: link:../contract
@@ -8969,6 +8978,12 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
         version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@types/js-yaml':
+        specifier: 'catalog:'
+        version: 4.0.9
+      js-yaml:
+        specifier: 'catalog:'
+        version: 5.5.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
@@ -10208,6 +10223,9 @@ importers:
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/billing/contract
+      '@langwatch/enterprise-connect-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/connect/contract
       '@langwatch/enterprise-governance-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/governance/contract
@@ -12375,6 +12393,9 @@ importers:
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
+      '@langwatch/entitlement-contract':
+        specifier: workspace:*
+        version: link:../../entitlement/contract
       '@langwatch/error-views':
         specifier: workspace:*
         version: link:../../../packages/error-views

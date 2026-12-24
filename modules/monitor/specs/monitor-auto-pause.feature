@@ -117,3 +117,36 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When its results page renders
     Then the notice reads "Paused: your free Instant Evals budget is used up" and says why
     And an "Upgrade plan" button opens Plan & billing, next to "Turn back on"
+
+  # A paying organization is never told to upgrade (ADR-174 decisions 12 and 19, issue 10942).
+  @unit
+  Scenario: A paying organization's pause at the Instant Evals limit never offers an upgrade
+    Given a monitor that paused itself because its paying organization reached the Instant Evals limit
+    When the online evaluations list and its results page render
+    Then the row names "Paused: Instant Evals limit reached", on its badge or on its "Paused" badge's tooltip
+    And the notice reads "Paused: your organization reached its Instant Evals limit"
+    And it says to pick another model or contact LangWatch, with no "Upgrade plan" button
+
+  @unit
+  Scenario: A pause reads the generic words while the organization's plan is unread
+    Given a monitor that paused itself with the free evals words in its reason
+    And its organization's plan is still loading, or could not be read
+    When its results page renders
+    Then the notice reads "This online evaluation paused itself", with no limit words and no "Upgrade plan" button
+    And the stored error reads "Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.", on the notice, the list and the run errors
+    And the plan is read again, so the right words follow once it answers
+
+  @unit
+  Scenario: A pause stored with the free words reads right for an organization that now pays
+    Given a monitor that paused itself before this change, with the free evals words in its reason
+    And its organization is on a paid plan
+    When the online evaluations list and its results page render
+    Then they show the paying organization's words, and the reason no longer says to upgrade
+    And its runs' stored errors on the page read the paying organization's words too
+
+  @unit
+  Scenario: A free organization's pause keeps its upgrade words
+    Given a monitor that paused itself because its free organization's free Instant Evals are used up
+    When its results page renders
+    Then the notice still reads "Paused: your free Instant Evals budget is used up"
+    And the "Upgrade plan" button still opens Plan & billing

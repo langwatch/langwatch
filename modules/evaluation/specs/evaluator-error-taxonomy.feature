@@ -196,3 +196,28 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given a trace whose output is a JSON object
     When a built-in text evaluator reads the output
     Then the evaluator receives the object as JSON text
+
+  # Issue 10942: the evaluation reads the plan where the judge's refusal reaches the run.
+  @unit
+  Scenario: A paying organization's refused judge call is stored without an upgrade
+    Given an organization on a paid plan whose Instant Evals reached the limit
+    When the judge refuses an online evaluation's call with instant_eval_free_budget_exhausted
+    Then the run's error is filed under evaluator_instant_evals_limit_reached
+    And its text says to pick another model or contact LangWatch, and never to upgrade
+
+  @unit
+  Scenario: A free organization's refused judge call keeps the free evals words
+    Given an organization on a free plan whose free Instant Evals are used up
+    When the judge refuses an online evaluation's call with instant_eval_free_budget_exhausted
+    Then the run's error is filed under evaluator_free_evals_used_up with today's words
+
+  @unit
+  Scenario: A refused judge call whose plan cannot be read is never told to upgrade
+    Given the organization's plan cannot be read
+    When the judge refuses an online evaluation's call with instant_eval_free_budget_exhausted
+    Then the run's error is filed under evaluator_instant_evals_limit_reached
+
+  @unit
+  Scenario: A monitor whose paying organization reached the Instant Evals limit still pauses at ten runs
+    Given ten settled runs whose errors are filed under evaluator_instant_evals_limit_reached
+    Then the monitor counts them as setup errors and pauses

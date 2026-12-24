@@ -171,7 +171,12 @@ export class ApiRestCredentialsService {
     for (const permission of asked(input.permissions)) {
       const { legacyKeyScopes: routeScopes, recheck } = input;
       const route = routeTemplateOf(input.request);
-      if (!(await this.#projectHolds({ credential, permission, route, routeScopes, recheck }))) {
+      if (!credential.actsAsPerson && credential.resolved.type === "legacyProjectKey") {
+        const { project } = credential.resolved;
+        await this.legacyKeys.assertHolds({ project, permission, route, routeScopes });
+        continue;
+      }
+      if (!(await this.#projectHolds({ credential, permission, route, recheck }))) {
         // The runtime trails a staff key's refusal and needs the key it refused (ADR-202).
         if (credential.resolved.type === "apiKey" && credential.resolved.isStaffAccessKey) {
           recordProjectCredential(input.request, credential.resolved);
@@ -205,10 +210,9 @@ export class ApiRestCredentialsService {
     credential: ApiProjectCredential;
     permission: AuthzPermission;
     route: string;
-    routeScopes?: readonly string[] | undefined;
     recheck?: boolean | undefined;
   }): Promise<boolean> {
-    const { credential, permission, route, routeScopes, recheck } = input;
+    const { credential, permission, route, recheck } = input;
     if (credential.actsAsPerson) {
       return this.authz.hasProjectPermission({
         userId: credential.actsAsPerson.userId,
@@ -218,12 +222,7 @@ export class ApiRestCredentialsService {
     }
     const { resolved } = credential;
     if (resolved.type === "legacyProjectKey") {
-      return this.legacyKeys.holds({
-        project: resolved.project,
-        permission,
-        route,
-        ...(routeScopes ? { routeScopes } : {}),
-      });
+      return this.legacyKeys.holds({ project: resolved.project, permission, route });
     }
     if (resolved.type !== "apiKey") return Promise.resolve(true);
 

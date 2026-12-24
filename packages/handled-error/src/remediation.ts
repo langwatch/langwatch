@@ -505,9 +505,9 @@ const registry = {
   },
   legacy_project_key_ingestion_only: {
     tips: [
-      "A legacy project key is limited to ingestion and the scopes enabled for its project; create an API key with the permissions this call needs and send it instead",
+      "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
     ],
-    docsPath: "/api-reference/api-keys/create-api-key",
+    docsPath: "/platform/api-keys",
   },
   api_key_permission_not_delegable: {
     tips: [

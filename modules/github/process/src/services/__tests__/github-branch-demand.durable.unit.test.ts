@@ -1,7 +1,9 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   GithubRepositoryNotAccessibleError,
   type GithubRepository,
 } from "@langwatch/github-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 /**
  * @unit
@@ -134,7 +136,14 @@ function setup() {
     ).map((row) => `${row.repositoryFullName}:${row.headBranch}`);
   const dueLater = () => dueAt(LATER);
   const sweepAt = (atMs: number) =>
-    GithubBranchMaintenanceService.create({ repository, mapping, now: () => atMs });
+    GithubBranchMaintenanceService.create({
+      standing: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
+      repository,
+      mapping,
+      now: () => atMs,
+    });
   return { demand, appTokens, installations, dueAt, dueLater, sweepAt };
 }
 

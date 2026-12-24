@@ -639,6 +639,13 @@ export function OnlineEvaluationEditor({
                   onChange: form.setDailyCap,
                   error: issues.dailyCap,
                   isWorkflow: origin?.monitor.evaluator?.type === "workflow",
+                  // A sized judge call no cost rule or catalogue entry prices.
+                  isUnpriced:
+                    estimate.status === "estimated" &&
+                    estimate.engine === "llm_judge" &&
+                    form.judge.engine === "llm_judge" &&
+                    estimate.estimate.pricing.basis === "unpriced" &&
+                    estimate.estimate.pricing.tokensPerCall !== null,
                 }
           }
         />

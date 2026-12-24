@@ -51,6 +51,36 @@ describe("judgeCostOf", () => {
       }),
     ).toEqual({ priced: true, usd: expect.closeTo(0.12, 10) });
   });
+
+  describe("when the project's rule would price the call below zero (10986)", () => {
+    const usage = { ...NO_USAGE, inputTokens: 200_000, outputTokens: 2_000 };
+    const negativeRule = {
+      model: "openai/gpt-6-luna",
+      regex: "^openai\\/gpt-6-luna$",
+      inputCostPerToken: -0.000003,
+      outputCostPerToken: 0.00001,
+    };
+
+    /** @scenario A project cost rule that would price a call below zero leaves it at the list price */
+    it("prices the call at the list price instead", () => {
+      const listed = judgeCostOf({
+        model: "openai/gpt-6-luna",
+        usage,
+        projectRates: [],
+        catalogueRates: getStaticModelCostRates(),
+      });
+
+      const cost = judgeCostOf({
+        model: "openai/gpt-6-luna",
+        usage,
+        projectRates: [negativeRule],
+        catalogueRates: getStaticModelCostRates(),
+      });
+
+      expect(listed).toEqual({ priced: true, usd: expect.any(Number) });
+      expect(cost).toEqual(listed);
+    });
+  });
 });
 
 describe("judgeUsageOf", () => {
