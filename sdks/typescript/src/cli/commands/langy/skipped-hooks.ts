@@ -98,7 +98,11 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
     "pull",
     {
       hooks: [...MERGE_HOOKS, ...REBASE_HOOKS, "post-commit", INDEX_HOOK, REF_HOOK],
-      leftOutBy: { "--no-verify": NO_COMMIT_CHECKS, "--dry-run": "all" },
+      leftOutBy: {
+        "--no-verify": NO_COMMIT_CHECKS,
+        "--dry-run": "all",
+        "--no-rebase": ["post-commit"],
+      },
     },
   ],
   [
@@ -118,7 +122,14 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
   ],
   ["checkout", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
   ["switch", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
-  ["worktree", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK], verbs: new Set(["add"]) }],
+  [
+    "worktree",
+    {
+      hooks: ["post-checkout", INDEX_HOOK, REF_HOOK],
+      verbs: new Set(["add"]),
+      leftOutBy: { "--no-checkout": ["post-checkout", INDEX_HOOK] },
+    },
+  ],
   [
     "push",
     {

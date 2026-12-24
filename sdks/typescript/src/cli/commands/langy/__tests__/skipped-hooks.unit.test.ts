@@ -199,6 +199,11 @@ describe("given a repository with hooks installed", () => {
     }
     expect(skippedHooksNotice({ command: "git merge --continue", root })).toContain("post-commit");
     expect(skippedHooksNotice({ command: "git pull --rebase", root })).toContain("post-commit");
+    const noRebase = skippedHooksNotice({ command: "git pull --no-rebase", root }) ?? "";
+    expect(noRebase).toContain("post-index-change");
+    expect(noRebase).not.toContain("post-commit");
+    const noCheckout = skippedHooksNotice({ command: "git worktree add --no-checkout ../w", root });
+    expect(noCheckout ?? "").not.toContain("post-index-change");
   });
 
   it("reads the hooks of git -C and of git run through env", () => {

@@ -2063,6 +2063,30 @@ describe("given a real folder holding a bare repository and a plain directory", 
     expect(decision.kind).toBe("ask");
   });
 
+  /** @scenario "A path outside the folder is refused" */
+  it("judges a wildcard path by what it expands to, through a link too", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "langy-outside-"));
+    fs.writeFileSync(path.join(outside, "note"), "x");
+    fs.symlinkSync(outside, path.join(root, "link"));
+    fs.mkdirSync(path.join(root, "app", "[id]"), { recursive: true });
+    fs.writeFileSync(path.join(root, "app", "[id]", "page.tsx"), "x");
+    const run = (command: string) => onDisk({ tool: "local_bash", params: { command } });
+    for (const command of ["cat lin[k]/note", "cat lin*/note", "cat li?k/note"]) {
+      expect(run(command).kind, command).toBe("refuse");
+    }
+    expect(run("cat app/[id]/page.tsx")).toEqual({ kind: "run" });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("reads -F as a message file only where git reads it as an option", () => {
+    fs.symlinkSync("/etc/hostname", path.join(root, "out"));
+    const run = (command: string) => onDisk({ tool: "local_bash", params: { command } });
+    expect(run("git commit --allow-empty -m -Fout").kind).not.toBe("refuse");
+    expect(run("git commit --allow-empty -- -Fout").kind).not.toBe("refuse");
+    expect(run("git commit -Fout").kind).toBe("refuse");
+  });
+
   /** @scenario "A git option that is not named for its subcommand asks" */
   it("reads a commit message file through a link as the file it reaches", () => {
     fs.symlinkSync("/etc/hostname", path.join(root, "out"));
@@ -2178,6 +2202,14 @@ describe("when options are joined into one word", () => {
     ]) {
       expect(bash(command).kind, command).toBe("ask");
     }
+  });
+});
+
+describe("when an output copy runs into more characters", () => {
+  /** @scenario "A line is read where bash ends it" */
+  it("reads the whole word as the file it writes, and asks", () => {
+    expect(bash("printf sample >&2/output.log").kind).toBe("ask");
+    expect(bash("printf sample 2>&1x").kind).toBe("ask");
   });
 });
 

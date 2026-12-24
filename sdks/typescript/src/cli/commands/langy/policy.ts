@@ -1838,10 +1838,15 @@ class CommandScanner {
     if (char !== ">" && (this.tokenOpen || !/[0-9]/.test(char))) return false;
     const copy = outputCopyAt(this.command, this.index);
     if (copy === null) return false;
-    // Copying one output to another writes no file, so it is not counted as a redirect.
     this.endToken();
+    if (!copy.clean) {
+      // `>&2/out.log` writes the file `2/out.log`: the whole word is its target, and it asks.
+      this.unclear = true;
+      this.startRedirect(this.command.indexOf("&", this.index) + 1 - this.index);
+      return true;
+    }
+    // Copying one output to another writes no file, so it is not counted as a redirect.
     this.index += copy.width;
-    if (!copy.clean) this.unclear = true;
     return true;
   }
 
@@ -3329,6 +3334,7 @@ function gitMessageFile({ part, index }: { part: CommandPart; index: number }): 
   if (part.tokens[0] !== "git") return undefined;
   const { subcommand } = readGitCommandLine(part.tokens.slice(1));
   if (subcommand === undefined || !GIT_MESSAGE_FILE_SUBCOMMANDS.has(subcommand)) return undefined;
+  if (!gitOptionWordIndices(part.tokens).has(index)) return undefined;
   const token = part.tokens[index]!;
   // `-F` may end a bundle, as in `-aF message.txt`.
   if (/^-[A-Za-z]*F$/.test(token) || token === "--file") return part.tokens[index + 1];
@@ -3342,6 +3348,33 @@ function messageFilesOf(part: CommandPart): string[] {
     const file = index === 0 ? undefined : gitMessageFile({ part, index });
     return file === undefined || file === "-" ? [] : [file];
   });
+}
+
+/**
+ * The indices of the words of a git command line that are options of its
+ * subcommand, as git reads them: a value an option takes is not one, and
+ * nothing after `--` is.
+ */
+function gitOptionWordIndices(tokens: string[]): Set<number> {
+  const { globals, subcommand, rest } = readGitCommandLine(tokens.slice(1));
+  const read = subcommand === undefined ? undefined : gitOptionsFor({ subcommand, rest });
+  const words = new Set<number>();
+  if (read === undefined) return words;
+  const offset = globals.length + 2;
+  for (let at = 0; at < rest.length; at += 1) {
+    const word = rest[at]!;
+    if (word === "--") break;
+    if (!word.startsWith("-") || word === "-") continue;
+    words.add(offset + at);
+    const option = readOptionWord({
+      word,
+      next: rest[at + 1],
+      options: read.options,
+      readOnlyCommand: false,
+    });
+    if (option.takesNext) at += 1;
+  }
+  return words;
 }
 
 /** File names a wildcard is measured against, for the secret-file rule. */
@@ -3443,6 +3476,7 @@ function boundaryEscape({
   }
   return null;
 }
+
 
 /**
  * What the CLI does with one call: run it, ask the user, or refuse with a
