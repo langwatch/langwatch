@@ -90,3 +90,27 @@ describe("given the catalogue's audio, realtime, image and deep research models"
     });
   });
 });
+
+describe("given a Mistral provider in a chat picker", () => {
+  it("offers catalogue models filed under the mistralai vendor id", () => {
+    const ids = offered([{ provider: "mistral", enabled: true }]);
+
+    expect(ids).toContain("mistralai/mistral-5-nano");
+    expect(ids).toContain("mistralai/mistral-5-flash");
+  });
+
+  it("offers none of them when the Mistral row is switched off", () => {
+    const ids = offered([{ provider: "mistral", enabled: false }]);
+
+    expect(ids).not.toContain("mistralai/mistral-5-nano");
+  });
+
+  it("still filters them by the row's own model list", () => {
+    const ids = offered([
+      { provider: "mistral", enabled: true, servedModels: ["mistral-5-nano"] },
+    ]);
+
+    expect(ids).toContain("mistralai/mistral-5-nano");
+    expect(ids).not.toContain("mistralai/mistral-5-flash");
+  });
+});
