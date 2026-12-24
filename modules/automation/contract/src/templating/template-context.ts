@@ -385,6 +385,7 @@ export function buildExampleGraphAlertTemplateContext({
     operator?: string;
     threshold?: number;
     timePeriodMinutes?: number;
+    periodLabel?: string;
   };
 }): GraphAlertTemplateContext {
   const occurredAt = nowInstant();
@@ -410,6 +411,7 @@ export function buildExampleGraphAlertTemplateContext({
       operator: condition?.operator ?? "gt",
       threshold: condition?.threshold ?? 10,
       timePeriodMinutes: condition?.timePeriodMinutes ?? 30,
+      ...(condition?.periodLabel ? { periodLabel: condition.periodLabel } : {}),
     },
     currentValue: 12,
     previousValue: 7,

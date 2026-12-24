@@ -153,6 +153,7 @@ export class AutomationTemplateService {
             operator: input.graphAlert.operator,
             threshold: input.graphAlert.threshold,
             timePeriodMinutes: input.graphAlert.timePeriodMinutes,
+            periodLabel: input.graphAlert.periodLabel,
           },
         }),
       };

@@ -4,6 +4,8 @@
  * URL or a dataset. Pure: params to save, the test fire's input, a summary and what is missing.
  */
 import {
+  batchAlertMetricLabel,
+  batchAlertShownValues,
   isBatchAlertRule,
   type AutomationApiActionParams,
   type ValueAlertRule,
@@ -247,12 +249,24 @@ export const UNNAMED_AUTOMATION = "Your automation";
 
 /** The example alert of a value rule: its threshold and window, or its batch. */
 export function graphAlertOf({ name, rule }: { name: string; rule: ValueAlertRule }) {
+  const { operator, threshold } = rule;
+  const graphName = name || UNNAMED_AUTOMATION;
+  if (isBatchAlertRule(rule)) {
+    const { metric } = rule.batch;
+    return {
+      graphName,
+      metricLabel: batchAlertMetricLabel({ metric }),
+      operator,
+      threshold: batchAlertShownValues({ metric, value: 0, threshold }).threshold,
+      periodLabel: "latest batch",
+    };
+  }
   return {
-    graphName: name || UNNAMED_AUTOMATION,
+    graphName,
     metricLabel: "Your query's value",
-    operator: rule.operator,
-    threshold: rule.threshold,
-    ...(isBatchAlertRule(rule) ? {} : { timePeriodMinutes: rule.timePeriod }),
+    operator,
+    threshold,
+    timePeriodMinutes: rule.timePeriod,
   };
 }
 

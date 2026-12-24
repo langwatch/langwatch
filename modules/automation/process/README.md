@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable automation capability shared by transports and process peers.
 
-Peers call these through the token, declared at `../contract/src/automation.api.ts:95`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/automation.api.ts:93`; nothing else in this package is public.
 
 #### `getAllForProject`
 
@@ -445,7 +445,7 @@ sendTestFire(input: AutomationApiTestFireInput, author: AutomationTestFireAuthor
 Renders the email an authoring draft would send, without delivering it.
 
 ```typescript
-previewTriggerEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview>;
+previewTriggerEmail(input: AutomationApiPreviewMatchedEmailInput): Promise<AutomationEmailPreview>;
 ```
 
 #### `findUnsubscribeView`
@@ -741,7 +741,7 @@ interface Response {
 
 ### `automation`
 
-Contract `../contract/src/automation.trpc.ts:54`, router `src/transport/automation.trpc.ts:31`.
+Contract `../contract/src/automation.trpc.ts:53`, router `src/transport/automation.trpc.ts:31`.
 
 | Procedure                         | Kind     | Gate                                             | Input                                          | Output                           |
 | --------------------------------- | -------- | ------------------------------------------------ | ---------------------------------------------- | -------------------------------- |
@@ -764,6 +764,7 @@ Contract `../contract/src/automation.trpc.ts:54`, router `src/transport/automati
 | `automation.updateTriggerFilters` | mutation | Permission `triggers:update`                     | `automationApiUpdateTriggerFiltersInputSchema` | `triggerSchema`                  |
 | `automation.testFireTemplate`     | mutation | Permission `triggers:update`                     | `automationApiTestFireInputSchema`             | `testFireResultSchema`           |
 | `automation.previewTriggerEmail`  | query    | Permission `triggers:update`                     | `automationApiPreviewEmailInputSchema`         | `automationEmailPreviewSchema`   |
+| `automation.previewMatchedEmail`  | mutation | Permission `triggers:update`                     | `automationApiPreviewMatchedEmailInputSchema`  | `automationEmailPreviewSchema`   |
 | `automation.upsert`               | mutation | Permission `triggers:update`                     | `automationApiUpsertInputSchema`               | `triggerSchema`                  |
 | `automation.describeQuery`        | query    | Permission `triggers:view`                       | `automationApiDescribeQueryInputSchema`        | `triggerQueryDescriptionSchema`  |
 | `automation.previewQueryMatches`  | query    | Permission `triggers:view and traces:view`       | `automationApiPreviewQueryMatchesInputSchema`  | `triggerMatchPreviewSchema`      |
@@ -773,11 +774,11 @@ Contract `../contract/src/automation.trpc.ts:54`, router `src/transport/automati
 
 ```typescript
 // automation.create
-type Input = z.infer<typeof automationApiCreateInputSchema>; // ../contract/src/automation.trpc-schemas.ts:160
+type Input = z.infer<typeof automationApiCreateInputSchema>; // ../contract/src/automation.trpc-schemas.ts:159
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.deleteById
-// Input: automationApiTriggerScopeSchema, ../contract/src/automation.trpc-schemas.ts:44
+// Input: automationApiTriggerScopeSchema, ../contract/src/automation.trpc-schemas.ts:43
 interface Input {
   projectId: string;
   triggerId: string;
@@ -788,21 +789,21 @@ interface Output {
 }
 
 // automation.getTriggers
-// Input: automationApiProjectScopeSchema, ../contract/src/automation.trpc-schemas.ts:32
+// Input: automationApiProjectScopeSchema, ../contract/src/automation.trpc-schemas.ts:31
 interface Input {
   projectId: string;
 }
-// Output: automationListRowSchema.array() (inline, ../contract/src/automation.trpc.ts:65)
+// Output: automationListRowSchema.array() (inline, ../contract/src/automation.trpc.ts:64)
 
 // automation.getDailyCap
-type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:32
+type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
 // Output: automationDailyCapSchema, ../contract/src/automation.responses.ts:62
 interface Output {
   cap: number;
 }
 
 // automation.getDailyCapStatus
-type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:32
+type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
 // Output: automationDailyCapStatusSchema, ../contract/src/automation.responses.ts:73
 interface Output {
   cap: number;
@@ -816,8 +817,8 @@ interface Output {
 }
 
 // automation.getTriggerStats
-type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:32
-// Output: inline, ../contract/src/automation.trpc.ts:82
+type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
+// Output: inline, ../contract/src/automation.trpc.ts:81
 type Output = {
   triggerId: string;
   lastFiredAt: unknown | null;
@@ -826,13 +827,13 @@ type Output = {
 }[];
 
 // automation.getRecentFires
-// Input: automationApiRecentFiresInputSchema, ../contract/src/automation.trpc-schemas.ts:172
+// Input: automationApiRecentFiresInputSchema, ../contract/src/automation.trpc-schemas.ts:171
 interface Input {
   projectId: string;
   triggerId: string;
   limit?: number;
 }
-// Output: inline, ../contract/src/automation.trpc.ts:86
+// Output: inline, ../contract/src/automation.trpc.ts:85
 type Output = {
   id: string;
   triggerId: string;
@@ -842,16 +843,16 @@ type Output = {
 }[];
 
 // automation.getWebhookDeliveries
-// Input: automationApiWebhookDeliveriesInputSchema, ../contract/src/automation.trpc-schemas.ts:184
+// Input: automationApiWebhookDeliveriesInputSchema, ../contract/src/automation.trpc-schemas.ts:183
 interface Input {
   projectId: string;
   triggerId: string;
   limit?: number;
 }
-// Output: webhookDeliveryRowSchema.array() (inline, ../contract/src/automation.trpc.ts:91)
+// Output: webhookDeliveryRowSchema.array() (inline, ../contract/src/automation.trpc.ts:90)
 
 // automation.getFireHistory
-// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:455
+// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:466
 interface Input {
   projectId: string;
   triggerId: string;
@@ -861,11 +862,11 @@ interface Input {
     id: string;
   } | null;
 }
-type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:427
+type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:438
 
 // automation.getLatestEvaluation
-type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:44
-// Output: inline, ../contract/src/automation.trpc.ts:101
+type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
+// Output: inline, ../contract/src/automation.trpc.ts:100
 type Output = {
   triggerId: string;
   projectId: string;
@@ -879,16 +880,16 @@ type Output = {
 } | null;
 
 // automation.getNextFiring
-type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:44
-type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:502
+type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
+type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:513
 
 // automation.getRecentActivity
-// Input: automationApiRecentActivityInputSchema, ../contract/src/automation.trpc-schemas.ts:197
+// Input: automationApiRecentActivityInputSchema, ../contract/src/automation.trpc-schemas.ts:196
 interface Input {
   projectId: string;
   limit?: number;
 }
-// Output: inline, ../contract/src/automation.trpc.ts:110
+// Output: inline, ../contract/src/automation.trpc.ts:109
 type Output = {
   id: string;
   triggerId: string;
@@ -898,8 +899,8 @@ type Output = {
 }[];
 
 // automation.getReportSchedules
-type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:32
-// Output: inline, ../contract/src/automation.trpc.ts:118
+type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
+// Output: inline, ../contract/src/automation.trpc.ts:117
 type Output = {
   triggerId: string;
   nextRunAt: unknown | null;
@@ -908,7 +909,7 @@ type Output = {
 }[];
 
 // automation.toggleTrigger
-// Input: automationApiToggleTriggerInputSchema, ../contract/src/automation.trpc-schemas.ts:211
+// Input: automationApiToggleTriggerInputSchema, ../contract/src/automation.trpc-schemas.ts:210
 interface Input {
   triggerId: string;
   active: boolean;
@@ -917,11 +918,11 @@ interface Input {
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.getTriggerById
-type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:44
-// Output: triggerSchema.nullable() (inline, ../contract/src/automation.trpc.ts:126)
+type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
+// Output: triggerSchema.nullable() (inline, ../contract/src/automation.trpc.ts:125)
 
 // automation.listSlackChannels
-// Input: automationApiListSlackChannelsInputSchema, ../contract/src/automation.trpc-schemas.ts:236
+// Input: automationApiListSlackChannelsInputSchema, ../contract/src/automation.trpc-schemas.ts:235
 interface Input {
   projectId: string;
   slackIntegrationId: string;
@@ -938,7 +939,7 @@ interface Output {
 }
 
 // automation.updateTriggerFilters
-// Input: automationApiUpdateTriggerFiltersInputSchema, ../contract/src/automation.trpc-schemas.ts:250
+// Input: automationApiUpdateTriggerFiltersInputSchema, ../contract/src/automation.trpc-schemas.ts:249
 interface Input {
   triggerId: string;
   projectId: string;
@@ -951,7 +952,7 @@ type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.testFireTemplate
 type Input = z.infer<typeof automationApiTestFireInputSchema>; // ../contract/src/automation.trpc-schemas.ts:329
-// Output: testFireResultSchema, ../contract/src/test-fire.ts:72
+// Output: testFireResultSchema, ../contract/src/test-fire.ts:74
 interface Output {
   channel: "email" | "slack" | "webhook";
   recipientCount: number;
@@ -962,8 +963,8 @@ interface Output {
 }
 
 // automation.previewTriggerEmail
-type Input = z.infer<typeof automationApiPreviewEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:360
-// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:374
+type Input = z.infer<typeof automationApiPreviewEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:344
+// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:385
 interface Output {
   subject: string;
   html: string;
@@ -972,8 +973,12 @@ interface Output {
   errors: string[];
 }
 
+// automation.previewMatchedEmail
+type Input = z.infer<typeof automationApiPreviewMatchedEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:369
+type Output = z.infer<typeof automationEmailPreviewSchema>; // ../contract/src/automation.trpc-schemas.ts:385
+
 // automation.upsert
-type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:412
+type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:423
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.describeQuery
@@ -986,12 +991,12 @@ interface Input {
 type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:78
 
 // automation.previewQueryMatches
-// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/trigger-match-preview.ts:19
+// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:524
 interface Input {
   projectId: string;
   query: string;
 }
-type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger-match-preview.ts:45
+type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger.queries.ts:125
 
 // automation.findFollowUpActions
 // Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:34
@@ -999,7 +1004,7 @@ interface Input {
   projectId: string;
   monitorId: string;
 }
-// Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:163)
+// Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:167)
 
 // automation.countFollowUpActions
 type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:34
@@ -1010,7 +1015,7 @@ interface Output {
 
 // automation.saveFollowUpActions
 type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:112
-// Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:173)
+// Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:177)
 ```
 
 ### `emailSuppression`

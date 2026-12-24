@@ -225,6 +225,28 @@ describe("delivery draft", () => {
     });
   });
 
+  /** @scenario "A batch alert's example names the batch, not a rolling window" */
+  it("tests a batch alert with the batch's metric, percent and window", () => {
+    const input = buildTestFireInput({
+      draft: { action: "SEND_EMAIL", members: ["a@acme.com"] },
+      projectId: "p",
+      name: "Pass rate",
+      rule: {
+        ...DEFAULT_VALUE_RULE,
+        operator: "lt",
+        threshold: 0.9,
+        batch: { metric: "pass_rate" },
+      },
+    });
+    expect(input?.graphAlert).toEqual({
+      graphName: "Pass rate",
+      metricLabel: "batch pass rate (%)",
+      operator: "lt",
+      threshold: 90,
+      periodLabel: "latest batch",
+    });
+  });
+
   /** @scenario "Picking another dataset keeps its sample rate and drops the old mapping" */
   it("keeps the sample rate and drops the mapping when another dataset is picked", () => {
     const kept = { sampleRate: 0.1, datasetMapping: { mapping: {} } };

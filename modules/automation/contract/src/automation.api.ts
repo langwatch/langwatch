@@ -19,6 +19,7 @@ import type {
   SlackChannelListing,
 } from "./automation.responses.ts";
 import type {
+  AutomationApiPreviewQueryMatchesInput,
   AutomationApiCreateInput,
   AutomationApiFireHistoryInput,
   AutomationApiListSlackChannelsInput,
@@ -49,16 +50,13 @@ import type {
 } from "./follow-up-actions.ts";
 import type { AutomationPersistCapCount } from "./persist-cap.ts";
 import type { TestFireInput, TestFireResult, TestFireTemplateDraft } from "./test-fire.ts";
-import type {
-  AutomationApiPreviewQueryMatchesInput,
-  TriggerMatchPreview,
-} from "./trigger-match-preview.ts";
 import type { CreateTriggerCommand, UpdateTriggerCommand } from "./trigger.commands.ts";
 import type {
   OperatorReportSchedule,
   ReportSchedule,
   TriggerFire,
   TriggerFireStats,
+  TriggerMatchPreview,
 } from "./trigger.queries.ts";
 import type { Trigger } from "./trigger.ts";
 import type { WebhookDeliveryRow } from "./webhook-delivery.ts";

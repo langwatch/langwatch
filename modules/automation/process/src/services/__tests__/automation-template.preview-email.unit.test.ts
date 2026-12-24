@@ -75,6 +75,25 @@ describe("AutomationTemplateService.previewEmail", () => {
     });
   });
 
+  describe("when the draft is a batch alert", () => {
+    it("names the batch and no rolling window", async () => {
+      const { html } = await makeService().previewEmail({
+        trigger: { name: "Pass rate", alertType: null },
+        project: PROJECT,
+        draft: {},
+        graphAlert: {
+          metricLabel: "batch pass rate (%)",
+          threshold: 90,
+          periodLabel: "latest batch",
+        },
+        report: null,
+      });
+
+      expect(html).toContain("latest batch");
+      expect(html).not.toContain("30 minutes");
+    });
+  });
+
   describe("when the draft is a graph alert", () => {
     it("matches renderTriggerEmail with the alert example context and defaults", async () => {
       const preview = await makeService().previewEmail({

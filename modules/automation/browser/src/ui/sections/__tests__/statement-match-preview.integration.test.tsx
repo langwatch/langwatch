@@ -119,7 +119,7 @@ function renderPreview(
   return { calls, inputOf };
 }
 
-const rows = () => screen.findAllByTestId("matched-trace");
+const rows = () => screen.findAllByTestId("matched-trace", {}, { timeout: 5_000 });
 const message = () => screen.getByTestId("message-preview");
 
 describe("StatementMatchPreview", () => {

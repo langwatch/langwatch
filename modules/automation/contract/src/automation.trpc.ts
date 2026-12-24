@@ -13,6 +13,7 @@ import {
   slackChannelListingSchema,
 } from "./automation.responses.ts";
 import {
+  automationApiPreviewQueryMatchesInputSchema,
   automationApiCreateInputSchema,
   automationApiFireHistoryTrpcInputSchema,
   automationApiListSlackChannelsInputSchema,
@@ -41,13 +42,10 @@ import {
 } from "./follow-up-actions.ts";
 import { testFireResultSchema } from "./test-fire.ts";
 import {
-  automationApiPreviewQueryMatchesInputSchema,
-  triggerMatchPreviewSchema,
-} from "./trigger-match-preview.ts";
-import {
   reportScheduleStatusSchema,
   triggerFireRowSchema,
   triggerFireStatsSchema,
+  triggerMatchPreviewSchema,
 } from "./trigger.queries.ts";
 import { triggerSchema } from "./trigger.ts";
 import { webhookDeliveryRowSchema } from "./webhook-delivery.ts";

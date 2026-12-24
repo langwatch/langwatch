@@ -141,3 +141,10 @@ Feature: The statement editor previews what an automation matches, before it is 
       Given a value statement with a threshold
       When the member sends a test
       Then the test is sent as an alert with that threshold and window
+
+    @unit
+    Scenario: A batch alert's example names the batch, not a rolling window
+      Given an alert on the pass rate of an online evaluation's batches
+      When the member previews its message or sends a test
+      Then the message names the batch's metric, its threshold in percent and the latest batch
+      And it speaks of no rolling window

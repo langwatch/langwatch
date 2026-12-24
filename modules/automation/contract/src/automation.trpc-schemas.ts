@@ -8,8 +8,7 @@ import { datasetSampleRateSchema } from "./providers/dataset.ts";
 import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
-import { TRIGGER_MATCH_PREVIEW_LIMIT } from "./trigger-match-preview.ts";
-import { triggerFireRowSchema } from "./trigger.queries.ts";
+import { TRIGGER_MATCH_PREVIEW_LIMIT, triggerFireRowSchema } from "./trigger.queries.ts";
 import {
   alertTypeSchema,
   notificationCadenceSchema,
@@ -307,6 +306,7 @@ const automationApiTestFireInputSchemaDefinition = z.object({
       operator: z.string().max(10).optional(),
       threshold: z.number().optional(),
       timePeriodMinutes: z.number().int().positive().optional(),
+      periodLabel: z.string().max(100).optional(),
     })
     .nullable()
     .default(null),
@@ -512,3 +512,16 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
 export interface NextFiringSchema extends Named<typeof nextFiringSchemaDefinition> {}
 export const nextFiringSchema: NextFiringSchema = nextFiringSchemaDefinition;
 export type NextFiring = z.infer<typeof nextFiringSchema>;
+
+const automationApiPreviewQueryMatchesInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  query: z.string(),
+});
+export interface AutomationApiPreviewQueryMatchesInputSchema extends Named<
+  typeof automationApiPreviewQueryMatchesInputSchemaDefinition
+> {}
+export const automationApiPreviewQueryMatchesInputSchema: AutomationApiPreviewQueryMatchesInputSchema =
+  automationApiPreviewQueryMatchesInputSchemaDefinition;
+export type AutomationApiPreviewQueryMatchesInput = z.infer<
+  typeof automationApiPreviewQueryMatchesInputSchema
+>;
