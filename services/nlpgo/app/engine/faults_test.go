@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,7 +14,11 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/clog"
+	"github.com/langwatch/langwatch/pkg/logsafe"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/llmexecutor"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
+	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
+	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/evaluatorblock"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 )
 
@@ -86,7 +92,85 @@ func TestFailedNodeIsLoggedWithIdentity(t *testing.T) {
 	assert.Equal(t, "sig", fields["node_id"])
 	assert.Equal(t, string(dsl.ComponentSignature), fields["node_type"])
 	assert.Equal(t, "llm_error", fields["error_type"])
-	assert.Contains(t, fields["message"], "boom upstream")
+	assert.Equal(t, "openai", fields["provider"])
+	assert.Equal(t, "gpt-5-mini", fields["model"])
+	assert.Equal(t, int64(503), fields["upstream_status"])
+	assert.Contains(t, res.Error.Message, "boom upstream", "the author still reads the provider's sentence")
+}
+
+const promptMarker = "MARKER-the-private-sentence-of-the-prompt"
+
+func failedNodeFields(t *testing.T, inputs map[string]any, node *dsl.Node, ne *NodeError) map[string]any {
+	t.Helper()
+	core, logs := observer.New(zapcore.DebugLevel)
+	logNodeFailure(clog.Set(context.Background(), zap.New(core)), failedNode{node: node, inputs: inputs, err: ne})
+	return singleNodeFailureLog(t, logs).ContextMap()
+}
+
+// @scenario "A failed node's log line never holds what the node was given"
+func TestFailedNodeLineNeverHoldsThePrompt(t *testing.T) {
+	refusal := &llmexecutor.GatewayHTTPError{
+		StatusCode: 400, Provider: "openai", Sent: []string{"temperature", "messages"},
+		Body: []byte(`{"error":{"message":"temperature is wrong for ` + promptMarker +
+			`","type":"invalid_request_error","code":"bad_value"}}`),
+	}
+	core, logs := observer.New(zapcore.DebugLevel)
+	eng := New(Options{LLM: &statusFailingLLM{err: fmt.Errorf("gateway: %w", refusal)}})
+	res, err := eng.Execute(clog.Set(context.Background(), zap.New(core)), ExecuteRequest{
+		Workflow: signatureWorkflow(), Inputs: map[string]any{"q": promptMarker},
+	})
+	require.NoError(t, err)
+
+	fields := singleNodeFailureLog(t, logs).ContextMap()
+	assert.NotContains(t, fmt.Sprint(fields), "MARKER")
+	assert.Equal(t, int64(400), fields["upstream_status"])
+	assert.Equal(t, "openai", fields["provider"])
+	assert.Equal(t, "gpt-5-mini", fields["model"])
+	assert.Equal(t, "bad_value", fields["provider_error_code"])
+	assert.Equal(t, "invalid_request_error", fields["provider_error_type"])
+	assert.Equal(t, []any{"temperature"}, fields["provider_named_params"])
+
+	answer, err := json.Marshal(res.Error)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"node_id":"sig","type":"llm_error","upstream_status":400,"message":"gateway: openai: temperature is wrong for `+
+		promptMarker+`"}`, string(answer), "the author's error is unchanged")
+}
+
+// @scenario "A failed node's log line never holds what the node was given"
+func TestFailedNodeLineKeepsTheFactsOfEveryKind(t *testing.T) {
+	inputs := map[string]any{"q": promptMarker}
+	node := &dsl.Node{ID: "n", Type: dsl.ComponentCode}
+	endpoint := "http://app/api/evaluations/x/evaluate"
+	cases := map[string]struct {
+		err  *NodeError
+		want string
+	}{
+		"code": {
+			nodeErrorFromCodeBlock(&codeblock.Error{Type: "ValueError", Message: "computed from the input"}),
+			logsafe.Withheld + " ValueError",
+		},
+		"an evaluator's answer": {
+			&NodeError{Type: "evaluator_error", cause: &evaluatorblock.HTTPError{
+				StatusCode: 422, URL: endpoint, Body: `{"error":"bad_input","message":"` + promptMarker + `"}`,
+			}},
+			"answered 422: " + logsafe.Withheld,
+		},
+		"an address": {
+			&NodeError{Type: "http_error", Message: "could not reach https://acme.test/?q=" + promptMarker},
+			logsafe.Withheld,
+		},
+		"a connection": {
+			&NodeError{Type: "evaluator_error", cause: errors.New("connection refused")},
+			"connection refused",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			fields := failedNodeFields(t, inputs, node, tc.err)
+			assert.Equal(t, tc.want, fields["message"])
+			assert.Equal(t, tc.err.Type, fields["error_type"])
+		})
+	}
 }
 
 // @scenario "An LLM call rejected by the provider carries the upstream status"

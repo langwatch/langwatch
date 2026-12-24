@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/langwatch/langwatch/pkg/claudemodel"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
@@ -95,6 +96,7 @@ func (e *Executor) Execute(ctx context.Context, req app.LLMRequest) (*app.LLMRes
 			Body:       resp.Body,
 			Headers:    resp.Headers,
 			Provider:   provider,
+			Sent:       logsafe.Fields(gwReq.Body),
 		}
 	}
 	out, err := parseChatCompletionResponse(resp.Body, durationMS)
@@ -128,6 +130,16 @@ type GatewayHTTPError struct {
 	// "anthropic", ...). Prefixed onto the surfaced message so the user can
 	// tell a provider rejection from a LangWatch failure.
 	Provider string
+	// Sent names the parameters of the refused request, for the log line.
+	Sent []string
+}
+
+// LogRefusal states the answer for a log line, which must not quote the request.
+func (e *GatewayHTTPError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{
+		Status: e.StatusCode, Provider: e.Provider, Message: extractProviderErrorMessage(e.Body),
+		Body: e.Body, Sent: e.Sent,
+	}
 }
 
 // HTTPStatusCode exposes the gateway/provider status for fault

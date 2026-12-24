@@ -14,6 +14,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	gatewaydomain "github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/llmexecutor"
@@ -80,6 +81,7 @@ func executeSyncHandler(application *app.App) http.HandlerFunc {
 			writeHandlerError(r.Context(), w, *herrErr)
 			return
 		}
+		logsafe.Hold(r.Context(), req.WorkflowJSON, req.Inputs)
 		ctx := enrichRequestLogContext(r.Context(), req)
 		ctx = gatewaydomain.WithPrivateEndpoints(ctx, privateEndpoints)
 		if req.Origin != "" {
@@ -452,6 +454,7 @@ func decodeStudioStreamRequest(w http.ResponseWriter, r *http.Request) (*app.Wor
 // studioStreamContext folds the decoded request's identity, origin and
 // inbound causality into the request context the stream runs under.
 func studioStreamContext(r *http.Request, req *app.WorkflowRequest) context.Context {
+	logsafe.Hold(r.Context(), req.WorkflowJSON, req.Inputs)
 	ctx := enrichRequestLogContext(r.Context(), req)
 	if req.Origin != "" {
 		ctx = withOrigin(ctx, req.Origin)
@@ -589,7 +592,7 @@ func executeStreamHandler(application *app.App, configuredHeartbeat, configuredI
 			// The SSE error frame reaches the client; this line is the
 			// server-side trail for it (the engine stream failed to start).
 			clog.Get(ctx).Error("studio_stream_failed",
-				zap.String("fault", "platform"), zap.String("message", err.Error()))
+				zap.String("fault", "platform"), zap.String("message", logsafe.From(ctx).Cause(err)))
 			out.write("error", map[string]any{"message": err.Error()})
 			return
 		}

@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"errors"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
 	"github.com/langwatch/langwatch/pkg/clog"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 )
 
@@ -66,22 +68,52 @@ func classifyNodeFault(ne *NodeError) fault {
 	}
 }
 
+// failedNode is a node, what it was given and how it failed.
+type failedNode struct {
+	node   *dsl.Node
+	inputs map[string]any
+	err    *NodeError
+}
+
 // logNodeFailure is the single log line every failed node passes through —
 // the stable message CloudWatch metric filters key on. The ctx logger
 // already carries project_id, trace_id and origin (workflow, evaluation,
 // playground, scenario) from the request boundary, so failures are
-// attributable per customer and per surface.
-func logNodeFailure(ctx context.Context, node *dsl.Node, ne *NodeError) {
+// attributable per customer and per surface. The node error keeps the whole
+// text for the author; the line keeps what repeats nothing of the node.
+func logNodeFailure(ctx context.Context, failed failedNode) {
+	node, ne := failed.node, failed.err
 	f := classifyNodeFault(ne)
+	content := logsafe.Of(failed.inputs, node.Data)
+	message := content.Text(ne.Message)
+	if ne.cause != nil {
+		message = content.Cause(ne.cause)
+	}
 	fields := []zap.Field{
 		zap.String("fault", string(f)),
 		zap.String("node_id", ne.NodeID),
 		zap.String("node_type", string(node.Type)),
 		zap.String("error_type", ne.Type),
-		zap.String("message", ne.Message),
+		zap.String("message", message),
 	}
 	if ne.Status > 0 {
 		fields = append(fields, zap.Int("upstream_status", ne.Status))
 	}
+	fields = append(fields, nodeRefusal(ne).LogFields(content)...)
 	clog.Get(ctx).Log(f.level(), "workflow_node_failed", fields...)
+}
+
+// nodeRefusal is what the provider answered, with the provider and the model
+// the node called.
+func nodeRefusal(ne *NodeError) logsafe.Refusal {
+	var refuser logsafe.Refuser
+	if !errors.As(ne.cause, &refuser) {
+		return ne.refusal
+	}
+	refusal := refuser.LogRefusal()
+	refusal.Model = ne.refusal.Model
+	if refusal.Provider == "" {
+		refusal.Provider = ne.refusal.Provider
+	}
+	return refusal
 }

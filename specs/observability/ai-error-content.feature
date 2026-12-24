@@ -9,6 +9,10 @@ Feature: A failed AI call leaves its facts in the log, never its content
   the call sites. The provider's sentence stays only for a refusal about the account or the model
   (402, 403, 404, 429), and only when it repeats nothing of the request.
 
+  The Go services follow the same rule through pkg/logsafe. A sentence the service wrote itself
+  stays unless it repeats the request, and then the line says where it was raised. What the caller
+  is answered does not change.
+
   Background:
     Given a prompt that holds a marker text
 
@@ -67,3 +71,54 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Given a provider that refuses a playground call and quotes the marker
     When the stream fails
     Then nothing is printed to the console
+
+  @unit
+  Scenario: A Go service keeps a provider's sentence only when it is about the account and quotes nothing
+    Given a provider's refusal and the request it refused
+    When the service states the refusal for a log line
+    Then the sentence stays for a 402, 403, 404 or 429 that repeats nothing of the request
+    And any other sentence is withheld, also when the request is not at hand to compare with
+
+  @unit
+  Scenario: A Go service names what a provider refused without its words
+    Given a 400 that names a parameter and quotes the marker
+    When the service states the refusal for a log line
+    Then the line holds the provider, the model, the error type and code, and the parameter we sent
+    And the marker is nowhere in the line
+
+  @unit
+  Scenario: A refusal that quotes the prompt is logged without it and answered with it
+    Given a gateway request that fails with an error that quotes the marker
+    When the error response is written
+    Then neither the failure line nor the request line holds the marker
+    And the failure line holds the status, the code, the provider, the model and the request id
+    And the caller reads the same answer as before
+
+  @unit
+  Scenario: A provider's sentence about the account stays on the gateway's line
+    Given a provider that answers 429 with a sentence about the rate limit
+    When the error response is written
+    Then the failure line holds that sentence
+    But a message that quotes the prompt is replaced by the place that raised it
+
+  @unit
+  Scenario: A failed node's log line never holds what the node was given
+    Given a workflow node whose failure quotes the marker
+    When the node failure is recorded
+    Then the line holds the node, the error type and the provider's status, code and model
+    And the marker is nowhere in the line
+    And the error the author reads is unchanged
+
+  @unit
+  Scenario: A failed request's log line never holds the request
+    Given a workflow or playground request that fails with an error that quotes the marker
+    When the error response is written
+    Then the marker is nowhere in the line
+    And the caller reads the same answer as before
+
+  @unit
+  Scenario: A query a model wrote is logged by its size and where it broke
+    Given a model that turns a sentence into a trace query that does not parse
+    When the query is asked for again
+    Then the line holds the kind of problem, its position and the length of the query
+    And neither the query nor the sentence is in the line

@@ -13,6 +13,8 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -127,11 +129,16 @@ type requestError struct {
 	// reason is the provider's own words for a forwarded rejection, when its
 	// body states something our message does not.
 	reason string
+	// raisedAt is the line that raised an error whose message was withheld.
+	raisedAt string
+	// refusal holds the facts of the provider's answer.
+	refusal logsafe.Refusal
 }
 
 // logRequestError emits the single stable failure log line CloudWatch metric
 // filters key on: msg="gateway_request_failed" with fault/code/status fields,
 // plus the calling identity when the request was authenticated.
+// Its texts must have passed the checks of pkg/logsafe.
 func logRequestError(logger *zap.Logger, ctx context.Context, failure requestError) {
 	fields := []zap.Field{
 		zap.String("fault", string(failure.fault)),
@@ -144,6 +151,13 @@ func logRequestError(logger *zap.Logger, ctx context.Context, failure requestErr
 	if failure.reason != "" {
 		fields = append(fields, zap.String("upstream_reason", failure.reason))
 	}
+	if failure.raisedAt != "" {
+		fields = append(fields, zap.String("raised_at", failure.raisedAt))
+	}
+	if id := httpmiddleware.GetRequestID(ctx); id != "" {
+		fields = append(fields, zap.String("request_id", id))
+	}
+	fields = append(fields, failure.refusal.LogFields(logsafe.From(ctx))...)
 	if bundle := BundleFromContext(ctx); bundle != nil {
 		fields = append(fields,
 			zap.String("project_id", bundle.ProjectID),
@@ -165,8 +179,7 @@ func logRequestError(logger *zap.Logger, ctx context.Context, failure requestErr
 // gateway carried only the category, and the category is the same string for
 // six different credential problems with different fixes.
 //
-// Capped and never quoted from a request body — a reason here is authored by
-// the engine or a provider SDK, not echoed from customer input.
+// Capped, and read from an error whose reasons repeat nothing of the request.
 func handledCause(message string, e herr.E) string {
 	for _, reason := range e.Reasons {
 		if reason == nil {
@@ -267,32 +280,41 @@ func recordClientReject(ctx context.Context, code herr.Code) {
 // logWriteError classifies err and logs it; the single logging choke point
 // for every error response the gateway writes (writeError).
 func logWriteError(logger *zap.Logger, ctx context.Context, err error) {
+	content := logsafe.From(ctx)
 	var ue *domain.UpstreamError
 	if errors.As(err, &ue) {
 		status := ue.StatusCode
 		if status <= 0 {
 			status = http.StatusBadGateway
 		}
+		refusal := ue.LogRefusal()
+		refusal.Model = requestedModel(ctx)
+		message := content.Provider(status, ue.Message)
 		logRequestError(logger, ctx, requestError{
 			fault:   faultForUpstreamStatus(ue.StatusCode),
 			code:    "upstream_error",
 			status:  status,
-			message: ue.Message,
-			reason:  unstatedReason(ue.Message, ue.Body),
+			message: message,
+			reason:  loggedReason(content, status, ue),
+			refusal: refusal,
 		})
 		return
 	}
 	var e herr.E
 	if errors.As(err, &e) {
-		msg := ""
-		if m, ok := e.Meta["message"].(string); ok {
-			msg = m
+		logged := content.Handled(e)
+		msg, _ := logged.Meta["message"].(string)
+		raisedAt := ""
+		if logsafe.IsWithheld(msg) {
+			raisedAt = logsafe.RaisedAt(e)
 		}
 		logRequestError(logger, ctx, requestError{
-			fault:   faultForCode(e.Code),
-			code:    e.Code.String(),
-			message: msg,
-			reason:  handledCause(msg, e),
+			fault:    faultForCode(e.Code),
+			code:     e.Code.String(),
+			message:  msg,
+			reason:   handledCause(msg, logged),
+			raisedAt: raisedAt,
+			refusal:  handledRefusal(ctx, e),
 		})
 		recordClientReject(ctx, e.Code)
 		return
@@ -300,6 +322,40 @@ func logWriteError(logger *zap.Logger, ctx context.Context, err error) {
 	logRequestError(logger, ctx, requestError{
 		fault:   FaultPlatform,
 		code:    "unhandled",
-		message: err.Error(),
+		message: content.Cause(err),
+		refusal: logsafe.Refusal{Model: requestedModel(ctx)},
 	})
+}
+
+// loggedReason is unstatedReason for a log line. The size of a body we cannot
+// read quotes nothing, so it stays whatever the status.
+func loggedReason(content *logsafe.Content, status int, ue *domain.UpstreamError) string {
+	reason := unstatedReason(ue.Message, ue.Body)
+	if reason == unreadableReason(ue.Body) {
+		return reason
+	}
+	return content.Provider(status, reason)
+}
+
+// handledRefusal reads the provider and the model a handled error names, and
+// the facts of a provider's answer when one is the reason for it.
+func handledRefusal(ctx context.Context, e herr.E) logsafe.Refusal {
+	var refusal logsafe.Refusal
+	var refuser logsafe.Refuser
+	if errors.As(e, &refuser) {
+		refusal = refuser.LogRefusal()
+	}
+	if provider, ok := e.Meta["provider"].(string); ok && refusal.Provider == "" {
+		refusal.Provider = provider
+	}
+	refusal.Model, _ = e.Meta["model"].(string)
+	if refusal.Model == "" {
+		refusal.Model = requestedModel(ctx)
+	}
+	return refusal
+}
+
+// requestedModel is the model the caller named, for a failure that names none.
+func requestedModel(ctx context.Context) string {
+	return logsafe.From(ctx).Model()
 }

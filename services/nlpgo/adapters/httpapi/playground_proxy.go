@@ -19,6 +19,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/gatewayproxy"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
@@ -113,6 +114,7 @@ func buildPlaygroundProxyRequest(r *http.Request, catalog litellm.OutputTokensLo
 		return playgroundProxyRequest{}, false, &e
 	}
 
+	logsafe.Hold(ctx, raw)
 	prepared, refused := preparePlaygroundBody(ctx, raw, catalog)
 	if refused != nil {
 		return playgroundProxyRequest{}, false, refused
@@ -413,10 +415,15 @@ func wroteProviderRefusal(ctx context.Context, w http.ResponseWriter, err error)
 	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusBadRequest {
 		return false
 	}
-	clog.Get(ctx).Info("provider_refused",
+	content := logsafe.From(ctx)
+	refusal := upstream.LogRefusal()
+	refusal.Model = content.Model()
+	fields := []zap.Field{
 		zap.String("fault", "provider"),
 		zap.Int("status", upstream.StatusCode),
-		zap.String("provider", upstream.Provider))
+		zap.String("message", content.Provider(upstream.StatusCode, upstream.Message)),
+	}
+	clog.Get(ctx).Info("provider_refused", append(fields, refusal.LogFields(content)...)...)
 	for name, value := range upstream.Headers {
 		w.Header().Set(name, value)
 	}

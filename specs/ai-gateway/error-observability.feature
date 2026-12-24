@@ -23,13 +23,13 @@ Feature: Gateway errors are logged with fault attribution
   Scenario: A provider error response is logged with provider fault
     Given the upstream provider returns a server error or times out
     When the gateway forwards the error to the client
-    Then a warn log records the failure with provider fault, status and message
+    Then a warn log records the failure with provider fault and status
 
   @unit
   Scenario: A customer-caused provider rejection is logged with customer fault
     Given the upstream provider rejects the request as out of credits or unauthorized
     When the gateway forwards the rejection to the client
-    Then an info log records the failure with customer fault, status and message
+    Then an info log records the failure with customer fault and status
 
   # The forwarded response holds the provider's own sentence, and the log line
   # held only our summary of it ("codex backend HTTP 400"). A production outage
@@ -40,7 +40,7 @@ Feature: Gateway errors are logged with fault attribution
   Scenario: A forwarded provider rejection names the provider's own reason
     Given the upstream provider rejects the request with a reason in its body
     When the gateway forwards the rejection to the client
-    Then the operator reads that reason next to the status
+    Then the operator reads the parameter it refused next to the status, and the reason itself when it is about the account
     And a rejection worded in any of the ways providers word it reads the same
     And a body that states no reason is described, never quoted, so nothing the customer sent can reach the log
     And a reason our own message already states is not repeated

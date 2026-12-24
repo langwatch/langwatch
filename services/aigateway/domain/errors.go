@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 )
 
 // UpstreamError carries a provider's terminal HTTP response so the gateway
@@ -46,6 +47,14 @@ type UpstreamError struct {
 
 func (e *UpstreamError) Error() string {
 	return fmt.Sprintf("upstream error (status %d): %s", e.StatusCode, e.Message)
+}
+
+// LogRefusal states the answer for a log line, which must not quote the request.
+func (e *UpstreamError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{
+		Status: e.StatusCode, Provider: e.Provider, Type: e.ErrorType, Code: e.ErrorCode,
+		Message: e.Message, Body: e.Body,
+	}
 }
 
 // Gateway-specific error codes.

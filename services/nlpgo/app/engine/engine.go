@@ -20,6 +20,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/sdks/go/prompts"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/agentblock"
@@ -226,6 +227,11 @@ type NodeError struct {
 	Message   string `json:"message"`
 	Traceback string `json:"traceback,omitempty"`
 	Status    int    `json:"upstream_status,omitempty"`
+
+	// cause is the error the message was built from, and refusal the model the
+	// call named. Both are for the log line only.
+	cause   error
+	refusal logsafe.Refusal
 }
 
 // Execute runs the workflow.
@@ -313,7 +319,7 @@ func (e *Engine) runLayer(ctx context.Context, req ExecuteRequest, plan *planner
 				ns.Error = derr
 				ns.Error.NodeID = nodeID
 				state.recordError(derr)
-				logNodeFailure(nodeCtx, node, derr)
+				logNodeFailure(nodeCtx, failedNode{node: node, inputs: inputs, err: derr})
 			} else {
 				ns.Status = "success"
 				ns.Outputs = outputs
@@ -539,10 +545,13 @@ func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
 			Traceback: err.Traceback,
 		}
 	default:
+		// The exception can print anything the code computed, so a log line
+		// holds its class and not its text.
 		return &NodeError{
 			Type:      "code_runner_error",
 			Message:   codeBlockMessage(err),
 			Traceback: err.Traceback,
+			cause:     logsafe.Quoting(errors.New(err.Type), logsafe.Withheld+" "+logsafe.Identifier(err.Type)),
 		}
 	}
 }
@@ -827,7 +836,10 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := &NodeError{Type: "llm_error", Message: err.Error()}
+		ne := &NodeError{
+			Type: "llm_error", Message: err.Error(), cause: err,
+			refusal: logsafe.Refusal{Provider: provider, Model: model},
+		}
 		// Thread the upstream HTTP status through for fault attribution
 		// (4xx = caller's key/credits/request, 5xx = provider failure).
 		// Duck-typed so the engine doesn't import the gateway adapter.
@@ -1082,7 +1094,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "evaluator_error", Message: err.Error()}
+		return nil, &NodeError{Type: "evaluator_error", Message: err.Error(), cause: err}
 	}
 
 	// Surface the full result on the node state for the SSE consumer +
@@ -1198,7 +1210,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "agent_workflow_error", Message: err.Error()}
+		return nil, &NodeError{Type: "agent_workflow_error", Message: err.Error(), cause: err}
 	}
 
 	_ = ns
@@ -1284,7 +1296,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "custom_workflow_error", Message: err.Error()}
+		return nil, &NodeError{Type: "custom_workflow_error", Message: err.Error(), cause: err}
 	}
 
 	_ = ns
