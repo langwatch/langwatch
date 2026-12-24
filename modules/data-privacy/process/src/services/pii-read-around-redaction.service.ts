@@ -38,7 +38,7 @@ type ReadAroundBatch = Readonly<{
 type RedactionDependencies = Readonly<{
   finder: Pick<PiiReadAroundService, "findPersonalData">;
   counts: Pick<PiiReadAroundCountService, "count">;
-  model: Pick<PiiStretchModelService, "countUnsent" | "routingOf">;
+  model: Pick<PiiStretchModelService, "countRefused" | "countUnsent" | "routingOf">;
   spend: Pick<PiiRedactionSpendService, "countUnusedAnswer" | "record">;
 }>;
 
@@ -69,18 +69,22 @@ export class PiiReadAroundRedactionService {
       recordKey?: string | undefined;
     }>): Promise<(string | null)[]> {
     const texts = items.map(({ text }) => text);
-    const batch = { projectId, texts: texts.length, characters: batchCharactersOf(texts) };
-    const routing = await this.deps.model.routingOf(batch);
+    const routing = await this.deps.model.routingOf({ projectId });
     const organizationId = routing.kind === "model" ? routing.organizationId : undefined;
     const result = await this.deps.finder.findPersonalData({
       organizationId,
       projectId,
       entities,
       texts,
+      isNameExempt: items.map((item) => item.isNameExempt),
       patterns,
     });
     if (routing.kind === "model") {
       await this.#account({ items, projectId, routing, result, recordKey });
+    } else if (routing.refusal) {
+      const stretches = [...result.billed.flat(), ...result.unanswered];
+      const sizes = { texts: stretches.length, characters: batchCharactersOf(stretches) };
+      this.deps.model.countRefused({ refusal: routing.refusal, projectId, ...sizes });
     }
     return items.map((item, index) => {
       const masked = maskedText({ item, findings: result.findings[index] ?? [] });

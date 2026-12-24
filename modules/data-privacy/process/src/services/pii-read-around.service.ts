@@ -73,6 +73,8 @@ type ReadAroundInput = WindowAnswerScope &
     /** Whose day the calls count for; undefined when the model may not be asked. */
     organizationId: string | undefined;
     texts: readonly string[];
+    /** Per text, whether it is a model, provider or tool name, which names nobody elsewhere. */
+    isNameExempt?: readonly boolean[] | undefined;
     patterns: readonly ReadAroundPattern[];
   }>;
 
@@ -108,6 +110,7 @@ export class PiiReadAroundService {
     projectId,
     entities,
     texts,
+    isNameExempt = [],
     patterns,
   }: ReadAroundInput): Promise<ReadAroundResult> {
     const matchers = reachingMatchersOf({ patterns, compile: this.deps.compile });
@@ -124,13 +127,18 @@ export class PiiReadAroundService {
       text,
       findings: findingsOf({ text, around: around[index] ?? NO_STRETCHES, answers }),
     }));
+    const naming = new Set(
+      around.flatMap((stretches, index) =>
+        isNameExempt[index] ? [] : stretches.sent.map((stretch) => stretch.text),
+      ),
+    );
     return {
       ...reading,
       billed: around.map((stretches) =>
         stretches.sent.flatMap(({ text }) => (answers.has(text) ? [text] : [])),
       ),
       unanswered: sent.filter((stretch) => stretch.length > 0 && !answers.has(stretch)),
-      findings: withNamesAcrossTexts({ texts: found, names: namesIn(answers) }),
+      findings: withNamesAcrossTexts({ texts: found, names: namesIn({ answers, naming }) }),
     };
   }
 
@@ -186,10 +194,17 @@ export class PiiReadAroundService {
   }
 }
 
-/** The people of the model's answers, as they are written in the stretches. */
-function namesIn(answers: WindowAnswers): ReadonlySet<string> {
+/** The people the model found in the `naming` stretches, as they are written there. */
+function namesIn({
+  answers,
+  naming,
+}: {
+  answers: WindowAnswers;
+  naming: ReadonlySet<string>;
+}): ReadonlySet<string> {
   const names = new Set<string>();
   for (const [stretch, findings] of answers) {
+    if (!naming.has(stretch)) continue;
     for (const { entity_type, start, end } of findings) {
       if (entity_type === NAME_ENTITY) names.add(stretch.slice(start, end));
     }

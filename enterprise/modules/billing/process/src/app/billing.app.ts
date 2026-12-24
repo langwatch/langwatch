@@ -274,8 +274,8 @@ type ReadCreditRelease = (input: { organizationId: string }) => Promise<CreditRe
 type CreditsComposition = Readonly<{
   publicBaseUrl: string;
   released?: CreditsReleased;
-  /** The same release, telling an unread flag from one that is off. */
-  readRelease?: ReadCreditRelease;
+  /** Whether credits pay for PII: its own flag alone, an unread one told from one that is off. */
+  readStrictRelease?: ReadCreditRelease;
   /** The one email when credits run out; absent, nobody is told. */
   ranOut?: Readonly<{
     emails: CreditsRanOutEmailChannel;
@@ -436,7 +436,7 @@ export class BillingModule
       credits: {
         publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         released: (input) => creditRelease.isReleased(input),
-        readRelease: (input) => creditRelease.readRelease(input),
+        readStrictRelease: (input) => creditRelease.readStrictRelease(input),
         ranOut: {
           emails: channels.creditsRanOutEmail,
           billingMembers: setup.dependencies.authorization,
@@ -670,7 +670,7 @@ export class BillingModule
       pricing,
       creditBalance,
       creditsReleased: credits?.released ?? NOT_RELEASED,
-      readCreditRelease: credits?.readRelease ?? READ_NOT_RELEASED,
+      readStrictRelease: credits?.readStrictRelease ?? READ_NOT_RELEASED,
       opsFacts: composeOpsFacts({ isSaas, repositories, pricing, stripe }),
       livePlans: LivePlanSlotService.create({ subscriptions: repositories.subscriptions }),
       reporting: BillingModule.#composeReporting({
@@ -1343,7 +1343,7 @@ export class BillingModule
   readonly #opsFacts: BillingOpsFactsService;
   readonly #creditBalance: CreditBalanceService;
   readonly #creditsReleased: CreditsReleased;
-  readonly #readCreditRelease: ReadCreditRelease;
+  readonly #readStrictRelease: ReadCreditRelease;
   readonly #operatorAlerts: OperatorAlerts | undefined;
   readonly #autoTopUp: CreditAutoTopUpService | undefined;
   #autoTopUpChecks: EventingCommandSender<CheckAutoTopUpCommandData> | undefined;
@@ -1353,7 +1353,7 @@ export class BillingModule
     opsFacts,
     creditBalance,
     creditsReleased,
-    readCreditRelease,
+    readStrictRelease,
     operatorAlerts,
     paymentRecovery,
     overPlan,
@@ -1376,7 +1376,7 @@ export class BillingModule
     creditBalance: CreditBalanceService;
     /** The release flag read buying shares; the box is available only where it answers true. */
     creditsReleased: CreditsReleased;
-    readCreditRelease: ReadCreditRelease;
+    readStrictRelease: ReadCreditRelease;
     operatorAlerts: OperatorAlerts | undefined;
     /** Auto top-up (ADR-253); absent off LangWatch Cloud, without Stripe or its flag binding. */
     autoTopUp: CreditAutoTopUpService | undefined;
@@ -1413,7 +1413,7 @@ export class BillingModule
     this.#opsFacts = opsFacts;
     this.#creditBalance = creditBalance;
     this.#creditsReleased = creditsReleased;
-    this.#readCreditRelease = readCreditRelease;
+    this.#readStrictRelease = readStrictRelease;
     this.#operatorAlerts = operatorAlerts;
     this.#autoTopUp = autoTopUp;
   }
@@ -1462,7 +1462,7 @@ export class BillingModule
   }
 
   async getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability> {
-    const creditRelease = await this.#readCreditRelease(input);
+    const creditRelease = await this.#readStrictRelease(input);
     return this.#creditBalance.getPiiChargeability({ ...input, creditRelease });
   }
 

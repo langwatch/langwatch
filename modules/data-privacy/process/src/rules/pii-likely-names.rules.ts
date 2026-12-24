@@ -3,18 +3,17 @@
  * when the model may not be asked. Reads more words as names than there are, never fewer by choice.
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
+import { redactionMarkerRanges } from "@langwatch/redaction";
+
 import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
 import { findNames, searchedNamesOf, type TextRange } from "./pii-name-rule.rules.ts";
 import { mergedRanges, readableViewOf } from "./pii-read-around.rules.ts";
 
 const LETTER = String.raw`[\p{L}\p{M}]`;
 
-/**
- * Capitalised words, with what joins them into one name: "J.M. van der Berg-Smit". The words of a
- * marker such as "[EMAIL REDACTED]" are left alone.
- */
+/** Capitalised words, with what joins them into one name: "J.M. van der Berg-Smit". */
 const CAPITALISED_RUN = new RegExp(
-  String.raw`(?<![\p{L}\d_@]|\[[A-Z_ ]{0,30})(?:\p{Lu}\.\s?){0,5}` +
+  String.raw`(?<![\p{L}\d_@])(?:\p{Lu}\.\s?){0,5}` +
     String.raw`(?:(?:van|von|de|der|den|des|het|ter|ten|te|el|al|la|le|di|da|dos|du|bin|'t)\s){0,3}` +
     String.raw`\p{Lu}${LETTER}{1,30}(?:[-'‑’]${LETTER}{1,30}){0,3}(?![\p{L}\d_@])`,
   "gu",
@@ -27,7 +26,7 @@ const LABEL_WORDS: ReadonlySet<string> = new Set(
   verzonden datum beste geachte hallo hoi dag met vriendelijke hartelijke groet groeten naam
   contactpersoon telefoon heer mevrouw mr mrs ms dr von an betreff datum gesendet liebe lieber de
   para objet asunto assunto the this that you we it if in on at for and or not our your please thank
-  thanks de het een dit dat wij ik u uw op bij voor en of niet graag bedankt`.split(/\s+/),
+  thanks redacted de het een dit dat wij ik u uw op bij voor en of niet graag bedankt`.split(/\s+/),
 );
 
 /** The likely names in `within`, and every other place of the text the same words stand. */
@@ -43,6 +42,7 @@ export function likelyNamesIn({
   const ordinary = lowerCaseWordsOf(whole.text);
   const names = new Set<string>();
   const found: TextRange[] = [];
+  const markers = redactionMarkerRanges(text);
   for (const { start: from, end: to } of within) {
     const stretch = readEscapedLetters(view.slice(from, to));
     for (const match of stretch.text.matchAll(CAPITALISED_RUN)) {
@@ -52,7 +52,9 @@ export function likelyNamesIn({
         start: match.index,
         end: match.index + match[0].length,
       });
-      found.push({ start: from + place.start, end: from + place.end });
+      const range = { start: from + place.start, end: from + place.end };
+      if (markers.some(({ start, end }) => start <= range.start && range.end <= end)) continue;
+      found.push(range);
       for (const name of searchedNamesOf(match[0])) names.add(name);
     }
   }

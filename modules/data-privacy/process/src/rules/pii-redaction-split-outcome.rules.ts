@@ -24,6 +24,8 @@ export type SplitOutcome =
       retryOutcome?: SplitFailureReason;
       atDeadline?: true;
       shed?: "backlog";
+      /** No call was made, so the run cost nothing. */
+      unsent?: true;
       error?: unknown;
       /** The calls the model did answer, which cost all the same; absent when none did. */
       callDurationsMs?: number[];
@@ -31,16 +33,25 @@ export type SplitOutcome =
 
 /** A span shed before any call: the spans before it leave it no time to finish. */
 export function shedOutcome(): SplitOutcome {
-  return { kind: "failed", reason: "busy", retried: false, shed: "backlog" };
+  return { kind: "failed", reason: "busy", retried: false, shed: "backlog", unsent: true };
 }
 
 /** A failed try of a piece, as its run's outcome reads it. */
 type PieceFailure = Readonly<{ reason: "timeout" | "throttled" | "error"; error: unknown }>;
 
 /** A run's calls so far. */
-type RunCalls = Readonly<{ retried: boolean; callDurationsMs: readonly number[] }>;
+type RunCalls = Readonly<{
+  retried: boolean;
+  /** Whether any call was made. */
+  dispatched: boolean;
+  callDurationsMs: readonly number[];
+}>;
 
-function answeredCallsOf({ callDurationsMs }: RunCalls): { callDurationsMs?: number[] } {
+function callsMadeOf({ dispatched, callDurationsMs }: RunCalls): {
+  callDurationsMs?: number[];
+  unsent?: true;
+} {
+  if (!dispatched) return { unsent: true };
   return callDurationsMs.length > 0 ? { callDurationsMs: [...callDurationsMs] } : {};
 }
 
@@ -62,7 +73,7 @@ export function failedRun({
     retried: run.retried,
     ...(failures.length > 0 && run.retried && last ? { retryOutcome: last } : {}),
     ...(first ? { error: first.error } : {}),
-    ...answeredCallsOf(run),
+    ...callsMadeOf(run),
   };
 }
 
@@ -71,7 +82,6 @@ type RunAtDeadline = RunCalls &
   Readonly<{
     throttled: ReadonlySet<unknown>;
     heldByBreaker: number;
-    dispatched: boolean;
   }>;
 
 /**
@@ -85,7 +95,7 @@ export function outcomeAtDeadline(run: RunAtDeadline): SplitOutcome {
     reason: reasonAtDeadline(run),
     retried: run.retried,
     atDeadline: true,
-    ...answeredCallsOf(run),
+    ...callsMadeOf(run),
   };
 }
 

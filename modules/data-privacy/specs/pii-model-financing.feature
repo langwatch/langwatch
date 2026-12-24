@@ -160,6 +160,12 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Then it is 5 USD
       And with nothing answered there is no estimate
 
+    @unit
+    Scenario: What the cap kept from the model is part of the estimate
+      Given an organization that passed the monthly cap part of the way through the last 30 days
+      When the monthly price is estimated
+      Then the traces redacted without the model since then are counted at the published price
+
     @integration
     Scenario: The page asks with the estimated monthly cost and saves once accepted
       Given a financed organization's admin on the Data privacy page
@@ -262,9 +268,9 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
 
     @unit
     Scenario: A notice that was not sent is tried again and never fails a trace
-      Given a financed organization past the cap and a notice that fails to send
+      Given a financed organization past the cap and a notice that hangs or fails to send
       When its traces keep being routed
-      Then each goes to the rule-based check
+      Then each goes to the rule-based check without waiting for the notice
       And the notice is asked for again until it is sent
 
     @unit

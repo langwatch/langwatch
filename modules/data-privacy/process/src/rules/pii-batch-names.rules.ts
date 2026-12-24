@@ -79,7 +79,7 @@ function searchedAcrossTexts({
   return new Set([...names].flatMap((name) => spreadFormsOf({ name, isOrdinary })));
 }
 
-/** The whole name where two words or initials make it one, and each word that is only a name. */
+/** The whole name, however short or common its words, and each word that is only a name. */
 function spreadFormsOf({
   name,
   isOrdinary,
@@ -91,8 +91,8 @@ function spreadFormsOf({
   if (isUncasedName(trimmed)) {
     return Array.from(trimmed).length >= MIN_UNCASED_LETTERS ? [trimmed] : [];
   }
-  const words = searchedNamesOf(trimmed);
-  const initials = trimmed.split(/\s+/).filter((word) => INITIALS.test(word));
-  const isWhole = words.length > 0 && words.length + initials.length > 1;
-  return [...(isWhole ? [trimmed] : []), ...words.filter((word) => !isOrdinary(word))];
+  const written = trimmed.split(" ").filter((word) => /\p{L}/u.test(word));
+  const isWhole = written.length > 1 && !written.every((word) => INITIALS.test(word));
+  const alone = searchedNamesOf(trimmed).filter((word) => !isOrdinary(word));
+  return [...(isWhole ? [trimmed] : []), ...alone];
 }

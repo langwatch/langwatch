@@ -20,6 +20,7 @@ import {
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { withPlainPunctuation, withWholeEscapes } from "../rules/json-analysis-text.rules.ts";
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
@@ -291,9 +292,10 @@ export class PiiRedactionPolicyService {
     const sent = indexes.flatMap((i) => items[i] ?? []);
     if (sent.length === 0) return results;
 
+    const texts = sent.map((item) => withPlainPunctuation(item.text));
     const batchResults = await batchClearPII({
       transport: this.deps.transport,
-      texts: sent.map((item) => item.text),
+      texts,
       options,
       spareNamesAndPlaces: sent.map((item) => item.isNameExempt),
       fields: sent.some((item) => item.field !== undefined)
@@ -307,7 +309,9 @@ export class PiiRedactionPolicyService {
       );
     }
     indexes.forEach((itemIndex, j) => {
-      results[itemIndex] = batchResults[j] ?? null;
+      const cleared = batchResults[j] ?? null;
+      const isUnchanged = cleared === null || cleared === texts[j];
+      results[itemIndex] = isUnchanged ? null : withWholeEscapes({ sent: texts[j]!, cleared });
     });
     return results;
   }
@@ -327,11 +331,7 @@ export class PiiRedactionPolicyService {
     tenantId: TenantId | undefined,
     requestLevel: PIIRedactionLevel,
   ): Promise<NativeContext> {
-    if (!this.deps.nativePolicyEnforced) {
-      return { kind: "analysis" };
-    }
-
-    if (!tenantId) {
+    if (!this.deps.nativePolicyEnforced || !tenantId) {
       return { kind: "analysis" };
     }
 
@@ -417,10 +417,6 @@ export class PiiRedactionPolicyService {
     return null;
   }
 
-  private nativeSecretPatterns(policy: ResolvedDataPrivacy): readonly RegExp[] | undefined {
-    return policy.secrets.enabled ? compilePolicySecretPatterns(policy) : undefined;
-  }
-
   /**
    * Compile the per-policy patterns once for a whole native pass: the custom
    * secret patterns and the PII do-not-redact exceptions.
@@ -430,7 +426,7 @@ export class PiiRedactionPolicyService {
     piiExceptions: readonly RegExp[] | undefined;
   } {
     return {
-      secrets: this.nativeSecretPatterns(policy),
+      secrets: policy.secrets.enabled ? compilePolicySecretPatterns(policy) : undefined,
       piiExceptions:
         policy.pii.exceptPatterns.length > 0 ? compilePolicyPiiExceptions(policy) : undefined,
     };

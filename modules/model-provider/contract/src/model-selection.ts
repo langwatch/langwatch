@@ -6,10 +6,22 @@ import {
   isOwnDecisionModelId,
 } from "./catalog/decision-models.ts";
 import { isLatestAlias } from "./catalog/latest-aliases.ts";
-import { allLitellmModels, isChatSurfaceCatalogModel } from "./catalog/model-catalog.ts";
+import {
+  allLitellmModels,
+  findModelById,
+  isChatSurfaceCatalogModel,
+} from "./catalog/model-catalog.ts";
+import {
+  isShutDownModel,
+  modelShutdownOf,
+  upcomingModelShutdownOf,
+} from "./catalog/model-shutdowns.ts";
 import type { ModelOption } from "./model-options.ts";
 import { buildCustomModelDisplayNames, modelDisplayLabel } from "./model-provider-display-names.ts";
-import type { ModelProviderEditorValue as MaybeStoredModelProvider } from "./model-provider-registry.ts";
+import {
+  findModelProviderDefinition,
+  type ModelProviderEditorValue as MaybeStoredModelProvider,
+} from "./model-provider-registry.ts";
 
 export type ModelOptionGroup = {
   provider: string;
@@ -49,6 +61,91 @@ const PROVIDER_NOT_ENABLED_REMEDY =
 const DECISION_MODEL_WITHDRAWN_REMEDY =
   "This decision model is no longer available to this project. Pick a different model.";
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** "2027-01-14" as "14 January 2027". */
+function dateInWords(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return `${day} ${MONTHS[(month ?? 1) - 1]} ${year}`;
+}
+
+/** Says its provider shut a saved model down, or `otherwise` while the model still answers. */
+export function shutdownReasonOr({
+  modelId,
+  otherwise,
+}: {
+  modelId: string;
+  otherwise: string;
+}): string {
+  const shutdown = modelShutdownOf({ modelId });
+  if (!shutdown.isShutDown) return otherwise;
+  const provider = modelId.split("/")[0] ?? "";
+  const name = findModelProviderDefinition(provider)?.name ?? provider;
+  return `${name} shut this model down on ${dateInWords(shutdown.date)}. Pick a different model.`;
+}
+
+/** The model's catalogue name without the provider's, such as "GPT-4.1 Mini". */
+const catalogueNameOf = (modelId: string): string =>
+  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
+
+/** What to say about a model that shuts down soon: a short mark, and the sentence behind it. */
+export type ModelShutdownNotice =
+  | { isDue: false }
+  | { isDue: true; mark: string; sentence: string };
+
+/** The notice a model carries in its last 30 days, naming it as the catalogue does. */
+export function modelShutdownNoticeOf({ modelId }: { modelId: string }): ModelShutdownNotice {
+  const upcoming = upcomingModelShutdownOf({ modelId });
+  if (!upcoming.isUpcoming) return { isDue: false };
+  const name = catalogueNameOf(modelId);
+  const date = dateInWords(upcoming.date);
+  return {
+    isDue: true,
+    mark: `Shuts down ${date}`,
+    sentence: `${name} shuts down on ${date}. Pick another model before then.`,
+  };
+}
+
+/** What a list says beside a row saved on a model that shut down, or will within 30 days. */
+export type SavedModelNotice =
+  | { isDue: false }
+  | { isDue: true; isShutDown: boolean; sentence: string };
+
+export function savedModelNoticeOf({ modelId }: { modelId: string }): SavedModelNotice {
+  const shutdown = modelShutdownOf({ modelId });
+  if (shutdown.isShutDown) {
+    const day = dateInWords(shutdown.date);
+    const sentence = `${catalogueNameOf(modelId)} shut down on ${day}. Pick another model.`;
+    return { isDue: true, isShutDown: true, sentence };
+  }
+  const notice = modelShutdownNoticeOf({ modelId });
+  return notice.isDue
+    ? { isDue: true, isShutDown: false, sentence: notice.sentence }
+    : { isDue: false };
+}
+
+/** Whether an admin added the model as a custom one, which no provider's shutdown touches. */
+export const isCustomModelOf = ({
+  modelId,
+  providers,
+}: {
+  modelId: string;
+  providers: readonly MaybeStoredModelProvider[];
+}): boolean => enabledCustomModelIds(mergeProviderRowsByKey(providers), "chat").includes(modelId);
+
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider
  * cannot bring back a decision model the catalogue no longer offers, and that provider may well
@@ -57,7 +154,14 @@ const DECISION_MODEL_WITHDRAWN_REMEDY =
 export const unavailableModelReason = ({ model }: { model: string }): string =>
   isServedOnlyAsBuiltIn(model)
     ? DECISION_MODEL_WITHDRAWN_REMEDY
-    : `${model.split("/")[0] ?? ""} ${PROVIDER_NOT_ENABLED_REMEDY}`;
+    : shutdownReasonOr({
+        modelId: model,
+        otherwise: `${model.split("/")[0] ?? ""} ${PROVIDER_NOT_ENABLED_REMEDY}`,
+      });
+
+/** The mark beside a saved model the project cannot run. */
+export const unavailableModelMark = ({ model }: { model: string }): string =>
+  isShutDownModel(model) ? "Model no longer offered" : "Update needed";
 
 export type GroupedModelOptions = ModelOptionGroup[];
 
@@ -137,22 +241,22 @@ const unionCustomModels = <T extends { modelId: string }>(
 
 /**
  * Adapt the array shape into the legacy `Record<provider, config>` shape
- * `getCustomModels` expects, merging multi-scope rows (enabled if any is,
- * custom model lists union).
+ * `getCustomModels` expects, merging multi-scope rows (custom model lists union).
+ * No call reaches a disabled row, so it adds nothing to a provider another row enables.
  */
 const mergeProviderRowsByKey = (
   rows: readonly MaybeStoredModelProvider[],
 ): Record<string, MaybeStoredModelProvider> => {
   const byKey: Record<string, MaybeStoredModelProvider> = {};
-  for (const row of rows) {
+  for (const row of rows.toSorted((a, b) => Number(b.enabled) - Number(a.enabled))) {
     const existing = byKey[row.provider];
+    if (existing?.enabled && !row.enabled) continue;
     if (!existing) {
       byKey[row.provider] = row;
       continue;
     }
     byKey[row.provider] = {
       ...existing,
-      enabled: existing.enabled || row.enabled,
       customModels: unionCustomModels(existing.customModels, row.customModels),
       customEmbeddingsModels: unionCustomModels(
         existing.customEmbeddingsModels,

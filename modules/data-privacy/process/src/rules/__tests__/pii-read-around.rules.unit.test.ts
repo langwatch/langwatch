@@ -1,6 +1,7 @@
 /**
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
+import { LinearPattern } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
 import { likelyNamesIn } from "../pii-likely-names.rules.ts";
@@ -118,6 +119,29 @@ describe("windowsAround", () => {
     expect(stretchesOf(`${FILLER}\n${text}`, [{ named }]).join("|")).toContain(name);
   });
 
+  /** @scenario "A stretch never cuts a word, with or without spaces" */
+  it.each([
+    ['"person":"Oldenkamp","city":"Utrecht"', 6, '"person":"Oldenkamp'],
+    ['"person":"Berg-Smit","city":"Utrecht"', 6, '"person":"Berg-Smit'],
+    ['"person":"O\'Neil","city":"Utrecht"', 3, '"person":"O\'Neil'],
+  ])("ends between two words of %s", (record, after, expected) => {
+    const text = `{"claim":${"1".repeat(40)},${record},"note":"${"x".repeat(60)}"}`;
+    const pattern = '"person":"';
+
+    expect(stretchesOf(text, [{ pattern, unit: "characters", before: 0, after }])).toEqual([
+      expected,
+    ]);
+  });
+
+  /** @scenario "A stretch never cuts a word, with or without spaces" */
+  it("starts between two words where nothing is spaced", () => {
+    const text = `${"x".repeat(60)}"Mira","Oldenkamp","role":"tenant"`;
+
+    expect(
+      stretchesOf(text, [{ pattern: '"role"', unit: "characters", before: 6, after: 0 }]),
+    ).toEqual(['Oldenkamp","role"']);
+  });
+
   /** @scenario "Spaces and line breaks count as one character" */
   it("counts a run of whitespace as one character of the reach", () => {
     const text = `name:${" ".repeat(400)}\n${" ".repeat(400)}mira oldenkamp ${FILLER}`;
@@ -158,6 +182,23 @@ describe("windowsAround", () => {
 
     expect(windows).toEqual([]);
     expect(unsearched).toEqual({ start: 0, end: text.length });
+  });
+
+  /** @scenario "Text the search did not reach is masked locally" */
+  it("stops inside one match of a rule's own pattern when the time is up", () => {
+    let asked = 0;
+    const text = "ab".repeat(100_000);
+    const { unsearched } = windowsAround({
+      text,
+      matchers: reachingMatchersOf({
+        patterns: [{ pattern: "a[ab]{500}c", unit: "characters", before: 0, after: 0 }],
+        compile: (input) => LinearPattern.compile(input),
+      }),
+      clock: () => (asked++ < 3 ? 0 : PATTERN_SEARCH_BUDGET_MS + 1),
+    });
+
+    expect(unsearched).toEqual({ start: 0, end: text.length });
+    expect(asked).toBeLessThan(10);
   });
 
   /** @scenario "Text the search did not reach is masked locally" */
@@ -206,6 +247,16 @@ describe("likelyNamesIn", () => {
   it("leaves words the text writes small, labels and markers", () => {
     expect(masked("Subject: Roof of Mira Oldenkamp. The roof leaks. [EMAIL REDACTED]")).toBe(
       "Subject: Roof of # #. The roof leaks. [EMAIL REDACTED]",
+    );
+  });
+
+  /** @scenario "A likely name in brackets is masked, a marker is not" */
+  it("masks a name in brackets and keeps every marker", () => {
+    expect(masked("see [Mira Oldenkamp](mailto:x), [Tobin] called")).toBe(
+      "see [# #](mailto:x), [#] called",
+    );
+    expect(masked("[PERSON] lives in [LOCATION], [EMAIL REDACTED]")).toBe(
+      "[PERSON] lives in [LOCATION], [EMAIL REDACTED]",
     );
   });
 

@@ -17,6 +17,7 @@ import {
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
 
 import type { ExecutionDialect } from "./execution-handle.rules.ts";
+import { runsOnOpenAiChat } from "./judge-verdict-wire.rules.ts";
 import { disjointInputTokensOf } from "./vercel-provider-usage.rules.ts";
 
 type ProviderOptions = NonNullable<SystemModelMessage["providerOptions"]>;
@@ -120,12 +121,12 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
 }
 
 /**
- * Reasoning off on an OpenAI or Azure model whose entry can turn it off: their chat completions
- * refuse function tools, so the verdict tool, under any other reasoning effort.
+ * Reasoning off on an OpenAI model whose entry can turn it off: OpenAI's chat completions refuse
+ * function tools, so the verdict tool, under any other reasoning effort.
  */
 function reasoningOffOptionsOf(model: string): ProviderOptions {
   const providerKey = model.split("/")[0] ?? "";
-  if (providerKey !== "openai" && providerKey !== "azure") return {};
+  if (!runsOnOpenAiChat(model)) return {};
   const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
   if (!reasoning?.canDisable || !reasoning.allowedValues.includes("none")) return {};
   return { [providerKey]: { reasoningEffort: "none" } };
@@ -162,9 +163,9 @@ export function judgePromptOf({
 }
 
 /**
- * The media kinds the messages carry that the catalogue says the model cannot read. An Azure
- * deployment name, trusted for temperature, is not trusted here: a wrong guess would refuse calls
- * that work today. A model the catalogue does not list is not refused either: the provider answers.
+ * The media kinds the messages carry that the catalogue says the model cannot read. A name the
+ * customer chose, on Azure or a custom endpoint, is not trusted here: a wrong guess would refuse
+ * calls that work today. A model the catalogue does not list is not refused: the provider answers.
  */
 export function unreadableMediaKindsOf({
   model,
@@ -173,7 +174,7 @@ export function unreadableMediaKindsOf({
   model: string;
   messages: readonly JudgeMessage[];
 }): JudgeMediaKind[] {
-  const metadata = model.startsWith("azure/")
+  const metadata = /^(?:azure|custom)\//.test(model)
     ? pickModelMetadata(model)
     : pickServedModelMetadata(model);
   if (!metadata) return [];
@@ -224,24 +225,33 @@ export type JudgeCost =
   | Readonly<{ priced: true; usd: number }>
   | Readonly<{ priced: false; reason: "no_usage" | "unpriced_model" }>;
 
-/**
- * What the call cost in USD: the project's own rule first, then the catalogue, through the one
- * price cascade spans use.
- */
-export function judgeCostOf({
-  model,
-  usage,
-  projectRates,
-  catalogueRates,
-  cacheWrite1hTokens = 0,
-}: {
+interface JudgeCostRequest {
   model: string;
   usage: JudgeUsage;
   projectRates: readonly ModelCostRate[];
   catalogueRates: readonly ModelCostRate[];
   /** The cache writes that last an hour, priced at that rate (ADR-249). */
   cacheWrite1hTokens?: number;
-}): JudgeCost {
+}
+
+/**
+ * What the call cost in USD: the project's own rule first, then the catalogue, through the one
+ * price cascade spans use. A rule that prices the call below 0 USD is ignored: spend never drops.
+ */
+export function judgeCostOf(request: JudgeCostRequest): JudgeCost {
+  const cost = judgeCostAtRatesOf(request);
+  if (cost.priced && cost.usd < 0) return judgeCostAtRatesOf({ ...request, projectRates: [] });
+  return cost;
+}
+
+/** The call's cost at exactly these rates, a negative project rule included. */
+export function judgeCostAtRatesOf({
+  model,
+  usage,
+  projectRates,
+  catalogueRates,
+  cacheWrite1hTokens = 0,
+}: JudgeCostRequest): JudgeCost {
   const input = {
     attrs: {
       ...customRateAttributesOf({ model, rates: projectRates }),

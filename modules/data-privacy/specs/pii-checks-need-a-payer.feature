@@ -25,6 +25,7 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Given a financed organization, on a paid plan or on the free one
       When it runs a PII evaluator and a PII guardrail
       Then each is answered as not paid, with the reason price_not_accepted
+      And on the free plan the reason is plan_required, since accepting would not run it
       And the model is not called and nothing is priced
       And the evaluator picker is told the same
 
@@ -40,6 +41,12 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Given a financed organization whose admin accepted the price
       When it runs a PII evaluator, a PII guardrail and a /v1/pii call
       Then each is answered by the model at the published price per character
+
+    @integration
+    Scenario: Accepting the price on a free plan leaves its checks skipped
+      Given a financed organization on the free plan whose admin accepted the price
+      When it runs a PII guardrail
+      Then it is skipped with the reason plan_required, never a refusal that blocks the text
 
     @integration
     Scenario: An organization kept free is paid for its traces only
@@ -62,6 +69,12 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Then the check does not run and says which of the two is missing
       And a /v1/pii call answers 402 pii_checks_not_paid, counted under the same reason
       And with an accepted price that can be charged it runs
+
+    @unit
+    Scenario: A call whose credits ran out is told to buy more
+      Given an organization asked for a payer, with credits released and spent
+      When it calls POST /v1/pii
+      Then the call answers 402 pii_credits_required
 
     @integration
     Scenario: A check runs when its bill could not be read
@@ -86,6 +99,12 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Given an organization with release_pii_checks_unpaid on
       When it runs a PII evaluator, financed or asked for a payer
       Then the model answers it
+
+    @integration
+    Scenario: An operator's exemption covers the API call too
+      Given a financed organization with release_pii_checks_unpaid on and no accepted price
+      When it calls POST /v1/pii
+      Then the model answers it at price zero
 
   Rule: Staff see which check an organization uses
 

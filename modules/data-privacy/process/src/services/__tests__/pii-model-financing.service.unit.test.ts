@@ -28,7 +28,7 @@ async function financedOrganization({
   sendNotice,
   repository,
 }: {
-  days: { day: number; characters?: number; costUsd?: number }[];
+  days: { day: number; characters?: number; costUsd?: number; cappedCharacters?: number }[];
   now: number;
   sendNotice?: () => Promise<boolean>;
   repository?: MemoryPiiModelFinancingRepository;
@@ -36,9 +36,15 @@ async function financedOrganization({
   const clock = { now };
   const usage = MemoryPiiRedactionOutcomeRepository.create();
   await usage.addTallies(
-    days.map(({ day, characters = 0, costUsd = 0 }) =>
-      freeCalls({ organizationId: ACME, day, characters, costNanoUsd: costUsd * USD }),
-    ),
+    days.flatMap(({ day, characters = 0, costUsd = 0, cappedCharacters = 0 }) => {
+      const free = { organizationId: ACME, day, characters, costNanoUsd: costUsd * USD };
+      const capped = {
+        ...freeCalls({ ...free, characters: 0, costNanoUsd: 0 }),
+        outcome: "financing_capped",
+        characters: cappedCharacters,
+      };
+      return cappedCharacters > 0 ? [freeCalls(free), capped] : [freeCalls(free)];
+    }),
   );
   const { financing, notices } = financingOverMemory({
     featureFlags: freeListed,
@@ -76,6 +82,20 @@ describe("given a financed organization past the cap", () => {
 
       expect(states).toEqual(["capped", "capped", "capped", "capped", "capped"]);
       expect(notices).toHaveLength(3);
+    });
+  });
+
+  describe("when the notice hangs", () => {
+    /** @scenario "A notice that was not sent is tried again and never fails a trace" */
+    it("answers capped without waiting for it", async () => {
+      const { notices, stateIn } = await financedOrganization({
+        days: [{ day: DECEMBER_30, costUsd: 31 }],
+        now: DECEMBER_30 + DAY_MS / 2,
+        sendNotice: () => new Promise(() => undefined),
+      });
+
+      await expect(stateIn(0)).resolves.toBe("capped");
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
     });
   });
 
@@ -161,6 +181,26 @@ describe("given an accepted change that was stored while its record failed", () 
 });
 
 describe("given the monthly price an admin is shown", () => {
+  /** @scenario "What the cap kept from the model is part of the estimate" */
+  it("counts the traces redacted without the model once the cap was passed", async () => {
+    const { financing } = await financedOrganization({
+      days: [
+        {
+          day: DECEMBER_30 - 2 * DAY_MS,
+          characters: 300_000,
+          costUsd: 31,
+          cappedCharacters: 100_000,
+        },
+        { day: DECEMBER_30 - DAY_MS, cappedCharacters: 600_000 },
+      ],
+      now: DECEMBER_30 + DAY_MS,
+    });
+
+    await expect(
+      financing.describe({ organizationId: ACME, canAccept: true }),
+    ).resolves.toMatchObject({ estimatedMonthlyNanoUsd: 5 * USD });
+  });
+
   /** @scenario "A history shorter than 30 days is scaled up to a month" */
   it("scales three days of use up to thirty, and has no figure without use", async () => {
     const threeDays = await financedOrganization({

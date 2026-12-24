@@ -25,18 +25,30 @@ export class CreditReleaseService {
     return new CreditReleaseService(deps);
   }
 
-  async isReleased(input: { organizationId: string }): Promise<boolean> {
-    return (await this.readRelease(input)) === "released";
+  async isReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const flags = [STRICT_CREDITS_FLAG, MODEL_CREDITS_FLAG];
+    return (await this.#read({ organizationId, flags })) === "released";
   }
 
-  /** The same read, for a caller that must tell an unread flag from one that is off. */
-  async readRelease({ organizationId }: { organizationId: string }): Promise<CreditRelease> {
+  /**
+   * Whether credits pay for the PII model: `release_strict_credits` alone, the flag its routing
+   * reads, so nobody is let through on credits that routing never checks.
+   */
+  readStrictRelease({ organizationId }: { organizationId: string }): Promise<CreditRelease> {
+    return this.#read({ organizationId, flags: [STRICT_CREDITS_FLAG] });
+  }
+
+  async #read({
+    organizationId,
+    flags,
+  }: {
+    organizationId: string;
+    flags: readonly (typeof STRICT_CREDITS_FLAG | typeof MODEL_CREDITS_FLAG)[];
+  }): Promise<CreditRelease> {
     const target = { kind: "organization", organizationId } as const;
     try {
       const released = await Promise.all(
-        [STRICT_CREDITS_FLAG, MODEL_CREDITS_FLAG].map((flag) =>
-          this.deps.flags.isEnabled(flag, target),
-        ),
+        flags.map((flag) => this.deps.flags.isEnabled(flag, target)),
       );
       return released.some(Boolean) ? "released" : "not_released";
     } catch (error) {

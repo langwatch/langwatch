@@ -21,6 +21,18 @@ const LINE_BREAK = /^(?!.)/;
 /** Automaton states kept before they are built anew, so memory stays bounded. */
 const MAX_STATES = 2_000;
 
+/** Steps between two asks whether to stop: a large pattern can need 45 µs for each. */
+const STEPS_BEFORE_ASKING = 1_024;
+
+/** Asks `shouldStop` once every so many steps, so the clock is never the cost. */
+function stopEveryFewSteps(shouldStop: () => boolean): () => boolean {
+  let steps = 0;
+  return () => {
+    steps += 1;
+    return steps % STEPS_BEFORE_ASKING === 0 && shouldStop();
+  };
+}
+
 /** Classes remembered for characters above U+FFFF, before they are learnt anew. */
 const MAX_RARE_CHARACTERS = 5_000;
 
@@ -213,6 +225,9 @@ class Program {
   }
 }
 
+/** Where a search starts, and what is asked at each step of it. */
+type Search = Readonly<{ text: string; from: number; isStopped: () => boolean }>;
+
 /** Runs one program over a text, building each state the first time it is reached. */
 class Automaton {
   readonly #program: Program;
@@ -226,8 +241,8 @@ class Automaton {
     this.#isBackwards = input.isBackwards;
   }
 
-  /** The end of the first match that starts at `from` or later; -1 for none. */
-  endOfFirst({ text, from }: { text: string; from: number }): number {
+  /** The end of the first match that starts at `from` or later; -1 for none, or when stopped. */
+  endOfFirst({ text, from, isStopped }: Search): number {
     let state = this.#state({
       steps: [],
       side: this.#sideOf(codeBefore(text, from)),
@@ -235,6 +250,7 @@ class Automaton {
     });
     let found = -1;
     for (let at = from; at <= text.length;) {
+      if (isStopped()) return -1;
       const code = codeAfter(text, at);
       const id = this.#alphabet.idOf(code);
       const move = state.moves[id] ?? this.#move(state, id);
@@ -247,7 +263,7 @@ class Automaton {
   }
 
   /** The earliest start, not before `from`, of a match that ends at `end`. */
-  startOf({ text, from, end }: { text: string; from: number; end: number }): number {
+  startOf({ text, from, end, isStopped }: Search & { end: number }): number {
     let state = this.#state({
       steps: [this.#program.start],
       side: this.#sideOf(codeAfter(text, end)),
@@ -255,6 +271,7 @@ class Automaton {
     });
     let found = end;
     for (let at = end; at >= from;) {
+      if (isStopped()) break;
       const code = codeBefore(text, at);
       const id = this.#alphabet.idOf(code);
       const move = state.moves[id] ?? this.#move(state, id);
@@ -372,9 +389,21 @@ export class LinearPattern {
     });
   }
 
-  /** The first match at `from` or after it, `[start, end)` in UTF-16, as a list of one or none. */
-  findNext({ text, from }: { text: string; from: number }): { start: number; end: number }[] {
-    const end = this.#forwards.endOfFirst({ text, from });
-    return end === -1 ? [] : [{ start: this.#backwards.startOf({ text, from, end }), end }];
+  /**
+   * The first match at `from` or after it, `[start, end)` in UTF-16, as a list of one or none.
+   * Once `shouldStop` says so the search ends early, and what it answers is not a match.
+   */
+  findNext({
+    text,
+    from,
+    shouldStop = () => false,
+  }: {
+    text: string;
+    from: number;
+    shouldStop?: () => boolean;
+  }): { start: number; end: number }[] {
+    const search = { text, from, isStopped: stopEveryFewSteps(shouldStop) };
+    const end = this.#forwards.endOfFirst(search);
+    return end === -1 ? [] : [{ start: this.#backwards.startOf({ ...search, end }), end }];
   }
 }

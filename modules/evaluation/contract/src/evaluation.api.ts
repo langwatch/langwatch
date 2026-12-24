@@ -1,4 +1,4 @@
-import type { Authorization } from "@langwatch/authorization";
+import type { Authorization, RestProjectCredentialPrincipal } from "@langwatch/authorization";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -52,6 +52,8 @@ import type {
   OnlineEvaluationResults,
   OnlineEvaluationBatches,
   OnlineEvaluationBatchesInput,
+  OnlineEvaluationLatestResults,
+  OnlineEvaluationLatestResultsInput,
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummaries,
   OnlineEvaluationSummariesInput,
@@ -73,6 +75,11 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+
+/** Who asks for an estimate: a member, or the credential of a REST request. */
+export type OnlineEvaluationEstimateReader =
+  | Readonly<{ id: string }>
+  | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
@@ -125,10 +132,13 @@ export interface EvaluationApi {
   findMonitorPerformance(
     input: MonitorPerformanceForProjectInput,
   ): Promise<OnlineEvaluationPerformance[]>;
-  /** Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243). */
+  /**
+   * Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243), counted
+   * with what the member or the API key asking may read.
+   */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
@@ -140,6 +150,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults>;
+  /** One online evaluation's newest results in a window, newest first (ADR-245). */
+  listOnlineEvaluationLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationLatestResults>;
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,

@@ -83,6 +83,8 @@ export type PiiRedactionAnsweredCall = Readonly<{
   priced: boolean;
   /** What the call was for; a trace's redaction when absent. */
   use?: PiiRedactionUse | undefined;
+  /** The online evaluation the check was made for (ADR-275). */
+  onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }>;
 
 type FreeCallRecorder = (call: {
@@ -158,6 +160,7 @@ export class PiiRedactionSpendService {
       key,
       free: !call.priced,
       occurredAt: this.deps.now(),
+      onlineEvaluation: call.onlineEvaluation,
     });
 
     if (!call.priced) {

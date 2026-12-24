@@ -151,6 +151,19 @@ describe("PiiReadAroundService", () => {
     expect(maskedWords(other, findings[1])).toEqual(["Oldenkamp", "Mira"]);
   });
 
+  /** @scenario "A model, provider or tool name names nobody in the other texts" */
+  it("does not pass on a name found only in a tool's name", async () => {
+    const { find } = setup();
+    const tool = "Kind regards,\nMira Oldenkamp";
+    const other = "Oldenkamp called.";
+    const isNameExempt = [true, false];
+    const asked = { ...ORGANIZATION, isNameExempt };
+
+    expect((await find([tool, other], asked)).findings[1]).toEqual([]);
+    const { findings } = await find([tool, other], { ...asked, isNameExempt: [false, false] });
+    expect(maskedWords(other, findings[1])).toEqual(["Oldenkamp"]);
+  });
+
   /** @scenario "Names do not pass from one batch to the next" */
   it("leaves the name in a later batch", async () => {
     const { find } = setup();
@@ -233,6 +246,7 @@ describe("PiiReadAroundService", () => {
   });
 
   /** @scenario "A failed model call masks likely names" */
+  /** @scenario "A call that was never made gives its reservation back" */
   it.each<[string, StretchReader["read"], number, boolean]>([
     ["fails", async () => ({ kind: "failed" }), PII_DAILY_LIMIT_NANO_USD - COST, false],
     ["is not made", async () => ({ kind: "failed", unsent: true }), PII_DAILY_LIMIT_NANO_USD, true],

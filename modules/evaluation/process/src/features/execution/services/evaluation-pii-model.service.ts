@@ -4,6 +4,7 @@ import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
 import {
   PII_EVALUATION_EMPTY_RESULT,
@@ -42,6 +43,7 @@ export class EvaluationPiiModelService {
     signal,
     guardrail,
     droppedCategories,
+    onlineEvaluation,
   }: {
     projectId: string;
     data: Record<string, unknown>;
@@ -51,15 +53,11 @@ export class EvaluationPiiModelService {
     /** The check runs as a guardrail: staff count it apart from evaluators. */
     guardrail: boolean;
     droppedCategories: readonly string[];
+    /** The online evaluation the check's spend row names (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
-    const { result, refused } = await this.#check({
-      projectId,
-      data,
-      settings,
-      idempotencyKey,
-      signal,
-      guardrail,
-    });
+    const call = { projectId, data, settings, idempotencyKey, signal, guardrail, onlineEvaluation };
+    const { result, refused } = await this.#check(call);
     if (refused) return result;
     return this.deps.evaluators.augmentResult({
       evaluatorType: PII_DETECTION_EVALUATOR,
@@ -77,6 +75,7 @@ export class EvaluationPiiModelService {
     idempotencyKey,
     signal,
     guardrail,
+    onlineEvaluation,
   }: {
     projectId: string;
     data: Record<string, unknown>;
@@ -85,6 +84,7 @@ export class EvaluationPiiModelService {
     signal: AbortSignal | undefined;
     /** The check runs as a guardrail: staff count it apart from evaluators. */
     guardrail: boolean;
+    onlineEvaluation: OnlineEvaluationSpendReference | undefined;
   }): Promise<{ result: SingleEvaluationResult; refused: boolean }> {
     const text = piiEvaluationTextOf(data);
     if (!text) return { result: PII_EVALUATION_EMPTY_RESULT, refused: false };
@@ -98,6 +98,7 @@ export class EvaluationPiiModelService {
       requestKey: idempotencyKey,
       guardrail,
       signal,
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
     const result = piiEvaluationResultOfAnswer({ answer, minThreshold });
     this.deps.telemetry?.record({

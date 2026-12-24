@@ -31,7 +31,7 @@ const ORGANIZATION_TTL_MS = 60_000;
  * credits released and nobody paying (ADR-250), or past the month's cap of what LangWatch pays.
  */
 type Refused = Readonly<{ organizationId: string; firstInAMinute: boolean }>;
-type PiiRedactionModelRouting =
+export type PiiRedactionModelRouting =
   | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
   | Readonly<{ kind: "presidio" }>
   | (Refused & Readonly<{ kind: "not_licensed" }>)
@@ -40,6 +40,12 @@ type PiiRedactionModelRouting =
   | (Refused & Readonly<{ kind: "financing_capped" }>)
   /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
+
+/** A routing that keeps a batch off the model for a reason that is counted. */
+export type PiiRoutingRefusal = Exclude<
+  PiiRedactionModelRouting,
+  { kind: "model" } | { kind: "presidio" }
+>;
 
 /** How a project's traces are read: whole, or only around its rule's patterns (ADR-278). */
 export type TraceUse = "traces" | "traces_read_around";
@@ -191,8 +197,8 @@ export class PiiRedactionModelRoutingService {
 
   /**
    * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a licensed
-   * organization self-hosted, priced for a paid one on Cloud. An organization LangWatch pays for is
-   * refused, as its traces only are paid; others by plan. A failed read is `routing_error`.
+   * organization self-hosted, priced for a paid one on Cloud. Without a paid plan it is refused by
+   * plan; one whose traces only LangWatch pays for is not paid. A failed read is `routing_error`.
    */
   async evaluationRoutingOf({ projectId }: { projectId: string }): Promise<EvaluationRouting> {
     try {
@@ -206,17 +212,14 @@ export class PiiRedactionModelRoutingService {
       }
       const cover = await this.deps.checkPayers.coverOf({ organizationId, use: "evaluations" });
       if (cover.kind === "langwatch") return { kind: "model", organizationId, priced: false };
-      if (cover.kind === "traces_only") {
-        return { kind: "not_paid", organizationId, reason: "price_not_accepted" };
-      }
       const paid = await this.#paid.get(organizationId, async () => {
         const plan = await this.deps.entitlements.getActivePlan({ organizationId });
         return !plan.free;
       });
-      if (!paid) return { kind: "plan_required", organizationId };
-      return cover.kind === "unpaid"
-        ? { kind: "not_paid", organizationId, reason: cover.reason }
-        : { kind: "model", organizationId, priced: true };
+      if (!paid) return await this.#planRefusalOf({ organizationId });
+      if (cover.kind === "organization") return { kind: "model", organizationId, priced: true };
+      const reason = cover.kind === "unpaid" ? cover.reason : "price_not_accepted";
+      return { kind: "not_paid", organizationId, reason };
     } catch (error) {
       logger.warn(
         { projectId, reason: failureName(error) },
@@ -224,6 +227,17 @@ export class PiiRedactionModelRoutingService {
       );
       return { kind: "routing_error" };
     }
+  }
+
+  /**
+   * A check without a paid plan. Where LangWatch pays for the traces, or did until an admin
+   * accepted the price, it is skipped, so accepting never makes a skipped guardrail block.
+   */
+  async #planRefusalOf({ organizationId }: { organizationId: string }): Promise<EvaluationRouting> {
+    const { state } = await this.deps.financing.stateOf({ organizationId });
+    return state === "none"
+      ? { kind: "plan_required", organizationId }
+      : { kind: "not_paid", organizationId, reason: "plan_required" };
   }
 
   /** Whether the organization holds an Enterprise licence, and whether this read asked for it. */

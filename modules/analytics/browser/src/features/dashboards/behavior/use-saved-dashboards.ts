@@ -33,6 +33,8 @@ export type SavedBoard = {
   myDashboardOfUserId?: string | null;
   /** Where its widgets read; null or absent where Data from was never picked. */
   dataFrom?: DashboardDataFrom | null;
+  /** The name of the combined project Data from is set to, which has no data of its own. */
+  dataFromAggregateName?: string | undefined;
   /** The owning project, named only where the board is listed in another project. */
   ownerProject: DashboardProject | null;
   /** Whether the member reading the list has starred it. */
@@ -53,6 +55,7 @@ function savedBoardOf({
   organizationId,
   myDashboardOfUserId,
   dataFrom,
+  dataFromAggregateName,
   ownerProject,
   isStarred,
   updatedAt,
@@ -68,6 +71,7 @@ function savedBoardOf({
     organizationId,
     myDashboardOfUserId,
     dataFrom,
+    dataFromAggregateName,
     ownerProject,
     isStarred,
     updatedAt,

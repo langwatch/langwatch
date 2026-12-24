@@ -43,7 +43,10 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ### Scenarios
 
 - [Scenarios](https://langwatch.ai/docs/agent-testing/scenarios.md): A scenario is a situation a simulated user acts out against your agent, and the criteria a judge scores the conversation against.
-- [Test Suites](https://langwatch.ai/docs/agent-testing/test-suites.md): A test suite is a named group of scenarios you run together. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
+- [Test Suites](https://langwatch.ai/docs/agent-testing/test-suites.md): A test suite is a named group of scenarios for one area of an agent. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
+- [Scenario Suite Design](https://langwatch.ai/docs/agent-testing/designing-a-suite.md): Define what correct means for your agent as a scenario suite in the LangWatch app, with no code. Pick the case types, fill a coverage matrix, check actions exactly with evaluators, and repeat by severity. Tests in code are an advanced option.
+- [Check the World, Not the Words](https://langwatch.ai/docs/agent-testing/check-the-world.md): Test an agent that changes data by what changed, not by what it says it did. Parameters carry the values of the case, a setup hook builds its data, and a state_of_world span shows the judge the result.
+- [Build a Scenario Suite](https://langwatch.ai/docs/agent-testing/build-a-scenario-suite.md): Plan, organise and maintain a full set of scenarios for one agent, from the first risky flows to a suite that runs on every change and on a schedule.
 - [Evaluators](https://langwatch.ai/docs/agent-testing/evaluators.md): An evaluator attached to a test suite runs after every scenario run and reports beside the judge's verdict, such as a faithfulness check on a RAG agent, an answer clarity score, a PII scan, or a comparison against a golden answer the scenario carries. A required evaluator fails the run when it fails.
 - [Scenario Run Parameters](https://langwatch.ai/docs/agent-testing/run-parameters.md): Run the same scenario with different parameters, to set different setup conditions or test data for your agent.
 - [Setup and Teardown Hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks.md): Create the test data a scenario needs before its first turn and remove it after its last, with setup and teardown hooks on a connected agent.
@@ -131,6 +134,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [Online Evaluation Overview](https://langwatch.ai/docs/evaluations/online-evaluation/overview.md): Score your production traffic as it arrives with monitors that run an evaluator on every matching trace or thread, and read the results on the trace, in the list and in analytics.
 - [Online Evaluations: monitor your production traffic](https://langwatch.ai/docs/evaluations/online-evaluation/setup-monitors.md): Create an online evaluation that scores every incoming trace or thread with an evaluator, filter and sample the traffic it runs on, and read the results on the trace and in analytics.
+- [Set up online evaluations from the CLI or MCP](https://langwatch.ai/docs/evaluations/online-evaluation/cli-and-mcp.md): Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
 
 ### Instant Evals
 
@@ -553,7 +557,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [POST /v1/chat/completions](https://langwatch.ai/docs/ai-gateway/api/chat-completions.md): OpenAI-compatible chat completions through the LangWatch AI Gateway.
 - [POST /v1/messages](https://langwatch.ai/docs/ai-gateway/api/messages.md): Anthropic-compatible Messages endpoint through the LangWatch AI Gateway.
-- [POST /v1/responses](https://langwatch.ai/docs/ai-gateway/api/responses.md): OpenAI Responses API through the LangWatch AI Gateway, for OpenAI, Azure OpenAI and codex models.
+- [POST /v1/responses](https://langwatch.ai/docs/ai-gateway/api/responses.md): OpenAI Responses API through the LangWatch AI Gateway, for the models of every chat provider.
 - [POST /v1/embeddings](https://langwatch.ai/docs/ai-gateway/api/embeddings.md): OpenAI-compatible embeddings endpoint through the LangWatch AI Gateway.
 - [POST /v1/decisions](https://langwatch.ai/docs/ai-gateway/api/decisions.md): OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 - [POST /v1/systemone](https://langwatch.ai/docs/ai-gateway/api/systemone.md): Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
@@ -963,8 +967,11 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [Overview](https://langwatch.ai/docs/api-reference/monitors/overview.md): Manage online evaluation monitors that automatically evaluate traces as they arrive. Create, update, enable/disable, and delete monitors.
 - [List Monitors](https://langwatch.ai/docs/api-reference/monitors/list-monitors.md)
+- [Get the default query](https://langwatch.ai/docs/api-reference/monitors/get-the-default-query.md)
 - [List template span names](https://langwatch.ai/docs/api-reference/monitors/list-template-span-names.md)
 - [Create a new online evaluation monitor](https://langwatch.ai/docs/api-reference/monitors/create-monitors.md)
+- [Check a query](https://langwatch.ai/docs/api-reference/monitors/check-a-query.md)
+- [Count what a query matches](https://langwatch.ai/docs/api-reference/monitors/count-what-a-query-matches.md)
 - [Turn on templates](https://langwatch.ai/docs/api-reference/monitors/turn-on-templates.md)
 - [Get a monitor by its ID](https://langwatch.ai/docs/api-reference/monitors/get-monitors.md)
 - [Update a monitor](https://langwatch.ai/docs/api-reference/monitors/update-monitors.md)
@@ -1223,6 +1230,11 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [List Organization](https://langwatch.ai/docs/api-reference/model-providers/list-organization.md)
 - [Create or update a model provider](https://langwatch.ai/docs/api-reference/model-providers/update-model-providers.md)
 - [Update Organization](https://langwatch.ai/docs/api-reference/model-providers/update-organization.md)
+
+## Credits
+
+- [Overview](https://langwatch.ai/docs/api-reference/credits/overview.md): Read the organization's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit.
+- [Read the organisation's credits](https://langwatch.ai/docs/api-reference/credits/read-the-organisation-s-credits.md)
 
 ## Projects
 

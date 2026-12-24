@@ -13,6 +13,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorModelCount,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -30,6 +31,8 @@ export interface MonitorRepository {
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
+  /** The monitor an experiment is published as: one row, or none. */
+  findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]>;
   findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
   /** The stored query settings this release cannot read (and so reads as unset). */
   findUnreadableQuerySettings(input: {
@@ -50,6 +53,8 @@ export interface MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    /** The cause of the most common error, when the fact named one. */
+    cause: string | null;
   }): Promise<boolean>;
   /**
    * Records that a monitor still at `revision` (its `updatedAt`) reached its daily cap and runs
@@ -80,6 +85,13 @@ export interface MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean>;
+  /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
+  clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
   }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
@@ -122,8 +134,12 @@ export interface MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      /** The published row as the caller read it; one gone or changed since refuses. */
+      read?: MonitorRead;
     },
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
+  /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }

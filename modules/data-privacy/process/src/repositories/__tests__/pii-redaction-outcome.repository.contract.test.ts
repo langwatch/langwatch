@@ -167,6 +167,9 @@ function contractCases(backend: Backend): void {
           { ...free, day: day(9) },
           { ...free, organizationId: globex },
           { ...answered, outcome: "timeout", characters: 40 },
+          { ...answered, outcome: "financing_capped", characters: 60 },
+          { ...answered, day: day(11), outcome: "financing_capped", characters: 70 },
+          { ...answered, outcome: "financing_capped", use: "evaluator", characters: 80 },
         ]);
         await repository.addTallies([free]);
         await repository.addTallies([free]);
@@ -177,11 +180,15 @@ function contractCases(backend: Backend): void {
           until: day(13),
         });
         expect(days).toEqual([
-          { day: day(10), characters: 900, freeCharacters: 2_000, freeCostNanoUsd: 14_000_000_005 },
+          { day: day(10), characters: 960, freeCharacters: 2_060, freeCostNanoUsd: 14_000_000_005 },
+          { day: day(11), characters: 70, freeCharacters: 70, freeCostNanoUsd: 0 },
           { day: day(12), characters: 0, freeCharacters: 3, freeCostNanoUsd: 2 },
         ]);
         const usage = await repository.findUsage({ since: day(10), until: day(13) });
-        expect(usage.filter((row) => row.organizationId === acme)).toEqual([
+        const traces = usage.filter(
+          (row) => row.organizationId === acme && row.use === answered.use,
+        );
+        expect(traces.filter(({ outcome }) => outcome !== "financing_capped")).toEqual([
           reported(answered),
           { ...reported(answered), outcome: "timeout", characters: 40 },
         ]);

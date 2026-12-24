@@ -17,7 +17,9 @@ import type {
 } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiEvaluationModelUsage } from "./pii-evaluation-model.service.ts";
 import type {
+  PiiRedactionModelRouting,
   PiiRedactionModelRoutingService,
+  PiiRoutingRefusal,
   TraceUse,
 } from "./pii-redaction-model-routing.service.ts";
 
@@ -171,12 +173,32 @@ export class PiiRedactionModelUsageService {
   > {
     const routing = await this.routing.routingOf({ projectId, use });
     if (routing.kind === "model" || routing.kind === "presidio") return routing;
+    this.countRefused({ routing, projectId, texts, characters });
+    return { kind: "presidio" };
+  }
+
+  /** Where a batch goes, uncounted: a caller that sends only parts counts a refusal by those. */
+  routingOf(input: { projectId: string; use: TraceUse }): Promise<PiiRedactionModelRouting> {
+    return this.routing.routingOf(input);
+  }
+
+  /** Counts a batch the routing refused, by the texts and characters the model would have read. */
+  countRefused({
+    routing,
+    projectId,
+    texts,
+    characters,
+  }: {
+    routing: PiiRoutingRefusal;
+    projectId: string;
+    texts: number;
+    characters: number;
+  }): void {
     const { organizationId } = routing;
     const call = usageCallOf({ organizationId, projectId, texts, characters });
     // Refused routings log their line once a minute; a failed read logged its own warning.
     const line = routing.kind !== "routing_error" && routing.firstInAMinute;
     this.#routingFellBack({ call, outcome: routing.kind, line });
-    return { kind: "presidio" };
   }
 
   /**

@@ -75,6 +75,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then the person's name stands in a stretch
 
   @unit
+  Scenario: A stretch never cuts a word, with or without spaces
+    Given JSON written without a space
+    When a reach ends inside a surname, one with a hyphen or an apostrophe included
+    Then the stretch holds the whole surname and stops between two words
+
+  @unit
   Scenario: Spaces and line breaks count as one character
     Given a label with hundreds of spaces between it and a name
     When a pattern reads 12 characters after the label
@@ -96,7 +102,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
 
   @unit
   Scenario: Text the search did not reach is masked locally
-    Given a search that runs out of time
+    Given a search that runs out of time, between two matches or inside one
     When personal data is looked for
     Then likely names in the whole text are masked without the model
 
@@ -146,6 +152,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a name whose words are both ordinary words
     When another text of the batch writes it over several spaces, a line break or a no-break space
     Then the whole name is masked there too
+
+  @unit
+  Scenario: A model, provider or tool name names nobody in the other texts
+    Given a tool whose name holds a word the model reads as a person
+    When another text of the batch holds the same word
+    Then that word stays there
 
   @unit
   Scenario: Markers of earlier redaction are never masked again
@@ -219,6 +231,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a batch the day's limit keeps from the model, some of its stretches with a kept answer
     When it is redacted
     Then only the stretches without an answer count as fallen back
+    And a batch refused before the search counts its stretches, never its whole texts
 
   @unit
   Scenario: The model is not asked while the day's spend cannot be read
@@ -232,6 +245,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     When personal data is looked for
     Then likely names around the patterns are masked
     And a call that reported no cost keeps what it reserved
+
+  @unit
+  Scenario: A call that was never made gives its reservation back
+    Given a reserved call that its slot, the open breaker or the deadline kept from being made
+    When likely names are masked instead
+    Then the day holds nothing for it
 
   @unit
   Scenario: A call settles at what it cost
@@ -250,6 +269,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a text that writes a capitalised word in small letters elsewhere
     When its likely names are masked
     Then that word, labels and markers of earlier redaction are left
+
+  @unit
+  Scenario: A likely name in brackets is masked, a marker is not
+    Given a Markdown link on a person's name and markers of earlier redaction
+    When likely names are masked
+    Then the name between the brackets is masked and every marker stays
 
   @integration
   Scenario: Two processes never reserve past the daily limit

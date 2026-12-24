@@ -114,6 +114,12 @@ export function piiEvaluationResultOfAnswer({
 
 const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
 
+const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
+  reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+  howToEnable: "Upgrade your plan to use it.",
+  upgrade: true,
+};
+
 /** What the picker says about each reason a check has no payer. */
 const NOT_PAID_AVAILABILITY: Readonly<Record<PiiCheckRefusal, EvaluatorUnavailability>> = {
   price_not_accepted: {
@@ -126,6 +132,7 @@ const NOT_PAID_AVAILABILITY: Readonly<Record<PiiCheckRefusal, EvaluatorUnavailab
     howToEnable: "Contact us to turn them on.",
     link: { label: "Contact us", href: PII_CHECKS_MAIL },
   },
+  plan_required: CLOUD_PLAN_REQUIRED,
 };
 
 /** An empty input and output: nothing to look for, so a pass with no call. */
@@ -150,11 +157,7 @@ export function piiEvaluatorAvailabilityOf(
           howToEnable: "Add an Enterprise licence to this server to use it.",
           upgrade: true,
         }
-      : {
-          reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
-          howToEnable: "Upgrade your plan to use it.",
-          upgrade: true,
-        };
+      : CLOUD_PLAN_REQUIRED;
     return { unavailable };
   }
   if (access.kind === "not_paid") return { unavailable: NOT_PAID_AVAILABILITY[access.reason] };

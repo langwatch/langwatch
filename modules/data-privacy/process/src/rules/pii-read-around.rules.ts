@@ -19,7 +19,12 @@ export type ReadAroundPattern =
 
 /** Finds a pattern's next match at or after a place, as a list of one or none. */
 export type PatternMatcher = Readonly<{
-  findNext: (input: { text: string; from: number }) => readonly TextRange[];
+  /** `shouldStop` is asked while it searches; once it says so the match is not to be used. */
+  findNext: (input: {
+    text: string;
+    from: number;
+    shouldStop: () => boolean;
+  }) => readonly TextRange[];
 }>;
 
 /** Compiles a rule's own pattern for the linear engine, the only one it may run on. */
@@ -42,7 +47,7 @@ const MAX_LINE_REACH_CHARACTERS = 1_000;
 /** The processor time all of a rule's patterns may take on one text. */
 export const PATTERN_SEARCH_BUDGET_MS = 1_000;
 
-/** How far a stretch grows to start and end at whitespace. */
+/** How far a stretch grows to start and end at whitespace, or else between two words. */
 const MAX_WORD_REST = 24;
 
 const ESCAPED_SIGN = /(?<!\\)\\+(?:u00([0-7][\da-fA-F])|(["/]))/g;
@@ -113,11 +118,12 @@ export function windowsAround({
 }): AroundPatterns {
   const { text: view, sourceOf } = readEscapedLetters(readableViewOf(text));
   const deadline = clock() + PATTERN_SEARCH_BUDGET_MS;
+  const shouldStop = () => clock() > deadline;
   const windows: TextRange[] = [];
   for (const { matcher, ...reach } of matchers) {
     for (let from = 0; from < view.length;) {
-      const [match] = matcher.findNext({ text: view, from });
-      if (clock() > deadline) return { windows: [], unsearched: { start: 0, end: text.length } };
+      const [match] = matcher.findNext({ text: view, from, shouldStop });
+      if (shouldStop()) return { windows: [], unsearched: { start: 0, end: text.length } };
       if (!match) break;
       windows.push(stretchAround({ view, match, reach }));
       from = Math.max(match.end, from + 1);
@@ -207,17 +213,33 @@ function lineEndAfter({ view, at, lines }: { view: string; at: number; lines: nu
 }
 
 function wordStartAt({ view, at }: { view: string; at: number }): number {
+  let betweenWords: number | undefined;
   for (let start = at; start >= 0 && at - start <= MAX_WORD_REST; start -= 1) {
     if (start === 0 || isWhitespace(view.charCodeAt(start - 1))) return start;
+    if (!isInsideWord({ view, at: start })) betweenWords ??= start;
   }
-  return isInsidePair({ view, at }) ? at - 1 : at;
+  return betweenWords ?? (isInsidePair({ view, at }) ? at - 1 : at);
 }
 
 function wordEndAt({ view, at }: { view: string; at: number }): number {
+  let betweenWords: number | undefined;
   for (let end = at; end <= view.length && end - at <= MAX_WORD_REST; end += 1) {
     if (end === view.length || isWhitespace(view.charCodeAt(end))) return end;
+    if (!isInsideWord({ view, at: end })) betweenWords ??= end;
   }
-  return isInsidePair({ view, at }) ? at + 1 : at;
+  return betweenWords ?? (isInsidePair({ view, at }) ? at + 1 : at);
+}
+
+/** Letters, digits and halves of a character of two code units. */
+const WORD_UNIT = /[\p{L}\p{M}\p{N}\uD800-\uDFFF]/u;
+const NAME_JOINER = /[-'‑’]/;
+
+/** Whether a cut at `at` would split a word, "Berg-Smit" and "O'Neil" each read as one. */
+function isInsideWord({ view, at }: { view: string; at: number }): boolean {
+  const isWord = (index: number) => WORD_UNIT.test(view.charAt(index));
+  const isJoiner = (index: number) => NAME_JOINER.test(view.charAt(index));
+  if (isWord(at - 1)) return isWord(at) || (isJoiner(at) && isWord(at + 1));
+  return isWord(at) && isJoiner(at - 1) && isWord(at - 2);
 }
 
 /** Whether a cut at `at` would split a character of two code units. */

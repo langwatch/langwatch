@@ -1,5 +1,5 @@
 import type { Named } from "@langwatch/module";
-import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "@langwatch/redaction";
+import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "@langwatch/redaction/markers";
 import { z } from "zod";
 
 import { type PiiReadAround, piiReadAroundSchema } from "./data-privacy.pii-read-around.ts";

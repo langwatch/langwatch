@@ -54,6 +54,7 @@ type PiiGatewayCallDependencies = {
   now: () => number;
 };
 
+type Payer = Readonly<{ organizationId: string; paidOnly: boolean }>;
 type AnsweredCall<Text> = { entities: PiiEntity[]; text: Text; usage: PiiDetection["usage"] };
 type ModelAnswer = { findings: unknown; anonymized: unknown };
 
@@ -130,12 +131,14 @@ export class PiiGatewayCallService {
   }
 
   /**
-   * With credits released, a priced call nobody pays for is refused before the model runs with
-   * pii_credits_required (402): the door never falls back to the basic check. A failed read, or
-   * a bill named only because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
+   * With credits released (or paid-only, ADR-276), a priced call nobody pays for is refused
+   * before the model runs with pii_credits_required (402). A failed read, or a bill named only
+   * because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
    */
-  async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
-    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+  async #refuseUnpaid({ organizationId, paidOnly }: Payer): Promise<void> {
+    const payment = await this.deps.payers
+      .paymentOf({ organizationId, paidOnly })
+      .catch(() => null);
     if (payment?.kind === "not_released") return;
     if (payment?.kind === "paid" && !payment.balanceUnread) return;
     if (payment?.payer === "none") throw new PiiCreditsRequiredError();
@@ -144,8 +147,12 @@ export class PiiGatewayCallService {
     );
   }
 
-  /** Self-hosted has no payer to look for; LangWatch paying for the traces never covers a call. */
-  async #coverOf({ organizationId }: { organizationId: string }): Promise<PiiCheckCover> {
+  /**
+   * Self-hosted has no payer to look for; LangWatch paying for the traces never covers a call. A
+   * paid-only call (ADR-276) names its payer itself, so neither LangWatch nor the rules stand in.
+   */
+  async #coverOf({ organizationId, paidOnly }: Payer): Promise<PiiCheckCover> {
+    if (paidOnly) return { kind: "organization" };
     if (this.deps.selfHosted) return { kind: "langwatch" };
     return this.deps.checkPayers.coverOf({ organizationId, use: "gateway" });
   }
@@ -215,12 +222,16 @@ export class PiiGatewayCallService {
     readText: (answer: ModelAnswer) => Text;
   }): Promise<AnsweredCall<Text>> {
     const { organizationId, projectId } = input;
-    const cover = await this.#coverOf({ organizationId });
+    const paidOnly = input.paidOnly === true;
+    const cover = await this.#coverOf({ organizationId, paidOnly });
     if (cover.kind === "traces_only" || cover.kind === "unpaid") {
       const reason = cover.kind === "unpaid" ? cover.reason : "price_not_accepted";
       return this.#refuseUncovered({ input, reason });
     }
-    if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
+    // An operator's exemption asks for no price: accepting one would end what LangWatch pays.
+    const free = cover.kind === "langwatch";
+    const isExempt = free && !this.deps.selfHosted;
+    if (!isExempt && !(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
     }
     const switchedOn = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {
@@ -231,8 +242,7 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
-    const free = cover.kind === "langwatch";
-    if (!free) await this.#refuseUnpaid({ organizationId });
+    if (!free) await this.#refuseUnpaid({ organizationId, paidOnly });
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });

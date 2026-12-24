@@ -8,6 +8,7 @@ import {
   findMatchingModelCost,
   getStaticModelCostRates,
   type JudgeMessage,
+  type ModelCost,
   ModelNotConfiguredError,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -15,15 +16,19 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { APICallError } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createModelProviderTestProjects } from "../../app/__tests__/model-provider.fixture.ts";
+import { MemoryModelProviderSpendChannel } from "../../channels/memory/memory.model-provider-spend.channel.ts";
 import { askedToolInstruction } from "../../rules/judge-verdict-wire.rules.ts";
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../model-provider-judge-structured.service.ts";
+import { ModelProviderPlatformSpendHandOffService } from "../model-provider-platform-spend-hand-off.service.ts";
+import { ModelProviderUsageMeteringService } from "../model-provider-usage-metering.service.ts";
 
 const MULTIMODAL_MODEL = "gemini/gemini-2.5-flash";
 const TEXT_ONLY_MODEL = "deepseek/deepseek-chat";
@@ -91,14 +96,17 @@ function harness({
       handle: provider,
       model: input.model ?? model,
       dialect: "chat",
+      // The customer's own account: the handle hands back the rules it was given.
+      projectRates: input.projectRates ?? [],
     }));
+  const { logger, lines } = createTestLogger();
   const service = ModelProviderJudgeStructuredService.create({
     execution,
     aiCallFailures: AiCallFailureService.create(),
     costRules: createApiFixture<ModelProviderApi>({ listCosts }),
-    logger: createTestLogger().logger,
+    logger,
   });
-  return { judge: service.judge.bind(service), provider, resolveWithModel };
+  return { judge: service.judge.bind(service), provider, resolveWithModel, lines };
 }
 
 const textMessage: JudgeMessage = {
@@ -378,7 +386,7 @@ describe("ModelProviderJudgeStructuredService", () => {
 
   /** @scenario "An OpenAI or Azure judge that cannot stop reasoning answers JSON of the verdict's schema" */
   it("asks for the schema as the response format, and refuses JSON the schema rejects", async () => {
-    for (const model of ["openai/gpt-6.2-sol", "azure/gpt-6.2-sol"]) {
+    for (const model of ["openai/gpt-6.2-sol", "azure/gpt-6.2-sol", "custom/gpt-6.2-sol"]) {
       const verdict = { reasoning: "Polite.", verdict: true };
       const given = harness({ model, provider: writing(JSON.stringify(verdict)) });
 
@@ -447,6 +455,104 @@ describe("ModelProviderJudgeStructuredService", () => {
     await expect(invented.judge(labelled)).rejects.toMatchObject({ code: "ai_call_failed" });
   });
 
+  describe("when the provider refuses the verdict tool because the model reasons", () => {
+    const refusal = (message: string, statusCode = 400) =>
+      new APICallError({
+        message,
+        url: "https://nlp.example.test",
+        requestBodyValues: { messages: "the trace's text" },
+        statusCode,
+        responseHeaders: { "retry-after-ms": "1" },
+      });
+    const verdict = { reasoning: "Polite.", verdict: true };
+    /** The project's own price for the deployment, which the catalogue does not know. */
+    const ownRate: ModelCost = {
+      id: "cost_1",
+      organizationId: "organization_1",
+      scopeType: "PROJECT",
+      scopeId: "project_1",
+      model: "our-judge",
+      regex: "our-judge$",
+      inputCostPerToken: 2e-6,
+      outputCostPerToken: 1e-5,
+      cacheReadCostPerToken: 1e-6,
+      cacheCreationCostPerToken: null,
+      cacheCreation1hCostPerToken: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+    /** A deployment that refuses every call with a tool, and answers JSON without one. */
+    const refusingTools = (message: string) =>
+      new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          if (options.tools?.length) throw refusal(message);
+          return {
+            content: [{ type: "text", text: JSON.stringify(verdict) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it.each([
+      ["a renamed Azure deployment", "azure/our-judge"],
+      ["an alias on a custom provider", "custom/our-judge"],
+    ])("asks once more for JSON on %s, and prices the answer", async (_place, model) => {
+      const provider = refusingTools(
+        "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions.",
+      );
+      const { judge } = harness({ model, provider, listCosts: async () => [ownRate] });
+
+      const answer = await judge(request);
+
+      expect(answer.object).toEqual(verdict);
+      expect(answer.costUsd).toBeCloseTo(1_000 * 2e-6 + 200 * 1e-6 + 80 * 1e-5, 12);
+      expect(provider.doGenerateCalls.map((call) => call.responseFormat?.type ?? "tool")).toEqual([
+        "tool",
+        "json",
+      ]);
+    });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it("asks for JSON when the refusal follows a passing failure, and logs no request", async () => {
+      let calls = 0;
+      const provider = new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          calls += 1;
+          if (calls === 1) throw refusal("Overloaded.", 503);
+          if (options.tools?.length) {
+            throw refusal("function tools conflict with 'reasoning_effort'");
+          }
+          return {
+            content: [{ type: "text", text: JSON.stringify(verdict) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+      const { judge, lines } = harness({ model: "custom/our-judge", provider });
+
+      expect((await judge(request)).object).toEqual(verdict);
+
+      expect(calls).toBe(3);
+      expect(JSON.stringify(lines)).toContain("custom/our-judge");
+      expect(JSON.stringify(lines)).not.toContain("the trace's text");
+    });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it("does not ask again after any other refusal", async () => {
+      const provider = refusingTools("Unknown parameter: 'tools'.");
+      const { judge } = harness({ model: "azure/our-judge", provider });
+
+      await expect(judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+
+      expect(provider.doGenerateCalls).toHaveLength(1);
+    });
+  });
+
   describe("when a caller asks for a deterministic verdict", () => {
     /** @scenario "A deterministic judge call runs at temperature 0 on a model that accepts one" */
     it("runs at temperature 0 on a model the catalogue lists with temperature", async () => {
@@ -477,6 +583,8 @@ describe("ModelProviderJudgeStructuredService", () => {
         ["bedrock/global.openai.gpt-6-luna", undefined],
         ["bedrock/eu.amazon.nova-micro-v1:0", 0],
         ["azure/gpt-6-luna", undefined],
+        ["custom/openai/gpt-6-luna", undefined],
+        ["custom/openai/gpt-4.1-mini", 0],
       ] as const;
       for (const [model, temperature] of cases) {
         const { judge, provider } = harness({ model });
@@ -776,10 +884,15 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
   });
 
   /** @scenario "An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool" */
-  it("sends reasoning effort none only on OpenAI and Azure models whose entry can turn it off", async () => {
+  it("sends reasoning effort none only on OpenAI's models whose entry can turn it off", async () => {
     const cases = [
       ["openai/gpt-6-luna", "none"],
       ["azure/gpt-6-luna", "none"],
+      ["custom/openai/gpt-6-luna", "none"],
+      ["custom/gpt-6-luna", "none"],
+      ["custom/openai/gpt-oss-120b", undefined],
+      ["custom/anthropic/claude-haiku-5-5", undefined],
+      ["custom/in-house-judge", undefined],
       ["openai/gpt-4.1-mini", undefined],
       ["bedrock/global.openai.gpt-6-luna", undefined],
     ] as const;
@@ -847,5 +960,145 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(answer.costUsd).toBeCloseTo(expected, 10);
     const shortWrite = rate?.cacheCreationCostPerToken ?? 0;
     expect(fiveMinutes.costUsd).toBeCloseTo(expected - 1_000 * (hourWrite - shortWrite), 10);
+  });
+});
+
+describe("given the project's own cost rule for a judge model the catalogue does not list (10986)", () => {
+  const OWN_MODEL = "openai/acme-judge";
+  const ownRule: ModelCost = {
+    id: "cost_acme",
+    organizationId: "organization_1",
+    scopeType: "PROJECT",
+    scopeId: "project_1",
+    model: OWN_MODEL,
+    regex: "^openai/acme-judge$",
+    inputCostPerToken: 3.5e-6,
+    outputCostPerToken: 1e-5,
+    cacheReadCostPerToken: 1e-6,
+    cacheCreationCostPerToken: null,
+    cacheCreation1hCostPerToken: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
+  function providerAnswer(): Response {
+    const body = {
+      id: "chatcmpl-acme",
+      object: "chat.completion",
+      created: 0,
+      model: "acme-judge",
+      choices: [
+        {
+          index: 0,
+          finish_reason: "tool_calls",
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "submit_verdict",
+                  arguments: JSON.stringify({ reasoning: "Polite.", verdict: true }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: 1_200,
+        completion_tokens: 80,
+        total_tokens: 1_280,
+        prompt_tokens_details: { cached_tokens: 200 },
+      },
+    };
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  }
+
+  /** The judge over the real execution handle, metered to a memory ledger; only fetch is faked. */
+  function meteredJudge({ isManaged }: { isManaged: boolean }) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => providerAnswer()),
+    );
+    const ledger = MemoryModelProviderSpendChannel.create();
+    const openai: ModelProviderExecution = {
+      id: "mp_openai",
+      organizationId: "organization-1",
+      provider: "openai",
+      name: "OpenAI",
+      enabled: true,
+      routingHandle: null,
+      scopes: [],
+      customKeys: null,
+      customModels: [],
+      customEmbeddingsModels: [],
+      extraHeaders: [],
+      rateLimitRpm: null,
+      rateLimitTpm: null,
+      rateLimitRpd: null,
+      fallbackPriorityGlobal: null,
+      providerConfig: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      models: ["acme-judge"],
+      embeddingsModels: null,
+      isSystem: false,
+      embeddingsUnsupported: false,
+    };
+    const modelProviders = createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: OWN_MODEL }),
+      isManagedProvider: () => isManaged,
+      listCosts: async () => [ownRule],
+    });
+    const execution = ModelProviderExecutionHandleService.create({
+      modelProviders,
+      projects: createModelProviderTestProjects(),
+      executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+      metering: ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      }),
+    });
+    const service = ModelProviderJudgeStructuredService.create({
+      execution,
+      aiCallFailures: AiCallFailureService.create(),
+      costRules: modelProviders,
+    });
+    return { judge: service.judge.bind(service), ledger };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** @scenario A judge call priced by the project's own cost rule is charged to the ledger at that price */
+  it("charges the spend row the run's cost, to the nano-dollar", async () => {
+    const { judge, ledger } = meteredJudge({ isManaged: false });
+
+    const answer = await judge({ ...request, model: OWN_MODEL });
+
+    // 1,000 x 3.5e-6 + 200 x 1e-6 + 80 x 1e-5 = 0.0045 USD.
+    expect(answer.costUsd).toBeCloseTo(0.0045, 12);
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toEqual({
+      costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
+      rateVersion: "project-cost-rule",
+    });
+  });
+
+  /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
+  it("prices neither the run nor the row by the rule when the provider is LangWatch's", async () => {
+    const { judge, ledger } = meteredJudge({ isManaged: true });
+
+    const answer = await judge({ ...request, model: OWN_MODEL });
+
+    expect(answer.costUsd).toBeNull();
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toBeUndefined();
   });
 });

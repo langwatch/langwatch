@@ -151,7 +151,8 @@ every row the move writes, and so does this release with the editor flag turned 
    One already queued when the flag turns off stays until the queue expires (24 hours after its
    last write) and is judged if the flag returns first. When the full queue refuses a quiet end,
    the debounced thread command judges it itself on that path; a per-trace end check is dropped,
-   as before.
+   as before. For an evaluation that stores the query-only precondition, the thread path cannot
+   judge the end, so it is dropped without claiming it, and a later end check can still judge it.
 
 7. **The query stays the move's mapping after the move.** When a write without a query changes
    the level, execution mode, preconditions or idle timeout, and the stored query and end rule are

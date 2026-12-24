@@ -24,7 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
 
 /** One backend under test, plus the two projects the isolation cases read. */
@@ -33,10 +33,14 @@ type Backend = Readonly<{
   projectId: () => string;
   otherProjectId: () => string;
   evaluatorId: () => string;
+  /** A saved evaluator with a model of its own. */
+  judgeId: () => string;
   workflowEvaluator: () => Readonly<{ id: string; workflowId: string }>;
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
+
+const JUDGE_CONFIG = { settings: { model: "openai/gpt-6-luna" } };
 
 /** A match plan as the monitor module derives and stores it. */
 const STORED_PLAN: MonitorMatchPlan = {
@@ -213,6 +217,24 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when staff count the monitors holding a model of their own", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("counts the ones that run it, and leaves out those whose evaluator holds another", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation(), parameters: { model } });
+      for (const evaluatorId of [backend.judgeId(), backend.workflowEvaluator().id]) {
+        await repository.create({ ...creation({ evaluatorId }), parameters: { model } });
+      }
+
+      await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
+        { model, projectId: backend.projectId(), monitors: 2 },
+      ]);
+    });
+  });
+
   describe("when the usage report counts monitors", () => {
     it("counts the named projects only, and dates the first", async () => {
       const projectIds = [backend.projectId()];
@@ -370,6 +392,7 @@ function contractCases(backend: Backend): void {
 
   describe("when a monitor pauses itself at its current revision", () => {
     /** @scenario "The pause reason is stored on the monitor row" */
+    /** @scenario "The cause of a pause is stored beside its reason" */
     it("reads back disabled with its pause time and reason, and a second pause changes nothing", async () => {
       const written = await backend.repository().create(creation());
       const key = { id: written.id, projectId: backend.projectId() };
@@ -380,12 +403,14 @@ function contractCases(backend: Backend): void {
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(pausedAt),
         reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_credential_invalid",
       });
       const second = await backend.repository().autoPause({
         ...key,
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(new Date("2026-10-25T09:31:00.000Z")),
         reason: "a later reason",
+        cause: null,
       });
 
       expect([first, second]).toEqual([true, false]);
@@ -393,6 +418,27 @@ function contractCases(backend: Backend): void {
         enabled: false,
         autoPausedAt: pausedAt,
         autoPausedReason: "95% of evaluations failed in the last hour (114 of 120)",
+        autoPausedCause: "evaluator_credential_invalid",
+      });
+    });
+
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores no cause for a pause that names none", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+
+      await backend.repository().autoPause({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
+        reason: "every evaluation failed",
+        cause: null,
+      });
+
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        enabled: false,
+        autoPausedReason: "every evaluation failed",
+        autoPausedCause: null,
       });
     });
 
@@ -405,6 +451,7 @@ function contractCases(backend: Backend): void {
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
         reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_credential_invalid",
       });
 
       await backend.repository().setEnabled({ ...key, enabled: true });
@@ -413,6 +460,7 @@ function contractCases(backend: Backend): void {
         enabled: true,
         autoPausedAt: null,
         autoPausedReason: null,
+        autoPausedCause: null,
       });
     });
 
@@ -425,6 +473,7 @@ function contractCases(backend: Backend): void {
         revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
         pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
         reason: "stale",
+        cause: null,
       });
 
       expect(applied).toBe(false);
@@ -480,6 +529,38 @@ function contractCases(backend: Backend): void {
       expect(earlier).toBe(false);
       await expect(backend.repository().findById(key)).resolves.toMatchObject({
         cappedUntil: later,
+      });
+    });
+
+    /** @scenario "A resumed fact about another mark or revision clears nothing" */
+    it("clears only the mark and the revision it is told", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const until = Temporal.Instant.from("2026-12-15T00:00:00Z");
+      await backend.repository().markCapped({ ...key, revision, until });
+
+      const olderMark = await backend.repository().clearCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+      const olderRevision = await backend.repository().clearCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until,
+      });
+      expect([olderMark, olderRevision]).toEqual([false, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: new Date("2026-12-15T00:00:00.000Z"),
+      });
+
+      await expect(backend.repository().clearCapped({ ...key, revision, until })).resolves.toBe(
+        true,
+      );
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: null,
+        updatedAt: written.updatedAt,
       });
     });
   });
@@ -636,6 +717,14 @@ function contractCases(backend: Backend): void {
       const first = await backend
         .repository()
         .upsertForExperiment({ ...published, id: id("monitor") });
+      await expect(
+        backend.repository().findByExperiment({ projectId: backend.projectId(), experimentId }),
+      ).resolves.toMatchObject([{ id: first.id }]);
+      await expect(
+        backend
+          .repository()
+          .findByExperiment({ projectId: backend.otherProjectId(), experimentId }),
+      ).resolves.toEqual([]);
       const second = await backend.repository().upsertForExperiment({
         ...published,
         id: id("monitor"),
@@ -646,6 +735,37 @@ function contractCases(backend: Backend): void {
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Answer relevancy v2");
       expect(second.slug).toBe("answer-relevancy");
+    });
+
+    /** @scenario "An evaluation written with a query judges nothing on the old path" */
+    it("refuses a publish over a row changed since it was read", async () => {
+      const published = {
+        projectId: backend.projectId(),
+        experimentId: id("experiment"),
+        name: "Answer relevancy",
+        checkType: "ragas/answer_relevancy",
+        slug: "answer-relevancy",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 0.5,
+        enabled: true,
+        executionMode: "ON_MESSAGE" as const,
+      };
+      const first = await backend
+        .repository()
+        .upsertForExperiment({ ...published, id: id("monitor") });
+      const read = { query: null, revision: fromDate(first.updatedAt) };
+      const again = (over: { name: string; read: MonitorRead }) =>
+        backend.repository().upsertForExperiment({ ...published, ...over, id: id("monitor") });
+
+      await expect(
+        again({ name: "Stale", read: { ...read, query: "SELECT TraceId FROM traces" } }),
+      ).rejects.toBeInstanceOf(MonitorNotFoundError);
+      await expect(again({ name: "As read", read })).resolves.toMatchObject({
+        id: first.id,
+        name: "As read",
+      });
     });
   });
 
@@ -831,13 +951,18 @@ function contractCases(backend: Backend): void {
 
 describe("given the memory monitor repository", () => {
   const workflowEvaluator = { id: "evaluator_memory_workflow", workflowId: "workflow_memory" };
-  const evaluatorRow = (row: { id: string; type: string; workflowId: string | null }) =>
+  const evaluatorRow = (row: {
+    id: string;
+    type: string;
+    workflowId: string | null;
+    config?: unknown;
+  }) =>
     evaluatorSchema.parse({
+      config: {},
       ...row,
       projectId: "project_memory_a",
       name: row.id,
       slug: row.id,
-      config: {},
       copiedFromEvaluatorId: null,
       archivedAt: null,
       createdAt: new Date(),
@@ -846,6 +971,12 @@ describe("given the memory monitor repository", () => {
   const evaluators = [
     evaluatorRow({ id: "evaluator_memory", type: "evaluator", workflowId: null }),
     evaluatorRow({ ...workflowEvaluator, type: "workflow" }),
+    evaluatorRow({
+      id: "evaluator_memory_judge",
+      type: "evaluator",
+      workflowId: null,
+      config: JUDGE_CONFIG,
+    }),
   ];
   let repository = MemoryMonitorRepository.create({ evaluators });
 
@@ -858,6 +989,7 @@ describe("given the memory monitor repository", () => {
     projectId: () => "project_memory_a",
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
+    judgeId: () => "evaluator_memory_judge",
     workflowEvaluator: () => workflowEvaluator,
   });
 
@@ -963,6 +1095,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   let projectId = "";
   let otherProjectId = "";
   let evaluatorId = "";
+  let judgeId = "";
   let workflowEvaluator = { id: "", workflowId: "" };
 
   const clean = () =>
@@ -997,6 +1130,11 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       select: { id: true },
     });
     evaluatorId = evaluator.id;
+    const judge = await database().evaluator.create({
+      data: { projectId, name: `${namespace}-judge`, type: "evaluator", config: JUDGE_CONFIG },
+      select: { id: true },
+    });
+    judgeId = judge.id;
     const workflow = await database().workflow.create({
       data: { projectId, name: namespace, icon: "", description: "" },
       select: { id: true },
@@ -1019,7 +1157,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   afterAll(async () => {
     await clean();
     await cleanupTestRows(database(), [
-      ["evaluator", { id: { in: [evaluatorId, workflowEvaluator.id] } }],
+      ["evaluator", { id: { in: [evaluatorId, judgeId, workflowEvaluator.id] } }],
       ["workflow", { id: workflowEvaluator.workflowId }],
       ["project", { id: { in: [projectId, otherProjectId] } }],
       ["team", { slug: namespace }],
@@ -1168,6 +1306,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
     projectId: () => projectId,
     otherProjectId: () => otherProjectId,
     evaluatorId: () => evaluatorId,
+    judgeId: () => judgeId,
     workflowEvaluator: () => workflowEvaluator,
   });
 });

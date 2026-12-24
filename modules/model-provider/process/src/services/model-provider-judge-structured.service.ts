@@ -15,6 +15,7 @@ import {
   type ModelCostRate,
   type ModelProviderJudgeStructuredInput,
   type ModelProviderJudgeStructuredResult,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
@@ -41,6 +42,7 @@ import {
 } from "../rules/judge-structured.rules.ts";
 import {
   askedToolInstruction,
+  isToolRefusedForReasoning,
   judgeVerdictWireOf,
   type JudgeVerdictWire,
 } from "../rules/judge-verdict-wire.rules.ts";
@@ -88,18 +90,31 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
-/** What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). */
-function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>): {
+/**
+ * What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). The
+ * project's rules ride along, so the spend row is priced by the same lookup as the run (10986).
+ */
+function executionRequestOf({
+  input,
+  projectRates,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  projectRates: readonly ModelCostRate[] | undefined;
+}): {
   projectId: string;
   featureKey: string;
   model?: string;
   preferMessagesDialect?: boolean;
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  projectRates?: readonly ModelCostRate[];
 } {
   return {
+    ...(projectRates?.length ? { projectRates } : {}),
     projectId: input.projectId,
     featureKey: input.featureKey,
     ...(input.model === undefined ? {} : { model: input.model }),
     ...(input.promptCache?.ttl ? { preferMessagesDialect: true } : {}),
+    ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
   };
 }
 
@@ -249,9 +264,13 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const { handle, model, dialect } = await this.aiCallFailures.wrapAiCall(feature, () =>
-      this.execution.resolveWithModel(executionRequestOf(input)),
+    const rules = await this.projectRates(input.projectId);
+    const resolved = await this.aiCallFailures.wrapAiCall(feature, () =>
+      this.execution.resolveWithModel(
+        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
+      ),
     );
+    const { handle, model, dialect } = resolved;
     const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
       const cacheOption = cacheOptionOf({ input, dialect, model });
@@ -272,7 +291,7 @@ export class ModelProviderJudgeStructuredService {
       const answer =
         wire === "json_schema"
           ? await verdictByJson({ call, schema: input.schema })
-          : await verdictByTool({ call, schema: input.schema, isForced: wire === "forced_tool" });
+          : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
@@ -294,18 +313,45 @@ export class ModelProviderJudgeStructuredService {
     const object = verdict.object as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
-    const projectRates = await this.projectRates(input.projectId);
-    const cost = projectRates.readable
+    // The handle hands back only the rules that may price this call: none on a managed provider.
+    const cost = rules.readable
       ? judgeCostOf({
           model,
           usage,
           cacheWrite1hTokens: answered.hourWrites,
-          projectRates: projectRates.rates,
+          projectRates: resolved.projectRates,
           catalogueRates: getStaticModelCostRates(),
         })
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
     return { object, model, usage, costUsd };
+  }
+
+  /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */
+  private async verdictByToolElseJson({
+    call,
+    schema,
+    wire,
+    model,
+  }: {
+    call: JudgeCall;
+    schema: z.ZodType;
+    wire: JudgeVerdictWire;
+    model: string;
+  }): Promise<JudgeAnswer> {
+    const isForced = wire === "forced_tool";
+    try {
+      return await verdictByTool({ call, schema, isForced });
+    } catch (error) {
+      // An asked tool's prompt names the tool, so only a forced one can be asked again as JSON.
+      if (!isForced || !isToolRefusedForReasoning(error)) throw error;
+      // The error itself carries the request, so the trace's text, and stays out of the log.
+      this.logger.info(
+        { model },
+        "The judge model refuses tools while it reasons; asking for JSON",
+      );
+      return verdictByJson({ call, schema });
+    }
   }
 
   /**

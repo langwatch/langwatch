@@ -64,14 +64,16 @@ export class MemoryPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
   }): Promise<PiiModelDay[]> {
     const days = new Map<number, PiiModelDay>();
     for (const row of inRange({ rows: [...this.usage.values()], range })) {
-      if (row.organizationId !== organizationId || row.outcome !== "ok") continue;
+      const capped = row.outcome === "financing_capped";
+      if (row.organizationId !== organizationId || (row.outcome !== "ok" && !capped)) continue;
       const known = days.get(row.day);
       const forTraces = row.use === "trace_masking";
+      const freeCharacters = capped ? row.characters : row.freeCharacters;
       days.set(row.day, {
         day: row.day,
         characters: (known?.characters ?? 0) + (forTraces ? row.characters : 0),
-        freeCharacters: (known?.freeCharacters ?? 0) + (forTraces ? row.freeCharacters : 0),
-        freeCostNanoUsd: (known?.freeCostNanoUsd ?? 0) + row.freeCostNanoUsd,
+        freeCharacters: (known?.freeCharacters ?? 0) + (forTraces ? freeCharacters : 0),
+        freeCostNanoUsd: (known?.freeCostNanoUsd ?? 0) + (capped ? 0 : row.freeCostNanoUsd),
       });
     }
     return [...days.values()].toSorted((a, b) => a.day - b.day);

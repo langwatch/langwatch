@@ -9,6 +9,7 @@ import type {
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
 import {
+  EvaluatorNotFoundError,
   evaluatorRunsQueryEngine,
   QUERY_EVALUATOR_TYPE,
   type EvaluatorApi,
@@ -16,7 +17,9 @@ import {
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   deriveMonitorMatchPlan,
+  missingMonitorVariablesOf,
   MonitorQueryInvalidError,
+  monitorQueryDefaultsOf,
   monitorQueryLevelOf,
   storedMonitorLevel,
   withoutQueryOnlyPrecondition,
@@ -25,6 +28,7 @@ import {
   type MonitorEndRule,
   type MonitorLevelInput,
   type MonitorMatchPlan,
+  type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorQueryIssue,
   type MonitorQueryWrite,
@@ -33,10 +37,12 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { monitorEvaluatorReadsOf } from "../rules/monitor-evaluator-reads.rules.ts";
 import { clearsMovedQuery, isMovedPlan } from "../rules/monitor-move.rules.ts";
 import {
   batchStatementIssues,
   conversationStatementIssues,
+  emptyPlanFor,
   endConditionIssues,
   endConditionStatement,
   MONITOR_QUERY_FIELDS,
@@ -56,7 +62,7 @@ type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
-  evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
+  evaluators: Pick<EvaluatorApi, "findById" | "findByIdWithFields" | "atLabelOrLatest">;
 };
 
 /** What a write stores beside the fields it names. */
@@ -67,7 +73,7 @@ export type MonitorQueryColumns = Readonly<{
   dailyCapUsd?: number | null;
   matchPlan?: MonitorMatchPlan | null;
   threadIdleTimeout?: number | null;
-  /** Null clears the capped mark: a changed cap decides from the next run (ADR-241). */
+  /** Null clears the capped mark: a changed cap or check decides from the next run (ADR-275). */
   cappedUntil?: null;
 }>;
 
@@ -149,6 +155,28 @@ export class MonitorQueryService {
     return { valid: true, matchPlan, deterministicIssues };
   }
 
+  /** What a new online evaluation starts with, and whether the project can save a query. */
+  async defaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults> {
+    const { projectId, evaluatorId } = input;
+    const defaults = {
+      ...monitorQueryDefaultsOf(input.level),
+      isAvailable: await this.isEnabled(projectId),
+    };
+    if (!evaluatorId) return { ...defaults, evaluator: null };
+    const evaluator = await this.options.evaluators.findByIdWithFields({
+      id: evaluatorId,
+      projectId,
+    });
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorId);
+    const reads = monitorEvaluatorReadsOf(evaluator);
+    const missingVariables = missingMonitorVariablesOf({ reads, selected: defaults.variables });
+    return { ...defaults, evaluator: { ...reads, missingVariables } };
+  }
+
   /**
    * The query columns a write stores: none for a write that leaves a monitor without a query as
    * it was, else the fields as they stand afterwards and the plan derived from them.
@@ -160,8 +188,10 @@ export class MonitorQueryService {
     existing?: MonitorQueryExisting | undefined;
     /** Stored settings this release reads as unset; a new plan cannot be derived without them. */
     unreadable?: readonly MonitorStoredQuerySetting[];
+    /** Whether the evaluator version for the judge the write names is saved right after it. */
+    isJudgeSavedNext?: boolean;
   }): Promise<MonitorQueryColumns> {
-    const { projectId, existing } = input;
+    const { projectId, existing, isJudgeSavedNext = false } = input;
     const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
     if (gated.length > 0 && !(await this.isEnabled(projectId))) {
       throw new MonitorQueryInvalidError(gated.map((field) => unavailable(field)));
@@ -169,7 +199,8 @@ export class MonitorQueryService {
     const state = stateAfter(write, existing);
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
     const isDeterministic =
-      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing }));
+      state.query !== null &&
+      (await this.runsQueryEngine({ projectId, write, existing, isJudgeSavedNext }));
     const recheck = isDeterministic && (await this.isEnabled(projectId));
     const executionMode = write.executionMode ?? existing?.executionMode;
     const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
@@ -179,7 +210,7 @@ export class MonitorQueryService {
       !recheck &&
       !(await this.replansOnLevelChange({ projectId, state, existing }))
     ) {
-      return {};
+      return clearedMark({ write, existing });
     }
     const unknown = (input.unreadable ?? []).filter((field) => write[field] === undefined);
     if (unknown.length > 0)
@@ -187,14 +218,10 @@ export class MonitorQueryService {
 
     const planned = await this.plan({ projectId, state, isDeterministic });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
-    const capChanged =
-      existing !== undefined &&
-      touched.includes("dailyCapUsd") &&
-      state.dailyCapUsd !== (existing.dailyCapUsd ?? null);
     return {
       ...writtenColumns({ touched, state, write }),
       matchPlan: planned.matchPlan,
-      ...(capChanged ? { cappedUntil: null } : {}),
+      ...clearedMark({ write, existing }),
     };
   }
 
@@ -255,25 +282,26 @@ export class MonitorQueryService {
 
   /**
    * Whether the monitor runs the query engine after the write, decided as the run decides it: from
-   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too.
+   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too. A full save
+   * naming a judge for the same evaluator and label is checked for that one, saved after it.
    */
   private async runsQueryEngine(input: {
     projectId: string;
     write: MonitorWriteQueryFields;
     existing: MonitorQueryExisting | undefined;
+    isJudgeSavedNext: boolean;
   }): Promise<boolean> {
-    const { projectId, write, existing } = input;
+    const { projectId, write, existing, isJudgeSavedNext } = input;
     if ((write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE) return true;
     const id = write.evaluatorId !== undefined ? write.evaluatorId : existing?.evaluatorId;
     if (!id) return false;
+    const savedLabel = existing?.evaluatorLabel ?? null;
+    const label = write.evaluatorLabel === undefined ? savedLabel : write.evaluatorLabel;
+    const keepsEvaluator = write.evaluatorId === existing?.evaluatorId && label === savedLabel;
+    if (isJudgeSavedNext && keepsEvaluator) return false;
     const evaluator = await this.options.evaluators.findById({ id, projectId });
     if (!evaluator) return false;
-    const label =
-      write.evaluatorLabel !== undefined ? write.evaluatorLabel : existing?.evaluatorLabel;
-    const version = await this.options.evaluators.atLabelOrLatest({
-      evaluator,
-      label: label ?? null,
-    });
+    const version = await this.options.evaluators.atLabelOrLatest({ evaluator, label });
     return evaluatorRunsQueryEngine(version);
   }
 
@@ -368,6 +396,24 @@ type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
   >;
 
 /**
+ * A write that changes the cap or what judges ends the mark: the new check may call no model, so
+ * no run of it would. One that is still over a limit is marked again by its next stopped run.
+ */
+function clearedMark({
+  write,
+  existing,
+}: {
+  write: MonitorWriteQueryFields;
+  existing: MonitorQueryExisting | undefined;
+}): Pick<MonitorQueryColumns, "cappedUntil"> {
+  if (!existing) return {};
+  const isChanged = (["dailyCapUsd", "evaluatorId", "checkType"] as const).some(
+    (field) => write[field] !== undefined && write[field] !== (existing[field] ?? null),
+  );
+  return isChanged ? { cappedUntil: null } : {};
+}
+
+/**
  * Only the fields the write names, so one it leaves out stays as stored. A write that
  * sends the end rule or moves a query monitor's level sets the idle timeout from the quiet
  * minutes, null when there are none or the level is not conversation, unless it sets one itself.
@@ -444,15 +490,4 @@ function unavailable(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
     code: "query_fields_unavailable",
     message: "Online evaluation queries are not available on this project yet.",
   };
-}
-
-/** The plan of a draft with no statement to describe: nothing to match on. */
-function emptyPlanFor(state: MonitorQueryState): MonitorMatchPlan {
-  return deriveMonitorMatchPlan({
-    level: state.level,
-    conditions: [],
-    selections: [],
-    endRule: state.endRule,
-    endConditions: [],
-  });
 }

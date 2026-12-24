@@ -20,7 +20,10 @@ import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory
 import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationJudgeRouting } from "../../features/execution/services/evaluation-judging.service.ts";
+import type {
+  EvaluationJudgeRouting,
+  EvaluationPlanReader,
+} from "../../features/execution/services/evaluation-judging.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
 import {
   buildExecutionDeps,
@@ -73,6 +76,7 @@ export function buildInstantEvalMonitor({
     isHostedOff: async () => false,
   },
   projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+  plans,
   traceId = "trace-evaluation-test",
   level = "trace",
 }: {
@@ -80,6 +84,8 @@ export function buildInstantEvalMonitor({
   monitorJudgments?: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
   judgeRouting?: EvaluationJudgeRouting;
   projects?: Pick<ProjectApi, "findOrganizationId">;
+  /** The organization's plan, read when the judge refuses for the Instant Evals limit. */
+  plans?: EvaluationPlanReader;
   traceId?: string;
   /** A thread-level monitor reads its trace's thread, rendered as one conversation. */
   level?: "trace" | "thread";
@@ -133,6 +139,7 @@ export function buildInstantEvalMonitor({
     judgeRouting,
     monitorJudgments,
     projects,
+    ...(plans ? { plans } : {}),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });

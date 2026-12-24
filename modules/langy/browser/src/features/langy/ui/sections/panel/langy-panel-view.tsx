@@ -192,6 +192,7 @@ export function langyMessageContext({
   interruptedConversationId,
   pinnedFeedbackMessageId,
   guided,
+  authors,
 }: {
   live: boolean;
   isBusy: boolean;
@@ -211,6 +212,8 @@ export function langyMessageContext({
   pinnedFeedbackMessageId: string | null;
   /** What the transcript says about a guided onboarding path; all quiet in an ordinary chat. */
   guided: { conversation: boolean; inProgress: boolean; pullRequest: GuidedPullRequest | null };
+  /** Who the transcript names in a team conversation; null in a private one. */
+  authors: LangyMessageContext["authors"];
 }): LangyMessageContext {
   const settled = !isBusy && !turnActive && !failure.turnError && !failure.recovery.isRecovering;
   return {
@@ -234,6 +237,7 @@ export function langyMessageContext({
     // A question answered back to its wait writes no selection into the transcript.
     questionWaits,
     liveCodeAccessCallId: reads.liveCodeAccessCallId,
+    authors,
     ...(live ? { onChoiceSelect, onVerifyDerivedCard, onAskCodeAccessAgain } : {}),
   };
 }

@@ -223,6 +223,7 @@ export class PiiEvaluationModelService {
       callDurationsMs: answered.callDurationsMs,
       priced: routing.priced,
       use: useOf(input),
+      onlineEvaluation: input.onlineEvaluation,
     });
     const priceNanoUsd = piiRedactionPriceNanoUsd({
       characters: call.characters,

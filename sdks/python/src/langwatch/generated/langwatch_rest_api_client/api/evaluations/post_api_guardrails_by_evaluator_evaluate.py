@@ -190,7 +190,8 @@ def sync_detailed(
     it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
     check whose price was not accepted or cannot be charged is `skipped` with `passed: true`, and its
     text goes through unchecked, so read `status` as well; one refused because the plan is free answers
-    `passed: false`. Check `passed` and let the request through when it is true.
+    `passed: false`, except where PII redaction is included: there it is `skipped` as well. Check
+    `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
@@ -240,7 +241,8 @@ def sync(
     it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
     check whose price was not accepted or cannot be charged is `skipped` with `passed: true`, and its
     text goes through unchecked, so read `status` as well; one refused because the plan is free answers
-    `passed: false`. Check `passed` and let the request through when it is true.
+    `passed: false`, except where PII redaction is included: there it is `skipped` as well. Check
+    `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
@@ -284,7 +286,8 @@ async def asyncio_detailed(
     it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
     check whose price was not accepted or cannot be charged is `skipped` with `passed: true`, and its
     text goes through unchecked, so read `status` as well; one refused because the plan is free answers
-    `passed: false`. Check `passed` and let the request through when it is true.
+    `passed: false`, except where PII redaction is included: there it is `skipped` as well. Check
+    `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
@@ -332,7 +335,8 @@ async def asyncio(
     it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
     check whose price was not accepted or cannot be charged is `skipped` with `passed: true`, and its
     text goes through unchecked, so read `status` as well; one refused because the plan is free answers
-    `passed: false`. Check `passed` and let the request through when it is true.
+    `passed: false`, except where PII redaction is included: there it is `skipped` as well. Check
+    `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):

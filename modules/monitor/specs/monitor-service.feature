@@ -130,6 +130,12 @@ Feature: Monitor service boundary
     Then the monitor has the new name and the slug it had before
 
   @unit
+  Scenario: Another evaluation that cannot be read does not block an experiment
+    Given a project with an evaluation this release cannot read
+    When an experiment is published as a monitor, and its monitors are then deleted
+    Then both succeed, because only the experiment's own monitor is read
+
+  @unit
   Scenario: Replicating a monitor creates a disabled target monitor
     Given a monitor in a source project
     And any linked evaluator has been copied to the target project

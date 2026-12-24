@@ -155,12 +155,15 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       SELECT "day",
         COALESCE(SUM("characters") FILTER (WHERE "use" = 'trace_masking'), 0)::bigint
           AS "characters",
-        COALESCE(SUM("freeCharacters") FILTER (WHERE "use" = 'trace_masking'), 0)::bigint
-          AS "freeCharacters",
-        SUM("freeCostNanoUsd")::bigint AS "freeCostNanoUsd"
+        COALESCE(
+          SUM(CASE WHEN "outcome" = 'ok' THEN "freeCharacters" ELSE "characters" END)
+            FILTER (WHERE "use" = 'trace_masking'),
+          0)::bigint AS "freeCharacters",
+        COALESCE(SUM("freeCostNanoUsd") FILTER (WHERE "outcome" = 'ok'), 0)::bigint
+          AS "freeCostNanoUsd"
       FROM "PiiRedactionDailyUsage"
       WHERE "organizationId" = ${organizationId}
-        AND "outcome" = 'ok'
+        AND "outcome" IN ('ok', 'financing_capped')
         AND "day" BETWEEN ${new Date(days.firstDay)}::date AND ${new Date(days.lastDay)}::date
       GROUP BY "day"
       ORDER BY "day"`;

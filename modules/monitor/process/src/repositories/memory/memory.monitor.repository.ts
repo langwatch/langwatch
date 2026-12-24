@@ -28,17 +28,23 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -88,6 +94,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
       monitors: made.filter((at) => since === undefined || at >= since).length,
       ...(made.length === 0 ? {} : { firstMonitorAt: Math.min(...made) }),
     };
+  }
+
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return countMonitorsByOwnModel({ rows: this.#rows, models });
   }
 
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
@@ -191,6 +201,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return row ? this.#withEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    return this.#rows
+      .filter((row) => row.projectId === input.projectId && row.experimentId === input.experimentId)
+      .map((row) => this.#asMonitor(row));
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)
@@ -232,6 +248,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (!row?.enabled || row.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -239,6 +256,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: false,
       autoPausedAt: toDate(input.pausedAt),
       autoPausedReason: input.reason,
+      autoPausedCause: input.cause,
       updatedAt: toDate(nowInstant()),
     });
     return true;
@@ -312,6 +330,19 @@ export class MemoryMonitorRepository implements MonitorRepository {
     const until = toDate(input.until);
     if (row.cappedUntil && row.cappedUntil >= until) return false;
     row.cappedUntil = until;
+    return true;
+  }
+
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.cappedUntil?.getTime() !== input.until.epochMilliseconds) return false;
+    row.cappedUntil = null;
     return true;
   }
 
@@ -435,6 +466,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     const configuration = {
@@ -452,6 +484,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
     const existing = this.#rows.find(
       (row) => row.projectId === input.projectId && row.experimentId === input.experimentId,
     );
+
+    if (input.read) {
+      this.#requireAsRead({
+        id: existing?.id ?? input.experimentId,
+        projectId: input.projectId,
+        read: input.read,
+      });
+    }
 
     if (existing) {
       Object.assign(existing, configuration, { updatedAt: toDate(nowInstant()) });

@@ -16,6 +16,7 @@ import {
   type MonitorMatchPlan,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { conversationEndSlotOf } from "./evaluation-conversation.rules.ts";
@@ -39,8 +40,6 @@ export const MICROBATCH_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** How long a dependent run's slot is remembered after it queued, so a retried result skips it. */
 export const DEPENDENT_SLOT_MEMORY_MS = 24 * 60 * 60 * 1000;
-/** How far before the earliest queued trace a page pass's window opens. */
-export const MICROBATCH_WINDOW_LEAD_MS = 24 * 60 * 60 * 1000;
 /** The most bytes of selected variables one command carries. */
 export const MICROBATCH_VARIABLES_MAX_BYTES = 256 * 1024;
 /** Projects one tick reads from the queued set. */
@@ -82,7 +81,6 @@ export function parseQueuedTrace(raw: string): MicrobatchStoredEntry {
   }
 }
 
-/** What the queue keeps of an arriving run: no captured input or output, no attempt. */
 /** Whether stored preconditions read the trace's input or output, which the queue leaves out. */
 export function preconditionsReadContent(preconditions: unknown): boolean {
   if (!Array.isArray(preconditions)) return false;
@@ -93,6 +91,7 @@ export function preconditionsReadContent(preconditions: unknown): boolean {
   });
 }
 
+/** What the queue keeps of an arriving run: no captured input or output, no attempt. */
 export function queuedTraceOf(data: ExecuteEvaluationCommandData): MicrobatchQueuedTrace {
   const {
     computedInput: _input,
@@ -157,7 +156,10 @@ export function matchedVariablesOf({
   plan: MonitorMatchPlan;
 }): NonNullable<ExecuteEvaluationCommandData["microbatch"]> {
   if (plan.variables.length === 0) return { variables: null };
-  const variables = draftVariablesOf({ row, plan });
+  // A value the row lacks is carried as null: the names carried are the names the run can read.
+  const variables = Object.fromEntries(
+    Object.entries(draftVariablesOf({ row, plan })).map(([name, value]) => [name, value ?? null]),
+  );
   const bytes = new TextEncoder().encode(JSON.stringify(variables)).byteLength;
   return bytes > MICROBATCH_VARIABLES_MAX_BYTES
     ? { variables: null, isOversized: true }
@@ -235,10 +237,10 @@ export function microbatchPassSplit({
   return { kind: "none" };
 }
 
-/** The window a pass reads: a day before the earliest queued trace. */
+/** The window a pass reads: from the latest a trace may arrive before the earliest queued one. */
 export function microbatchWindowOf(traces: readonly MicrobatchQueuedTrace[]): { fromMs: number } {
   const earliest = Math.min(...traces.map((trace) => trace.data.occurredAt));
-  return { fromMs: earliest - MICROBATCH_WINDOW_LEAD_MS };
+  return { fromMs: earliest - LATE_TRACE_LIMIT_MS };
 }
 
 /** The micro-batch run's job identity: the project and the tick, so a resent tick runs once. */

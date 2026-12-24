@@ -7,11 +7,13 @@ import {
   type MonitorPatchInput,
   type MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
-import { fromDate } from "@langwatch/time";
 
-import type { MonitorRead } from "../repositories/monitor.repository.ts";
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
-import { keepsMarkedSettings, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
+import {
+  keepsMarkedSettings,
+  monitorReadOf,
+  storedPreconditionsOf,
+} from "../rules/monitor-move.rules.ts";
 import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
@@ -64,7 +66,7 @@ export class MonitorSaveService {
   update(input: MonitorUpdateInput): Promise<Monitor> {
     return this.save({
       input,
-      resumesAutoPause: true,
+      isFullSave: true,
       namesPreconditions: true,
       kept: {},
     });
@@ -82,7 +84,7 @@ export class MonitorSaveService {
     const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
 
     return this.save({
-      resumesAutoPause: false,
+      isFullSave: false,
       namesPreconditions: changes.preconditions !== undefined,
       kept: changes.checkType === undefined ? { keepsCheckType: true } : {},
       input: {
@@ -121,19 +123,19 @@ export class MonitorSaveService {
   }
 
   /**
-   * Writes the monitor; only a full settings save may resume one that paused itself. A write that
-   * names the preconditions, or gives a monitor its first query, makes a query match answer to
-   * them (ADR-274); any other patch keeps the mark, so an older query row stays as is (ADR-239).
+   * Writes the monitor; only a full save resumes one that paused itself, or names a judge saved
+   * after it. Naming the preconditions, or a first query, makes a match answer to them (ADR-274);
+   * any other patch keeps the mark, so an older query row stays as is (ADR-239).
    */
   private async save({
     input: given,
-    resumesAutoPause,
+    isFullSave,
     namesPreconditions,
     kept,
     retried = false,
   }: {
     input: MonitorUpdateInput;
-    resumesAutoPause: boolean;
+    isFullSave: boolean;
     namesPreconditions: boolean;
     kept: { keepsCheckType?: true };
     retried?: boolean;
@@ -151,6 +153,7 @@ export class MonitorSaveService {
       write: input,
       existing,
       unreadable,
+      isJudgeSavedNext: isFullSave,
     });
     await this.options.dependencies.assertSavable({
       projectId: input.projectId,
@@ -164,10 +167,10 @@ export class MonitorSaveService {
     };
     // A system-created evaluation turned into another workload is billed from this write on.
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
-    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
+    const resumed = isFullSave && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
-    const read = existing && keepsMarkedSettings({ input, columns }) && readOf(existing);
+    const read = existing && keepsMarkedSettings({ input, columns }) && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
         await this.options.monitors.update({
@@ -187,7 +190,7 @@ export class MonitorSaveService {
       if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({
         input: given,
-        resumesAutoPause,
+        isFullSave,
         namesPreconditions,
         kept,
         retried: true,
@@ -208,8 +211,4 @@ function asWritten({
 }): MonitorUpdateInput {
   if (!kept.keepsCheckType || !existing) return given;
   return { ...given, checkType: existing.checkType };
-}
-
-function readOf(monitor: Monitor): MonitorRead {
-  return { query: monitor.query ?? null, revision: fromDate(monitor.updatedAt) };
 }

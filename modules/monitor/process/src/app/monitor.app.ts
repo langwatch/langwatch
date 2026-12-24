@@ -24,8 +24,10 @@ import {
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorReplicationInput,
   type MonitorRunnableCheckInput,
@@ -33,6 +35,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -179,6 +182,7 @@ export class MonitorModule implements MonitorApi {
       users: dependencies.users,
       mail: dependencies.notifications,
       renderer: ReactEmailMailRenderer.create(),
+      hasQueryPage: (projectId) => this.#queries.isEnabled(projectId),
       ...(publicBaseUrl === undefined
         ? {}
         : {
@@ -235,6 +239,14 @@ export class MonitorModule implements MonitorApi {
     return this.#queries.describe(input);
   }
 
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults> {
+    return this.#queries.defaults(input);
+  }
+
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
     return this.#templates.applyTemplates(input);
   }
@@ -288,8 +300,8 @@ export class MonitorModule implements MonitorApi {
    * experiment publishes to exactly one monitor, keyed by experiment id — so
    * "Save as monitor" pressed twice edits the same monitor, not a second one.
    */
-  upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
-    return this.#monitors.upsertForExperiment(input);
+  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+    return this.#saves.asReaderSees(await this.#monitors.upsertForExperiment(input));
   }
 
   /** Enables or disables a monitor the project actually has. */
@@ -422,6 +434,10 @@ export class MonitorModule implements MonitorApi {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     return this.#move.migrateTenant(input);
+  }
+
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return this.#usage.countByOwnModel(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

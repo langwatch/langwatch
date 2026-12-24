@@ -35,8 +35,15 @@ export interface PiiModelFinancingSchema extends Named<typeof piiModelFinancingS
 export const piiModelFinancingSchema: PiiModelFinancingSchema = piiModelFinancingSchemaDefinition;
 export type PiiModelFinancing = z.infer<typeof piiModelFinancingSchema>;
 
-/** Why a PII evaluator, guardrail or /v1/pii call has no payer: no accepted price, or no bill. */
-export const PII_CHECK_REFUSALS = ["price_not_accepted", "not_chargeable"] as const;
+/**
+ * Why a PII evaluator, guardrail or /v1/pii call has no payer: no accepted price, no bill, or, for
+ * an evaluator or guardrail of an organization whose traces LangWatch paid for, no paid plan.
+ */
+export const PII_CHECK_REFUSALS = [
+  "price_not_accepted",
+  "not_chargeable",
+  "plan_required",
+] as const;
 export type PiiCheckRefusal = (typeof PII_CHECK_REFUSALS)[number];
 
 /** Where an organization admin accepts the price. */
@@ -47,6 +54,8 @@ export const PII_CHECK_REFUSAL_TEXTS: Readonly<Record<PiiCheckRefusal, string>> 
   price_not_accepted: `PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy (${PII_PRICE_SETTINGS_PATH}).`,
   not_chargeable:
     "PII checks are a paid feature, and we cannot charge for them on this plan yet. Contact support@langwatch.ai to turn them on.",
+  plan_required:
+    "PII evaluators and guardrails need a paid plan. Upgrade the plan and accept the price of the PII model to turn them on.",
 };
 
 export type PiiModelKeptFreeWrite = Readonly<{ organizationId: string; keptFree: boolean }>;

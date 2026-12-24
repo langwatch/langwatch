@@ -91,7 +91,36 @@ export abstract class OnlineEvaluationResultsRepository {
    * details: up to `limit` texts of each kind, most frequent first, cut to the shown length.
    */
   abstract findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]>;
+  /** Up to `limit` counted results, newest first, each with its stored text whole, unredacted. */
+  abstract findLatestResults(
+    input: OnlineEvaluationLatestResultQuery,
+  ): Promise<StoredLatestResult[]>;
 }
+
+export type OnlineEvaluationLatestResultQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  limit: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+/** A processed, errored or skipped result; `text` is its details, or its error text on an error. */
+export type StoredLatestResult = {
+  evaluationId: string;
+  traceId: string;
+  conversationId: string | null;
+  scheduledAt: number;
+  status: "processed" | "error" | "skipped";
+  passed: boolean | null;
+  score: number | null;
+  label: string | null;
+  text: string | null;
+  /** The code a skip was stored with, when it has one. */
+  skipCode?: string;
+};
 
 export type OnlineEvaluationFailureReasonQuery = {
   tenantId: string;
@@ -104,7 +133,13 @@ export type OnlineEvaluationFailureReasonQuery = {
   byConversation?: boolean;
 };
 
-export type FailureReason = { status: "error" | "skipped"; message: string; count: number };
+export type FailureReason = {
+  status: "error" | "skipped";
+  message: string;
+  count: number;
+  /** The code a skip was stored with, when it has one. */
+  skipCode?: string;
+};
 
 /**
  * The window of one topic clustering evaluation. Items are keyed by their conversation, or their

@@ -13,7 +13,7 @@ from tenacity import (
 
 from langevals_topic_clustering.types import Trace, TraceWithEmbeddings
 from langevals_topic_clustering._logger import get_logger
-from langevals_topic_clustering.refusals import is_auth_refusal
+from langevals_topic_clustering.refusals import is_refusal
 
 logger = get_logger("topic_clustering.utils")
 
@@ -99,8 +99,8 @@ def generate_embeddings_threaded(
                     result = future.result()
                     embeddings.append(result)
                 except Exception as e:
-                    if is_auth_refusal(e):
-                        logger.warning("Embedding refused for its key, not retrying", error_type=type(e).__name__)
+                    if is_refusal(e):
+                        logger.warning("Embedding refused for its key or endpoint, not retrying", error_type=type(e).__name__)
                         for pending in futures:
                             pending.cancel()
                         raise
@@ -157,7 +157,7 @@ def _refusal_among(
             continue
         error = future.exception()
         if error is not None and (
-            is_auth_refusal(error)
+            is_refusal(error)
             or isinstance(error, litellm.exceptions.RateLimitError)
         ):
             return error
@@ -209,8 +209,8 @@ def generate_embeddings(
                 embeddings += future.result()
             except Exception as e:
                 # A missing or refused key fails every later call the same way.
-                if is_auth_refusal(e):
-                    logger.warning("Embedding refused for its key, not retrying", error_type=type(e).__name__)
+                if is_refusal(e):
+                    logger.warning("Embedding refused for its key or endpoint, not retrying", error_type=type(e).__name__)
                     raise
                 if batch_size > 1:
                     # Still limited after its retries: one call per input would only add load.

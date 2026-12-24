@@ -29,6 +29,10 @@ export type PiiEvaluationOnModelInput = Readonly<{
   signal?: AbortSignal | undefined;
   /** The check runs as a guardrail: counted apart from evaluators in the staff usage counts. */
   guardrail?: boolean | undefined;
+  /** The online evaluation the check is for, whose day its spend row is charged to (ADR-275). */
+  onlineEvaluation?:
+    | Readonly<{ id: string; name: string; backfillId?: string | undefined }>
+    | undefined;
 }>;
 
 /**

@@ -88,8 +88,10 @@ function grantsService() {
     deleteBinding: vi.fn().mockResolvedValue(undefined),
     findBinding: vi.fn().mockResolvedValue({ id: "rb_1", organizationId: ORG }),
     findCustomRole: vi.fn().mockResolvedValue(null),
-    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
-    findProjectLineage: vi.fn().mockResolvedValue({ organizationId: ORG, teamId: TEAM }),
+    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
+    findProjectLineage: vi
+      .fn()
+      .mockResolvedValue({ organizationId: ORG, teamId: TEAM, isPersonal: false }),
     replaceBinding: vi.fn().mockResolvedValue(undefined),
     offboardUser: vi.fn(),
     findDirectoryOrganizationGrantIds: vi.fn().mockResolvedValue([]),

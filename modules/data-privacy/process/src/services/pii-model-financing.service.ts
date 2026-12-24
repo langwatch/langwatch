@@ -112,7 +112,8 @@ export class PiiModelFinancingService {
     });
     const spentNanoUsd = absorbedCostNanoUsd(days);
     if (spentNanoUsd <= PII_FINANCING_MONTHLY_CAP_NANO_USD) return "financed";
-    await this.#tellOperators({ organizationId, monthStart, spentNanoUsd });
+    // Never throws, and nothing waits for Slack: the state is asked for on every trace and check.
+    void this.#tellOperators({ organizationId, monthStart, spentNanoUsd });
     return "capped";
   }
 

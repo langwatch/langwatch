@@ -2,7 +2,9 @@
 import {
   APP_PAGE_OPENED_EVENT_TYPE,
   appPageOpenedEventDataSchema,
+  SESSION_RENEWED_EVENT_TYPE,
   SESSION_STARTED_EVENT_TYPE,
+  sessionRenewedEventDataSchema,
   sessionStartedEventDataSchema,
   SIGNED_UP_EVENT_TYPE,
   signedUpEventDataSchema,
@@ -49,6 +51,7 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   type EvaluationLifecycleCompletedEventData,
   evaluationLifecycleCompletedEventDataSchema,
+  type EvaluationOnlineEvaluationCappedEventData,
   evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
   evaluationReportedEventDataSchema,
@@ -172,6 +175,7 @@ import {
   scenarioCreatedSignal,
   scenarioRunActiveDaySignal,
   scenarioRunSucceededSignal,
+  sessionRenewedSignal,
   sessionStartedSignal,
   signedUpSignal,
   ssoAutoAddedSignal,
@@ -476,14 +480,7 @@ export function buildNurturingPipeline(deps: {
       .withPeerSubscriber("onlineEvaluationCapped", {
         eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
         data: evaluationOnlineEvaluationCappedEventDataSchema,
-        handle: async (data) => {
-          const organizationId = await deps.projectOrganization(data.projectId);
-          if (organizationId === null) return;
-          const memberUserIds = await deps.organizationMembers(organizationId);
-          return deliverSignal(
-            onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }),
-          );
-        },
+        handle: (data) => tellOnlineEvaluationCapped({ data, deps, deliverSignal }),
       })
       .withPeerSubscriber("creditsPurchased", {
         eventType: CREDITS_PURCHASED_EVENT_TYPE,
@@ -506,6 +503,14 @@ export function buildNurturingPipeline(deps: {
         data: sessionStartedEventDataSchema,
         handle: (data, { aggregateId }) => {
           const signal = sessionStartedSignal({ data, aggregateId });
+          return deliverSignal(signal);
+        },
+      })
+      .withPeerSubscriber("sessionRenewed", {
+        eventType: SESSION_RENEWED_EVENT_TYPE,
+        data: sessionRenewedEventDataSchema,
+        handle: (data, { aggregateId }) => {
+          const signal = sessionRenewedSignal({ data, aggregateId });
           return deliverSignal(signal);
         },
       })
@@ -764,3 +769,24 @@ export const nurturingEventing = defineEventingModule({
   build: ({ app }: EventingSetup<never, NurturingModule>) => app.pipeline(),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });
+
+/** Told to every member of the project's organization, unless a budget stopped the evaluation. */
+async function tellOnlineEvaluationCapped({
+  data,
+  deps,
+  deliverSignal,
+}: {
+  data: EvaluationOnlineEvaluationCappedEventData;
+  deps: {
+    projectOrganization: (projectId: string) => Promise<string | null>;
+    organizationMembers: (organizationId: string) => Promise<string[]>;
+  };
+  deliverSignal: (signal: NurturingSignal) => Promise<void>;
+}): Promise<void> {
+  // This message is about the daily cap. A budget has its own crossing fact and webhook event.
+  if (data.budget) return;
+  const organizationId = await deps.projectOrganization(data.projectId);
+  if (organizationId === null) return;
+  const memberUserIds = await deps.organizationMembers(organizationId);
+  await deliverSignal(onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }));
+}

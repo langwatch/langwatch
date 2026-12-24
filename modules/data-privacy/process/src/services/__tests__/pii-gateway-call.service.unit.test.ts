@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PiiCheckCover } from "../pii-check-payer.service.ts";
 import { PiiGatewayCallService } from "../pii-gateway-call.service.ts";
+import type { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import type { PiiRedactionAnsweredCall } from "../pii-redaction-spend.service.ts";
 
 const CALL = {
@@ -20,7 +21,15 @@ const CALL = {
 };
 
 /** A gateway over one cover, a payer that cannot be read and a model that answers `answer`. */
-function gatewayOver({ cover, answer }: { cover: PiiCheckCover; answer: unknown }) {
+function gatewayOver({
+  cover,
+  answer,
+  paymentOf = () => Promise.reject(new Error("billing is down")),
+}: {
+  cover: PiiCheckCover;
+  answer: unknown;
+  paymentOf?: PiiRedactionPayerService["paymentOf"];
+}) {
   const unused: PiiRedactionAnsweredCall[] = [];
   const outcomes: string[] = [];
   const service = PiiGatewayCallService.create({
@@ -28,7 +37,7 @@ function gatewayOver({ cover, answer }: { cover: PiiCheckCover; answer: unknown 
     acceptance: { isAccepted: async () => true },
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
     selfHosted: false,
-    payers: { paymentOf: () => Promise.reject(new Error("billing is down")) },
+    payers: { paymentOf },
     checkPayers: { coverOf: async () => cover },
     outcomes: { record: ({ outcome }) => void outcomes.push(outcome) },
     spend: {
@@ -71,6 +80,21 @@ describe("PiiGatewayCallService", () => {
         code: "pii_checks_not_paid",
         httpStatus: 402,
         meta: { reason: "not_chargeable" },
+      });
+      expect(outcomes).toEqual(["not_chargeable"]);
+    });
+
+    /** @scenario "A call whose credits ran out is told to buy more" */
+    it("answers pii_credits_required where credits are released and spent", async () => {
+      const { service, outcomes } = gatewayOver({
+        cover: { kind: "unpaid", reason: "not_chargeable" },
+        answer: [],
+        paymentOf: async () => ({ kind: "unpaid", payer: "none", firstInAMinute: false }),
+      });
+
+      await expect(service.detect(CALL)).rejects.toMatchObject({
+        code: "pii_credits_required",
+        httpStatus: 402,
       });
       expect(outcomes).toEqual(["not_chargeable"]);
     });

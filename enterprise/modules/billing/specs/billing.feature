@@ -131,6 +131,12 @@ Feature: Enterprise billing compatibility
     Then billing answers that it cannot
 
   @unit
+  Scenario: Credits released for the AI gateway alone never pay for PII
+    Given an organization with release_model_credits on and release_strict_credits off
+    When data-privacy asks whether PII use can be charged
+    Then its unspent credits are not counted, as the traces' routing does not count them
+
+  @unit
   Scenario: An unread bill is unknown, never taken as able to pay
     Given the subscription, its PII price, the credit balance or the release of credits cannot be read
     When data-privacy asks whether PII use can be charged

@@ -43,7 +43,9 @@ describe("withNamesAcrossTexts", () => {
     ["Dutch", "Mira Bakker", "Bakker and Mira Bakker met", "Bakker and # met"],
     ["English", "Hope Oldenkamp", "Hope is left, Hope Oldenkamp", "Hope is left, #"],
     ["with initials", "J.P. Visser", "Visser by J.P. Visser", "Visser by #"],
-    ["with a particle", "van den Berg", "De Berg, van den Berg", "De Berg, van den Berg"],
+    ["with a particle", "van den Berg", "De Berg, van den Berg", "De Berg, #"],
+    ["of two letters", "Bo Li", "Bo and Li met Bo Li", "Bo and Li met #"],
+    ["both English", "Will Brown", "Will it be Brown? Will Brown", "Will it be Brown? #"],
   ])("leaves a lone ordinary word: %s", (_, name, text, expected) => {
     expect(masked({ texts: [text], names: [name] })).toEqual([expected]);
   });

@@ -36,14 +36,14 @@ const countsOf = async (org: Organization) =>
 
 describe("given an organization whose traces LangWatch pays for", () => {
   describe.each([
-    { plan: "a paid plan", paid: true },
-    { plan: "the free plan", paid: false },
-  ])("when it runs a PII evaluator and a guardrail on $plan", ({ paid }) => {
+    { plan: "a paid plan", paid: true, reason: "price_not_accepted" },
+    { plan: "the free plan", paid: false, reason: "plan_required" },
+  ])("when it runs a PII evaluator and a guardrail on $plan", ({ paid, reason }) => {
     /** @scenario "A financed organization's evaluator and guardrail do not run" */
     it("answers that the check has no payer, calls no model and prices nothing", async () => {
       const org = await dataPrivacyOverMemory({ freeListed: true, paid });
 
-      const refused = { kind: "not_paid", reason: "price_not_accepted" };
+      const refused = { kind: "not_paid", reason };
       await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toEqual(refused);
       await expect(org.app.evaluatePiiOnModel({ ...CHECK, guardrail: true })).resolves.toEqual(
         refused,
@@ -91,6 +91,21 @@ describe("given an organization whose traces LangWatch pays for", () => {
       expect((await org.priced()).map((fact) => fact.priceNanoUsd)).toEqual([
         20_000, 20_000, 20_000,
       ]);
+    });
+  });
+
+  describe("when an admin accepts the price on the free plan", () => {
+    /** @scenario "Accepting the price on a free plan leaves its checks skipped" */
+    it("still skips the guardrail, saying it needs a paid plan", async () => {
+      const org = await dataPrivacyOverMemory({ freeListed: true, paid: false });
+      await org.app.acceptPiiRedactionModel({ ...ORGANIZATION, userId: "user-admin" });
+
+      const refused = { kind: "not_paid", reason: "plan_required" };
+      await expect(org.app.evaluatePiiOnModel({ ...CHECK, guardrail: true })).resolves.toEqual(
+        refused,
+      );
+      await expect(org.app.getPiiEvaluationAccess(PROJECT)).resolves.toEqual(refused);
+      expect(org.modelCalls()).toEqual([]);
     });
   });
 
@@ -225,6 +240,21 @@ describe("given an organization an operator lets run unpaid", () => {
     await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toMatchObject({ kind: "answered" });
 
     expect((await org.priced())[0]).toMatchObject({ priceNanoUsd });
+  });
+});
+
+describe("given an organization LangWatch pays for that an operator lets run unpaid", () => {
+  /** @scenario "An operator's exemption covers the API call too" */
+  it("answers /v1/pii at price zero with no accepted price", async () => {
+    const org = await dataPrivacyOverMemory({
+      freeListed: true,
+      flags: [PII_REDACTION_MODEL_FLAG, PII_CHECKS_UNPAID_FLAG],
+    });
+
+    await expect(org.app.detectPii({ ...CALL, requestKey: "1" })).resolves.toMatchObject({
+      usage: { characters: 40, costUsd: 0 },
+    });
+    expect((await org.priced())[0]).toMatchObject({ priceNanoUsd: 0 });
   });
 });
 

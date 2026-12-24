@@ -1,23 +1,28 @@
-/** @see modules/evaluation/specs/online-evaluation-batch-level.feature */
 import {
   type AnalyticsApi,
   LangWatchQLRateLimitedError,
   type LangWatchQLPass,
   type LangWatchQLPassInput,
 } from "@langwatch/analytics-contract";
+/** @see modules/evaluation/specs/online-evaluation-batch-level.feature */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { stoppedByDailyCap } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
   BATCH_UNEXPLAINED_REASON,
 } from "../../../../rules/evaluation-batch.rules.ts";
+import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
 const PROJECT = "project-batch";
@@ -48,6 +53,7 @@ type Overrides = {
   checkType?: string;
   systemCreated?: boolean;
   batchStartsAt?: Date;
+  cron?: string;
 };
 
 function monitorOf(overrides: Overrides = {}) {
@@ -59,7 +65,7 @@ function monitorOf(overrides: Overrides = {}) {
     level: overrides.level ?? "batch",
     query: overrides.query === undefined ? QUERY : overrides.query,
     matchPlan: PLAN,
-    schedule: { cron: "0 0 * * *", timezone: "UTC" },
+    schedule: { cron: overrides.cron ?? "0 0 * * *", timezone: "UTC" },
     ...(overrides.dailyCapUsd === undefined ? {} : { dailyCapUsd: overrides.dailyCapUsd }),
     ...(overrides.systemCreated === undefined ? {} : { systemCreated: overrides.systemCreated }),
     ...(overrides.batchStartsAt === undefined ? {} : { batchStartsAt: overrides.batchStartsAt }),
@@ -80,9 +86,14 @@ describe("a batch window's run", () => {
   let passInputs: LangWatchQLPassInput[];
   let matching: string[];
   let flag: boolean;
+  /** Whether anybody in the project's organization stands; an Error fails the read. */
+  let stands: boolean | Error;
+  let organizationReads: number;
   let monitor: ReturnType<typeof monitorOf> | null;
   /** Pages sent before the cap reads as spent; undefined never. */
   let spentAfterPages: number | undefined;
+  /** What each page's check was told about the budgets it asks. */
+  let asksEveryBudget: (boolean | undefined)[];
   let rateLimited: boolean;
   let failCount: Error | undefined;
   /** The 1-based admissions the limit refuses, past `rateLimited`. */
@@ -141,23 +152,35 @@ describe("a batch window's run", () => {
         return { columns: [], rows } as never;
       },
     });
+    const projects = createApiFixture<ProjectApi>({
+      findOrganizationId: async () => {
+        organizationReads += 1;
+        return "organization-1";
+      },
+    });
     let pagesSent = 0;
     return EvaluationBatchRunService.create({
       windows,
-      flag: { isOnStrictly: async () => flag },
+      flag: EvaluationEditorFlagService.create({
+        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => flag }),
+        projects,
+      }),
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor ?? undefined }),
+      projects,
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => {
+          if (stands instanceof Error) throw stands;
+          return { person: true, organization: stands };
+        },
+      }),
       analytics,
-      dailyCap: {
-        isSpent: async () => {
+      budgets: {
+        check: async (input) => {
+          asksEveryBudget.push(input.asksEveryBudget);
           const spent = spentAfterPages !== undefined && pagesSent >= spentAfterPages;
           pagesSent += 1;
-          return spent;
+          return spent ? stoppedByDailyCap() : { kind: "may_run" };
         },
-        hold: async () => {
-          throw new Error("only a topic clustering window holds the cap itself");
-        },
-        settle: async () => undefined,
-        release: async () => undefined,
       },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
@@ -182,8 +205,11 @@ describe("a batch window's run", () => {
     passInputs = [];
     matching = traceIds(3);
     flag = true;
+    stands = true;
+    organizationReads = 0;
     monitor = monitorOf();
     spentAfterPages = undefined;
+    asksEveryBudget = [];
     rateLimited = false;
     failCount = undefined;
     refusedAdmissions = () => false;
@@ -297,6 +323,25 @@ describe("a batch window's run", () => {
     expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
   });
 
+  /** @scenario "A batch run's check before a page leaves out the judge's model" */
+  it("tells every page's check that it leaves out the judge's model", async () => {
+    matching = traceIds(1_500);
+
+    await run();
+
+    expect(new Set(asksEveryBudget)).toEqual(new Set([false]));
+  });
+
+  /** @scenario "A check that calls no model is never stopped" */
+  it("sends every item of a rule check whose cap reads as spent", async () => {
+    monitor = monitorOf({ checkType: "langevals/exact_match", dailyCapUsd: 1 });
+    spentAfterPages = 0;
+
+    await run();
+
+    expect(sent).toHaveLength(3);
+  });
+
   /** @scenario "A window pages its items with keys passes" */
   it("pages 2,500 traces with keys passes of 1,000, each going on after the last trace", async () => {
     matching = traceIds(2_500);
@@ -396,7 +441,7 @@ describe("a batch window's run", () => {
   });
 
   /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
-  it("fails a window left running for over an hour with that reason", async () => {
+  it("records a window left running for over an hour as crashed, with that reason", async () => {
     const stale = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
     await windows.claim({
       ...stale,
@@ -410,7 +455,7 @@ describe("a batch window's run", () => {
       expect.objectContaining({ periodEndMs: WINDOW_END, status: "judged" }),
       expect.objectContaining({
         periodEndMs: stale.periodEndMs,
-        status: "failed",
+        status: "crashed",
         error: BATCH_STALE_REASON,
       }),
     ]);
@@ -435,6 +480,42 @@ describe("a batch window's run", () => {
 
     expect(passes).toEqual([]);
     expect(await recorded()).toEqual([]);
+  });
+
+  /** @scenario "A suspended organization's batch evaluations judge no window" */
+  it("judges no window while nobody in the organization stands, and the due one after", async () => {
+    stands = false;
+
+    await run();
+
+    expect(passes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(await recorded()).toEqual([]);
+
+    stands = true;
+    await run();
+
+    expect(sent).toHaveLength(3);
+    expect(await recorded()).toHaveLength(1);
+  });
+
+  /** @scenario "A batch evaluation judges no window when the organization's standing cannot be read" */
+  it("fails the run and claims no window when the standing cannot be read", async () => {
+    const unreadable = new Error("standing unreadable");
+    stands = unreadable;
+
+    await expect(run()).rejects.toBe(unreadable);
+
+    expect(passes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(await recorded()).toEqual([]);
+  });
+
+  it("looks the project's organization up once for the flag and the standing", async () => {
+    await run();
+
+    expect(sent).toHaveLength(3);
+    expect(organizationReads).toBe(1);
   });
 
   it("sends each item on its trace with the window it was matched in", async () => {
@@ -481,6 +562,26 @@ describe("a batch window's run", () => {
         status: "judged",
         error: null,
       }),
+    ]);
+    expect(sent.filter((item) => item.batch?.periodEndMs === crashed.periodEndMs)).toHaveLength(3);
+  });
+
+  /** @scenario "A first window waiting for retry is recovered after the evaluation's hour changes" */
+  it("claims again a crashed first window after its daily hour moved, and reads it once", async () => {
+    const firstStart = WINDOW_END - 2 * DAY_MS;
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+    const crashed = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
+    await windows.claim({ ...crashed, periodStartMs: firstStart, nowMs: NOW - 2 * HOUR_MS });
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart), cron: "0 12 * * *" });
+
+    await run();
+    await run();
+
+    const ran = (await recorded()).toSorted((a, b) => a.periodEndMs - b.periodEndMs);
+    expect(ran.map((window) => [window.periodStartMs, window.periodEndMs, window.status])).toEqual([
+      [firstStart, crashed.periodEndMs, "judged"],
+      [crashed.periodEndMs, crashed.periodEndMs + 12 * HOUR_MS, "judged"],
+      [crashed.periodEndMs + 12 * HOUR_MS, WINDOW_END + 12 * HOUR_MS, "judged"],
     ]);
     expect(sent.filter((item) => item.batch?.periodEndMs === crashed.periodEndMs)).toHaveLength(3);
   });
