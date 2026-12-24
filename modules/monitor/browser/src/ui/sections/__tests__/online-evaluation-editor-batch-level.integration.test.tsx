@@ -325,6 +325,7 @@ function estimateMatching(perDay: number) {
     window: { days: 7, start: "2026-12-11T00:00:00Z", end: "2026-12-18T00:00:00Z" },
     traces: daily,
     matched: daily,
+    matchedUnit: "trace",
     calls: daily,
     costPerCallUsd: null,
     costPerDayUsd: null,

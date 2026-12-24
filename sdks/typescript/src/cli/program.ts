@@ -5086,6 +5086,10 @@ function registerMonitorCommands(program: Command): void {
       .option("--execution-mode <mode>", "Execution mode: ON_MESSAGE, AS_GUARDRAIL, MANUALLY")
       .option("--sample <rate>", "Sampling rate 0.0-1.0")
       .option("--evaluator-id <id>", "Run another saved evaluator")
+      .option(
+        "--check-type <type>",
+        "Check type of the new evaluator; read from the evaluator when left out",
+      )
       .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
       .option("--level <level>", MONITOR_LEVEL_HELP)
       .option("--query <sql>", MONITOR_QUERY_HELP)

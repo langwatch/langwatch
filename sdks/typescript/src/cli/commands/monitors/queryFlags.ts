@@ -35,6 +35,10 @@ export const refuseFlag = (message: string, fields: string[]): never => {
   process.exit(1);
 };
 
+/** A refusal to throw once a spinner runs, which `refuseFlag` would leave running. */
+export const refusal = (message: string, fields: string[]): Error =>
+  Object.assign(new Error(message), commandValidationError(message, { fields }));
+
 export const isConversationLevel = (level: string | undefined): boolean =>
   level === "conversation" || level === "thread";
 

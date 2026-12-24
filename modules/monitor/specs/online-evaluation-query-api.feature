@@ -42,6 +42,13 @@ Feature: Setting up an online evaluation's query without the editor
     And each answers the checkType its online evaluation is saved with
 
   @unit
+  Scenario: A built-in evaluator with only optional inputs reads any one of them
+    Given a built-in evaluator that requires no input, such as openai/moderation
+    When what it reads from the query is asked for
+    Then it reads its optional inputs, one being enough
+    And a query that selects none of them is said to miss them
+
+  @unit
   Scenario: A judge whose prompt names no variable reads the trace's content
     Given an LLM or decision judge whose prompt has no {{name}}
     When what it reads from the query is asked for

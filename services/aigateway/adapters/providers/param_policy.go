@@ -8,6 +8,8 @@ import (
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
+
+	"github.com/langwatch/langwatch/pkg/claudemodel"
 )
 
 // Parameter policy for the translated chat lanes.
@@ -259,11 +261,22 @@ func refineBedrockReasoning(rc ruleCtx) (disposition, string) {
 //     message that names the problem.
 //   - "allowed_tools": Anthropic's translator collapses it to "any" and
 //     discards the list; the other lanes drop it. Functional, refused.
+//   - a required or named tool on a Claude model that refuses both, such as
+//     Opus 5.5. Asking instead would answer a caller who demanded a call.
 func refineToolChoice(rc ruleCtx) (disposition, string) {
+	choiceType := rc.value.Get("type").String()
+	if rc.value.Type == gjson.String {
+		choiceType = rc.value.String()
+	}
+	switch choiceType {
+	case "required", "any", "tool", "function":
+		if claudemodel.RefusesForcedTools(rc.deployedModel()) {
+			return dispRefused, `this model cannot be forced to call a tool; send "auto" to let it choose`
+		}
+	}
 	if rc.value.Type == gjson.String {
 		return dispMapped, ""
 	}
-	choiceType := rc.value.Get("type").String()
 	switch choiceType {
 	case "allowed_tools":
 		return dispRefused, "the allowed tool list would be discarded in translation"
@@ -347,16 +360,16 @@ var paramPolicyTable = map[string]map[policyLane]paramRule{
 	},
 	"response_format": {
 		laneAnthropic: {disp: dispMapped, refine: refineResponseFormat, note: "json_schema enforced; json_object refused (no parseable-JSON guarantee)"},
-		laneBedrock:   {disp: dispMapped, refine: refineResponseFormat, note: "json_schema enforced; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss"},
-		laneGemini:    {disp: dispMapped, refine: refineResponseFormat, note: "json_object and json_schema both enforced"},
+		laneBedrock:   {disp: dispMapped, refine: refineResponseFormat, note: "json_schema enforced, but only asked for on Opus 5.5, Sonnet 5.5 and later without a customer VPC endpoint; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss"},
+		laneGemini:    {disp: dispMapped, refine: refineResponseFormat, note: "json_object and json_schema both enforced; on Vertex AI, json_schema is only asked for on Claude Opus 5.5, Sonnet 5.5 and later"},
 	},
 	"tools": {
 		laneAnthropic: mapped(), laneBedrock: mapped(), laneGemini: mapped(),
 	},
 	"tool_choice": {
-		laneAnthropic: {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; allowed_tools refused"},
-		laneBedrock:   {disp: dispMapped, refine: refineToolChoice, note: "none maps by removing tools (Converse has no none mode), or as the model's own none for Claude and OpenAI models when the conversation holds tool calls; named must exist in tools; allowed_tools refused"},
-		laneGemini:    {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; allowed_tools refused"},
+		laneAnthropic: {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; required and named refused on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5; allowed_tools refused"},
+		laneBedrock:   {disp: dispMapped, refine: refineToolChoice, note: "none maps by removing tools (Converse has no none mode), or as the model's own none for Claude and OpenAI models when the conversation holds tool calls; named must exist in tools; required and named refused on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5; allowed_tools refused"},
+		laneGemini:    {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; required and named refused on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5; allowed_tools refused"},
 	},
 	"parallel_tool_calls": {
 		laneAnthropic: dropped("not mapped on this lane"),

@@ -38,6 +38,7 @@ export type OnlineEvaluationSummaryRow = {
   query?: string | null | undefined;
   enabled: boolean;
   autoPausedReason: string | null;
+  autoPausedCause?: string | null;
   executionMode: string;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
@@ -239,7 +240,7 @@ export function failureReasonRowsOf({
       return {
         status: reason.status,
         kind: KIND[reason.status],
-        message: reasonTextOf(reason.message),
+        message: reasonTextOf(reason.message, reason),
         count: judgedCountOf({ value: reason.count, level }),
         share,
         shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
@@ -291,14 +292,17 @@ export function allSkippedWordsOf({
   skipped,
   level,
   skipReason,
+  skipCode,
 }: {
   skipped: number;
   level?: string | undefined;
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): string {
   const counted = judgedCountOf({ value: skipped, level });
   const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
-  const words = skipDetailOf(skipReason);
+  const words = skipDetailOf(skipReason, { skipCode });
   return words ? `${head}: ${words}` : head;
 }
 
@@ -308,11 +312,13 @@ function scoreOrLabelOf({
   totals,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   level: string | undefined;
   skipReason: string | null | undefined;
+  skipCode: string | null | undefined;
 }): WeekResult {
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
@@ -347,9 +353,9 @@ function scoreOrLabelOf({
   }
   if (totals.skipped > 0) {
     return {
-      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason }),
+      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason, skipCode }),
       headline: allSkippedWordsOf({ skipped: totals.skipped, level }),
-      detail: skipDetailOf(skipReason),
+      detail: skipDetailOf(skipReason, { skipCode }),
       bar: [],
       waiting: false,
     };
@@ -376,6 +382,7 @@ export function resultOf({
   matches,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
@@ -384,6 +391,8 @@ export function resultOf({
   level?: string | undefined;
   /** The stored text of the most common skip, for a window that skipped everything. */
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
@@ -413,7 +422,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  return scoreOrLabelOf({ metric, totals, level, skipReason });
+  return scoreOrLabelOf({ metric, totals, level, skipReason, skipCode });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
