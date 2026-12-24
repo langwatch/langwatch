@@ -63,6 +63,26 @@ const attributesOf = (sent: readonly CioBatchCall[]) =>
     }),
   );
 
+/** A claim store whose `confirm` fails, while armed, for the keys `refuses` names. */
+function claimsFailingToConfirm(refuses: (key: string) => boolean) {
+  const claims = MemoryNurturingClaimRepository.create();
+  const confirm = claims.confirm.bind(claims);
+  const saving = { fails: false };
+  vi.spyOn(claims, "confirm").mockImplementation((key, ttlSeconds) =>
+    saving.fails && refuses(key)
+      ? Promise.reject(new Error("claim store unavailable"))
+      : confirm(key, ttlSeconds),
+  );
+  return { claims, saving };
+}
+
+/** The message id of every key_budget_threshold track, in the order sent. */
+function thresholdMessageIds(sent: readonly CioBatchCall[]) {
+  return sent.flatMap((call) =>
+    call.type === "track" && call.event === "key_budget_threshold" ? [call.messageId] : [],
+  );
+}
+
 const KEY_PROPERTIES = {
   key_name: "Jane's key",
   virtual_key_id: "vk_1",
@@ -436,41 +456,62 @@ describe("gateway's key facts in nurturing", () => {
       expect(thresholdProperties(facts.sent)).toHaveLength(1);
     });
 
-    /** @scenario "A sent warning whose claim was not saved is not sent again a week later" */
+    /** @scenario "A sent warning whose crossing claim alone was not saved is not sent again a week later" */
     it("sends a TOTAL budget's warning once when saving its claim failed after the send", async () => {
-      const claims = MemoryNurturingClaimRepository.create();
-      const confirm = claims.confirm.bind(claims);
-      let savingFails = false;
       // The send went; saving the crossing's own claim then failed, so it lapses in an hour.
-      vi.spyOn(claims, "confirm").mockImplementation((key, ttlSeconds) =>
-        savingFails && !key.includes(":track:")
-          ? Promise.reject(new Error("claim store unavailable"))
-          : confirm(key, ttlSeconds),
-      );
+      const { claims, saving } = claimsFailingToConfirm((key) => !key.includes(":track:"));
       facts = await gatewayFactsOver({ claims });
       await facts.joined("user-holder");
       await facts.deliverFact(created());
       const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
-      savingFails = true;
+      saving.fails = true;
       await expect(crossedOnDay(1, total)).rejects.toThrow("claim store unavailable");
-      savingFails = false;
+      saving.fails = false;
 
       await crossedOnDay(9, total);
 
       expect(thresholdProperties(facts.sent)).toHaveLength(1);
     });
 
+    /** @scenario "A warning whose send claim was not saved is sent again with the same message id" */
+    it("resends with the same messageId when saving the sent call's claim failed", async () => {
+      // Accepted at-least-once case: Customer.io took the track, its claim lapses unsaved.
+      const { claims, saving } = claimsFailingToConfirm((key) => key.includes(":track:"));
+      facts = await gatewayFactsOver({ claims });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+      const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+      saving.fails = true;
+      await expect(crossedOnDay(1, total)).rejects.toThrow("claim store unavailable");
+      saving.fails = false;
+
+      vi.setSystemTime(START + DAY_MS + 61 * 60 * 1000);
+      await facts.deliverFact(crossed(total));
+
+      const messageIds = thresholdMessageIds(facts.sent);
+      expect(messageIds).toHaveLength(2);
+      expect(messageIds[0]).toEqual(expect.any(String));
+      expect(messageIds[1]).toBe(messageIds[0]);
+    });
+
     /** @scenario "A warning not sent for want of Customer.io is not held for good" */
     it("holds no crossing for good on a deploy with PostHog and no Customer.io", async () => {
       const claims = MemoryNurturingClaimRepository.create();
-      const confirm = vi.spyOn(claims, "confirm");
       facts = await gatewayFactsOver({ claims, postHogOnly: true });
       await facts.joined("user-holder");
       await facts.deliverFact(created());
 
-      await crossedOnDay(1, { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null });
+      const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+      await crossedOnDay(1, total);
 
-      expect(confirm).not.toHaveBeenCalled();
+      // The same claim store, now behind a deploy that has Customer.io.
+      vi.setSystemTime(START + DAY_MS + 61 * 60 * 1000);
+      facts = await gatewayFactsOver({ claims });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+      await facts.deliverFact(crossed(total));
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(1);
     });
 
     /** @scenario "A budget whose window never rolls sends each crossing once" */

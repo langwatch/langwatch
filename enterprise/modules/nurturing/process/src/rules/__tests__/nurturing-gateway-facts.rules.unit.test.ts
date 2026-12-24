@@ -369,7 +369,7 @@ describe("fireKeyBudgetThreshold", () => {
   });
 
   describe("given any crossing", () => {
-    /** @scenario "A warning resent after its claim lapsed is dropped by Customer.io" */
+    /** @scenario "A resent warning reuses the same deterministic message id" */
     it("names the crossing and the holder as a hashed message id", () => {
       const [call] = fireKeyBudgetThreshold(signal);
       const expected = createHash("sha256")

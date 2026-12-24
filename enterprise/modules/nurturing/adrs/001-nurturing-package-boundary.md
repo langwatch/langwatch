@@ -176,7 +176,9 @@ A delivered signal is claimed in Redis for seven days under the process-wide ide
 so a redelivered event sends nothing. A key budget's crossing is claimed to a day past its period's
 end (at least seven days), and for good where the window never rolls, since gateway records it again
 on every debit over the line. A new limit, or a reset by hand, is a new crossing. A crossing's claims
-hold for an hour until its send went, so a crash before the send only delays it. A gateway key's creation, its first request, its
+hold for an hour until its send went, so a crash before the send only delays it. If saving a sent call's claim fails after Customer.io took
+it, the call is sent again with the same message id, and Customer.io dropping that repeat is the only
+backstop. A gateway key's creation, its first request, its
 budget's crossings and an organization's unbudgeted spend are claimed per call, the identify apart from the track, so a retry after a refused call
 sends only that call. Billing's catch-up `subscription_changed` fact, recorded by
 the `customer-io-plan-resync` task, is never claimed. Every `subscription_changed` fact folds into

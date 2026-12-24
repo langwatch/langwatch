@@ -124,11 +124,18 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     And when gateway records it more than an hour later Customer.io receives key_budget_threshold
 
   @unit
-  Scenario: A sent warning whose claim was not saved is not sent again a week later
+  Scenario: A sent warning whose crossing claim alone was not saved is not sent again a week later
     Given a total budget's crossing that Customer.io received
-    And saving the crossing's claim failed afterwards
+    And its send claim was saved but saving the crossing's claim failed
     When gateway records the crossing again 8 days later
     Then Customer.io receives no second key_budget_threshold
+
+  @unit
+  Scenario: A warning whose send claim was not saved is sent again with the same message id
+    Given a total budget's crossing that Customer.io received
+    And saving the send's claim failed afterwards
+    When gateway records the crossing again more than an hour later
+    Then Customer.io receives key_budget_threshold again with the same message id
 
   @unit
   Scenario: A warning not sent for want of Customer.io is not held for good
@@ -137,7 +144,7 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     Then the crossing's claim is left to lapse within an hour
 
   @unit
-  Scenario: A warning resent after its claim lapsed is dropped by Customer.io
+  Scenario: A resent warning reuses the same deterministic message id
     Given a key_budget_threshold crossing for the key's holder
     When nurturing builds its track
     Then the track's message id is an opaque id derived from the crossing and the holder
