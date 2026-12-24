@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 
-import type { LedgerActor } from "@langwatch/authorization";
+import { type LedgerActor, PERSONAL_PROJECTS_VIEW_PERMISSION } from "@langwatch/authorization";
 import {
   AUTHZ_ENGINE_MIGRATION_NAME,
   roleKeyForTeamRole,
@@ -37,6 +37,7 @@ import {
   shareVisibilityAudience,
 } from "../repositories/prisma/prisma.authz-grant.mapper.ts";
 import { isMigrationOwnedSource } from "../rules/authz-migration-ownership.rules.ts";
+import { carriesViewerRight } from "../rules/viewer-right.rules.ts";
 import { AuthzGrantIdentityService } from "../services/authz-grant-identity.service.ts";
 
 export { AUTHZ_ENGINE_MIGRATION_NAME };
@@ -208,6 +209,7 @@ export class LegacyImportAuthzGrantMigration implements SystemMigration {
       organizationId,
       inventory,
       storedGrantIds: new Set(heads.grantRows.map((row) => row.id)),
+      roleHeads: heads.roleHeads,
     });
 
     // One organization can be tens of thousands of commands: sent a page at a time, each page
@@ -620,9 +622,11 @@ function assemble({
   organizationId,
   inventory,
   storedGrantIds,
+  roleHeads,
 }: {
   organizationId: string;
   storedGrantIds: ReadonlySet<string>;
+  roleHeads: readonly RoleHeadRow[];
   inventory: {
     organizationCreatedAtMs: number | null;
     roleRows: LegacyRoleRow[];
@@ -635,10 +639,11 @@ function assemble({
     groupMemberships: { userId: string; groupId: string }[];
   };
 }): ExpectedFacts {
+  const roleHeadById = new Map(roleHeads.map((head) => [head.id, head]));
   const roles = inventory.roleRows
     .slice()
     .toSorted((a, b) => a.id.localeCompare(b.id))
-    .map((row) => legacyRoleToFact(row));
+    .map((row) => withStatedRight({ role: legacyRoleToFact(row), head: roleHeadById.get(row.id) }));
   const bindingFacts = stampUserFacts(
     inventory.bindingRows
       .slice()
@@ -729,6 +734,27 @@ function legacyRoleToFact(row: LegacyRoleRow): RoleFact {
   };
   if (row.description !== null) fact.description = row.description;
   return fact;
+}
+
+/**
+ * A role stated before keeps the right to look inside personal projects as it was stated, whatever
+ * its old row says: the right is set when a role is created (ADR-272). The rest follows the row.
+ */
+function withStatedRight({
+  role,
+  head,
+}: {
+  role: RoleFact;
+  head: RoleHeadRow | undefined;
+}): RoleFact {
+  if (!head) return role;
+  const isCarried = carriesViewerRight(head.permissions);
+  if (isCarried === carriesViewerRight(role.permissions)) return role;
+  const others = role.permissions.filter((each) => each !== PERSONAL_PROJECTS_VIEW_PERMISSION);
+  return {
+    ...role,
+    permissions: isCarried ? [...others, PERSONAL_PROJECTS_VIEW_PERMISSION] : others,
+  };
 }
 
 function permissionStrings(stored: unknown): string[] {

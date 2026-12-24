@@ -424,6 +424,12 @@ export async function personalLooksWorld(rows: Rows) {
             await rows.repositories.auditTrail.insert(row);
           },
         },
+        lookRecords: {
+          insertOnce: async (look) => {
+            if (isAuditLogDown) throw new Error("the audit log is down");
+            return rows.repositories.lookRecords.insertOnce(look);
+          },
+        },
       },
       channels: { ...channels, flags },
     });
