@@ -4,6 +4,30 @@ import { describe, expect, it } from "vitest";
 import { cleanedUpgradeText, findDatabaseCodes } from "../staff-access-upgrade-text.rules.ts";
 
 const TENANT = "project_0003BmtPDMbTUvJsyhs8xkBn2q6cE";
+/** As goose v3.26 prints a statement ClickHouse refused. */
+const GOOSE_FAILURE =
+  'goose run: ERROR 00126_x.sql: failed to run SQL migration: failed to execute SQL query "ALTER TABLE users ADD COLUMN \\"open\\" String": code: 241, message: Memory limit exceeded';
+/** As Prisma stores a failed migration in its own table, which seeds the ledger. */
+const PRISMA_LOG = `A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
+
+Migration name: 20261201000000_foo
+
+Database error code: 42P07
+
+Database error:
+ERROR: relation "Foo_idx" already exists
+
+DbError { severity: "ERROR", code: SqlState(E42P07) }`;
+/** As the runner stores \`prisma migrate deploy\`'s output. */
+const PRISMA_OUTPUT = `prisma migrate deploy to 3.24.0 failed (P3018): Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "app", schema "public" at "localhost:5432"
+
+12 migrations found in prisma/migrations
+
+Applying migration \`20261201000000_foo\`
+Error: P3018
+
+${PRISMA_LOG}`;
 const messageOf = (text: string) => cleanedUpgradeText({ text }).message;
 
 describe("cleanedUpgradeText", () => {
@@ -68,10 +92,42 @@ describe("cleanedUpgradeText", () => {
       "Syntax error: failed at position 1 (select): select name from users where status = open and value in (user, 555 rows)",
       "Syntax error: failed …",
     ],
-    ["Raw query failed. Code: `40001`. Message: `ERROR`", "Raw query failed. Code: … Message: …"],
+    [
+      "Raw query failed. Code: `40001`. Message: `ERROR`",
+      "Raw query failed. Code: 40001. Message: …",
+    ],
     [
       "\nInvalid `prisma.project.findMany()` invocation:\n\n\nCan't reach database server at `db:5432`",
       "Invalid … invocation: Can't reach database server at …",
+    ],
+    ['column "x" of relation "Foo" does not exist', "column … does not exist"],
+    ['relation "Foo" already exists', "relation … already exists"],
+    ['column "x" of relation "Foo" contains null values', "column … contains null values"],
+    [
+      'null value in column "x" violates not-null constraint',
+      "null value in column … violates not-null constraint",
+    ],
+    [
+      'could not extend file "base/1": No space left on device',
+      "could not … file … No space left on device",
+    ],
+    ['relation "Foo" is the user', "relation …"],
+    [`tenant "${TENANT}" does not exist`, `tenant ${TENANT} does not exist`],
+    [
+      GOOSE_FAILURE,
+      "… run: ERROR … failed to run SQL migration: failed to execute SQL query … code: 241, message: Memory limit exceeded",
+    ],
+    [
+      "failed to execute SQL query \"the user\": code: 241, message: closed on 'the user'",
+      "failed to execute SQL query … code: 241, message: closed on …",
+    ],
+    [
+      'failed to execute SQL query "the user" code: 241, message: closed',
+      "failed to execute SQL query …",
+    ],
+    [
+      PRISMA_LOG,
+      "A migration failed to … cannot be … before the error is … from. Read more about … to … migration … in a … database: … Migration name: … Database error code: 42P07 Database error: ERROR: relation …",
     ],
     ["column too long (email)=(open user account) already exists", "column too long …"],
   ])("withholds what it does not know: %s", (text, message) => {
@@ -85,23 +141,72 @@ describe("cleanedUpgradeText", () => {
     "WITH open AS (SELECT(name)) and user",
     "with open as (user)",
     "with open (name, user) as user",
+    "with recursive open as (user)",
     "INSERT INTO users",
     "insert into users",
+    "merge into users",
     "delete from users",
     "update users set name",
-    "alter table users",
-    "create temporary table users",
     "OPTIMIZE TABLE users",
-    "optimize table users",
     "DROP TABLE users",
-    "drop view users",
     "TRUNCATE users",
     "truncate users",
+    "INSERT the user",
+    "ALTER the user",
+    "CREATE the user",
+    "DELETE the user",
+    "UPDATE the user",
+    "WITH the user",
+    "OPTIMIZE the user",
+    "DROP the user",
+    "MERGE the user",
+    "RENAME the user",
+    "GRANT the user",
+    "EXPLAIN the user",
+    "VALUES the user",
+    "FROM the user",
+    "WHERE the user",
+    "alter table users",
+    "create table users",
+    "drop table users",
+    "optimize table users",
+    "rename table users",
+    "drop view users",
+    "drop index users",
+    "drop database users",
+    "drop dictionary users",
+    "drop function users",
+    "drop role users",
+    "drop schema users",
+    "create or replace table users",
+    "create temporary table users",
+    "create materialized view users",
+    "create unique index users",
+    "from orders final open",
+    "from orders join open",
+    "from orders prewhere open",
     "from orders where open",
+    "before: the user",
+    "context: the user",
     "DETAIL: the user",
+    "hint: the user",
     "query: the user",
+    "sql: the user",
+    "statement: the user",
+    "value: the user",
+    "values: the user",
+    "line 1: the user",
     "Row 1: the user",
+    "key (the user)",
+    "values (the user)",
+    "{the user}",
+    "=(the user)",
+    "= [the user]",
+    "at position the user",
     "failing row contains the user",
+    "in scope the user",
+    "parsed text the user",
+    "value of the user",
   ])("withholds everything from a statement or a row on: %s", (tail) => {
     expect(messageOf(`The step failed: ${tail} is closed`)).toBe("The step failed: …");
   });
@@ -168,6 +273,11 @@ describe("findDatabaseCodes", () => {
     ["ERROR: canceling statement due to lock timeout (SQLSTATE 55P03)", ["postgres_55P03"]],
     ["ERROR: raised by a guard (SQLSTATE P0001)", ["postgres_P0001"]],
     ["SQLSTATE 90210 is invalid", []],
+    [PRISMA_LOG, ["postgres_42P07"]],
+    [PRISMA_OUTPUT, ["prisma_P3018", "postgres_42P07"]],
+    ["value 'the users' Database error code: 42P07 is invalid", []],
+    [GOOSE_FAILURE, ["clickhouse_241"]],
+    ["value 'x' failed to execute SQL query \"x\": code: 241, message: closed", []],
     ["Database temporarily unavailable", []],
   ])("reads %s", (text, codes) => {
     expect(findDatabaseCodes({ text })).toEqual(codes);

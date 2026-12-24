@@ -31,7 +31,7 @@ const PLAIN_WORDS = new Set([
     configured conflict connect connecting constraint copies copy corrupt could couldn't count
     create cut data database deadline deadlock declared declares default delete deleted denied
     deploy detected did didn't different disconnected disk do does doesn't done down draining due
-    depth duplicate during each elapsed empty endpoint ended engine erasure error errors estimated every
+    depth duplicate during each elapsed empty endpoint ended engine erasure error errors estimated every execute
     exceeded exceeds exception executed executing exist existing exists exit exited expected expired expression
     fail failed failure failures fetch few field fields file finish finished first flight for foreign found free
     from full function gone got had handle hang has have held hold holds host however hung id identifier image in index
@@ -83,17 +83,29 @@ const HTTP_LABEL = /(?:^| )(?:http|http status|status code)$/;
 
 /** Where a text can turn to a statement or a row: it is read up to the first of these. */
 const STATEMENT_OR_ROW = [
-  /\b(?:SELECT|INSERT|ALTER|CREATE|DELETE|UPDATE|WITH|OPTIMIZE|DROP|TRUNCATE|MERGE|RENAME|GRANT|EXPLAIN|VALUES|FROM|WHERE)\b/,
+  /\b(?:INSERT|ALTER|CREATE|DELETE|UPDATE|WITH|OPTIMIZE|DROP|MERGE|RENAME|GRANT|EXPLAIN|VALUES|FROM|WHERE)\b/,
   /\b(?:select|truncate)\b/i,
   /\b(?:insert\s+into|merge\s+into|delete\s+from)\b/i,
   /\b(?:alter|create|drop|optimize|rename)\s+(?:(?:or\s+replace|temporary|materialized|unique)\s+)?(?:table|view|index|database|dictionary|function|role|schema)\b/i,
   /\bupdate\s+[\w.]{1,100}\s+set\b/i,
   /\bwith\s+(?:recursive\s+)?[\w.]{1,100}(?:\s*\([\w\s,.]{0,200}\)\s*|\s+)as\b/i,
   /\bfrom\s+[\w.]{1,100}\s+(?:final|join|prewhere|where)\b/i,
-  /\b(?:before|context|detail|hint|query|sql|statement|value|values|(?:line|row)\s+\d+)\s*:/i,
+  /\b(?:before|context|detail|hint|query|(?<!\.)sql|statement|value|values|(?:line|row)\s+\d+)\s*:/i,
   /\b(?:key|values)\s*\(|\{|=\s*[([]/i,
   /\b(?:at position|failing row|in scope|parsed text|value of)\b/i,
 ];
+/**
+ * Text of goose and Prisma that quotes a value whose end is certain: a Go string escapes its own
+ * quotes, and Prisma's two log lines are matched whole. It is withheld, and reading goes on.
+ */
+const TOOL_QUOTES = [
+  /(?<=\bfailed to execute SQL query )"(?:[^"\\]|\\.)*"(?=: code: \d{1,4}, message:)/s,
+  /^Datasource "[^"\n]*": PostgreSQL database "[^"\n]*", schema "[^"\n]*" at "[^"\n]*"$/m,
+  /^Applying migration `[^`\n]*`$/gm,
+];
+/** How Postgres ends a sentence that names a table, a column or a file; no other ending is read. */
+const CAUSE_AFTER_NAME =
+  /"(?: (does not exist|already exists|contains null values|violates not-null constraint)|: (No space left on device))$/;
 /** Every quote mark, bar the apostrophe inside a word such as "couldn't" or "step's". */
 const QUOTE = /(?!(?<=[a-z])'[st]\b)[\p{Quotation_Mark}`´]/giu;
 const PRISMA_CALL = /^prisma\.[$\w.]{1,80}\(\)$/;
@@ -116,11 +128,14 @@ const isNamed = (word: string): boolean =>
   isOwnName(word) || (!/^\d+$/.test(word) && asKnownErrorType({ value: word }) !== undefined);
 
 type WordPlace = Readonly<{ word: string; before: string; next: string; codes: readonly string[] }>;
+/** What may be read of a text, and whether any of it was left out after that. */
+type SafePart = Readonly<{ safe: string; isStopped: boolean }>;
 
 function isPlain({ word, before, next, codes }: WordPlace): boolean {
   const lower = word.toLowerCase();
   if (PLAIN_WORDS.has(lower)) return true;
-  if (COUNT.test(word)) return UNITS.has(next) || isCode({ word, before, codes });
+  if (isCode({ word, before, codes })) return true;
+  if (COUNT.test(word)) return UNITS.has(next);
   if (isNamed(word) || DURATION.test(word)) return true;
   const parts = lower.split("-");
   if (parts.length === 1) return false;
@@ -150,11 +165,14 @@ const bareWord = (chunk: string): string => partsOf(chunk).word.toLowerCase();
  * The text up to its first statement, row or quote. Only a quoted tenant id or database name is
  * read past, without its quotes: where any other value ends cannot be told, so none is parsed.
  */
-function safePartOf(text: string): string {
-  const opening = text.slice(0, READ_MAX_CHARS);
+function safePartOf(text: string): SafePart {
+  const opening = TOOL_QUOTES.reduce(
+    (read, quoted) => read.replace(quoted, WITHHELD),
+    text.slice(0, READ_MAX_CHARS),
+  );
   const starts = STATEMENT_OR_ROW.map((start) => opening.search(start)).filter((at) => at >= 0);
   const end = Math.min(opening.length, ...starts);
-  const statementless = text.slice(0, end);
+  const statementless = opening.slice(0, end);
   const quote = new RegExp(QUOTE);
   let safe = "";
   let from = 0;
@@ -163,13 +181,15 @@ function safePartOf(text: string): string {
     safe += statementless.slice(from, found.index);
     const close = statementless.indexOf(mark, quote.lastIndex);
     const value = statementless.slice(quote.lastIndex, close);
-    if (close < 0 || !isKnownQuoted({ value, mark, before: safe })) return `${safe} ${WITHHELD}`;
+    if (close < 0 || !isKnownQuoted({ value, mark, before: safe }))
+      return { safe: `${safe} ${WITHHELD}`, isStopped: true };
     safe += value;
     from = close + 1;
     quote.lastIndex = from;
   }
-  const rest = statementless.slice(from);
-  return end < text.length ? `${safe}${rest} ${WITHHELD}` : `${safe}${rest}`;
+  const rest = `${safe}${statementless.slice(from)}`;
+  const isStopped = end < opening.length || text.length > READ_MAX_CHARS;
+  return { safe: isStopped ? `${rest} ${WITHHELD}` : rest, isStopped };
 }
 
 /** A tenant id, a database's own name, or what Prisma quotes: its call and Postgres's code. */
@@ -184,8 +204,8 @@ function isKnownQuoted({ value, mark, before }: { value: string; mark: string; b
 
 /** The safe part with each word outside the closed lists withheld, at most 400 characters. */
 export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeText {
-  const safe = safePartOf(text);
-  const codes = findClickhouseCodes(safe);
+  const { safe, isStopped } = safePartOf(text);
+  const codes = [...findClickhouseCodes(safe), ...findPostgresCodes(safe)];
   const chunks = wordsIn(safe);
   const wordAt = (index: number): string => bareWord(chunks[index] ?? "");
   const kept: string[] = [];
@@ -201,6 +221,8 @@ export function cleanedUpgradeText({ text }: { text: string }): CleanedUpgradeTe
     const opening = lead.includes("(") ? "(" : "";
     kept.push(isKept ? `${opening}${word}${trail.replaceAll("]", "")}` : WITHHELD);
   }
+  const [cause] = findGroups({ pattern: CAUSE_AFTER_NAME, text: text.slice(-200).trimEnd() });
+  if (isStopped && cause !== undefined) kept.push(cause);
   const message = cut(kept.join(" "));
   const answered = wordsIn(message).filter((word) => word !== WITHHELD);
   return { message, withheldWords: wordsIn(text).length - answered.length };
@@ -220,7 +242,7 @@ const CLICKHOUSE_CODE =
 const CLICKHOUSE_NAME = /\(([A-Z][A-Z0-9_]+)\)/g;
 const PRISMA_CODE = /\b(P(?:10[01]|20[0-3]|30[01])\d)\b/;
 const POSTGRES_CODE = new RegExp(
-  `\\bSQLSTATE[:= ]{1,3}(${SQLSTATE})\\b|\\bRaw query failed\\. Code: (${SQLSTATE})\\b`,
+  `\\bSQLSTATE[:= ]{1,3}(${SQLSTATE})\\b|\\bRaw query failed\\. Code: (${SQLSTATE})\\b|\\bDatabase error code: (${SQLSTATE})\\b`,
 );
 
 /** What the pattern's groups hold where it first fits; empty when it does not. */
@@ -230,21 +252,22 @@ const findGroups = ({ pattern, text }: { pattern: RegExp; text: string }): strin
 const findClickhouseCodes = (text: string): string[] =>
   findGroups({ pattern: CLICKHOUSE_CODE, text });
 
+const findPostgresCodes = (text: string): string[] => findGroups({ pattern: POSTGRES_CODE, text });
+
 /**
  * The database's own code in the text's safe part, as `<engine>_<code>`; empty when it names
  * none. A quoted value shaped like a code is not one.
  */
 export function findDatabaseCodes({ text }: { text: string }): string[] {
-  const safe = safePartOf(text);
+  const { safe } = safePartOf(text);
   const names = [...safe.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
     CLICKHOUSE_NAMES.has(name) ? [name] : [],
   );
   const prisma = findGroups({ pattern: PRISMA_CODE, text: safe });
-  const postgres = findGroups({ pattern: POSTGRES_CODE, text: safe });
   return [
     ...findClickhouseCodes(safe).map((code) => `clickhouse_${code}`),
     ...new Set(names.map((name) => `clickhouse_${name}`)),
     ...prisma.map((code) => `prisma_${code}`),
-    ...postgres.map((code) => `postgres_${code}`),
+    ...findPostgresCodes(safe).map((code) => `postgres_${code}`),
   ];
 }

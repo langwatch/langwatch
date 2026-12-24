@@ -422,10 +422,12 @@ statement or a row.
   counted in `withheldWords`.
 - **Reading stops at the first quoted value, statement or row**, and all after it is withheld. Where
   a value's own quotes end cannot be told, so none is parsed; only a quoted tenant id, a
-  database's own name, or Prisma's own call and code is read past. At most the first 20,000 characters are read.
-- **Two other numbers are kept**: the code as ClickHouse prints it (`Code: 241.` at the start or
-  before `DB::Exception`, `code: 241, message:`), and a three-digit status after `HTTP`,
-  `HTTP status` or `status code`.
+  database's own name, or Prisma's own call and code is read past. The statement goose prints is
+  skipped, since goose escapes the quotes in it, and so are Prisma's lines that name the database and
+  the migration. At most the first 20,000 characters are read.
+- **Two other numbers are kept**: a database's code as it is printed (`Code: 241.` at the start or
+  before `DB::Exception`, `code: 241, message:`, Prisma's `Database error code: 42P07`), and a
+  three-digit status after `HTTP`, `HTTP status` or `status code`.
 - **The error code is a registered one**, `targets_failed` or `step_not_declared`, else `other`, in
   `upgrade.step_failures` too.
 - **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
@@ -440,4 +442,9 @@ statement or a row.
 - A step whose error uses a word outside the list answers a message with a gap. Adding the word is a
   one-line change to `staff-access-upgrade-text.rules.ts`.
 - Table and column names are withheld, since a step's id already says what it works on.
-- A cause written after a quoted value is not answered; the database code before it still is.
+- A cause written after a quoted value is not answered; the database code before it still is. Five
+  endings Postgres writes after a name are answered: `does not exist`, `already exists`,
+  `contains null values`, `violates not-null constraint` and `No space left on device`.
+- A code is answered only when the stored text holds it. The TypeScript ClickHouse client and the
+  Postgres driver keep theirs out of the error's message, so a step that fails through them answers
+  its wording and no code.

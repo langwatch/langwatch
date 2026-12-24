@@ -167,11 +167,11 @@ Feature: Platform ops functions
     When they are cleaned
     Then our wording, tenant ids and counted units are kept
     And names, addresses, long numbers and ids of another shape read as an ellipsis
-    And nothing is read from the first quoted value, statement or row on
+    And nothing is read from the first quoted value, statement or row on, but the known ending after a name
 
   @unit
   Scenario: An upgrade error names its database code
-    Given errors of ClickHouse, Prisma and Postgres
+    Given errors of ClickHouse, goose, Prisma and Postgres
     When their codes are read
     Then each code the text names is answered with its engine, and a text with none answers none
 
