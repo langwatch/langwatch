@@ -224,6 +224,10 @@ func TestWhoseBudgetItIs(t *testing.T) {
 	if unread.Units != UnitsPerCheck || !strings.HasPrefix(unread.Describe(), "memory could not be read") {
 		t.Fatalf("got %+v %q, want one check and the reason", unread, unread.Describe())
 	}
+	large := CheckMachine{NumCPU: 32, TotalRAMBytes: 96 << 30, Pressure: Red}
+	if got := ResolveCapacity(CapacityRequest{Machine: large, MemoryUnread: true}); got.Units != UnitsPerCheck {
+		t.Fatalf("got %d units on a large machine, want one check", got.Units)
+	}
 	if !ResolveCapacity(CapacityRequest{Machine: red}).MachineWide {
 		t.Fatal("a budget haven read off the machine counts every held unit")
 	}

@@ -643,6 +643,35 @@ func (f *fakeWaiterRegistry) ClaimHolder(int, string, fileregistry.HolderClaim) 
 
 func (f *fakeWaiterRegistry) HolderSnapshots(string) []fileregistry.HolderSnapshot { return nil }
 
+// fullDiskRegistry writes the first waiter claim and refuses the next ones.
+type fullDiskRegistry struct {
+	fakeWaiterRegistry
+	full    bool
+	dropped int
+}
+
+func (f *fullDiskRegistry) ClaimWaiter(int, string, fileregistry.WaiterClaim) (func(), error) {
+	if f.full {
+		return nil, errors.New("no space left on device")
+	}
+	return func() { f.dropped++ }, nil
+}
+
+func TestSlotJobLeavesTheQueueAfterAClaimItCouldNotRewrite(t *testing.T) {
+	registry := &fullDiskRegistry{}
+	job := &slotJob{registry: registry, queuedAt: time.Now()}
+	job.registerWaiter()
+	registry.full = true
+	job.registerWaiter()
+	if job.registered {
+		t.Fatal("a failed rewrite must be tried again")
+	}
+	job.leaveQueue()
+	if registry.dropped != 1 {
+		t.Fatalf("the first claim was dropped %d times, want once", registry.dropped)
+	}
+}
+
 // @scenario "Priority classes rank a person above a main session above a sub-agent"
 func TestSlotJobYieldsToAHigherPriorityWaiter(t *testing.T) {
 	job := &slotJob{

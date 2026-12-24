@@ -43,7 +43,7 @@ func TestTheGateReReadsTheBudgetWhileItWaits(t *testing.T) {
 	o := runOrch(&fakeStore{}, &fakeSupervisor{})
 	o.cfg.CheckEnv = domain.CheckEnv{}
 	o.sem = &takeOnceRoomy{}
-	o.sys = &fakeSystem{memStat: domain.MemStat{TotalBytes: 64 << 30, AvailableBytes: 40 << 30}, now: time.Now()}
+	o.sys = &fakeSystem{totalMemory: 64 << 30, memStat: domain.MemStat{TotalBytes: 64 << 30, AvailableBytes: 40 << 30}, now: time.Now()}
 	if o.checkUnits() <= domain.UnitsPerCheck {
 		t.Skip("this machine's full budget is one check")
 	}
@@ -55,5 +55,13 @@ func TestTheGateReReadsTheBudgetWhileItWaits(t *testing.T) {
 	release()
 	if got := o.sem.(*takeOnceRoomy).lastSlots; got <= domain.UnitsPerCheck {
 		t.Fatalf("admitted against %d units, want the machine's own budget", got)
+	}
+	release, admitted, err := o.holdTypecheckSlot(context.Background(), o.checkCapacity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if admitted.Units <= domain.UnitsPerCheck {
+		t.Fatalf("the typecheck reports %d units, want the budget it was admitted against", admitted.Units)
 	}
 }

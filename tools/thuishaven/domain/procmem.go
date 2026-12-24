@@ -6,7 +6,8 @@ import (
 )
 
 // ParseMeminfo reads the queue's memory figures from Linux's /proc/meminfo.
-// ok is false when the total or the available figure is missing.
+// ok is false when the total or the available figure is missing. An available
+// figure of zero reads as one byte: zero is how MemStat says it was not read.
 func ParseMeminfo(raw string) (m MemStat, ok bool) {
 	kib := map[string]uint64{}
 	for line := range strings.SplitSeq(raw, "\n") {
@@ -22,10 +23,14 @@ func ParseMeminfo(raw string) (m MemStat, ok bool) {
 			kib[name] = n
 		}
 	}
+	available, read := kib["MemAvailable"]
+	if read {
+		available = max(available<<10, 1)
+	}
 	m = MemStat{
 		Procfs:         true,
 		TotalBytes:     kib["MemTotal"] << 10,
-		AvailableBytes: kib["MemAvailable"] << 10,
+		AvailableBytes: available,
 		SwapTotalBytes: kib["SwapTotal"] << 10,
 		SwapUsedBytes:  (kib["SwapTotal"] - min(kib["SwapFree"], kib["SwapTotal"])) << 10,
 	}

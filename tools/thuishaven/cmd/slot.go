@@ -462,6 +462,8 @@ type slotJob struct {
 	caller          domain.CallerKind
 	agentID         string
 	overrideHonored bool
+	registered      bool   // the claim in the registry is this run's latest
+	unregister      func() // drops that claim
 
 	budget    int // the machine's units; zero means the gate is off
 	units     int // the units this run takes
@@ -558,8 +560,8 @@ func (j *slotJob) exec(ctx context.Context) int {
 // proceeds without one (semaphore failure or the maximum wait elapsed — both
 // already reported); canceled means the context ended the wait.
 func (j *slotJob) wait(ctx context.Context) (release func(), canceled bool) {
-	unregister := j.registerWaiter()
-	defer func() { unregister() }()
+	j.registerWaiter()
+	defer j.leaveQueue()
 	for {
 		if rel, done := j.attemptAcquire(); done {
 			return rel, false
@@ -575,8 +577,8 @@ func (j *slotJob) wait(ctx context.Context) (release func(), canceled bool) {
 		if time.Since(j.resolved) >= capacityRefresh {
 			before := j.standing()
 			j.resolveCapacity(false)
-			if j.standing() != before {
-				unregister = j.registerWaiter()
+			if j.standing() != before || !j.registered {
+				j.registerWaiter()
 			}
 		}
 		select {
@@ -630,10 +632,11 @@ func (j *slotJob) attemptAcquire() (release func(), done bool) {
 // waiter's priority scheduler can see it and compare itself against it. A
 // registry error, or none at all wired, degrades to no registration: this
 // run still competes for the slot exactly as before, it simply never yields
-// to anyone and nobody yields to it.
-func (j *slotJob) registerWaiter() func() {
+// to anyone and nobody yields to it. A failed rewrite keeps the release of the
+// claim before it, and the next capacity refresh tries again.
+func (j *slotJob) registerWaiter() {
 	if j.registry == nil {
-		return func() {}
+		return
 	}
 	release, err := j.registry.ClaimWaiter(os.Getpid(), checkSlotName, fileregistry.WaiterClaim{
 		Command:         strings.Join(j.argv, " "),
@@ -648,10 +651,16 @@ func (j *slotJob) registerWaiter() func() {
 		Budget:          j.budget,
 		MachineBudget:   j.capacity.MachineWide,
 	})
-	if err != nil {
-		return func() {}
+	if j.registered = err == nil; j.registered {
+		j.unregister = release
 	}
-	return release
+}
+
+// leaveQueue drops this run's waiter claim, if it has one.
+func (j *slotJob) leaveQueue() {
+	if j.unregister != nil {
+		j.unregister()
+	}
 }
 
 // roomInQueue is what the runs queued ahead leave this one (domain.RoomBehind):

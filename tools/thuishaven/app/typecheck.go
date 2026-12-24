@@ -35,7 +35,7 @@ func (o *Orchestrator) Typecheck(ctx context.Context, r TypecheckRun) error {
 	if r.SlotsOverride > 0 {
 		capacity = domain.Capacity{Units: r.SlotsOverride * domain.UnitsPerCheck, Source: "CHECK_SLOTS"}
 	}
-	release, err := o.holdTypecheckSlot(ctx, capacity)
+	release, capacity, err := o.holdTypecheckSlot(ctx, capacity)
 	if err != nil {
 		return err
 	}
@@ -60,10 +60,11 @@ func (o *Orchestrator) Typecheck(ctx context.Context, r TypecheckRun) error {
 }
 
 // holdTypecheckSlot waits for two units of the "checks" budget, the counter
-// `haven machine slot run` shares (ADR-064, ADR-095). Zero units is the gate off.
-func (o *Orchestrator) holdTypecheckSlot(ctx context.Context, capacity domain.Capacity) (release func(), err error) {
+// `haven machine slot run` shares (ADR-064, ADR-095), and returns the capacity
+// it was admitted against. Zero units is the gate off.
+func (o *Orchestrator) holdTypecheckSlot(ctx context.Context, capacity domain.Capacity) (release func(), admitted domain.Capacity, err error) {
 	if capacity.Units <= 0 {
-		return func() {}, nil
+		return func() {}, capacity, nil
 	}
 	return o.acquireUnits(ctx, capacity, o.checkClaim(domain.ClassTypecheck, "haven machine typecheck"))
 }

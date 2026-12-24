@@ -22,6 +22,9 @@ func TestParseMeminfo(t *testing.T) {
 	if m, ok := ParseMeminfo("MemTotal: 32000000 kB\n"); ok || m.Known() {
 		t.Fatalf("no available figure is no reading, got %+v %v", m, ok)
 	}
+	if m, ok := ParseMeminfo("MemTotal: 32000000 kB\nMemAvailable: 0 kB\n"); !ok || ClassifyPressure(m) != Red {
+		t.Fatalf("nothing available is a red reading, got %+v %v", m, ok)
+	}
 }
 
 // @scenario "Linux memory is read from its own accounts"

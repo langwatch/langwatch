@@ -154,7 +154,10 @@ func ResolveCapacity(r CapacityRequest) Capacity {
 		return c
 	}
 	c.MachineWide = !r.PressureHinted
-	c.MemoryUnread = r.MemoryUnread
+	if c.MemoryUnread = r.MemoryUnread; c.MemoryUnread {
+		units = min(units, checkUnitsPerCheck)
+		c.Units = units
+	}
 	if !r.BootWork {
 		c.Units = loadedUnits(units, r.Reading.Load1, r.Machine.NumCPU)
 		c.Stretched = c.Units < units

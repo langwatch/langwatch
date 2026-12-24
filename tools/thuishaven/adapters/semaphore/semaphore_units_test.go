@@ -69,6 +69,12 @@ func TestHoldersNamesUnitHoldersAndUnnamedSlots(t *testing.T) {
 	}
 }
 
+func TestHeldByOthersReportsADirectoryItCannotRead(t *testing.T) {
+	if _, err := heldByOthers(t.TempDir()+"/absent", nil); err == nil {
+		t.Fatal("an unreadable lock directory must not count as nothing held")
+	}
+}
+
 func TestTryAcquireUnitsStaysInsideItsRoom(t *testing.T) {
 	s := New(t.TempDir())
 	take := func(room domain.UnitRoom, units int) (func(), bool) {

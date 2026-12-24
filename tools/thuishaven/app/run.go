@@ -207,8 +207,9 @@ const capacityRefresh = time.Second
 
 // acquireUnits waits for claim.Units of the check budget, polling as the
 // semaphore's own Acquire does and re-reading the capacity, so memory running
-// short or coming back counts while it waits; ctx ends the wait.
-func (o *Orchestrator) acquireUnits(ctx context.Context, capacity domain.Capacity, claim domain.SlotClaim) (func(), error) {
+// short or coming back counts while it waits; ctx ends the wait. It returns the
+// capacity the run was admitted against.
+func (o *Orchestrator) acquireUnits(ctx context.Context, capacity domain.Capacity, claim domain.SlotClaim) (func(), domain.Capacity, error) {
 	resolved := time.Now()
 	for {
 		claim.StartedAt = time.Now()
@@ -218,13 +219,13 @@ func (o *Orchestrator) acquireUnits(ctx context.Context, capacity domain.Capacit
 		}
 		release, ok, err := o.sem.TryAcquireUnits("checks", unitRoom(capacity), claim)
 		if err != nil {
-			return nil, err
+			return nil, capacity, err
 		}
 		if ok {
-			return release, nil
+			return release, capacity, nil
 		}
 		if err := pause(ctx, 100*time.Millisecond); err != nil {
-			return nil, err
+			return nil, capacity, err
 		}
 	}
 }
@@ -268,7 +269,7 @@ func (o *Orchestrator) acquireCheckSlot(ctx context.Context, ceiling time.Durati
 			fmt.Fprintf(os.Stderr, "haven: waiting for a shared check slot (%s)\n", capacity.Describe())
 		}
 	}()
-	release, err := o.acquireUnits(waitCtx, capacity, o.checkClaim(domain.ClassCheck, "haven gate"))
+	release, _, err := o.acquireUnits(waitCtx, capacity, o.checkClaim(domain.ClassCheck, "haven gate"))
 	close(done)
 	<-announced
 	waited := time.Since(start)

@@ -97,7 +97,13 @@ func (s *Semaphore) TryAcquireUnits(name string, room domain.UnitRoom, claim dom
 			unlock(f)
 		}
 	}
-	if err != nil || len(held) < units || (room.MachineWide && heldByOthers(dir, held)+units > room.Budget) {
+	fits := err == nil && len(held) == units
+	if fits && room.MachineWide {
+		var others int
+		others, err = heldByOthers(dir, held)
+		fits = err == nil && others+units <= room.Budget
+	}
+	if !fits {
 		giveBack()
 		return nil, false, err
 	}
@@ -115,14 +121,14 @@ func (s *Semaphore) TryAcquireUnits(name string, room domain.UnitRoom, claim dom
 }
 
 // heldByOthers counts the lock files in dir held by anything but mine.
-func heldByOthers(dir string, mine []*os.File) int {
+func heldByOthers(dir string, mine []*os.File) (int, error) {
 	own := make(map[string]bool, len(mine))
 	for _, f := range mine {
 		own[f.Name()] = true
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	count := 0
 	for _, entry := range entries {
@@ -134,7 +140,7 @@ func heldByOthers(dir string, mine []*os.File) int {
 			count++
 		}
 	}
-	return count
+	return count, nil
 }
 
 // lockFree locks free files inside room, stopping at units. On an error the
