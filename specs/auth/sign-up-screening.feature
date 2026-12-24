@@ -438,6 +438,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   Scenario: Every decision model call is counted by its result
     When the sign-up screening asks the decision model
     Then one count is recorded under "allow", "unsure" or "refuse", or under the reason there was no answer
+    And sign-ups and companies are counted apart
     And a timeout and a spent rate or budget are counted too, though neither is reported as an error
 
   @unit

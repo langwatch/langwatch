@@ -34,10 +34,11 @@ the key's Bedrock provider answers. A key serves one of them at a time.
    and watch those reports. Keep the old keys, and a copy of their secret
    values outside the store, until the rollback window has passed; then revoke
    them.
-4. Set `SIGN_UP_SCREENING_MODEL=enforce` again only after new sign-ups show
-   model answers (`screening_model_answer` on the root span, or the counter
-   below rising under `allow`, `unsure` or `refuse`) for an hour with no
-   `model_failed`. New pods serving is not enough, and neither is a passing
+4. Set `SIGN_UP_SCREENING_MODEL=enforce` again only after an hour in which the
+   counter below rises under `allow`, `unsure` or `refuse` for both subjects,
+   `sign_ups` and `companies`, with no `model_failed` and no
+   `model_timed_out`. When no company is created in that hour, create a test
+   one. New pods serving is not enough, and neither is a passing
    "Sign-up screening keys" row: it reads the key's model list, which looks the
    same before and after the provider changes.
 
@@ -199,12 +200,13 @@ and raise the budget or wait for its window to reset.
 On LangWatch Cloud the AWS credential is shared with other LangWatch models and
 has its own monthly spend stop (langwatch/langwatch-saas#2116). When that stop
 fires, both screening keys lose the model whatever their own budgets, and it
-stays off into the next month until an operator reverses the stop.
+stays off into the next month until an operator reverses the stop. Whoever
+operates that credential reverses it; the counter below is what shows it.
 
 The counter `langwatch_sign_up_screening_model_results_total` counts every call
-under `result`: `allow`, `unsure` or `refuse`, or the reason there was no
+by `subject` (`sign_ups` or `companies`) and `result`: `allow`, `unsure` or `refuse`, or the reason there was no
 answer (`model_timed_out`, `model_failed`, `model_capped`,
-`model_unavailable`, `prompt_unavailable`). Alert on the share with no answer:
+`model_unavailable`, `prompt_unavailable`). Alert on the share with no answer, for each subject:
 timeouts and spent budgets are reported nowhere else.
 
 ## Rotate a key

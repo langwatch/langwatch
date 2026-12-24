@@ -24,6 +24,10 @@ import { getLangWatchTracer } from "langwatch";
 
 import type { SignUpDecisionModelChannel } from "../channels/sign-up-decision-model.channel.ts";
 import { refuseProbabilityOf } from "../rules/sign-up-decision-model.rules.ts";
+import {
+  signUpScreeningSubjectOf,
+  type SignUpScreeningSubject,
+} from "../rules/sign-up-screening-gateway.rules.ts";
 import { signUpScreeningGatewayTraceOf } from "../rules/sign-up-screening-trace.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpDecisionPromptService } from "./sign-up-decision-prompt.service.ts";
@@ -43,7 +47,9 @@ const signUpScreeningModelResultsTotal = counter({
   name: "langwatch_sign_up_screening_model_results_total",
   description:
     "Sign-up screening decision model calls by result: the answer, or why there was none",
-  zeroSeries: SIGN_UP_MODEL_RESULTS.map((result) => ({ result })),
+  zeroSeries: (["sign_ups", "companies"] satisfies SignUpScreeningSubject[]).flatMap((subject) =>
+    SIGN_UP_MODEL_RESULTS.map((result) => ({ subject, result })),
+  ),
 });
 
 /** The screening id names the trace the gateway call joins; it is never shown to the model. */
@@ -107,6 +113,7 @@ export class SignUpDecisionModelService {
           span.setAttribute("signup.screening.model.reason", answer.reason);
         }
         signUpScreeningModelResultsTotal.inc({
+          subject: signUpScreeningSubjectOf({ door: question.door }),
           result: answer.outcome === "answered" ? answer.answer : answer.reason,
         });
         return answer;

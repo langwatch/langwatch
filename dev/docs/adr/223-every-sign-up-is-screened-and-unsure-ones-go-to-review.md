@@ -553,9 +553,10 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   rows unsure, p95 0.6 to 0.7 s and about 0.11 USD per 1,000 sign-ups. The bands stay. OpenAI's
   Decisions API and Claude Sonnet missed the real-allowed mark; per-option probabilities from Haiku
   missed it in two of three runs. A forced tool call turns Haiku's thinking off, which keeps it under
-  the 2-second limit. An answer whose label its probability contradicts at the bands is no answer, so
-  a model answering on a 0 to 1 scale is not read as allow; the schema's 0 and 100 bounds came after
+  the 2-second limit. An answer whose label its probability contradicts at the bands is no answer,
+  so a refuse given as 0.92 for 92% is not read as allow; the schema's 0 and 100 bounds came after
   those runs. The repeatable check is `dev/dogfood/signup-screening` through the gateway, which must
-  pass before `enforce`. The old code asks `/v1/decisions` and the new code `/v1/messages`, so the keys
-  are rebound in the same rollout that ships this, with `SIGN_UP_SCREENING_MODEL` at `watch` until the
+  pass before `enforce`. The old code asks `/v1/decisions` and the new code `/v1/messages`, so two
+  new keys are minted and swapped in by the same rollout, the old ones kept as they are for rollback,
+  with `SIGN_UP_SCREENING_MODEL` at `watch` until the
   new pods serve. Amends decision 6 and v22.

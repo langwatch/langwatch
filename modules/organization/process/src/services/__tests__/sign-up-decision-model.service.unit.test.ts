@@ -357,13 +357,14 @@ describe("SignUpDecisionModelService", () => {
       await model().decide(QUESTION);
       channel.reply = async () => instantEvalSkipped("classifier_rate_limited");
       await model().decide(QUESTION);
-      await model().decide(QUESTION);
+      await model().decide({ ...QUESTION, door: "company", companyName: "Northwind Traders" });
 
-      const counted = (result: string) =>
-        meter.valueOf("langwatch_sign_up_screening_model_results_total", { result });
-      expect(counted("refuse")).toBe(1);
-      expect(counted("model_capped")).toBe(2);
-      expect(counted("model_timed_out")).toBe(0);
+      const counted = (subject: string, result: string) =>
+        meter.valueOf("langwatch_sign_up_screening_model_results_total", { subject, result });
+      expect(counted("sign_ups", "refuse")).toBe(1);
+      expect(counted("sign_ups", "model_capped")).toBe(1);
+      expect(counted("companies", "model_capped")).toBe(1);
+      expect(counted("companies", "refuse")).toBe(0);
     });
   });
 
