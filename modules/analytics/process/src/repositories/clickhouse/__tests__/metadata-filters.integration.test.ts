@@ -211,18 +211,33 @@ describe("analytics metadata value filter over a re-written trace", () => {
       format: "JSONEachRow",
       clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
     });
+    // One insert each, so both copies of the trace are stored until their parts merge.
+    for (const copy of ["first", "second"]) {
+      await ch.insert({
+        table: "trace_summaries",
+        values: [
+          {
+            ...traceRow({ id: "tied", attributes: { "metadata.copies": "two" }, updatedAt: T0 }),
+            ComputedOutput: copy,
+            TotalCost: 2,
+          },
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+      });
+    }
   }, 60_000);
 
   afterAll(async () => {
     await deleteTenantRows();
   });
 
-  const countWith = async (filters: Filters): Promise<number> => {
+  const countWith = async (filters: Filters, series = SERIES): Promise<number> => {
     resetParamCounter();
     const { sql, params } = buildTimeseriesQuery({
       ...WINDOW,
       projectId: tenantId,
-      series: [SERIES],
+      series: [series],
       filters,
     });
     const result = await ownProjectReaderOver({ client: ch, projectId: tenantId }).query({
@@ -233,7 +248,7 @@ describe("analytics metadata value filter over a re-written trace", () => {
     const rows = (await result.json()) as Record<string, number | string>[];
     return rows
       .filter((row) => row.period === "current")
-      .reduce((sum, row) => sum + Number(row[SERIES.alias] ?? 0), 0);
+      .reduce((sum, row) => sum + Number(row[series.alias] ?? 0), 0);
   };
 
   it("matches each trace on its latest version only", async () => {
@@ -243,6 +258,15 @@ describe("analytics metadata value filter over a re-written trace", () => {
 
   it("counts a re-written trace once", async () => {
     expect(await countWith({ "metadata.value": { outcome: ["ok", "fail"] } })).toBe(2);
+  });
+
+  it("sums the cost of a trace stored twice with the same UpdatedAt once", async () => {
+    const totalCost = {
+      metric: "performance.total_cost",
+      aggregation: "sum" as const,
+      alias: "0__performance_total_cost__sum",
+    };
+    expect(await countWith({ "metadata.value": { copies: ["two"] } }, totalCost)).toBe(2);
   });
 
   it("reads a key the narrow map carries twice", async () => {

@@ -703,7 +703,7 @@ function mapNarrowProjection({
   return mapOfKeyTokens({ column, keyTokens: keys.map((key) => `'${key}'`), as });
 }
 
-/** The narrow map of {@link mapNarrowProjection} over SQL key tokens: `'key'` or `{param:String}`. */
+/** {@link mapNarrowProjection} over SQL key tokens: `'key'` or `{param:String}`. */
 function mapOfKeyTokens({
   column,
   keyTokens,
