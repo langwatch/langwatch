@@ -1462,7 +1462,11 @@ function electionOf({
     named === undefined
       ? (table.versionColumn ?? "")
       : renderExpression({ node: named, context, qualify: false });
-  const keys = table.sortKey;
+  // No other id is unique across tenants: a sort key that leaves the tenant out elects per tenant.
+  const keys =
+    table.kind === "tenant" && !table.sortKey.includes(table.tenantColumn)
+      ? [table.tenantColumn, ...table.sortKey]
+      : table.sortKey;
   const where: string[] = [];
   const predicate = tenantPredicate({ state, table, context, election: true });
   if (predicate !== undefined) where.push(predicate);
