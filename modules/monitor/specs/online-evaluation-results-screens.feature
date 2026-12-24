@@ -110,10 +110,24 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: An evaluation without runs this week waits for traces
-      Given an evaluation that has not run this week
+      Given an evaluation created this week that has not run
       When the viewer opens the online evaluations list
       Then its last seven days read "Waiting for traces" and "0 judged", without a graph
       And its cost a day reads "None"
+
+    @integration
+    Scenario: An older evaluation without runs this week says it had no results
+      Given an evaluation that is on, was created last month and has not run this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "No results in the last 7 days"
+
+    @integration
+    Scenario: An evaluation whose traces stopped coming says since when
+      Given an evaluation that is on and last ran 3 days ago
+      When the viewer opens the online evaluations list
+      Then the day of its last run reads under its week as "No results since"
+      And its Results tab says the same
+      But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
     Scenario: An evaluation that is not running says so instead of waiting for traces

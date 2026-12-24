@@ -528,6 +528,7 @@ export function OnlineEvaluationResultsBody({
   timeZone,
   matches,
   level,
+  quiet,
   showsLabelShares = true,
   topicTiles,
   tracesHrefOf,
@@ -540,6 +541,8 @@ export function OnlineEvaluationResultsBody({
   matches?: MatchReading | undefined;
   /** The evaluation's level, so counts name traces or conversations. */
   level?: string | undefined;
+  /** Since when it judged nothing, for an evaluation whose traces stopped coming. */
+  quiet?: string | null | undefined;
   /** False when another card already shows the labels, as the Topics card does. */
   showsLabelShares?: boolean;
   /** A topic clustering evaluation's tiles, as the Topics card counts; null loading. */
@@ -650,6 +653,11 @@ export function OnlineEvaluationResultsBody({
         </StatTile>
       </StatTileGrid>
       <LateTraces lateTraces={results.lateTraces} />
+      {quiet && (
+        <Text textStyle="sm" color="orange.fg" data-testid="results-quiet">
+          {quiet}
+        </Text>
+      )}
 
       {topicTiles === undefined && (
         <Card

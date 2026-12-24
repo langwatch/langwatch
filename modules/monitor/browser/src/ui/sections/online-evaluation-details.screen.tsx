@@ -20,6 +20,7 @@ import {
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
+import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
@@ -42,6 +43,7 @@ import {
 } from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
+import { quietSinceWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
@@ -430,6 +432,21 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+/** Since when an evaluation that is on judged nothing, by the last run of any version. */
+function quietWordsOf({
+  monitor,
+  results,
+  timeZone,
+}: {
+  monitor: Readonly<{ enabled: boolean; level: string }> | undefined;
+  results: OnlineEvaluationResults;
+  timeZone: string;
+}): string | null {
+  if (!monitor) return null;
+  const lastRunAt = Math.max(0, ...results.versions.map((version) => version.lastRunAt));
+  return quietSinceWordsOf({ ...monitor, lastRunAt, now: results.window.end, timeZone });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -593,6 +610,9 @@ export default function OnlineEvaluationDetailsScreen() {
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
+              quiet={
+                window ? quietWordsOf({ monitor: data, results: results.data, timeZone }) : null
+              }
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
               afterChart={

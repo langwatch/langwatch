@@ -334,6 +334,18 @@ describe("given an online evaluation with results", () => {
       expect(screen.queryByRole("navigation", { name: "Online evaluation pages" })).toBeNull();
     });
 
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says since when it judged nothing, and nothing while it still runs", () => {
+      const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+      expect(screen.queryByTestId("results-quiet")).toBeNull();
+      unmount();
+
+      const results = versionedResults();
+      state.results = { ...results, versions: results.versions.slice(0, 1) };
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+      expect(screen.getByTestId("results-quiet")).toHaveTextContent(/^No results since \d+ Dec$/);
+    });
+
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
     it("shows pass rate, runs and cost, marks v8 on the chart and gives each version a row", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
