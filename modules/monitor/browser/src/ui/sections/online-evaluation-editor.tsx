@@ -26,6 +26,7 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
 import {
   useOnlineEvaluationEstimate,
@@ -223,6 +224,13 @@ function useEditorTest({
     window: reads.window,
     isListEmpty: level === "conversation" && preview.data?.traces.length === 0,
   });
+  const { engine } = form.judge;
+  const hasUnreadImages = useListedImages({
+    projectId,
+    traceIds: preview.data?.traces.map((trace) => trace.traceId) ?? [],
+    window: reads.window,
+    readsText: !what.isBatch && (engine === "llm_judge" || engine === "decision"),
+  });
   const savedCode = savedCodeOf(edit);
   const savedCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
   const blockedReason = edit?.judgeReadOnlyReason
@@ -260,6 +268,7 @@ function useEditorTest({
     rows: test.rowsOf(draft),
     preview: listed,
     hasNoConversationIds,
+    hasUnreadImages,
     reads: {
       controls: {
         range,
@@ -702,6 +711,7 @@ export function OnlineEvaluationEditor({
               rows={test.rows}
               preview={test.preview}
               hasNoConversationIds={test.hasNoConversationIds}
+              hasUnreadImages={test.hasUnreadImages}
               reads={test.reads}
               canViewCost={canViewCost}
               blockedReason={test.runBlockedReason}

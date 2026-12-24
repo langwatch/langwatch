@@ -661,6 +661,7 @@ function YourTraces({
   rows,
   preview: listed,
   hasNoConversationIds = false,
+  hasUnreadImages = false,
   blockedReason,
   onRun,
   onRunOne,
@@ -748,6 +749,11 @@ function YourTraces({
           )}
         </Text>
       )}
+      {hasUnreadImages && (
+        <Text textStyle="xs" color="fg.muted" data-testid="test-unread-images">
+          Some of these traces hold images. The judge reads text only.
+        </Text>
+      )}
       {traces.length > 0 && (
         <TraceRows
           traces={traces}
@@ -813,6 +819,8 @@ type TestItPanelProps = Readonly<{
   preview: TestPreview;
   /** Whether the list is empty because the range's traces carry no conversation id. */
   hasNoConversationIds?: boolean;
+  /** Whether a listed trace holds an image, which the judge does not see. */
+  hasUnreadImages?: boolean;
   /** Whether the member holds `cost:view`; without it every cost reads as hidden. */
   canViewCost: boolean;
   blockedReason: string | undefined;

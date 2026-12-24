@@ -139,6 +139,7 @@ const store = vi.hoisted(() => ({
     | { kind: "fail"; message: string },
   preview: undefined as unknown,
   previewFails: false,
+  hasImages: false,
   previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
@@ -540,6 +541,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
+                if ((input as { query: string }).query.includes("media_refs")) {
+                  return answered({ traces: store.hasImages ? [{ traceId: "trace_1" }] : [] });
+                }
                 store.previewed.push(input);
                 if (store.previewFails) {
                   return {
@@ -676,6 +680,7 @@ beforeEach(() => {
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
+  store.hasImages = false;
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
@@ -1576,6 +1581,27 @@ describe("given Test it", () => {
       limit: 5,
     });
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("says the judge reads text only, only when a listed trace holds an image", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    const view = renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-rows");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+    view.unmount();
+
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(await screen.findByTestId("test-unread-images")).toHaveTextContent(
+      "Some of these traces hold images. The judge reads text only.",
+    );
   });
 
   /** @scenario "Test it reads the range the member picks" */

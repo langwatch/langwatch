@@ -1130,3 +1130,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the transcript reads as its messages, each with its role, without the heading, totals or turn headers
     And the JSON reads as a tree rather than one line of text
     And the plain text reads as it is, an empty one as "empty"
+
+  @integration
+  Scenario: Test it says the judge reads text only when a listed trace holds an image
+    Given Test it lists traces and one of them holds an image
+    When the member picks a judge that reads a prompt
+    Then Test it says the judge reads text only
+    But it says nothing when no listed trace holds an image
