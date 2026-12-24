@@ -297,10 +297,8 @@ describe("given any mix of queries and endings", () => {
     expect(queries.tried).toBeGreaterThanOrEqual(1);
     expect(queries.unconfirmed).toBeGreaterThanOrEqual(0);
     expect(worked).toBeGreaterThanOrEqual(0);
-    if (isEveryReadFailed) {
-      expect(queries.failed).toBe(queries.tried);
-      expect(queries.isTriedUnknown).toBeUndefined();
-    }
+    expect(isEveryReadFailed ? queries.failed : queries.tried).toBe(queries.tried);
+    expect(isEveryReadFailed && queries.isTriedUnknown).not.toBe(true);
   });
 });
 
@@ -339,5 +337,47 @@ describe("readsOfRun", () => {
     ["a query a chain hid", [definitionRead(`${WIDGET_GET}; ${QUERY} | head`)]],
   ])("does not refuse for %s", (_what, parts) => {
     expect(readsOfRun({ parts }).isEveryReadFailed).toBe(false);
+  });
+});
+
+describe("given a query wrapped over lines", () => {
+  const WRAPPED = 'langwatch query "SELECT count() FROM traces" \\\n  --format json';
+
+  /** @scenario "A query wrapped with a line continuation ends by its call's exit" */
+  it.each([
+    ["exited 0", printed(ROWS, WRAPPED), counts(1, 0, 0)],
+    ["exited 1", errored(WRAPPED), counts(1, 1, 0)],
+    ["timed out", killed(WRAPPED), counts(1, 1, 0)],
+  ])("counts the query by its exit when it %s", (_end, part, expected) => {
+    expect(readsOfRun({ parts: [part] }).queries).toEqual(expected);
+  });
+
+  const notJoined = [
+    ["inside single quotes", "langwatch query 'SELECT count() \\\n FROM traces' --format json"],
+    ["after an escaped backslash", 'langwatch query "SELECT 1" \\\\\n--format json'],
+    ["followed by a space", 'langwatch query "SELECT 1" \\ \n--format json'],
+    ["inside a comment", 'langwatch query "SELECT 1" # wrapped \\\n--format json'],
+  ];
+
+  /** @scenario "A backslash the shell does not join never turns a query's outcome round" */
+  it.each(notJoined)("never counts a worked query failed when the backslash is %s", (_c, cmd) => {
+    expect(readsOfRun({ parts: [printed(ROWS, cmd)] }).queries.failed).toBe(0);
+  });
+
+  /** @scenario "A backslash the shell does not join never turns a query's outcome round" */
+  it.each(notJoined)("never counts a failed query worked when the backslash is %s", (_c, cmd) => {
+    const { tried, failed, unconfirmed } = readsOfRun({ parts: [errored(cmd)] }).queries;
+
+    expect(tried - failed - unconfirmed).toBe(0);
+  });
+
+  describe("when every query of the run is unconfirmed", () => {
+    /** @scenario "A run that confirmed no query never reads as a quiet day" */
+    it("takes the answer with no query confirmed, so its words say none was", () => {
+      const calls = notJoined.slice(1).map(([, command]) => errored(command));
+
+      expect(check({ calls })).toEqual(QUIET);
+      expect(countsOf(calls)).toEqual(counts(3, 0, 3));
+    });
   });
 });

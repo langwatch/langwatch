@@ -629,6 +629,21 @@ Feature: The daily insights run before a wider rollout
       And as unconfirmed when setup joined by && or set -e failed and the CLI printed no failure of its own
 
     @unit
+    Scenario: A query wrapped with a line continuation ends by its call's exit
+      Given a run whose only query is wrapped over lines by a backslash ending a line
+      When the run checks the answer
+      Then the lines are joined as the shell joins them
+      And the query counts as worked, failed or failed by its call's end as if written on one line
+
+    @unit
+    Scenario: A backslash the shell does not join never turns a query's outcome round
+      Given a query whose line ends in a backslash inside single quotes, after another backslash, before a space or in a comment
+      When the run checks the answer
+      Then the lines are not joined
+      And a query whose call ended well is never counted as failed
+      And a query whose call ended in an error is never counted as worked
+
+    @unit
     Scenario: A query whose call ended with no exit failed
       Given a run whose call timed out, was killed or ended in an error with no exit code
       And the call's only query was its last command

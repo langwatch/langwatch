@@ -188,10 +188,9 @@ function isNoneConfirmed(queries: InsightLastRun["queries"]): boolean {
 }
 
 /**
- * "1 of 3 queries failed, 1 couldn't be confirmed": the counts kept apart, so a quiet line never
- * reads as fully checked. With no known total: "2 queries failed, others couldn't be confirmed".
- * "couldn't confirm that any query worked" when none is known to have, and "no query was run"
- * when none was tried. Null when every query worked, or the run did not count them.
+ * "1 of 3 queries failed, 1 couldn't be confirmed", or with no known total "2 queries failed,
+ * others couldn't be confirmed"; "couldn't confirm that any query worked" when none is known to
+ * have, "no query was run" when none was tried. Null when all worked or none were counted.
  */
 function queryWords({ queries }: Pick<InsightLastRun, "queries">): string | null {
   if (!queries) return null;
