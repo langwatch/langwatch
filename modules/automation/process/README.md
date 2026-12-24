@@ -996,7 +996,7 @@ interface Input {
   projectId: string;
   query: string;
 }
-type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger.queries.ts:125
+type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger.queries.ts:127
 
 // automation.findFollowUpActions
 // Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:34
