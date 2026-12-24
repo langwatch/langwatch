@@ -185,7 +185,7 @@ describe("ModelProviderExecutionService.prepare", () => {
   });
 
   describe("given a Vertex AI row", () => {
-    const vertexService = (credentials: string) => {
+    const vertexService = (credentials: string, place: Record<string, string> = {}) => {
       const vertex = {
         provider: "vertex_ai",
         enabled: true,
@@ -194,6 +194,7 @@ describe("ModelProviderExecutionService.prepare", () => {
           GOOGLE_APPLICATION_CREDENTIALS: credentials,
           VERTEXAI_PROJECT: "acme-project",
           VERTEXAI_LOCATION: "us-central1",
+          ...place,
         } as Record<string, string>,
       };
       return ModelProviderExecutionService.create({
@@ -233,6 +234,30 @@ describe("ModelProviderExecutionService.prepare", () => {
       const prepared = await prepare(vertexService(serviceAccount), "vertex_ai/gemini-2.5-flash");
 
       expect(prepared).toMatchObject({ vertex_credentials: serviceAccount });
+    });
+
+    /** @scenario The format of a stored Vertex AI location and project is checked when the provider runs */
+    it.each<Record<string, string>>([
+      { VERTEXAI_LOCATION: "us central1" },
+      { VERTEXAI_PROJECT: "acme/ai" },
+    ])("refuses a stored %j", async (place) => {
+      const serviceAccount = JSON.stringify({ type: "service_account" });
+
+      await expect(
+        prepare(vertexService(serviceAccount, place), "vertex_ai/gemini-2.5-flash"),
+      ).rejects.toMatchObject({ code: "model_provider_invalid" });
+    });
+
+    /** @scenario The format of a stored Vertex AI location and project is checked when the provider runs */
+    it("sends a stored location on without the spaces around it", async () => {
+      const service = vertexService(JSON.stringify({ type: "service_account" }), {
+        VERTEXAI_LOCATION: " eu ",
+      });
+
+      expect(await prepare(service, "vertex_ai/gemini-2.5-flash")).toMatchObject({
+        vertex_location: "eu",
+        vertex_project: "acme-project",
+      });
     });
   });
   describe("given a Bedrock row with no key pair", () => {

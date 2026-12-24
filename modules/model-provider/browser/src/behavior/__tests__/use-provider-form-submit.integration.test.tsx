@@ -96,7 +96,7 @@ vi.mock("../model-provider-feedback.ts", () => ({
       mockToasterCreate({ title: fallbackTitle ?? "Something went wrong", type: "error" }),
 }));
 
-import { MASKED_KEY_PLACEHOLDER } from "@langwatch/model-provider-contract";
+import { MASKED_KEY_PLACEHOLDER, modelProviders } from "@langwatch/model-provider-contract";
 
 // Import after mocks
 import { useProviderFormSubmit } from "../use-provider-form-submit.ts";
@@ -626,6 +626,63 @@ describe("useProviderFormSubmit()", () => {
 
       expect(payload.clearedSecrets).toEqual(["AZURE_OPENAI_API_KEY"]);
       expect(payload.customKeys).toEqual({ AZURE_API_GATEWAY_BASE_URL: "https://gw.acme.example" });
+    });
+  });
+
+  describe("given a stored Vertex AI provider", () => {
+    const shown = {
+      GOOGLE_APPLICATION_CREDENTIALS: MASKED_KEY_PLACEHOLDER,
+      VERTEXAI_PROJECT: "acme-ai",
+      VERTEXAI_LOCATION: "europe-west4",
+    };
+    const payloadOf = async (overrides: Partial<FormSnapshot>) => {
+      const { result } = renderSubmitHook({
+        snapshot: buildSnapshot({
+          provider: {
+            provider: "vertex_ai",
+            enabled: true,
+            customKeys: shown,
+            models: ["gemini-2.5-flash"],
+            embeddingsModels: null,
+            disabledByDefault: false,
+            deploymentMapping: null,
+            extraHeaders: [],
+          },
+          name: "Vertex AI",
+          isUsingEnvVars: false,
+          useAsDefaultProvider: false,
+          providerKeysSchema: modelProviders.vertex_ai.keysSchema,
+          customKeys: shown,
+          initialKeys: shown,
+          ...overrides,
+        }),
+      });
+      await act(async () => {
+        await result.current.submit();
+      });
+      return mockUpdateMutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
+    };
+
+    /** @scenario A save that leaves the credential fields as they were keeps the key */
+    it.each<[string, Partial<FormSnapshot>]>([
+      ["is renamed", { name: "Vertex EU" }],
+      [
+        "gets another model",
+        {
+          customModels: [
+            { modelId: "gemini-2.5-flash", displayName: "gemini-2.5-flash", mode: "chat" },
+          ],
+        },
+      ],
+      [
+        "has its key field emptied",
+        { customKeys: { ...shown, GOOGLE_APPLICATION_CREDENTIALS: "" } },
+      ],
+    ])("sends no keys when it %s", async (_name, overrides) => {
+      const payload = await payloadOf(overrides);
+
+      expect(payload).toMatchObject({ provider: "vertex_ai" });
+      expect(payload.customKeys).toBeUndefined();
     });
   });
 

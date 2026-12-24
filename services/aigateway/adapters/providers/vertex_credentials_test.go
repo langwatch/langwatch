@@ -265,3 +265,57 @@ func TestDispatchChecksTheVertexKeyFromEveryRoute(t *testing.T) {
 		}
 	}
 }
+
+// @scenario "A Vertex region or project has Google Cloud's format"
+func TestDispatchChecksTheFormatOfAVertexRegionAndProject(t *testing.T) {
+	t.Parallel()
+	router := &BifrostRouter{endpointPolicy: newCustomerEndpointPolicy(true, false, nil)}
+	req := &domain.Request{Type: domain.RequestTypeChat, Model: "vertex_ai/gemini-2.5-flash"}
+	places := map[string]map[string]string{
+		"region with a space":  {"region": "us central1"},
+		"region with a slash":  {"region": "us-central1/"},
+		"region with a dot":    {"region": "us.central1"},
+		"region with a hyphen": {"region": "-us"},
+		"go proxy field name":  {"region": "", "vertex_location": "us central1"},
+		"project with a space": {"project_id": "acme ai"},
+		"project with a slash": {"project_id": "acme/ai"},
+		"number with a slash":  {"project_number": "1/2"},
+	}
+
+	for name, place := range places {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cred := vertexCredential(t, nil)
+			for field, value := range place {
+				cred.Extra[field] = value
+			}
+
+			_, err := router.Dispatch(t.Context(), req, cred)
+			require.ErrorContains(t, err, "is not a Google Cloud")
+			assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
+
+			_, err = router.DispatchStream(t.Context(), req, cred)
+			require.ErrorContains(t, err, "is not a Google Cloud")
+			assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
+		})
+	}
+}
+
+// @scenario "A Vertex region or project has Google Cloud's format"
+func TestVertexCredentialAcceptsTheRegionsGoogleOffers(t *testing.T) {
+	t.Parallel()
+
+	for _, region := range []string{
+		"", "global", "us", "eu", "us-central1", "northamerica-northeast2", "europe-west12",
+		"me-central2", "africa-south1", "asia-southeast3", " us-east5 ",
+	} {
+		cred := vertexCredential(t, nil)
+		cred.Extra["region"] = region
+		require.NoError(t, validateVertexCredential(cred), region)
+	}
+	for _, project := range []string{"acme-ai", "example.com:acme-ai", "123456789012"} {
+		cred := vertexCredential(t, nil)
+		cred.Extra["project_id"] = project
+		require.NoError(t, validateVertexCredential(cred), project)
+	}
+}

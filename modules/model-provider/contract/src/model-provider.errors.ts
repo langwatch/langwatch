@@ -481,14 +481,14 @@ export class ModelProviderHeaderValueRequiredError extends HandledError {
   }
 }
 
-/** A save that moves the endpoint while keeping a stored key or header value it did not retype. */
+/** A save with a new endpoint, project or location that keeps a secret it did not retype. */
 export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
   declare readonly code: "model_provider_key_required_for_new_endpoint";
 
   constructor({ provider }: { provider: string }) {
     super(
       "model_provider_key_required_for_new_endpoint",
-      "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint, or remove them.",
+      "This save moves the provider to a new endpoint, project or location, and a stored key or header value is only sent to the one it was saved with. Send the key and header values again with the change, or remove them.",
       {
         meta: { provider },
         httpStatus: 400,
