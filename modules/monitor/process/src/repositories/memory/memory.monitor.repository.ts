@@ -37,6 +37,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
@@ -52,14 +53,6 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
-
-/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
-function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
-  return {
-    ...(input.systemCreated === false ? { systemCreated: false } : {}),
-    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
-  };
-}
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
@@ -313,6 +306,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...NOT_AUTO_PAUSED,
       systemCreated: false,
       batchStartsAt: null,
+      evaluatorSince: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -396,6 +390,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -429,7 +424,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...writtenMarks(input),
+      ...markColumnsOf(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),

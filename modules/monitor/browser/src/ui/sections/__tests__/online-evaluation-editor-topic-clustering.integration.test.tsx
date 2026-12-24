@@ -102,6 +102,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
         traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
@@ -196,7 +200,7 @@ describe("given a new online evaluation", () => {
       );
       expect(screen.queryByTestId("judge-body")).toBeNull();
       expect(screen.queryByText("Model", { selector: "label" })).toBeNull();
-      expect(screen.getByTestId("engine-note")).not.toHaveTextContent("batch level");
+      expect(screen.queryByText("Topic clustering runs only at batch level.")).toBeNull();
     });
 
     /** @scenario "Saving a topic clustering evaluation writes the topic clustering evaluator" */
@@ -226,13 +230,14 @@ describe("given a new online evaluation", () => {
 
   describe("when it runs on each trace", () => {
     /** @scenario "Topic clustering is not offered at trace or conversation level" */
-    it("dims Topic clustering and says it runs only at batch level", () => {
+    it("dims Topic clustering and says on hover it runs only at batch level", async () => {
       renderNew();
 
       expect(screen.getByTestId("engine-topics")).toBeDisabled();
-      expect(screen.getByTestId("engine-note")).toHaveTextContent(
-        "Topic clustering runs only at batch level.",
-      );
+      await user().hover(screen.getByTestId("engine-hint-topics"));
+      expect(
+        await screen.findByText("Topic clustering runs only at batch level."),
+      ).toBeInTheDocument();
     });
   });
 

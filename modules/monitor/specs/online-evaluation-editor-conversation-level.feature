@@ -66,6 +66,13 @@ Feature: Conversation level in the online evaluation editor
     And switching back to Conversation reads {{conversation}} again
     And a default question becomes the new level's default question
 
+  @unit
+  Scenario: Changing the level rewrites the judge's messages too
+    Given a judge written as messages that read {{input}} and {{output}}
+    When the member switches the level from Trace to Conversation
+    Then every message reads {{conversation}} instead
+    And switching back with nothing edited gives the messages their own words back
+
   @unit @integration
   Scenario: A question goes back to its own words when its level is picked again
     Given a trace-level judge question "Question: {{input}} / Answer: {{output}}"
@@ -160,15 +167,24 @@ Feature: Conversation level in the online evaluation editor
     And Run is not blocked by the level
 
   @integration
-  Scenario: A Test it row at conversation level is named by its conversation and turns
+  Scenario: A Test it row at conversation level reads its turns and last user message
     Given Test it lists a conversation whose transcript has 3 turns
     When the member picks Conversation
-    Then the row reads "Conversation <id> · 3 turns" over the short id of its trace
-    And the transcript's markdown is not the row title
+    Then the trace row says "3 turns" and shows the last user message as its input
+    And the row opens the conversation
+    And the transcript's markdown shows nowhere on it
 
   @integration
-  Scenario: A judged Test it row keeps its conversation name after Run all
+  Scenario: Test it judges a listed conversation that has not ended yet
+    Given an evaluation whose conversations end after 45 quiet minutes
+    And Test it lists a conversation whose last trace is a minute old
+    When the member presses Test it
+    Then that conversation is judged, since the test sends no end rule
+    And its verdict shows on its row
+
+  @integration
+  Scenario: A judged Test it row keeps its conversation after a whole run
     Given Test it lists a conversation whose transcript has 3 turns
     When the member runs every listed row and the test answers
-    Then the judged row still reads "Conversation <id> · 3 turns"
+    Then the judged row still says "3 turns" and opens that conversation
     And the conversation is the one the run answered, even when the list has moved on to other traces

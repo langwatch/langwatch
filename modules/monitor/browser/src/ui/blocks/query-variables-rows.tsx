@@ -139,7 +139,10 @@ function VariableMappingRows({
   level,
   upstream,
   sources,
+  unreadNames,
 }: {
+  /** The variables the judge's prompt never names, marked on their rows. */
+  unreadNames: readonly string[];
   parts: QueryParts;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
@@ -188,6 +191,7 @@ function VariableMappingRows({
           renderSourceIcon={() => <SourceIcon size={12} />}
           showTypes={false}
           nameBadges
+          variableNotes={Object.fromEntries(unreadNames.map((name) => [name, "Not in the prompt"]))}
           hideTitle
           showAddButton={false}
           canAddRemove={!disabled}
@@ -300,9 +304,12 @@ export function QueryVariablesRows({
   isEditable,
   onChange,
   upstreamNames = [],
+  unreadNames = [],
   levelSettings = TRACE_LEVEL,
   projectFields = NO_PROJECT_FIELDS,
 }: {
+  /** The variables the judge's prompt never names. */
+  unreadNames?: readonly string[] | undefined;
   parts: QueryParts;
   isEditable: boolean;
   onChange: (parts: QueryParts) => void;
@@ -375,6 +382,7 @@ export function QueryVariablesRows({
             level={level}
             upstream={upstream}
             sources={sources}
+            unreadNames={unreadNames}
           />
           <HStack justify="space-between" gap={2}>
             <VariableMenu

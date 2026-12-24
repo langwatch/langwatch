@@ -191,6 +191,9 @@ func buildChatRequest(
 	if err != nil {
 		return nil, ctx, err
 	}
+	if provider == bfschemas.Bedrock {
+		keepDocumentEncodings(body, messages)
+	}
 	policy, err := applyParamPolicy(policyTarget{
 		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(ctx)),
 	}, req.Body, params)

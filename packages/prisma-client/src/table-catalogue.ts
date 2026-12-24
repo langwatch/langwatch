@@ -1195,6 +1195,7 @@ export const prismaModelFieldCatalogue = {
     "matchPlan",
     "systemCreated",
     "batchStartsAt",
+    "evaluatorSince",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [

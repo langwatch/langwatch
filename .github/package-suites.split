@@ -14,3 +14,8 @@
 # 639s of the job's 13-minute shard 1 (run 48972333641); three parts of 32 files each
 # measure 130 to 225s of file time at three workers.
 @langwatch/analytics-process  test:integration  3
+
+# The api's 40 and the worker's 13 integration files run one at a time, each booting a
+# real process, for about 13 and 7.5 minutes in all.
+@langwatch/platform-api  test:integration  4
+@langwatch/worker  test:integration  3
