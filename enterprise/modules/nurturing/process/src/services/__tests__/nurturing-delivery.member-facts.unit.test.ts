@@ -43,6 +43,11 @@ class ClockedClaims implements NurturingClaimRepository {
     this.#until.set(key, this.now + ttlSeconds * 1000);
     return true;
   }
+  async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    const until = this.#until.get(key);
+    if (until === undefined || until <= this.now) return;
+    this.#until.set(key, ttlSeconds === null ? Infinity : this.now + ttlSeconds * 1000);
+  }
   async release(key: string): Promise<void> {
     this.#until.delete(key);
   }

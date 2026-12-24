@@ -132,6 +132,8 @@ function scopeServer({
     switch (call.path) {
       case "boards.getAll":
         return Promise.resolve(state.boards.map((board) => ({ ...board })));
+      case "boards.getById":
+        return Promise.resolve({ ...find(input.dashboardId) });
       case "boards.listStarred":
         return Promise.resolve(
           state.boards
@@ -153,7 +155,8 @@ function scopeServer({
         const board = find(input.dashboardId);
         return Promise.resolve({ ownerProject: board.ownerProject ?? HERE, projects });
       }
-      case "boards.create": {
+      case "boards.create":
+      case "boards.createAtScope": {
         const created = own({
           id: `board-new-${state.boards.length + 1}`,
           name: String(input.name),
@@ -825,13 +828,13 @@ describe("a board's scope in the browser", () => {
         expect(host.navigations).toEqual(["/test-project/dashboards/board-new-2"]),
       );
       expect({
-        board: inputsTo(server, "boards.create"),
+        board: inputsTo(server, "boards.createAtScope"),
         widgets: inputsTo(server, "dashboardWidgets.create").map((input) => {
           const { projectId, dashboardId, name } = input as Input;
           return { projectId, dashboardId, name };
         }),
       }).toEqual({
-        board: [{ projectId: "proj-1", name: "Quality copy" }],
+        board: [{ projectId: "proj-1", name: "Quality copy", scope: "PROJECT" }],
         widgets: [{ projectId: "proj-1", dashboardId: "board-new-2", name: "Pass rate" }],
       });
     });

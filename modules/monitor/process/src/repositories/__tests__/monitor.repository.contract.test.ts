@@ -917,6 +917,21 @@ function contractCases(backend: Backend): void {
       expect((await read())?.systemCreated).toBe(false);
     });
 
+    /** @scenario "An evaluation moved to another evaluator says since when it runs it" */
+    it("stores since when it runs its evaluator, and keeps it on a later update", async () => {
+      const written = await backend.repository().create({ ...creation(), ...query });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
+      const evaluatorSince = Temporal.Instant.from("2026-12-20T00:00:00.000Z");
+
+      await backend.repository().update({ ...rest, id: monitorId, evaluatorSince });
+      await backend.repository().update({ ...rest, id: monitorId });
+
+      const read = await backend
+        .repository()
+        .findById({ id: monitorId, projectId: backend.projectId() });
+      expect(read?.evaluatorSince).toEqual(toDate(evaluatorSince));
+    });
+
     /** @scenario "A batch online evaluation never runs on an arriving trace" */
     it("leaves a batch monitor out of the monitors run on each message", async () => {
       const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
