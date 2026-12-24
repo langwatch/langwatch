@@ -182,7 +182,7 @@ Feature: Removing something with Langy needs a confirmation click
   @integration
   Scenario: A click made before Stop waits for Send now
     Given the person clicked Yes while the turn runs
-    When they press Stop
+    When they press Stop, whether or not the click was recorded yet
     Then the follow-up is not sent on its own
 
   @integration

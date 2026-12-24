@@ -81,6 +81,14 @@ Feature: Messages sent while Langy is working wait their turn
     Then their text and images are back in the composer
     But if I typed something new since, they wait in the queue for Send now instead
 
+  @integration
+  Scenario: A click whose follow-up is refused waits for Send now
+    Given a click on a card is being sent as the follow-up turn
+    When that send fails before a turn starts
+    Then the click is back in the queue with its card, and Send now sends it
+    And words sent with it go back to the composer without the click
+    But while the panel retries the send itself, the click stays with the retry
+
   @unit
   Scenario: A message sent while a stop settles waits for Send now
     Given I pressed Stop with nothing queued

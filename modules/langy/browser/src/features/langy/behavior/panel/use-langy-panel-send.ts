@@ -13,7 +13,6 @@ import { useLangyStore } from "../../../../behavior/langy.store.ts";
 import {
   imageFileParts,
   imagesAllowSend,
-  type LangyDraftImage,
   useLangyComposerImages,
 } from "../../../composer/behavior/langy-composer-images.store.ts";
 import {
@@ -34,13 +33,22 @@ export interface LangySendOptions {
   keepOnFailure?: boolean;
   /** Where the member asked it; set only for a question they wrote, which is then counted once. */
   askedFrom?: LangyAskSurface;
-  /** The images this send carries, given by a queued follow-up instead of the composer's. */
-  images?: readonly LangyDraftImage[];
-  /** The cards a queued follow-up answers, sent beside its text. */
-  selections?: readonly LangyChoiceSelection[];
+  /** The queued messages this send is made of, with their images and the cards they answer. */
+  queued?: readonly LangyQueuedMessage[];
   /** Leave the composer's draft alone: a queued follow-up is not what the person is typing. */
   keepDraft?: boolean;
 }
+
+/** What a send carries until its turn starts, so a refused send gives it back. */
+export interface LangyUnsentMessage {
+  /** The person's own words, or null when they wrote none of it. */
+  words: string | null;
+  /** The clicks on cards it carries, which no composer could hold. */
+  clicks: readonly LangyQueuedMessage[];
+}
+
+/** Gives a refused send back; `willRetry` says the panel is about to send it again itself. */
+export type LangyRestoreUnsent = (options?: { willRetry?: boolean }) => void;
 
 export type LangyPanelSend = (text: string, options?: LangySendOptions) => Promise<void>;
 
@@ -50,27 +58,41 @@ export type LangyPanelSend = (text: string, options?: LangySendOptions) => Promi
  * running, so the composer goes back to Send along with the words.
  */
 export function useLangyDraftRestore({
-  lastSentTextRef,
+  lastSentRef,
 }: {
-  lastSentTextRef: RefObject<string | null>;
-}) {
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
+}): LangyRestoreUnsent {
   const setDraft = useLangyStore((s) => s.setDraft);
-  return useCallback(() => {
-    const text = langyDraftToRestore({
-      sentText: lastSentTextRef.current,
-      draft: useLangyStore.getState().draft,
-    });
-    const sentText = lastSentTextRef.current;
-    lastSentTextRef.current = null;
-    if (text) setDraft(text);
-    if (text) useLangyComposerImages.getState().restoreLastSent();
-    if (!text && sentText) holdUnsent({ text: sentText });
-    useLangyStore.getState().abandonSend();
-  }, [setDraft, lastSentTextRef]);
+  return useCallback(
+    ({ willRetry = false } = {}) => {
+      const { words: sentText, clicks } = lastSentRef.current ?? { words: null, clicks: [] };
+      const text = langyDraftToRestore({
+        sentText,
+        draft: useLangyStore.getState().draft,
+      });
+      // A retry carries the clicks again: they come back only once it gives up.
+      lastSentRef.current = willRetry && clicks.length > 0 ? { words: null, clicks } : null;
+      if (!willRetry) holdClicks(clicks);
+      if (text) setDraft(text);
+      if (text) useLangyComposerImages.getState().restoreLastSent();
+      if (!text && sentText) holdUnsent({ text: sentText });
+      useLangyStore.getState().abandonSend();
+    },
+    [setDraft, lastSentRef],
+  );
+}
+
+/** Clicks whose send was refused go back in their conversation's queue, held for Send now. */
+function holdClicks(clicks: readonly LangyQueuedMessage[]): void {
+  const queue = useLangyMessageQueue.getState();
+  for (const click of clicks) {
+    queue.enqueue(click);
+    queue.hold(click.conversationId);
+  }
 }
 
 /** The cards the queued messages answer, in the order they were clicked. */
-export function selectionsOf(queued: readonly LangyQueuedMessage[]): LangyChoiceSelection[] {
+function selectionsOf(queued: readonly LangyQueuedMessage[]): LangyChoiceSelection[] {
   return queued.flatMap(({ selection }) => selection ?? []);
 }
 
@@ -92,23 +114,33 @@ function composerImagesHoldSend({ askedFrom }: Pick<LangySendOptions, "askedFrom
 function sendPartsFor({
   text,
   askedFrom,
-  images,
-  selections = [],
-}: Pick<LangySendOptions, "askedFrom" | "images" | "selections"> & { text: string }) {
-  if (images) {
+  queued: given,
+}: Pick<LangySendOptions, "askedFrom" | "queued"> & { text: string }) {
+  if (given) {
+    const { images } = langyFollowUpOf(given);
     useLangyComposerImages.getState().holdAsLastSent(images);
-    return { text, images, selections };
+    return { text, images, ...splitQueued(given) };
   }
-  if (askedFrom !== "composer") return { text, images: [], selections };
+  if (askedFrom !== "composer") return { text, images: [], words: text, clicks: [] };
   const conversationId = useLangyStore.getState().activeConversationId;
   const queue = useLangyMessageQueue.getState();
   const queued = queue.takeAll(conversationId);
   queue.release(conversationId);
   const own = { text, images: useLangyComposerImages.getState().takeForSend() };
-  if (queued.length === 0) return { ...own, selections };
+  if (queued.length === 0) return { ...own, words: text, clicks: [] };
   const followUp = langyFollowUpOf([...queued, own]);
   useLangyComposerImages.getState().holdAsLastSent(followUp.images);
-  return { ...followUp, selections: selectionsOf(queued) };
+  const { words, clicks } = splitQueued(queued);
+  return { ...followUp, words: words ? `${words}\n\n${text}` : text, clicks };
+}
+
+/** Queued messages split into what the person wrote, null when nothing, and what they clicked. */
+function splitQueued(queued: readonly LangyQueuedMessage[]): LangyUnsentMessage {
+  const written = queued.filter(({ selection }) => !selection);
+  return {
+    words: langyFollowUpOf(written).text || null,
+    clicks: queued.filter(({ selection }) => !!selection),
+  };
 }
 
 /** A failed send whose words can't go back in the composer waits in the queue for Send now. */
@@ -160,7 +192,7 @@ function sendRouteOf({
   holdsFirstMessage,
 }: Pick<LangySendOptions, "askedFrom"> & {
   text: string;
-  given: LangySendOptions["images"];
+  given: LangySendOptions["queued"];
   projectId: string | undefined;
   isBusy: boolean;
   holdsFirstMessage: boolean;
@@ -185,7 +217,7 @@ export function useLangyPanelSend({
   isBusy,
   holdsFirstMessage,
   latestAssistantMessageId,
-  lastSentTextRef,
+  lastSentRef,
   resetRecovery,
   sendMessage,
   restoreDraftOnFailure,
@@ -195,7 +227,7 @@ export function useLangyPanelSend({
   /** `LangyTeamPanel.holdsFirstMessage`: the person's words for a new chat wait in the queue. */
   holdsFirstMessage: boolean;
   latestAssistantMessageId: string | undefined;
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
   resetRecovery: () => void;
   sendMessage: (message: Pick<UIMessage, "role" | "parts">) => Promise<void>;
   restoreDraftOnFailure: () => void;
@@ -205,25 +237,19 @@ export function useLangyPanelSend({
   const implementationRef = useRef<LangyPanelSend>(async () => undefined);
   implementationRef.current = async (
     text: string,
-    {
-      keepOnFailure = true,
-      askedFrom,
-      images: given,
-      selections,
-      keepDraft,
-    }: LangySendOptions = {},
+    { keepOnFailure = true, askedFrom, queued: given, keepDraft }: LangySendOptions = {},
   ) => {
     const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy, holdsFirstMessage });
     if (route === "ignore") return;
     if (route === "queue") return queueWhileBusy({ text });
     if (!keepDraft) setDraft("");
     if (route === "feedback") return pinFeedbackOn(latestAssistantMessageId);
-    const parts = sendPartsFor({ text, askedFrom, images: given, selections });
+    const parts = sendPartsFor({ text, askedFrom, queued: given });
     if (askedFrom) analytics.track(langyQuestionAsked({ surface: askedFrom }));
     // A new question opens a new recovery chain: the attempt budget is per question.
     resetRecovery();
     // Remembered for restoreDraftOnFailure: `sendMessage` routes failures to useChat's `error`.
-    lastSentTextRef.current = keepOnFailure ? parts.text : null;
+    lastSentRef.current = { words: keepOnFailure ? parts.words : null, clicks: parts.clicks };
     // The turn is in flight from HERE: Stop is available at once, and a click
     // before the turn is named is kept and dispatched as soon as it is.
     useLangyStore.getState().beginSend();
@@ -235,7 +261,7 @@ export function useLangyPanelSend({
       await sendMessage({
         role: "user",
         parts: toEngineParts([
-          ...parts.selections.map((selection) => ({
+          ...selectionsOf(parts.clicks).map((selection) => ({
             type: LANGY_CHOICE_SELECTION_PART_TYPE,
             ...selection,
           })),

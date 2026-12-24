@@ -437,7 +437,7 @@ function LangyPanel({
     visibility: team.draftVisibility,
   });
 
-  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef: refs.lastSentTextRef });
+  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef: refs.lastSentRef });
   const failure = useLangyTurnFailure({
     error: engine.error,
     isBusy,
@@ -464,7 +464,7 @@ function LangyPanel({
     isBusy,
     holdsFirstMessage: team.holdsFirstMessage,
     latestAssistantMessageId: latestAssistant(engine.messages)?.id,
-    lastSentTextRef: refs.lastSentTextRef,
+    lastSentRef: refs.lastSentRef,
     resetRecovery: failure.recovery.reset,
     sendMessage: engine.sendMessage,
     restoreDraftOnFailure,

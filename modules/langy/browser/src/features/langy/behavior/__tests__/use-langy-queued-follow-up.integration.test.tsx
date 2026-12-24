@@ -5,6 +5,7 @@
  * @see modules/langy/specs/langy-queue-while-busy.feature
  */
 import { act, renderHook } from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { useLangyStore } from "../../../../behavior/langy.store.ts";
@@ -17,7 +18,11 @@ import {
   RecordingAnalyticsProvider,
   RecordingUiAnalytics,
 } from "../../__tests__/recording-analytics.test-helpers.tsx";
-import { useLangyDraftRestore, useLangyPanelSend } from "../panel/use-langy-panel-send.ts";
+import {
+  type LangyUnsentMessage,
+  useLangyDraftRestore,
+  useLangyPanelSend,
+} from "../panel/use-langy-panel-send.ts";
 import { holdQueueForStop, useLangyQueuedFollowUp } from "../panel/use-langy-queued-follow-up.ts";
 
 const chart: LangyDraftImage = {
@@ -52,14 +57,14 @@ function renderPanel({
     : vi.fn().mockResolvedValue(undefined);
   const hook = renderHook(
     ({ isBusy, failed, holdsFirstMessage }: Turn) => {
-      const lastSentTextRef = { current: null as string | null };
-      const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef });
+      const lastSentRef = useRef<LangyUnsentMessage | null>(null);
+      const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef });
       const send = useLangyPanelSend({
         projectId,
         isBusy,
         holdsFirstMessage,
         latestAssistantMessageId: void 0,
-        lastSentTextRef,
+        lastSentRef,
         resetRecovery: vi.fn(),
         sendMessage,
         restoreDraftOnFailure,
@@ -72,7 +77,7 @@ function renderPanel({
         recovering: false,
         send,
       });
-      return { send, queue };
+      return { send, queue, restoreDraftOnFailure };
     },
     {
       initialProps,
@@ -249,6 +254,66 @@ describe("given Langy is working on a turn", () => {
       expect(useLangyMessageQueue.getState().messages).toEqual([
         expect.objectContaining({ text: "what does [▣ chart.png] show?", images: [chart] }),
       ]);
+      expect(hook.result.current.queue.paused).toBe(true);
+    });
+  });
+
+  describe("when the follow-up carries a click on a card and its send fails", () => {
+    const click = {
+      id: "q-click",
+      conversationId: "conv-1",
+      text: "Chose: Yes, delete",
+      images: [],
+      selection: { blockId: "question:wait_1:0", optionIds: ["opt-1"] },
+    };
+
+    /** @scenario A click whose follow-up is refused waits for Send now */
+    it("holds the click in the queue with its card, and Send now sends it", async () => {
+      const { hook, sendMessage, endTurn } = renderPanel({ sendFails: true });
+      useLangyMessageQueue.getState().enqueue(click);
+
+      await endTurn();
+
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(useLangyStore.getState().draft).toBe("");
+      expect(useLangyMessageQueue.getState().messages).toEqual([click]);
+      expect(hook.result.current.queue.paused).toBe(true);
+
+      sendMessage.mockResolvedValue(undefined);
+      await act(async () => hook.result.current.queue.sendNow());
+
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(sendMessage.mock.calls[1]?.[0].parts).toEqual([
+        { type: "langy-choice-selection", ...click.selection },
+        { type: "text", text: "Chose: Yes, delete" },
+      ]);
+    });
+
+    /** @scenario A click whose follow-up is refused waits for Send now */
+    it("gives my words back to the composer without the click", async () => {
+      const { hook, endTurn } = renderPanel({ sendFails: true });
+      useLangyMessageQueue.getState().enqueue(click);
+      await act(() => hook.result.current.send("make it red", { askedFrom: "composer" }));
+
+      await endTurn();
+
+      expect(useLangyStore.getState().draft).toBe("make it red");
+      expect(useLangyMessageQueue.getState().messages).toEqual([click]);
+    });
+
+    /** @scenario A click whose follow-up is refused waits for Send now */
+    it("keeps the click out of the queue until the panel's own retry gives up", async () => {
+      const { hook, sendMessage, endTurn } = renderPanel();
+      // The send is still unanswered when its refusal reaches the panel.
+      sendMessage.mockReturnValue(new Promise(() => undefined));
+      useLangyMessageQueue.getState().enqueue(click);
+      await endTurn();
+
+      act(() => hook.result.current.restoreDraftOnFailure({ willRetry: true }));
+      expect(useLangyMessageQueue.getState().messages).toEqual([]);
+
+      act(() => hook.result.current.restoreDraftOnFailure());
+      expect(useLangyMessageQueue.getState().messages).toEqual([click]);
       expect(hook.result.current.queue.paused).toBe(true);
     });
   });

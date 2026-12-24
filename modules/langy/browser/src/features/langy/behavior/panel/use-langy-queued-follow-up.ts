@@ -11,7 +11,7 @@ import {
   useLangyMessageQueue,
 } from "../../../composer/behavior/langy-message-queue.store.ts";
 import { langyFollowUpOf } from "../../../composer/model/langy-follow-up.ts";
-import { type LangyPanelSend, selectionsOf } from "./use-langy-panel-send.ts";
+import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 
 /**
  * A new chat's turn named its conversation: what was queued in it goes with it. Picking another
@@ -72,10 +72,9 @@ function sendFollowUp({
   queue.release(conversationId);
   if (!followUp.text) return;
   void send(followUp.text, {
-    // A click is not a question the person asked, nor words to hand back to them.
-    ...(wroteSome ? { askedFrom: "composer" as const } : { keepOnFailure: false }),
-    images: followUp.images,
-    selections: selectionsOf(queued),
+    // A click is not a question the person asked.
+    ...(wroteSome ? { askedFrom: "composer" as const } : {}),
+    queued,
     keepDraft: true,
   });
 }

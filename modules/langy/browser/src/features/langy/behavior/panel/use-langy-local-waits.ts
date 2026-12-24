@@ -9,7 +9,7 @@ import {
   renderLangyChoiceSelectionText,
 } from "@langwatch/langy-contract";
 import type { UIMessage } from "ai";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
@@ -139,12 +139,14 @@ function queueSelection({
   conversationId,
   text,
   selection,
+  isStopped,
 }: {
   conversationId: string | null;
   text: string;
   selection: LangyChoiceSelection;
+  /** The person pressed Stop on the turn the click was made in. */
+  isStopped: boolean;
 }) {
-  const { turnPhase } = useLangyStore.getState();
   const queue = useLangyMessageQueue.getState();
   const isQueued = queue.messages.some(
     (queued) =>
@@ -158,7 +160,38 @@ function queueSelection({
     images: [],
     selection,
   });
-  if (turnPhase === "stopping") queue.hold(conversationId);
+  if (isStopped) queue.hold(conversationId);
+}
+
+/** The turn a click was made in, followed until the click is recorded. */
+interface ClickedTurn {
+  conversationId: string | null;
+  /** A turn ran when the person clicked, so the click is that turn's follow-up. */
+  wasRunning: boolean;
+  isStopped: boolean;
+}
+
+function clickedTurnNow({ isBusy }: { isBusy: boolean }): ClickedTurn {
+  const { activeConversationId: conversationId, turnPhase } = useLangyStore.getState();
+  return {
+    conversationId,
+    wasRunning: isBusy || turnPhase !== "idle",
+    isStopped: turnPhase === "stopping",
+  };
+}
+
+/** Marks a click still being recorded when Stop is pressed on the turn it was made in. */
+function useStopReachesClicks(clicks: RefObject<ReadonlyMap<string, ClickedTurn>>) {
+  useEffect(
+    () =>
+      useLangyStore.subscribe((state, previous) => {
+        if (state.turnPhase !== "stopping" || previous.turnPhase === "stopping") return;
+        for (const click of clicks.current.values()) {
+          if (click.conversationId === state.activeConversationId) click.isStopped = true;
+        }
+      }),
+    [clicks],
+  );
 }
 
 /** An answer the wait took; one no tool call is waiting on also starts the next turn. */
@@ -221,23 +254,24 @@ export function useLangyChoiceAnswer({
 }) {
   const answerQuestion = api.langy.answerQuestion.useMutation();
   const implementationRef = useRef<(answer: ChoiceAnswer) => void>(() => undefined);
-  const answeringWaits = useRef(new Set<string>());
+  const answeringWaits = useRef(new Map<string, ClickedTurn>());
+  useStopReachesClicks(answeringWaits);
 
   const sendAsMessage = ({
-    conversationId,
+    clicked: { conversationId, wasRunning, isStopped },
     answer: { selection, card },
   }: {
-    conversationId: string | null;
+    clicked: ClickedTurn;
     answer: ChoiceAnswer;
   }) => {
     const text = renderLangyChoiceSelectionText({
       selection,
       optionLabelById: new Map(card.options.map((option) => [option.id, option.label])),
     });
-    // Read now: since the click the turn may have ended, or another conversation been opened.
-    const { turnPhase, activeConversationId } = useLangyStore.getState();
-    if (isBusy || turnPhase !== "idle" || activeConversationId !== conversationId) {
-      queueSelection({ conversationId, text, selection });
+    // Read now: since the click another turn may have started, or another conversation been opened.
+    const now = clickedTurnNow({ isBusy });
+    if (wasRunning || now.wasRunning || now.conversationId !== conversationId) {
+      queueSelection({ conversationId, text, selection, isStopped });
       return;
     }
     resetRecovery();
@@ -256,10 +290,12 @@ export function useLangyChoiceAnswer({
   };
 
   const answerWait = ({
+    clicked,
     conversationId,
     waitId,
     answer,
   }: {
+    clicked: ClickedTurn;
     conversationId: string;
     waitId: string;
     answer: ChoiceAnswer;
@@ -271,7 +307,7 @@ export function useLangyChoiceAnswer({
       blockId: answer.selection.blockId,
       waitId,
     });
-    answeringWaits.current.add(waitId);
+    answeringWaits.current.set(waitId, clicked);
     const settle = (status: "answered" | "expired") =>
       useLangyLocalControlStore.getState().settleWait({ waitId, kind: "question", status });
     const { selection, card } = answer;
@@ -288,14 +324,14 @@ export function useLangyChoiceAnswer({
           settleAnswered({
             settle,
             startsNextTurn: followUp,
-            send: () => sendAsMessage({ conversationId, answer }),
+            send: () => sendAsMessage({ clicked, answer }),
           }),
         onError: (error) =>
           settleRefusedAnswer({
             error,
             settle,
             retry: () => answeringWaits.current.delete(waitId),
-            sendAsMessage: () => sendAsMessage({ conversationId, answer }),
+            sendAsMessage: () => sendAsMessage({ clicked, answer }),
           }),
       },
     );
@@ -303,16 +339,17 @@ export function useLangyChoiceAnswer({
 
   implementationRef.current = (answer) => {
     if (!projectId) return;
-    const conversationId = useLangyStore.getState().activeConversationId;
+    const clicked = clickedTurnNow({ isBusy });
+    const { conversationId } = clicked;
     const route = routeLangyChoiceAnswer({
       blockId: answer.selection.blockId,
       waits: questionWaits,
     });
     if (conversationId && route.kind === "wait") {
-      answerWait({ conversationId, waitId: route.waitId, answer });
+      answerWait({ clicked, conversationId, waitId: route.waitId, answer });
       return;
     }
-    sendAsMessage({ conversationId, answer });
+    sendAsMessage({ clicked, answer });
   };
 
   return useCallback((answer: ChoiceAnswer) => implementationRef.current(answer), []);

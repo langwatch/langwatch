@@ -63,7 +63,7 @@ function renderPanel({ waits }: { waits: [string, LangyQuestionWait][] }) {
         isBusy,
         holdsFirstMessage: false,
         latestAssistantMessageId: void 0,
-        lastSentTextRef: { current: null },
+        lastSentRef: { current: null },
         resetRecovery,
         sendMessage,
         restoreDraftOnFailure: () => undefined,
@@ -200,6 +200,23 @@ describe("given a confirmation card on a turn that still runs", () => {
 
       expect(sendMessage).not.toHaveBeenCalled();
       expect(queued()).toHaveLength(1);
+    });
+
+    /** @scenario "A click made before Stop waits for Send now" */
+    it("sends nothing on its own when the turn stops before the click is recorded", async () => {
+      const { sendMessage, endTurn, click, settle } = renderPanel({ waits });
+      await click(yes(card));
+
+      holdQueueForStop();
+      act(() => useLangyStore.getState().requestStop({ dispatched: true }));
+      await endTurn();
+      await settle();
+
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(queued()).toEqual([
+        expect.objectContaining({ selection: expect.objectContaining({ blockId: card.blockId }) }),
+      ]);
+      expect(useLangyMessageQueue.getState().held).toEqual({ "conv-1": true });
     });
   });
 
