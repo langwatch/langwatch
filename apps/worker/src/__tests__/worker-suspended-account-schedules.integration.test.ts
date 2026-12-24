@@ -155,6 +155,14 @@ describe.skipIf(!liveStoresConfigured)(
         await suspend(sam);
         await passOneDay(sam);
         await wakeHandled(sam, 1);
+        // The skipped run's own event must be handled first, or it would move the next wake back.
+        await vi.waitFor(async () => {
+          const instance = await prisma.processManagerInstance.findFirstOrThrow({
+            where: { processName: PROCESS_NAME, projectId: sam.projectId },
+          });
+          expect((instance.state as { currentRun?: unknown }).currentRun ?? null).toBeNull();
+          expect(await historyOf(sam)).toHaveLength(1);
+        }, POLL);
         const { suspension } = await suspensions().unsuspend({
           userId: sam.userId,
           reason: "cleared",

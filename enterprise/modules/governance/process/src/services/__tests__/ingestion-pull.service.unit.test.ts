@@ -190,7 +190,10 @@ describe("given a scheduled source of an organization nobody stands in", () => {
     await service.execute(run);
 
     expect(asked).toBe(0);
-    expect(outcome.failedCalls).toEqual([]);
+    // The run it replaces is still recorded as abandoned, or its loss would show nowhere.
+    expect(outcome.failedCalls).toMatchObject([
+      { runId: "run-1", errorCode: "run_abandoned", replacedByRunId: "run-2" },
+    ]);
     expect(outcome.completedCalls).toEqual([]);
     expect(outcome.skippedCalls).toEqual([
       {

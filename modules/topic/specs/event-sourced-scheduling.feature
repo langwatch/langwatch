@@ -35,6 +35,19 @@ Feature: Event-sourced topic clustering scheduling
     When a clustering page is dispatched
     Then no page runs and the outbox retries it
 
+  @unit
+  Scenario: A clustering run fails when the standing stays unreadable to the last attempt
+    Given the standing of the project's organization cannot be read on any attempt
+    When the last attempt of a clustering page is dispatched
+    Then no page runs and the run is recorded as failed, which frees its slot
+
+  @unit
+  Scenario: A run suspended between pages reads as skipped and keeps what it found
+    Given a clustering walk that sorted traces on its first page
+    When the organization is suspended before the second page
+    Then the run reads as skipped for a suspended organization in its history and its status
+    And the history keeps the traces and topics the first page found
+
   @integration
   Scenario: The daily clustering resumes once the organization stands again
     Given a daily run was passed over while nobody in the organization stood

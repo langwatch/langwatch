@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createTopicClusteringRunHandler,
+  TOPIC_CLUSTERING_MAX_ATTEMPTS,
   type TopicClusteringDispatchDeps,
   type TopicClusteringRunIntent,
 } from "../topic-clustering.intent.ts";
@@ -110,6 +111,28 @@ describe("createTopicClusteringRunHandler", () => {
 
       await expect(run(makePayload(), makeContext())).rejects.toBe(unreadable);
       expect(runClusteringPage).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A clustering run fails when the standing stays unreadable to the last attempt" */
+    it("records the failed run on the last attempt, which frees its slot", async () => {
+      const commands = makeCommands();
+      const runClusteringPage = vi.fn();
+      const run = createTopicClusteringRunHandler(
+        makeDeps({
+          runClusteringPage,
+          commands,
+          mayRunScheduledWork: () => Promise.reject(new Error("standing unreadable")),
+        }),
+      );
+
+      await run(makePayload(), makeContext({ attempt: TOPIC_CLUSTERING_MAX_ATTEMPTS }));
+
+      expect(runClusteringPage).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunFailed).toHaveBeenCalledTimes(1);
+      expect(commands.recordClusteringRunFailed.mock.calls[0]?.[0]).toMatchObject({
+        runId: makePayload().runId,
+        errorCode: "internal",
+      });
     });
   });
 

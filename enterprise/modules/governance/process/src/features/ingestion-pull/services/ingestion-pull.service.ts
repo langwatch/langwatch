@@ -153,9 +153,10 @@ export class IngestionPullService {
   }
 
   async execute(input: IngestionPullExecution): Promise<void> {
+    // First, and it calls no provider: a run this one replaces is recorded even when it is skipped.
+    await this.recordAbandonmentIfReplacing(input);
     if (await this.endedByStanding(input)) return;
     const startedAt = this.clock();
-    await this.recordAbandonmentIfReplacing(input);
     if (await this.listInsteadOfPulling(input)) return;
 
     let result: IngestionPullRunResult;
