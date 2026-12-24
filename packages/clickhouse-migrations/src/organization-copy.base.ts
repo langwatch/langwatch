@@ -97,8 +97,6 @@ export interface CopyTransport {
 /**
  * One statement, run on the target unless `runsOn` says the source. On a Replicated target,
  * `quorum` waits for a majority of replicas and `consistent` reads only what quorum inserts left.
- * A replica outside the majority refuses that read until it catches up, so `fills` names the
- * helper table every replica holds before the next statement runs.
  */
 export interface CopyTableStatement {
   query: string;

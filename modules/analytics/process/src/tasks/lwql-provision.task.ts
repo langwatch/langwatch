@@ -1312,6 +1312,31 @@ function sharedReader({ source }: { source: Readonly<Record<string, string | und
   };
 }
 
+/** Why a routed server gets no reader; empty where it gets one. */
+function leftOutOf({
+  organizationId,
+  variable,
+  readerPassword,
+  enforce,
+  kinds,
+}: {
+  organizationId: string;
+  variable: string;
+  readerPassword: string;
+  enforce: ReturnType<typeof routeEnforceOf>;
+  kinds: ReturnType<typeof parseServerKinds>;
+}): UnprovisionedAppReader[] {
+  const target = organizationId;
+  if (kinds.refused.has(organizationId) || kinds.kinds.get(organizationId) === "managed") {
+    return [{ target, variable, reason: "managed-server" }];
+  }
+  if (!readerPassword) return [{ target, variable, reason: "reader-missing" }];
+  const unreadable = enforce.unreadable.get(organizationId);
+  return unreadable === undefined
+    ? []
+    : [{ target, variable: unreadable, reason: "switch-unreadable" }];
+}
+
 function routedReaders({
   system,
   reader,
@@ -1332,46 +1357,36 @@ function routedReaders({
   const unprovisioned: UnprovisionedAppReader[] = [];
   for (const [organizationId, { url, label }] of system) {
     const variable = variableOf({ prefix: READER_ROUTE_PREFIX, organizationId, label });
-    if (kinds.refused.has(organizationId) || kinds.kinds.get(organizationId) === "managed") {
-      unprovisioned.push({ target: organizationId, variable, reason: "managed-server" });
+    const readerPassword = passwordOf(reader.get(organizationId)?.url);
+    const leftOut = leftOutOf({ organizationId, variable, readerPassword, enforce, kinds });
+    if (leftOut.length > 0) {
+      unprovisioned.push(...leftOut);
       continue;
     }
-    const readerPassword = passwordOf(reader.get(organizationId)?.url);
-    const unreadable = enforce.unreadable.get(organizationId);
-    if (!readerPassword) {
-      unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
-    } else if (unreadable) {
+    const writerVariable = variableOf({ prefix: WRITER_ROUTE_PREFIX, organizationId, label });
+    const writerPassword = passwordOf(writer.get(organizationId)?.url);
+    if (writerHeld && !writerPassword) {
       unprovisioned.push({
         target: organizationId,
-        variable: unreadable,
-        reason: "switch-unreadable",
+        variable: writerVariable,
+        reason: "writer-missing",
       });
-    } else {
-      const writerVariable = variableOf({ prefix: WRITER_ROUTE_PREFIX, organizationId, label });
-      const writerPassword = passwordOf(writer.get(organizationId)?.url);
-      if (writerHeld && !writerPassword) {
-        unprovisioned.push({
-          target: organizationId,
-          variable: writerVariable,
-          reason: "writer-missing",
-        });
-      }
-      const target: AppReaderTarget = {
-        target: organizationId,
-        adminUrl: url,
-        readerPassword,
-        ...(writerPassword ? { writerPassword } : {}),
-        enforce: enforce.enforced.has(organizationId),
-        mode: "sql",
-      };
-      const enforceVariable = variableOf({
-        prefix: TENANCY_ENFORCE_ROUTE_PREFIX,
-        organizationId,
-        label,
-      });
-      const serverVariable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
-      candidates.push({ target, variable, serverVariable, enforceVariable, writerVariable });
     }
+    const target: AppReaderTarget = {
+      target: organizationId,
+      adminUrl: url,
+      readerPassword,
+      ...(writerPassword ? { writerPassword } : {}),
+      enforce: enforce.enforced.has(organizationId),
+      mode: "sql",
+    };
+    const enforceVariable = variableOf({
+      prefix: TENANCY_ENFORCE_ROUTE_PREFIX,
+      organizationId,
+      label,
+    });
+    const serverVariable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
+    candidates.push({ target, variable, serverVariable, enforceVariable, writerVariable });
   }
   for (const [organizationId, { label }] of new Map([...writer, ...reader])) {
     if (system.has(organizationId)) continue;

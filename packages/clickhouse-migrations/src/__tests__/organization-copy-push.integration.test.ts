@@ -32,8 +32,9 @@ function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
       synced.add(nameIn(params.query));
       return target.command({ query: "SELECT 1 FORMAT Null" });
     }
-    const source = /^INSERT INTO .* FROM (\S+) WHERE/.exec(params.query)?.[1] ?? "";
-    if (nameIn(source) !== "" && !synced.has(nameIn(source))) readEarly.push(nameIn(source));
+    const source = nameIn(/^INSERT INTO .* FROM (\S+) WHERE/.exec(params.query)?.[1] ?? "");
+    const isEarly = source !== "" && !synced.has(source);
+    if (isEarly) readEarly.push(source);
     const query = params.query.replace("ReplicatedMergeTree()", "MergeTree()");
     return target.command({ ...params, query });
   };
