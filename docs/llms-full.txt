@@ -26265,6 +26265,15 @@ openapi: "PATCH /api/v1/organization/members/{userId}"
 
 ---
 
+# FILE: ./api-reference/model-providers/create-organization.mdx
+
+---
+title: "Add a model provider to the organization"
+openapi: "POST /api/v1/model-providers/organization/{provider}"
+---
+
+---
+
 # FILE: ./api-reference/model-providers/list-model-providers.mdx
 
 ---
@@ -50162,6 +50171,17 @@ langwatch model-provider set bedrock \
 ```
 
 Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
+
+To add a second configuration of a provider, use `create`. It never changes an existing row, and it prints the new row's id:
+
+```bash
+langwatch model-provider create azure \
+  --name "Azure OpenAI EU" \
+  --scope organization \
+  --custom-keys-from-env AZURE_OPENAI_API_KEY,AZURE_OPENAI_ENDPOINT
+```
+
+`create` needs `organization:manage`. With `--scope team` or `--scope project`, add `--scope-id <id>` to limit the row to that team or project.
 
 ### LangWatch models
 
@@ -75114,9 +75134,11 @@ Extra header values work the same way, except that removing one means deleting i
 
 ## Set credentials from the CLI or API
 
-An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. `langwatch model-provider create` adds a further configuration of a provider you already have, such as a second Azure OpenAI resource, and leaves the existing one alone. Both commands read credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
 Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
+
+`POST /api/model-providers/organization/:provider` always adds a row, needs `organization:manage` too, and answers `201` with the new row's `id`. `scopes` lists everywhere it applies: the organization, teams or projects. Leave it out for the whole organization. The key must be allowed to write every scope it names. Edit an enabled team or project row later in the settings page, which does not list disabled rows.
 
 Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
 
