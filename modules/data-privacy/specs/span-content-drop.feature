@@ -71,6 +71,25 @@ Feature: Dropping span content a project asked never to store
     Then all of them are removed and the other turns are kept
 
   @unit
+  Scenario: A dropped tools category strips tool parts and blocks from messages
+    Given a policy dropping tool calls
+    When a model or agent step's messages carry tool calls and results as OTel GenAI parts, Pydantic AI history, Vercel AI SDK blocks or Anthropic blocks
+    Then the tool parts are removed with their arguments and results
+    And a turn left with nothing is removed, while text, reasoning and other parts are kept
+
+  @unit
+  Scenario: A conversation with no tool part is stored byte for byte
+    Given a policy dropping tool calls
+    When a conversation carries no tool turn, tool call or tool part
+    Then the value is left exactly as it arrived
+
+  @unit
+  Scenario: Tool parts are stored when nothing is dropped
+    Given a policy dropping nothing
+    When a conversation carries tool parts
+    Then the value is left exactly as it arrived
+
+  @unit
   Scenario: A dropped tools category strips a tool step's input and output
     Given a policy dropping tool calls
     When a tool step is stripped, with the keys sent by LangWatch, OpenInference, Traceloop, Vercel AI SDK, OpenTelemetry GenAI, Google ADK, Mastra, Claude Code, Strands, GitHub Copilot, Copilot Studio and Genie, pi, the Langy worker or Pydantic AI

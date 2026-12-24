@@ -20,6 +20,9 @@ const ROLE_BASED_CATEGORY_ROLES: Partial<Record<ContentCategory, readonly string
   tools: ["tool", "function"],
 };
 
+/** Outside the drop catalog, yet its conversation still carries tool parts. */
+const PYDANTIC_AI_HISTORY_KEY = "pydantic_ai.all_messages";
+
 /**
  * Policy decisions independent of payload shape; decisions apply uniformly and
  * all methods are pure and free of I/O.
@@ -121,7 +124,7 @@ export class ContentDropPolicyService {
 
   /** Whether a key holds a chat-message conversation the role strip has to walk. */
   isChatArrayKey(key: string): boolean {
-    return CHAT_ARRAY_KEYS.has(key);
+    return CHAT_ARRAY_KEYS.has(key) || key === PYDANTIC_AI_HISTORY_KEY;
   }
 
   /**

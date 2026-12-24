@@ -369,6 +369,69 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         );
       });
 
+      const text = { type: "text", content: "Where is my teapot?" };
+      const reasoning = { type: "reasoning", content: "I should look it up" };
+      const call = { type: "tool_call", id: "c1", arguments: { ref: "secretARG" } };
+      const response = { type: "tool_call_response", id: "c1", result: "secretRES" };
+      const genAi = [
+        { role: "user", parts: [text] },
+        { role: "assistant", parts: [reasoning, call] },
+        { role: "user", parts: [response] },
+      ];
+      const genAiKept = [
+        { role: "user", parts: [text] },
+        { role: "assistant", parts: [reasoning] },
+      ];
+      const blocks = (toolUse: object, toolResult: object) => [
+        { role: "assistant", content: [text, toolUse] },
+        { role: "user", content: [toolResult] },
+      ];
+      const blocksKept = [{ role: "assistant", content: [text] }];
+      const vercel = blocks(
+        { type: "tool-call", toolCallId: "c1", input: { ref: "secretARG" } },
+        { type: "tool-result", toolCallId: "c1", output: "secretRES" },
+      );
+      const anthropic = blocks(
+        { type: "tool_use", id: "c1", input: { ref: "secretARG" } },
+        { type: "tool_result", tool_use_id: "c1", content: "secretRES" },
+      );
+
+      /** @scenario "A dropped tools category strips tool parts and blocks from messages" */
+      it.each([
+        ["gen_ai.input.messages", genAi, genAiKept],
+        ["gen_ai.output.messages", [{ role: "assistant", parts: [call] }], []],
+        ["pydantic_ai.all_messages", genAi, genAiKept],
+        ["gen_ai.input.messages", vercel, blocksKept],
+        ["langwatch.input", anthropic, blocksKept],
+        ["ai.prompt", { messages: vercel }, { messages: blocksKept }],
+      ])("removes the tool parts from %s", (key, value, expected) => {
+        const target = span([{ key, value: { stringValue: JSON.stringify(value) } }]);
+
+        pureDrop().stripSpanContent({ span: target, policy: policy({ tools: "drop" }) });
+
+        expect(marker(target, key)).toBe(JSON.stringify(expected));
+      });
+
+      /** @scenario "A conversation with no tool part is stored byte for byte" */
+      it("leaves a conversation with no tool part byte for byte", () => {
+        const stringValue = `[ {"role": "assistant", "parts": []}, {"role":"user","content":[]} ]`;
+        const target = span([{ key: "gen_ai.input.messages", value: { stringValue } }]);
+
+        pureDrop().stripSpanContent({ span: target, policy: policy({ tools: "drop" }) });
+
+        expect(marker(target, "gen_ai.input.messages")).toBe(stringValue);
+      });
+
+      /** @scenario "Tool parts are stored when nothing is dropped" */
+      it("leaves tool parts alone without a drop rule", () => {
+        const stringValue = JSON.stringify(genAi);
+        const target = span([{ key: "gen_ai.input.messages", value: { stringValue } }]);
+
+        pureDrop().stripSpanContent({ span: target, policy: policy() });
+
+        expect(marker(target, "gen_ai.input.messages")).toBe(stringValue);
+      });
+
       /** @scenario "A value that is not a conversation is left untouched" */
       it("leaves an unparseable chat-array value alone", () => {
         const target = span([{ key: "langwatch.input", value: { stringValue: "not json" } }]);
