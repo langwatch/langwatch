@@ -26,11 +26,13 @@ const unixSeconds = (ms: number) => Math.floor(ms / 1000);
 /** Customer.io over a recording fetch: each call is kept as its path and body, a batch's items unpacked. */
 function customerIo() {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
+  let down = false;
   const service = NurturingService.create({
     users: peopleWithEmails(),
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn: async (url: string | URL | Request, init?: RequestInit) => {
+        if (down) return new Response(null, { status: 503 });
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         sent.push({ path: new URL(url instanceof Request ? url.url : url).pathname, body });
         return new Response(null, { status: 200 });
@@ -47,6 +49,10 @@ function customerIo() {
     });
   return {
     service,
+    /** While down, Customer.io answers 503 and records nothing. */
+    setDown: (value: boolean) => {
+      down = value;
+    },
     identifies: () => callsOf("identify"),
     tracks: () => callsOf("track"),
   };
@@ -721,6 +727,54 @@ describe("NurturingDeliveryService usage page signals", () => {
       await settle();
 
       expect(posthog.tracked).toEqual([]);
+    });
+  });
+});
+
+describe("NurturingDeliveryService once-per-person sends", () => {
+  const onceOnly = [
+    ["usage_page_viewed", usagePageViewed(T0), "tracks"],
+    [
+      "langy_first_message_seen",
+      {
+        kind: "langy_first_message_seen",
+        sourceEventId: "conversation-1",
+        ...codingSource,
+        occurredAt: T0,
+      },
+      "identifies",
+    ],
+  ] as const satisfies readonly (readonly [string, NurturingSignal, "tracks" | "identifies"])[];
+
+  describe.each(onceOnly)("when Customer.io refuses the %s send", (_kind, signal, type) => {
+    /** @scenario "A failed once-per-person send is sent by the retry" */
+    it("fails the delivery, and the retry sends it once", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setDown(true);
+
+      await expect(deliver(delivery, signal)).rejects.toThrow();
+      cio.setDown(false);
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
+  describe.each(onceOnly)("when the %s send succeeded", (_kind, signal, type) => {
+    /** @scenario "A sent once-per-person signal is never sent again" */
+    it("sends nothing when the same event is processed again", async () => {
+      const claims = new ClockedClaims();
+      const { delivery, cio } = deliveryOver(claims);
+
+      await deliver(delivery, signal);
+      await deliver(delivery, signal);
+      // Past the delivered claim's week: only the once-per-person claim is left.
+      claims.now = T0 + 8 * 24 * 60 * 60 * 1000;
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
     });
   });
 });
