@@ -89,6 +89,8 @@
     "@langwatch/user-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",
+    "@types/js-yaml": "catalog:",
+    "js-yaml": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -8975,6 +8975,12 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
         version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@types/js-yaml':
+        specifier: 'catalog:'
+        version: 4.0.9
+      js-yaml:
+        specifier: 'catalog:'
+        version: 5.5.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
