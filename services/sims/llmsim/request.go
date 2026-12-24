@@ -394,7 +394,7 @@ func (s *Server) toolReply(req request, g *schemaGen) reply {
 		}
 	}
 	args := "{}"
-	if screening, ok := s.screeningArgs(t.schema); ok {
+	if screening, ok := s.screeningArgs(t); ok {
 		args = screening
 	} else if t.schema != nil {
 		g.root = t.schema

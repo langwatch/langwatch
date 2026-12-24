@@ -21,12 +21,14 @@ func (s *Server) refuseChoice() (float64, string) {
 	return p, "allow"
 }
 
-// screeningArgs answers the sign-up screening's tool: a label of allow or refuse beside a
-// refuse_probability in percent. ok is false for any other tool's schema.
-func (s *Server) screeningArgs(schema map[string]any) (args string, ok bool) {
-	properties, _ := schema["properties"].(map[string]any)
+// screeningArgs answers the sign-up screening's `answer` tool: only a label of allow or refuse
+// and a refuse_probability in percent. ok is false for any other tool.
+func (s *Server) screeningArgs(t tool) (args string, ok bool) {
+	properties, _ := t.schema["properties"].(map[string]any)
 	label, _ := properties["label"].(map[string]any)
-	if _, found := properties["refuse_probability"]; !found || !slices.Contains(asSlice(label["enum"]), any("refuse")) {
+	refuse, _ := properties["refuse_probability"].(map[string]any)
+	if t.name != "answer" || len(properties) != 2 || refuse["maximum"] != 100.0 ||
+		!slices.Contains(asSlice(label["enum"]), any("refuse")) || !slices.Contains(asSlice(label["enum"]), any("allow")) {
 		return "", false
 	}
 	p, choice := s.refuseChoice()
