@@ -558,6 +558,7 @@ describe.skipIf(!connection)("PrismaAgentRegistryRepository", () => {
         webhooks: createApiFixture<WebhookApi>({
           getAll: async () => [governanceEndpoint(organizationId)],
         }),
+        personalProjects: { findClosedTo: async () => new Set<string>() },
         entitlements: { hasEnterprisePlan: async () => true },
         outbox: () => OutboxAgentRegistryDelivery.create(processStore),
         publicBaseUrl: "https://app.langwatch.test",

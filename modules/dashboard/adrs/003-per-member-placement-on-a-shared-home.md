@@ -170,6 +170,15 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
   stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
   the member can no longer open that project, and is not listed the next time that submenu opens.
 
+- **R12. A shared board stored in a personal project keeps its data (24 Dec 2026).** An
+  Organization board homed in LLM Ops or Coding agents, stored in the reader's own personal
+  project with no Data from picked, reads that project wherever it is opened, and its header says
+  so. Any other reader, overseer access included, reads the project in view, and one who may not
+  read the personal project is never told its name. The server marks the project as the reader's
+  own, so the browser never shows the wrong data while it works that out. Deriving it from the
+  browser's scope graph was rejected for that wait; storing a Data from on such boards was
+  rejected because it would change what colleagues read.
+
 ### Storage chosen for R8 (build, 9 Dec 2026)
 
 One model, two tables. `boards.sidebarPlacements` answers every sidebar of the member at once, and
@@ -214,10 +223,9 @@ member runs nothing and is offered a copy.
 Stored as `{ kind: "all" }`, with no member in it, and open to every editor to pick. Each reader's
 browser names its runs' projects one by one: the projects `boards.dataFromSources` offers that
 reader (live, non-personal, `analytics:view`) and that reader's own personal project. No board
-ever sends `"all"`, whose list still holds other members' personal projects: "Gateway traffic",
-"Governance" and a Gateway or Governance board that never picked a Data from name the same list.
-A widget narrows inside that list (R9), except under "Gateway traffic". Opening such a board reads
-the sources and the scope graph once; either failing runs nothing and offers Retry. More than 100
-projects is the query layer's own refusal on the card. Until the governance-project Gateway read
-is built, "All your data" reads no Gateway traces and nothing for Governance beyond the projects;
-sharing it never warns.
+ever sends `"all"`: "Gateway traffic", "Governance" and a Gateway or Governance board that never
+picked a Data from name the same list. A widget narrows inside that list (R9), except under
+"Gateway traffic". Opening such a board reads the sources and the scope graph once; either
+failing runs nothing and offers Retry. More than 100 projects is the query layer's own refusal on
+the card. Until the governance-project Gateway read is built, "All your data" reads no Gateway
+traces and nothing for Governance beyond the projects; sharing it never warns.

@@ -201,7 +201,13 @@ export type Board = z.infer<typeof boardSchema>;
 
 /** A project as a board names it: who owns the board, or whose data it can show. */
 const dashboardProjectSchemaDefinition = z
-  .object({ id: projectIdSchema, name: z.string(), slug: z.string() })
+  .object({
+    id: projectIdSchema,
+    name: z.string(),
+    slug: z.string(),
+    /** Set only on the reader's own personal project, whose shared boards keep reading it. */
+    isOwnPersonal: z.literal(true).optional(),
+  })
   .strict();
 export interface DashboardProjectSchema extends Named<typeof dashboardProjectSchemaDefinition> {}
 export const dashboardProjectSchema: DashboardProjectSchema = dashboardProjectSchemaDefinition;

@@ -57,7 +57,7 @@ export type { GatewayBudgetScopeReachInput } from "@langwatch/gateway-contract";
 /** The organization facts the budget lifecycle reads: groups, and who holds a membership. */
 export type GatewayBudgetOrganizations = Pick<
   OrganizationApi,
-  "getGroup" | "getMember" | "listGroupsForMember"
+  "getGroup" | "getMember" | "listGroupIdsForMember"
 >;
 
 /** The singular process-owned Gateway service for the full budget lifecycle. */

@@ -89,6 +89,7 @@ import { BlockPickerDialog } from "./block-picker-dialog.tsx";
 import { BoardWidgetEditor } from "./board-widget-editor.tsx";
 import { BoardWidgetsGrid } from "./board-widgets-grid.tsx";
 import { DashboardsGate } from "./dashboards-gate.tsx";
+import { InBoardOwnProject } from "./in-board-own-project.tsx";
 import { ProjectBoardUnavailable } from "./project-board-unavailable.tsx";
 
 /** A Gateway or Governance board reads the organization's data, not a project's (ADR-002, D2). */
@@ -536,7 +537,9 @@ export function Board() {
 export default function DashboardBoardScreen() {
   return (
     <DashboardsGate>
-      <Board />
+      <InBoardOwnProject>
+        <Board />
+      </InBoardOwnProject>
     </DashboardsGate>
   );
 }

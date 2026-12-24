@@ -25,20 +25,25 @@ const BETA = "organization-beta";
 const SHOP = "project-shop";
 const OPS = "project-ops";
 const BETA_PROJECT = "project-beta";
+const PERSONAL = "project-personal";
 const ME = "member-me";
+const COLLEAGUE = "member-colleague";
 
 /**
  * Acme's two projects and another organization's, the seat's readable ones and those off. A
- * non-member holds no `organization:view` on the organization asked.
+ * non-member holds no `organization:view` on the organization asked, nor `analytics:view`.
  */
 async function organization({
   readable,
   dashboardsOffIn = [],
   member = true,
+  personalOwner,
 }: {
   readable: readonly string[];
   dashboardsOffIn?: readonly string[];
   member?: boolean;
+  /** Whose personal project `PERSONAL` is; unset, there is none. */
+  personalOwner?: string;
 }) {
   const repositories = MemoryDashboardRepositories.create();
   const app = createDashboardTestApp({
@@ -48,7 +53,13 @@ async function organization({
         isDashboardsEnabled: async ({ projectId }) => !dashboardsOffIn.includes(projectId),
       }),
       projects: createDashboardTestProjects({
-        organizations: { [SHOP]: ACME, [OPS]: ACME, [BETA_PROJECT]: BETA },
+        organizations: {
+          [SHOP]: ACME,
+          [OPS]: ACME,
+          [BETA_PROJECT]: BETA,
+          ...(personalOwner ? { [PERSONAL]: ACME } : {}),
+        },
+        ...(personalOwner ? { personalOwners: { [PERSONAL]: personalOwner } } : {}),
       }),
       authz: createDashboardTestAuthz({ openProjectIds: readable }),
     },
@@ -74,7 +85,8 @@ async function organization({
     root: trpc,
     procedure: trpc.procedure,
     members: trpcTestMembers<TestContext>({
-      permits: (permission) => member && permission === "organization:view",
+      permits: (permission) =>
+        member && ["organization:view", "analytics:view"].includes(permission),
     }),
   })
     .mount(boardTrpcTransport, () => app)
@@ -128,6 +140,58 @@ describe("resolving a board of the organization by id", () => {
       const resolved = await resolve(id);
 
       expect(resolved).toMatchObject({ project: null, openProject: { id: SHOP } });
+    });
+  });
+
+  describe("given a shared board stored in a personal project", () => {
+    const shared = { projectId: PERSONAL, name: "Ada's board", scope: "ORGANIZATION" } as const;
+
+    /** @scenario "A shared board stored in my personal project keeps reading it" */
+    it("marks the project as the reader's own, by id and in another project's list", async () => {
+      const { board, resolve, caller } = await organization({
+        readable: [SHOP, PERSONAL],
+        personalOwner: ME,
+      });
+      const id = await board(shared);
+
+      const resolved = await resolve(id);
+      const inShop = await caller.getAll({ projectId: SHOP, includeOrganization: true });
+
+      expect(resolved.project).toMatchObject({ id: PERSONAL, isOwnPersonal: true });
+      expect(inShop.find((row) => row.id === id)?.ownerProject).toMatchObject({
+        id: PERSONAL,
+        isOwnPersonal: true,
+      });
+    });
+
+    /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+    it("names nothing of the project to a reader who may not read it", async () => {
+      const { board, resolve, caller } = await organization({
+        readable: [SHOP],
+        personalOwner: COLLEAGUE,
+      });
+      const id = await board(shared);
+
+      const resolved = await resolve(id);
+      const inShop = await caller.getAll({ projectId: SHOP, includeOrganization: true });
+
+      expect(resolved).toMatchObject({ project: null, openProject: { id: SHOP } });
+      expect(JSON.stringify(resolved)).not.toContain(PERSONAL);
+      expect(inShop.find((row) => row.id === id)?.ownerProject).toBeNull();
+    });
+
+    /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+    it("never marks a colleague's project as the reader's own, even one they may read", async () => {
+      const { board, resolve } = await organization({
+        readable: [SHOP, PERSONAL],
+        personalOwner: COLLEAGUE,
+      });
+      const id = await board(shared);
+
+      const { project } = await resolve(id);
+
+      expect(project?.id).toBe(PERSONAL);
+      expect(project).not.toHaveProperty("isOwnPersonal");
     });
   });
 

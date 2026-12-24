@@ -63,6 +63,12 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     And the provider's response id keys the row
 
   @unit
+  Scenario: A judge call is charged to the provider row it runs on
+    Given a project with two rows of one provider, the second listing the judge's model
+    When the judge is called
+    Then its spend is charged to the second row, as the budget check reads it
+
+  @unit
   Scenario: A platform call's hour-long cache writes land on the ledger apart
     Given a Claude call whose usage breakdown reports hour-long cache writes
     When its usage lands on the ledger

@@ -40,3 +40,10 @@ Feature: Evaluator generation parameters reach the judge the same way on every p
     When the request variables for the evaluator engine are built
     Then they carry the temperature, the top_p and the max_tokens as configured
     And a parameter outside the whitelist is not forwarded
+
+  @unit
+  Scenario: An embeddings model is sent no generation parameters
+    Given a Ragas evaluator with max_tokens and temperature set, judging on one model and embedding on a Bedrock model
+    When the request variables for the evaluator engine are built
+    Then the judge's variables carry the max_tokens and the temperature
+    And the embeddings variables carry neither, so Bedrock does not refuse the call with "extraneous key [max_tokens] is not permitted"

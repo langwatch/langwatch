@@ -169,7 +169,13 @@ export class DashboardAccessService {
     });
     return projects
       .filter(({ id }) => decision.projects.get(id) === true)
-      .map(({ id, name, slug }) => ({ id, name, slug }));
+      .map(({ id, name, slug, isPersonal, ownerUserId }) => ({
+        id,
+        name,
+        slug,
+        // Never set on a colleague's, even for a reader with overseer access to it.
+        ...(isPersonal && ownerUserId === viewer.userId ? { isOwnPersonal: true as const } : {}),
+      }));
   }
 
   /**

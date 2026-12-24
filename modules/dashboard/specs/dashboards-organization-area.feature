@@ -95,7 +95,7 @@ Feature: Organization-wide Dashboards area
     Given I was last working in the project "Shop"
     When I make a board in the Dashboards library and pick my personal project for it
     Then the new board opens at "/<my personal project>/dashboards/<id>", not "/dashboards/<id>"
-    When I open "/dashboards/<id>" of a board stored in my personal project, from any link
+    When I open "/dashboards/<id>" of an Only me or Project board stored in my personal project, from any link
     Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
     And the browser title, the top bar and the board's reads are about my personal project
     And "Shop" is still the project I last used
@@ -138,6 +138,26 @@ Feature: Organization-wide Dashboards area
     When I switch the top bar to another project I read
     Then the same board stays open at the same address, re-read for that project, and its header names it
     # Evidence: haven browser screenshots before and after the switch, and both runs' params
+
+  # ADR-003, R12: sharing a board kept in a personal project never switches its owner's data. Its
+  # address stays "/dashboards/<id>", since the personal project's address opens for its owner alone.
+  @integration
+  Scenario: A shared board stored in my personal project keeps reading it
+    Given an Organization board homed in LLM Ops, stored in my personal project, with no source picked in its Data from, and "Shop" in view
+    When I open it from the library, from a sidebar or at "/shop/dashboards/<id>"
+    Then its widgets read my personal project, and its header reads "Data from <my personal project>"
+    And one homed in Coding agents reads my personal project there too
+    And at "/dashboards/<id>" the address stays, and the top bar offers no project to switch to
+    # Evidence: haven browser screenshots of the header at both addresses, and the runs' params
+
+  @integration
+  Scenario: A shared board stored in a colleague's personal project reads the project in view
+    Given an Organization board homed in LLM Ops, stored in a colleague's personal project, with no source picked in its Data from, and "Shop" in view
+    When I open it
+    Then its widgets read "Shop", and its header reads "Data from Shop"
+    And where I may not read the colleague's personal project, no answer names it
+    And where overseer access lets me read it, the board still reads "Shop"
+    # Evidence: the quoted resolve answer, and a haven browser screenshot of the header
 
   @integration
   Scenario: A Project board reads its own project, whatever project is in view
@@ -352,6 +372,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: the run's params, and a screenshot of the header
 
   # Next PR: "All projects" at the organization level (ADR-002, decision 9; D1).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @unit @integration @q1-all-projects @unimplemented
   Scenario: "All projects" leaves out what I may not read
     Given "Acme" also has an archived project "Old", a project "Secret" I cannot read,
@@ -359,9 +380,10 @@ Feature: Organization-wide Dashboards area
     When an org-level board's widget that stores no projects runs
     Then {dashboard_context_projects:Array(String)} is bound to exactly "Lab", "Ops" and "Shop"
     And no row comes from "Old", "Secret" or the governance project
-    And my own personal project is included, and no other member's personal project is, even when an organization admin runs it
-    And the board's project chip does not offer another member's personal project to the organization admin
+    And my own personal project is included, and no other member's personal project is
+    And while overseer access is off for "Acme" the same holds for an organization admin, and the board's Data from picker offers them no other member's personal project
     And a LangWatchQL REST run with projects "all" by the same admin binds the same list
+    And with overseer access on that admin's run includes them, and each look is recorded (ADR-272)
     # Evidence: the run's params and a row count per project, for a member and for an organization admin
     # "Lab" is in: "all" is a data read under analytics:view; release_dashboards gates the area.
 
@@ -426,8 +448,8 @@ Feature: Organization-wide Dashboards area
   @unit @integration @unimplemented
   Scenario: The project view of the same board is filtered to that project
     Given the same Organization board
-    When I pick "Shop" in its chip, or open "/shop/dashboards/<id>"
-    Then it is the same board and the run reads "Shop" alone, with no project on the card line
+    When I open "/shop/dashboards/<id>"
+    Then it is the same board, its header reads "Data from Shop", and the run reads "Shop" alone, with no project on the card line
     And a widget that stores its own projects reads those projects in both views
     # Evidence: the run's params in both views, and two screenshots
 
@@ -1021,13 +1043,14 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots of both sidebars with the flag targeted at "Shop" alone
 
   # Next PR: home products (ADR-002, decision 8).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @integration @unimplemented
   Scenario: The public dashboards API is unchanged
     Given a Gateway-homed Organization board of "Shop" and my personal board
     Then "/api/v1/dashboards" (`board.rest.ts`) lists and reads the Gateway board for a "Shop" key exactly as before this change, before and after a move
     And "langwatch dashboards" (`sdks/typescript/src/cli/commands/dashboards/`) and the MCP dashboard tools answer as before
     And the personal board is in no API, CLI or MCP answer
-    And the one change is that "all" leaves out other members' personal projects, as in ""All projects" leaves out what I may not read"
+    And the one change is that "all" leaves out other members' personal projects, for an organization admin too while overseer access is off for "Acme", as in ""All projects" leaves out what I may not read"
     # Evidence: the quoted REST answers before and after a move, and the CLI output
 
   # ---- No project switcher on a board (owner, 2026-11-23; D1, D2) ----

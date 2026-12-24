@@ -108,7 +108,7 @@ export function scopeLockedTip({
   names: ScopeNames;
 }): string {
   if (lock === "guest") {
-    return `${names.organization} dashboard, owned by ${names.project}. It is read-only here: only ${names.project} can edit it. It shows the data of the project in the Project chip. To change it, duplicate it from its menu in the sidebar and edit the copy.`;
+    return `${names.organization} dashboard, owned by ${names.project}. It is read-only here: only ${names.project} can edit it. To change it, duplicate it from its menu in the sidebar and edit the copy.`;
   }
   const seenBy = `${scopeHint({ scope, names })} can see this dashboard.`;
   if (lock === "no-permission") return `${seenBy} Your role cannot change that.`;

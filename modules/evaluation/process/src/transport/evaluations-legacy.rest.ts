@@ -75,6 +75,7 @@ import {
   stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
 } from "../rules/evaluation-dispatch.rules.ts";
+import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
   parseDispatchSettings,
@@ -95,7 +96,7 @@ const COST_KSUID_PREFIX = "cost";
  * The model an evaluator falls back to when the project's cascade names none.
  * Same reason as the ksuid prefixes: the constants module is a browser one.
  */
-const DEFAULT_MODEL = "openai/gpt-5";
+const DEFAULT_MODEL = "openai/gpt-6-luna";
 const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
@@ -337,7 +338,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: evaluationInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. Check `passed` and let the request through when it is true.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -887,6 +888,9 @@ async function runAndReport({
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),
+      ...(isGuardrail && monitor
+        ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
+        : {}),
       signal,
     });
 
@@ -938,7 +942,7 @@ async function runAndReport({
 
   await published({ report, callerWaiting: wait.callerWaiting });
 
-  return answer(publishedResult({ result, isGuardrail }), 200);
+  return answer(publishedResult({ result, isGuardrail, checkType }), 200);
 }
 
 const STOPPED = Symbol("the request ended before the run finished");
@@ -1112,9 +1116,11 @@ function verdictOf(
 function publishedResult({
   result,
   isGuardrail,
+  checkType,
 }: {
   result: SingleEvaluationResult;
   isGuardrail: boolean;
+  checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
     const { kind, hint, message } = evaluatorFailureOf(result.details);
@@ -1125,7 +1131,7 @@ function publishedResult({
       kind,
       hint,
       details: message,
-      ...(isGuardrail ? { passed: true } : {}),
+      ...(isGuardrail ? { passed: guardrailPassesWhenUnrun({ evaluatorType: checkType }) } : {}),
     };
   }
 

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type { SessionStartedEventData, SsoAutoAddedEventData } from "@langwatch/auth-contract";
+import type {
+  SessionRenewedEventData,
+  SessionStartedEventData,
+  SsoAutoAddedEventData,
+} from "@langwatch/auth-contract";
 import type {
   CheckoutCompletedEventData,
   CreditsPurchasedEventData,
@@ -284,6 +288,20 @@ export function sessionStartedSignal({
     userId: data.userId,
     // Auth records only a member of an organization, so nurturing never makes a ghost person.
     hasOrganization: true,
+  };
+}
+
+/** A member's renewed session, keyed by the person and its instant as auth's event is. */
+export function sessionRenewedSignal({
+  data,
+  aggregateId,
+}: OwnerEvent<SessionRenewedEventData>): NurturingSignal {
+  return {
+    kind: "session_renewed",
+    sourceEventId: `${aggregateId}:${data.occurredAt}`,
+    tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
   };
 }
 

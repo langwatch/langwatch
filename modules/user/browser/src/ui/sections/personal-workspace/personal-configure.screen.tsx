@@ -41,6 +41,7 @@ import { BudgetOverviewList } from "../budget-overview/index.ts";
 import { DevicesPanel } from "../devices-panel.tsx";
 import { HomePagePicker } from "../home-page-picker.tsx";
 import { PersonalOtlpEndpointPanel } from "../personal-otlp-endpoint-panel.tsx";
+import { PersonalProjectLooksCard } from "../personal-project-looks-card.tsx";
 import { PersonalWorkspaceLayout } from "../personal-workspace-layout.tsx";
 
 /** The personal keys carry ISO timestamps; the ladder counts milliseconds. */
@@ -123,6 +124,13 @@ export function PersonalConfigureScreen() {
           {ctx.budgetOverview.gatewayAccess && (
             <BudgetsSection budgetOverview={ctx.budgetOverview} />
           )}
+
+          {personalProjectId && ctx.organizationId ? (
+            <PersonalProjectLooksCard
+              organizationId={ctx.organizationId}
+              projectId={personalProjectId}
+            />
+          ) : null}
         </VStack>
       </PersonalWorkspaceLayout>
     </>

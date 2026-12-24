@@ -17,7 +17,11 @@ let areOrgFlagsLoading = false;
 /** What `boards.resolve` answers per board id; a board not named fails to resolve. */
 let resolvedBoards: Record<
   string,
-  { homeProduct: string; scope: string; project?: { id: string; slug: string } | null }
+  {
+    homeProduct: string;
+    scope: string;
+    project?: { id: string; slug: string; isOwnPersonal?: true } | null;
+  }
 > = {};
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
@@ -52,6 +56,13 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
     },
     user: { getSsoStatus: { useQuery: () => ({}) } },
     authz: { effectivePermissions: { useQuery: () => ({ data: undefined }) } },
+    project: {
+      personalPrivacy: {
+        useQuery: () => ({
+          data: { areAdminsClosedOut: true, isClosed: true },
+        }),
+      },
+    },
   },
 }));
 
@@ -1476,7 +1487,16 @@ describe("the organization's Dashboards library at /dashboards", () => {
     /** @scenario "Dashboards off in every project" */
     it("answers not-found from the organization's flag when there is no project to forward to", () => {
       orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
-      renderShell({ readings: { ...libraryReadings, organizations: [{ ...orgA, teams: [] }] } });
+      renderShell({
+        readings: {
+          ...libraryReadings,
+          organizations: [{ ...orgA, teams: [] }],
+          openableTeams: [],
+          // The host resolves both from the teams, so with none there is neither.
+          project: void 0,
+          team: void 0,
+        },
+      });
 
       expect(screen.getByTestId("not-found")).toBeInTheDocument();
       expect(screen.queryByTestId("page-body")).toBeNull();
@@ -1642,6 +1662,27 @@ describe("a board with the organization's library released", () => {
         });
       });
       expect(navigateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a shared board stored in my personal project opens at the organization's address", () => {
+    /** @scenario "A shared board stored in my personal project keeps reading it" */
+    it("stays there in Dashboards, with no project to switch to", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "llm-ops",
+          scope: "ORGANIZATION",
+          project: { id: "project_personal", slug: "personal-ada-abc123", isOwnPersonal: true },
+        },
+      };
+      renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
+
+      expect(productLabel()).toHaveTextContent("Dashboards");
+      expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replaceMock).not.toHaveBeenCalled();
+      expect(rememberScopeMock).not.toHaveBeenCalled();
     });
   });
 
@@ -2126,5 +2167,38 @@ describe("a board's chrome is in its address (dashboards v4, item 5)", () => {
       expect(screen.getByTestId("page-body")).toBeInTheDocument();
       expect(replaceMock).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("given a full-screen tool of somebody else's closed personal project", () => {
+  /** @scenario "A full-screen tool of a closed project says that it is private" */
+  it("says that the project is private in place of the tool", () => {
+    const olives = {
+      ...personalTeam,
+      id: "team_olive",
+      name: "Olive",
+      ownerUserId: "olive",
+      members: [{ userId: "olive" }],
+      projects: [{ id: "project_olive", slug: "personal-olive", name: "Personal Workspace" }],
+    };
+    renderWithDesignSystem(
+      <WithStubNavigationHost
+        readings={{
+          ...BASE_READINGS,
+          organizationRole: "ADMIN",
+          pathname: "/personal-olive/studio/workflow_1",
+          projectParam: "personal-olive",
+          project: olives.projects[0],
+          team: olives,
+        }}
+      >
+        <NavigationShell fullScreen>
+          <div data-testid="page-body" />
+        </NavigationShell>
+      </WithStubNavigationHost>,
+    );
+
+    expect(screen.getByRole("heading", { name: "This project is private" })).toBeInTheDocument();
+    expect(screen.queryByTestId("page-body")).toBeNull();
   });
 });

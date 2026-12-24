@@ -13,6 +13,7 @@ import {
   type OpenBoard,
   openBoardIdAt,
 } from "../model/open-board.ts";
+import { isOrganizationDashboardsPath } from "../model/products.ts";
 import { navigationApi } from "./navigation-api.ts";
 import { useFollowBoardProject } from "./use-follow-board-project.ts";
 import { useReachableProducts } from "./use-reachable-products.ts";
@@ -33,7 +34,9 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): OpenBoard | nul
   useFollowBoardProject({ board: asks ? resolved.data : void 0 });
   if (enabled && isOrganizationCuratedPath(pathname)) return CURATED_BOARD;
   if (!asks || !resolved.data) return null;
-  const { homeProduct, scope } = resolved.data;
+  const { homeProduct, scope, project } = resolved.data;
+  // It reads my personal project whatever is in view, so the top bar offers no project to switch.
+  if (project?.isOwnPersonal && isOrganizationDashboardsPath(pathname)) return null;
   return { homeProduct, isProjectShared: scope === "PROJECT" };
 }
 
