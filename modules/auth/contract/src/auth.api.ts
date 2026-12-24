@@ -294,7 +294,8 @@ export interface AuthApi {
     userId: string;
     identifierId: string;
   }): Promise<{ ended: number }>;
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+  /** `exceptSessionId` keeps one: the session the sign-in that asks for the ending minted. */
+  revokeAllBrowserSessions(input: { userId: string; exceptSessionId?: string }): Promise<void>;
   revokeBrowserSession(input: { sessionId: string }): Promise<void>;
   revokeOtherBrowserSessions(input: { userId: string; keepSessionId: string }): Promise<void>;
 

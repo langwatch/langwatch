@@ -13,7 +13,9 @@ type Env struct {
 	Shard, Only, Concurrency, FirstShardSeconds string
 	// VitestArgs and ReportDir are set by the nightly flaky-test hunt only.
 	VitestArgs, ReportDir string
-	StepSummary           string
+	// RequirePasses is set where every datastore is up: an integration file that skips fails.
+	RequirePasses string
+	StepSummary   string
 }
 
 // EnvFromProcess reads Env from the PACKAGE_SUITES_* variables and GITHUB_STEP_SUMMARY.
@@ -23,7 +25,8 @@ func EnvFromProcess() Env {
 		Concurrency:       os.Getenv("PACKAGE_SUITES_CONCURRENCY"),
 		FirstShardSeconds: os.Getenv("PACKAGE_SUITES_FIRST_SHARD_SECONDS"),
 		VitestArgs:        os.Getenv("PACKAGE_SUITES_VITEST_ARGS"), ReportDir: os.Getenv("PACKAGE_SUITES_REPORT_DIR"),
-		StepSummary: os.Getenv("GITHUB_STEP_SUMMARY"),
+		RequirePasses: os.Getenv("PACKAGE_SUITES_REQUIRE_PASSES"),
+		StepSummary:   os.Getenv("GITHUB_STEP_SUMMARY"),
 	}
 }
 
@@ -31,6 +34,7 @@ func EnvFromProcess() Env {
 type Plan struct {
 	Root        string
 	Excluded    map[string]string
+	Silent      []string
 	Reached     []*Package
 	Shard       Shard
 	Concurrency int
@@ -51,11 +55,11 @@ type Inputs struct {
 // Prepare reads the registers and the environment and splits the reached units over the shards.
 // A Failure names what is wrong; the command prints its lines and exits 1.
 func Prepare(in Inputs) (*Plan, error) {
-	excluded, entries, err := readRegister(in.Root)
+	discovered, excluded, err := discoverWorkspace(in)
 	if err != nil {
 		return nil, err
 	}
-	discovered, err := discoverWorkspace(in, entries)
+	silent, err := readSilent(in.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +79,7 @@ func Prepare(in Inputs) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return balance(in, &Plan{Root: in.Root, Excluded: excluded, Reached: reached, Shard: shard, WeightOf: UnitWeigher(weights, excluded)}, splits)
+	return balance(in, &Plan{Root: in.Root, Excluded: excluded, Silent: silent, Reached: reached, Shard: shard, WeightOf: UnitWeigher(weights, excluded)}, splits)
 }
 
 func balance(in Inputs, plan *Plan, splits []Split) (*Plan, error) {
@@ -93,47 +97,53 @@ func balance(in Inputs, plan *Plan, splits []Split) (*Plan, error) {
 	return plan, nil
 }
 
-func readRegister(root string) (map[string]string, []RegisterEntry, error) {
+func readRegister(root string) ([]RegisterEntry, error) {
 	path := filepath.Join(root, ".github", "package-suites.excluded")
 	source, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, refuse("::error::excluded register is missing: " + path)
+		return nil, refuse("::error::excluded register is missing: " + path)
 	}
 	entries, errs := ParseRegister(string(source), ".github/package-suites.excluded")
 	if len(errs) > 0 {
-		return nil, nil, refuse(errs...)
+		return nil, refuse(errs...)
 	}
-	excluded := map[string]string{}
-	for _, entry := range entries {
-		excluded[entry.Name] = entry.Reason
-	}
-	return excluded, entries, nil
+	return entries, nil
 }
 
-func discoverWorkspace(in Inputs, entries []RegisterEntry) ([]Package, error) {
+// discoverWorkspace is the packages with the scripts this gate runs, and the ones it runs
+// nothing of. It refuses a workspace holding an integration file no script collects.
+func discoverWorkspace(in Inputs) ([]Package, map[string]string, error) {
+	entries, err := readRegister(in.Root)
+	if err != nil {
+		return nil, nil, err
+	}
 	projects, err := in.ListProjects()
 	if err != nil {
-		return nil, refuse("::error::pnpm list returned nothing. The workspace could not be enumerated, so this job cannot know what it is meant to run.")
+		return nil, nil, refuse("::error::pnpm list returned nothing. The workspace could not be enumerated, so this job cannot know what it is meant to run.")
 	}
 	discovered, err := Discover(projects, in.Root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(discovered) == 0 {
-		return nil, refuse("::error::No workspace package declares a suite script. That is not a state this repository has ever been in, so treat it as a broken discovery step rather than as good news.")
+		return nil, nil, refuse("::error::No workspace package declares a suite script. That is not a state this repository has ever been in, so treat it as a broken discovery step rather than as good news.")
 	}
-	names := make([]string, len(discovered))
-	for i, pkg := range discovered {
-		names[i] = pkg.Name
+	var lines []string
+	for _, name := range StaleEntries(entries, discovered) {
+		lines = append(lines, fmt.Sprintf("::error::'%s' is registered but no workspace package by that name declares that test script. Delete the line, or fix the name if it was renamed.", name))
 	}
-	var stale []string
-	for _, name := range StaleEntries(entries, names) {
-		stale = append(stale, fmt.Sprintf("::error::'%s' is registered but no workspace package by that name declares a test script. Delete the line, or fix the name if the package was renamed.", name))
+	unrun, err := Unrun(projects, in.Root)
+	if err != nil {
+		return nil, nil, err
 	}
-	if len(stale) > 0 {
-		return nil, refuse(stale...)
+	lines = append(lines, unrunLines(unrun)...)
+	lines = append(lines, UnrunElsewhere(entries, in.Root)...)
+	excluded := Exclude(discovered, entries)
+	lines = append(lines, Unjudged(discovered, excluded, func(pkg *Package, script string) string { return ManifestScript(in.Root, pkg, script) })...)
+	if len(lines) > 0 {
+		return nil, nil, refuse(lines...)
 	}
-	return discovered, nil
+	return discovered, excluded, nil
 }
 
 func parseScope(env Env) (Shard, map[string]bool, error) {

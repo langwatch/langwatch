@@ -170,24 +170,11 @@ func secondsText(s int) string { return (time.Duration(s) * time.Second).String(
 
 // collectSlots gathers the block from the budget, the given claims and the fallback folders.
 func (o *Orchestrator) collectSlots(holders, waiters []domain.SlotClaim, now time.Time) slotsStatus {
-	capacity, pressure := o.slotBudget(now)
+	capacity, pressure := o.resolveCapacity(true)
 	return buildSlotsStatus(slotsInput{
 		Budget: capacity.Units, Capacity: capacity.Describe(), Pressure: pressure, Holders: holders, Waiters: waiters, Fallback: fallbackSlotRuns(),
 		RushGate: rushGatePrograms(), Now: now,
 	})
-}
-
-// slotBudget is the capacity and level `haven machine slot run` would resolve now:
-// the daemon's published level when fresh, else measured (cmd/slot.go resolveSlotPressure).
-func (o *Orchestrator) slotBudget(now time.Time) (domain.Capacity, domain.Pressure) {
-	rec, ok := o.store.ReadPressure()
-	mem := o.sys.MemStat()
-	level := domain.ClassifyPressure(mem)
-	if ok && rec.Version == domain.PressureRecordVersion && now.Sub(rec.WrittenAt) <= domain.PressureStaleAfter {
-		level = domain.ReadPressure(rec, ok, now)
-	}
-	pressure := domain.ResolveCheckPressure(o.cfg.CheckPressure, level, o.cfg.CheckEnv.CI)
-	return o.capacityAt(pressure, mem), pressure
 }
 
 // fallbackSlotRuns counts the entries in each fallback lock folder under ~/.cache/langwatch.
