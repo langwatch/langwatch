@@ -742,6 +742,7 @@ describe("matchModelCostWithFallbacks", () => {
       "bedrock/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/claude-opus-5-6",
       "arn:aws:bedrock:us-east-1:123456789012:provisioned-model/claude-sonnet-4-5",
       "arn:aws:bedrock:us-east-1:123456789012:custom-model/anthropic.claude-sonnet-4-5-20250929-v1:0/abc",
+      "arn:aws:bedrock:us-east-1:123456789012:imported-model/claude-sonnet-4-5",
     ])("finds no price for %s and counts its usage as unpriced", (arn) => {
       expect(findMatchingModelCost(arn, realCosts)).toEqual([]);
       expect(

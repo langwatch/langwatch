@@ -64223,7 +64223,9 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
   alt="Model Costs settings page listing 350+ models with input, output, cache read and cache write prices"
 />
 
-Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too, and so are foundation model and inference profile ARNs such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so it shows no price until you add a custom entry for it.
+Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
+
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
 
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
@@ -71901,7 +71903,9 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
   alt="Model Costs settings page listing 350+ models with input, output, cache read and cache write prices"
 />
 
-Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too, and so are foundation model and inference profile ARNs such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so it shows no price until you add a custom entry for it.
+Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
+
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
 
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
