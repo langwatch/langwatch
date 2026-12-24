@@ -27,6 +27,10 @@ export const DISPOSITION_LABELS: Record<Disposition, string> = {
   drop: "Dropped",
 };
 
+/** What dropping tool calls reaches, shown under that row while it is Dropped. */
+export const DROPPED_TOOL_CALLS_NOTE =
+  "Covers tool steps, and messages in the OpenAI chat, Anthropic, Amazon Bedrock, Vercel AI SDK, Pydantic AI and OpenTelemetry formats. Messages in other formats, such as Gemini, LangChain and OpenAI Responses, may still keep tool values.";
+
 /** How the effective-policy summary names a PII level. */
 export const PII_LABELS: Record<PiiLevel, string> = {
   disabled: "Disabled",

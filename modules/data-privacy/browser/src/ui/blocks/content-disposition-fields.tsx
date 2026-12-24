@@ -9,6 +9,7 @@ import { Select } from "@langwatch/design-system/select";
 import {
   CATEGORY_LABELS,
   DISPOSITION_LABELS,
+  DROPPED_TOOL_CALLS_NOTE,
   inheritedHint,
 } from "../../model/data-privacy-labels.ts";
 import type { CategoryChoice } from "../../model/data-privacy-rule-config.ts";
@@ -76,6 +77,11 @@ export function ContentDispositionFields({
                 </Select.Content>
               </Select.Root>
             </HStack>
+            {category === "tools" && choice === "drop" && (
+              <Text fontSize="xs" color="fg.muted" paddingTop={1} textWrap="pretty">
+                {DROPPED_TOOL_CALLS_NOTE}
+              </Text>
+            )}
             {choice === "inherit" && (
               <Text fontSize="xs" color="fg.muted" textAlign="end">
                 {inheritedHint(

@@ -289,3 +289,10 @@ Feature: Dropping span content a project asked never to store
     And the project's policy drops input content
     When a peer hands a span to the data-privacy API's content drop
     Then nothing is dropped and the span is unchanged
+
+  @integration
+  Scenario: The privacy rule drawer says what dropping tool calls covers
+    Given the privacy rule drawer
+    When tool calls are set to "Dropped"
+    Then a line under that row names the message formats the drop covers
+    And the line is absent for restricted tool calls and for dropped input
