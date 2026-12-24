@@ -150,6 +150,12 @@ attempt stopped between the erase and the rebuild.
     are not kept. A process may believe for 30 seconds that a project has no erasure, so owners start
     60 seconds after the mark and erase what was stored in between. A failed lookup admits the data,
     as it does for late spans.
+    Trace asks again before its worker writes a queued event, fold or span row, because a job
+    accepted before the mark can run, or be retried, hours after the erasure. The check drops the
+    erased traces' records. Here a failed lookup fails the write, and the queue retries it. A write
+    that took 30 seconds or more may land after the delete, so it is checked again once it is stored
+    and the erased traces' rows are deleted. A trace found not erased is believed for 30 seconds too,
+    so its event, spans and folds share one lookup.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
     The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
@@ -188,7 +194,8 @@ Every fenced read pays one small anti-join over `trace_removals` for its tenants
 project holding removed traces reads the slim tables instead of the rollups, which is slower but
 exact. For §9 each process probes a project that ingests once per 30 seconds while it holds no
 'deleted' row, and remembers it once it holds one; only such a project then pays one primary-key
-lookup over `(TenantId, TraceId)` per batch of up to 100 spans. A lookup
+lookup over `(TenantId, TraceId)` per batch of up to 100 spans, which leaves out the traces it found
+not erased in the last 30 seconds. The worker's own writes ask the same way. A lookup
 that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
 trace erased under 30 seconds ago can still take a span on a process that probed just before; owners
 start 60 seconds after the mark, so they erase it too. A trace's `trace_removals` row outlives an erasure so late-arriving spans of that trace stay

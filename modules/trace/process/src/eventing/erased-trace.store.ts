@@ -1,0 +1,101 @@
+import type {
+  AppendStore,
+  BulkAppendContext,
+  Event,
+  EventStoreGate,
+  FoldProjectionStore,
+  ProjectionStoreContext,
+} from "@langwatch/eventing";
+
+import type { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
+
+type ErasedWrites = Pick<TraceErasedWriteService, "write">;
+
+/** A map store that writes no row of an erased trace (ADR-217 §9). */
+export class ErasedTraceAppendStore<Row extends { traceId: string }> implements AppendStore<Row> {
+  private constructor(
+    private readonly store: AppendStore<Row> & Required<Pick<AppendStore<Row>, "bulkAppend">>,
+    private readonly erasedWrites: ErasedWrites,
+  ) {}
+
+  static create<Row extends { traceId: string }>({
+    store,
+    erasedWrites,
+  }: {
+    store: AppendStore<Row> & Required<Pick<AppendStore<Row>, "bulkAppend">>;
+    erasedWrites: ErasedWrites;
+  }): ErasedTraceAppendStore<Row> {
+    return new ErasedTraceAppendStore(store, erasedWrites);
+  }
+
+  async append(record: Row, context: ProjectionStoreContext): Promise<void> {
+    await this.erasedWrites.write({
+      tenantId: String(context.tenantId),
+      records: [record],
+      traceIdOf: ({ traceId }) => traceId,
+      write: () => this.store.append(record, context),
+    });
+  }
+
+  async bulkAppend(records: Row[], context: BulkAppendContext): Promise<void> {
+    await this.erasedWrites.write({
+      tenantId: String(context.tenantId),
+      records,
+      traceIdOf: ({ traceId }) => traceId,
+      write: (kept) => this.store.bulkAppend(kept, context),
+    });
+  }
+}
+
+/**
+ * A trace fold's durable store that writes no state of an erased trace (ADR-217 §9). It goes
+ * under the fold cache, so a replay, which writes past the cache, keeps an erased trace erased.
+ */
+export function erasedTraceFoldStore<State>({
+  store,
+  erasedWrites,
+}: {
+  store: FoldProjectionStore<State>;
+  erasedWrites: ErasedWrites;
+}): FoldProjectionStore<State> {
+  const { storeBatch } = store;
+  return {
+    get: (aggregateId, context) => store.get(aggregateId, context),
+    store: (state, context) =>
+      erasedWrites.write({
+        tenantId: String(context.tenantId),
+        records: [state],
+        traceIdOf: () => String(context.aggregateId),
+        write: () => store.store(state, context),
+      }),
+    ...(storeBatch && {
+      storeBatch: async (entries) => {
+        const tenantIds = new Set(entries.map(({ context }) => String(context.tenantId)));
+        for (const tenantId of tenantIds) {
+          await erasedWrites.write({
+            tenantId,
+            records: entries.filter(({ context }) => String(context.tenantId) === tenantId),
+            traceIdOf: ({ context }) => String(context.aggregateId),
+            write: (kept) => storeBatch.call(store, kept),
+          });
+        }
+      },
+    }),
+    ...(store.getWithApplied && { getWithApplied: store.getWithApplied.bind(store) }),
+    ...(store.delete && { delete: store.delete.bind(store) }),
+  };
+}
+
+/** Stores no event of an erased trace, for the pipelines whose aggregate id is the trace id. */
+export function erasedTraceEventGate<EventType extends Event>(
+  erasedWrites: ErasedWrites,
+): EventStoreGate<EventType> {
+  return async ({ tenantId, events, store }) => {
+    await erasedWrites.write({
+      tenantId,
+      records: events,
+      traceIdOf: ({ aggregateId }) => String(aggregateId),
+      write: store,
+    });
+  };
+}

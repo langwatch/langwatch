@@ -2,6 +2,7 @@
  * The request's Postgres row skips an event accepted before the last one it folded. Owners finish
  * at the same moment on several workers, so a command outside the request's lane loses progress.
  */
+import { TRACE_ERASURE_OWNER_DELAY_MS } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { buildTraceErasurePipeline } from "../trace-removal.pipeline.ts";
@@ -22,6 +23,18 @@ describe("given the erasure requests' pipeline", () => {
       "%s runs in the request's own lane",
       (_name, definition) => {
         expect(definition.options?.serializeByAggregate).toBe(true);
+      },
+    );
+  });
+
+  describe("when traces are marked for deletion", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it.each(["eraseMarkedTraces", "eraseMarkedTraceMedia"])(
+      "%s runs 60 seconds later, when every process knows of the mark",
+      (name) => {
+        expect(pipeline.eventSubscribers.get(name)?.options?.delay).toBe(
+          TRACE_ERASURE_OWNER_DELAY_MS,
+        );
       },
     );
   });

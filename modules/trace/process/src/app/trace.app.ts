@@ -445,6 +445,7 @@ import {
 } from "../features/removal/eventing/trace-removal.pipeline.ts";
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
+import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
 import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
@@ -1096,6 +1097,7 @@ type TraceRemovalComposition = {
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
   notifications: TraceErasureNotificationService;
+  erasedWrites: TraceErasedWriteService;
 };
 
 /** Trace implements its public API and the collector's internal transport seam. */
@@ -1706,6 +1708,10 @@ export class TraceModule implements TraceApi, CollectorApp {
         renderer: ReactEmailMailRenderer.create(),
         publicBaseUrl: setup.config.publicBaseUrl,
       }),
+      erasedWrites: TraceErasedWriteService.create({
+        removals: repositories.removals,
+        storage: repositories.erasureStorage,
+      }),
     };
   }
 
@@ -1818,7 +1824,10 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** trace_collector_evaluations: the same in every role; evaluation reports from its side (§9). */
   collectorEvaluationsPipeline(): TraceCollectorEvaluationsDefinition {
-    return buildTraceCollectorEvaluationsPipeline(this.#retention ?? undefined);
+    return buildTraceCollectorEvaluationsPipeline({
+      erasedWrites: this.#removalComposition().erasedWrites,
+      retention: this.#retention ?? undefined,
+    });
   }
 
   /** Binds the sender the collector door records each body's evaluations through. */

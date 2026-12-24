@@ -354,6 +354,38 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the erased trace's span is stored nowhere, with no media and no event
     And the archived trace's span is ingested as before
 
+  @unit
+  Scenario: A span still queued when its trace was deleted is never stored
+    Given a span was accepted and its first write failed
+    And its trace was then deleted forever (GDPR)
+    When the queue writes the span again, however late
+    Then no span, summary or analytics row of the trace is stored
+    And another trace's queued span is stored as before
+
+  @unit
+  Scenario: A trace event recorded after its trace was deleted is not stored
+    Given a command of a trace was queued before the trace was deleted forever
+    When the command runs after the deletion
+    Then no event of the trace is stored
+
+  @unit
+  Scenario: A write that its trace's deletion overtakes is erased once it is stored
+    Given a trace is deleted forever while a slow write of it runs
+    When the write ends after the erasure may have deleted the trace's rows
+    Then what it wrote is erased
+
+  @unit
+  Scenario: A late write waits while the deleted traces cannot be read
+    Given the record of deleted traces cannot be read
+    When a queued span is written
+    Then nothing is stored and the queue retries it
+
+  @unit
+  Scenario: The erasure starts only once every process knows of it
+    Given a person deletes traces forever
+    When the worker schedules the deletes of the traces' rows and media
+    Then each one runs 60 seconds after the traces were marked
+
   @integration
   Scenario: Erasing a trace removes the evaluations OpenTelemetry reported on it
     Given a trace with one evaluation from a log record and one from a span event
