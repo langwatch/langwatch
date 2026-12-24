@@ -3,8 +3,10 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
@@ -80,6 +82,35 @@ func TestGuardrailOutcome(t *testing.T) {
 			}
 			if !herr.IsCode(err, domain.ErrGuardrailBlocked) {
 				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailBlocked)
+			}
+		})
+
+		/** @scenario "a guardrail that failed open is recorded on the span" */
+		t.Run("when a guardrail failed open, the request proceeds and the span says so", func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+			t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+			spanCtx, span := provider.Tracer("test").Start(ctx, "gateway.request")
+
+			err := guardrailOutcome(spanCtx, guardrailOutcomeInput{
+				direction: "request",
+				verdict: domain.GuardrailVerdict{
+					Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "gr-1: no verdict in time",
+				},
+				logger: logger,
+			})
+			span.End()
+
+			if err != nil {
+				t.Fatalf("expected the request to proceed, got %v", err)
+			}
+			recorded := exporter.GetSpans()[0]
+			if !slices.Contains(recorded.Attributes, attribute.Bool("langwatch.guardrail.fail_open", true)) {
+				t.Errorf("the pass was not recorded on the span: %+v", recorded.Attributes)
+			}
+			cause := attribute.String("langwatch.guardrail.cause", "gr-1: no verdict in time")
+			if len(recorded.Events) != 1 || !slices.Contains(recorded.Events[0].Attributes, cause) {
+				t.Errorf("expected one event with the cause, got %+v", recorded.Events)
 			}
 		})
 

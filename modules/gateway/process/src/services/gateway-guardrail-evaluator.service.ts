@@ -16,6 +16,7 @@ import {
   type GatewayGuardrailEvaluator,
   GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
+  readGatewayGuardrailRefusal,
   gatewayGuardrailVariableProblems,
   type GatewayGuardrailVariables,
   GatewayGuardrailVariablesInvalidError,
@@ -114,7 +115,9 @@ export class GatewayGuardrailEvaluatorService {
     direction: GatewayGuardrailDirection;
     variables: GatewayGuardrailVariables | undefined;
   }): Promise<GatewayGuardrailVariables> {
-    const { refusal, fields, engineKind } = await this.getAt({ projectId, evaluatorId, label });
+    const { fields, ...engine } = await this.getAt({ projectId, evaluatorId, label });
+    const { engineKind } = engine;
+    const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction });
     if (refusal) throw new GatewayGuardrailEngineNotAllowedError(refusal);
 
     const chosen = variables ?? defaultGatewayGuardrailVariables({ fields, direction, engineKind });
@@ -125,23 +128,39 @@ export class GatewayGuardrailEvaluatorService {
     return chosen;
   }
 
-  /** The version a check runs. The engine is read again, because a label can move after a save. */
+  /**
+   * The version a check runs. Its engine and its variables are read again, because a label can move
+   * after a save to a version that is too slow, or that reads something the guardrail does not map.
+   */
   async readForCheck({
     projectId,
     evaluatorId,
     label,
+    direction,
+    variables,
   }: {
     projectId: string;
     evaluatorId: string;
     label: string | null;
+    direction: GatewayGuardrailDirection;
+    variables: GatewayGuardrailVariables | null;
   }): Promise<GuardrailEvaluatorReading> {
     const found = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
     if (!found || found.archivedAt) {
       return { kind: "refused", reason: "guardrail evaluator no longer exists" };
     }
     const evaluator = await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label });
-    if (guardrailEngineOf(evaluator).refusal) {
+    if (readGatewayGuardrailRefusal({ ...guardrailEngineOf(evaluator), direction }).refusal) {
       return { kind: "refused", reason: "guardrail evaluator does not run on the gateway" };
+    }
+    const problems = gatewayGuardrailVariableProblems({
+      variables: variables ?? {},
+      fields: guardrailFieldsOf(await this.deps.evaluators.describeFields({ evaluator })),
+      direction,
+    });
+    if (Object.keys(problems).length > 0) {
+      const names = Object.keys(problems).join(", ");
+      return { kind: "refused", reason: `guardrail evaluator has nothing to read for ${names}` };
     }
     return { kind: "runs", run: runOf(evaluator) };
   }

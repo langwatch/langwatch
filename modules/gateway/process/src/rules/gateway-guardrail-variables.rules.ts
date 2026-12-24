@@ -20,6 +20,10 @@ export type GuardrailCheckContent = {
   mcps?: unknown;
 };
 
+/** The direction a guardrail is stored under, for the one a check arrives with. */
+export const GUARDRAIL_STORED_DIRECTION: Record<GuardrailWireDirection, GatewayGuardrailDirection> =
+  { request: "PRE", response: "POST", stream_chunk: "STREAM_CHUNK" };
+
 /** Whether the gateway sends the request with a check after the model call. */
 export function guardrailReadsRequest({
   direction,
@@ -35,8 +39,9 @@ export function guardrailReadsRequest({
 }
 
 /**
- * A program reads its variables by the names it declares, so they travel as mappings; a built-in
- * evaluator has only input and output, so each is filled here and one left unmapped stays empty.
+ * A program reads its variables by the names it declares, so they travel as mappings beside only
+ * the parts of the call they read. A built-in evaluator has only input and output, so each is
+ * filled here. A part no variable maps stays empty.
  */
 export function guardrailEvaluatorDataOf({
   checkType,
@@ -49,8 +54,12 @@ export function guardrailEvaluatorDataOf({
 }): { data: CallText; mappings: { mapping: Record<string, { source: string }> } | null } {
   const mapped = variables ?? {};
   if (passesEvaluatorDataThrough(checkType)) {
+    const read = new Set(Object.values(mapped));
     return {
-      data: call,
+      data: {
+        input: read.has("input") ? call.input : "",
+        output: read.has("output") ? call.output : "",
+      },
       mappings: {
         mapping: Object.fromEntries(
           Object.entries(mapped).map(([name, source]) => [name, { source }]),

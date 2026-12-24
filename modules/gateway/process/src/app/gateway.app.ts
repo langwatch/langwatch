@@ -957,6 +957,8 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       monitors: peers.monitors,
       projects,
       audit: repositories.audit,
+      virtualKeys: repositories.virtualKeys,
+      changes,
     }),
   });
   // The usage rollup labels each key the ledger reported spend against, which

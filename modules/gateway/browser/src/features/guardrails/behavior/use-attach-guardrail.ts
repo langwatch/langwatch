@@ -28,7 +28,8 @@ export function useAttachGuardrail({
       if (!virtualKeyId) return;
       // Read again: the key may have gained a guardrail since the page loaded.
       const { data, error } = await keyQuery.refetch();
-      if (!data) throw error ?? new Error("The virtual key could not be read");
+      // A failed read hands back the old key, and writing that would drop what was added since.
+      if (error || !data) throw error ?? new Error("The virtual key could not be read");
       const { guardrailAttachments } = virtualKeyConfigSchema
         .pick({ guardrailAttachments: true })
         .parse(data.config ?? {});

@@ -11,7 +11,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { GatewayGuardrailEvaluatorService } from "../../services/gateway-guardrail-evaluator.service.ts";
 
-type EvaluatorVersion = Pick<Evaluator, "type" | "config"> & { workflowId?: string };
+type EvaluatorVersion = Pick<Evaluator, "type" | "config"> & {
+  engine?: Evaluator["engine"];
+  workflowId?: string;
+  /** What this version reads, when it is not what the evaluator's others read. */
+  fields?: EvaluatorField[];
+};
 
 export const decisionJudge: EvaluatorVersion = {
   type: "evaluator",
@@ -49,6 +54,8 @@ export type SeededEvaluator = {
   labels?: Record<string, number>;
   fields?: EvaluatorField[];
   isArchived?: boolean;
+  /** Every read of the version a check runs waits for ever. */
+  isStuck?: boolean;
 };
 
 /** Evaluator's own API over named evaluators, reading labels and versions as the module does. */
@@ -66,7 +73,7 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
       slug: id,
       type: row.type,
       config: row.config,
-      engine: null,
+      engine: row.engine ?? null,
       workflowId: row.workflowId ?? null,
       copiedFromEvaluatorId: null,
       archivedAt: seed.isArchived ? new Date(0) : null,
@@ -82,7 +89,10 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
   const withFields = (evaluator: Evaluator | undefined) =>
     evaluator && {
       ...evaluator,
-      fields: seeds[evaluator.id]?.fields ?? CALL_FIELDS,
+      fields:
+        seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1]?.fields ??
+        seeds[evaluator.id]?.fields ??
+        CALL_FIELDS,
       outputFields: [],
     };
 
@@ -100,6 +110,10 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
     atLabelOrLatest: async ({ evaluator, label }) =>
       at({ id: evaluator.id, version: label ? seeds[evaluator.id]?.labels?.[label] : undefined }) ??
       evaluator,
+    describeFields: async ({ evaluator }) => {
+      if (seeds[evaluator.id]?.isStuck) await new Promise<never>(() => undefined);
+      return withFields(evaluator)!;
+    },
   });
 }
 

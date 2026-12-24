@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -168,11 +169,17 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 	if in.verdict.Action == domain.GuardrailBlock {
 		return herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": in.verdict.Message})
 	}
+	if in.verdict.FailedOpen {
+		cause := errors.New(in.verdict.FailOpenReason)
+		in.logger.Warn("guardrail_fail_open",
+			zap.String("direction", in.direction), zap.Error(cause))
+		recordGuardrailDegradation(ctx, in.direction, cause)
+	}
 	return nil
 }
 
 // recordGuardrailDegradation stamps a fail-open bypass onto the active span.
-// A key that opted into fail-open trades enforcement for availability, and the
+// A key or a guardrail set to fail open trades enforcement for availability, and the
 // operator has to be able to see when that trade actually fired. A log line
 // alone is not enough: the request that skipped its guardrail is the one being
 // traced.

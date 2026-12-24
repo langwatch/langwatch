@@ -3,13 +3,18 @@
  * Checking a call with a guardrail that names its evaluator and label itself.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
-import type { EvaluationApi, GuardrailCheckInput } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationApi,
+  GuardrailCheckInput,
+  GuardrailCheckOutcome,
+} from "@langwatch/evaluation-contract";
 import type { GatewayGuardrailResource } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  builtIn,
   codeEvaluator,
   decisionJudge,
   evaluatorsOf,
@@ -24,37 +29,51 @@ import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluati
 
 const PROJECT_ID = "project-1";
 const REPLY = { messages: "what is my balance?", output: "It is 10." };
+const PASSED: GuardrailCheckOutcome = {
+  status: "evaluated",
+  result: { status: "processed", passed: true },
+};
+const COULD_NOT_RUN: GuardrailCheckOutcome = {
+  status: "evaluated",
+  result: { status: "error", error_type: "EvaluatorError", details: "down", traceback: [] },
+};
+const WIRE_DIRECTION = { PRE: "request", POST: "response", STREAM_CHUNK: "stream_chunk" } as const;
+const text = (identifier: string) => ({ identifier, type: "str" });
+
+const PII: SeededEvaluator = { versions: [builtIn("presidio/pii_detection")] };
+const GUARDRAIL: GatewayGuardrailResource = {
+  id: "gr-1",
+  projectId: PROJECT_ID,
+  name: "Guardrail",
+  description: null,
+  evaluatorId: "ev-1",
+  evaluatorLabel: null,
+  variables: { input: "input" },
+  usesMonitor: false,
+  direction: "PRE",
+  failureMode: "FAIL_CLOSED",
+  createdById: null,
+  updatedById: null,
+  archivedAt: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+};
 
 /** One guardrail on `evaluator`, checked once; `ran` holds what evaluation was asked to run. */
 function checkerOf({
   evaluator,
   guardrail = {},
+  outcome = PASSED,
   hangs = false,
 }: {
   evaluator: SeededEvaluator;
   guardrail?: Partial<GatewayGuardrailResource>;
+  outcome?: GuardrailCheckOutcome;
   hangs?: boolean;
 }) {
   const ran: GuardrailCheckInput[] = [];
   const store = MemoryGatewayStore.create();
-  const row: GatewayGuardrailResource = {
-    id: "gr-1",
-    projectId: PROJECT_ID,
-    name: "Guardrail",
-    description: null,
-    evaluatorId: "ev-1",
-    evaluatorLabel: null,
-    variables: { input: "input" },
-    usesMonitor: false,
-    direction: "PRE",
-    failureMode: "FAIL_CLOSED",
-    createdById: null,
-    updatedById: null,
-    archivedAt: null,
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    ...guardrail,
-  };
+  const row: GatewayGuardrailResource = { ...GUARDRAIL, ...guardrail };
   store.guardrails.set(row.id, row);
   const service = GatewayGuardrailEvaluationService.create({
     repository: MemoryGatewayGuardrailRepository.create(store),
@@ -79,7 +98,7 @@ function checkerOf({
           );
           return { status: "stopped", by: "cancelled" };
         }
-        return { status: "evaluated", result: { status: "processed", passed: true } };
+        return outcome;
       },
     }),
   });
@@ -87,7 +106,7 @@ function checkerOf({
     service.check({
       projectId: PROJECT_ID,
       guardrailIds: [row.id],
-      direction: row.direction === "PRE" ? "request" : "response",
+      direction: WIRE_DIRECTION[row.direction],
       content,
     });
   return { check, ran };
@@ -151,10 +170,99 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     },
   );
 
+  /** @scenario "A label moved to a version with other required variables stops the guardrail" */
+  it.each(FAILURE_MODES)(
+    "does not run a version that requires a variable the guardrail does not map, %s",
+    async (failureMode, decision) => {
+      const { check, ran } = checkerOf({
+        evaluator: {
+          versions: [
+            { ...codeEvaluator, fields: [text("question")] },
+            { ...codeEvaluator, fields: [text("question"), text("answer")] },
+          ],
+          labels: { production: 2 },
+        },
+        guardrail: {
+          evaluatorLabel: "production",
+          variables: { question: "input" },
+          failureMode,
+        },
+      });
+
+      await expect(check()).resolves.toMatchObject({ verdict: { decision } });
+      expect(ran).toEqual([]);
+    },
+  );
+
+  /** @scenario "A reply check that reads the request does not run without it" */
+  it.each(FAILURE_MODES)(
+    "does not judge an empty request when the gateway sent none, %s",
+    async (failureMode, decision) => {
+      const { check, ran } = checkerOf({
+        evaluator: { versions: [decisionJudge] },
+        guardrail: {
+          direction: "POST",
+          variables: { input: "input", output: "output" },
+          failureMode,
+        },
+      });
+
+      await expect(check({ output: REPLY.output })).resolves.toMatchObject({
+        verdict: { decision },
+      });
+      expect(ran).toEqual([]);
+    },
+  );
+
+  /** @scenario "A fail-open guardrail with no verdict is named in the answer" */
+  it.each([
+    ["an archived evaluator", { evaluator: { versions: [decisionJudge], isArchived: true } }],
+    [
+      "an evaluator that could not run",
+      { evaluator: { versions: [decisionJudge] }, outcome: COULD_NOT_RUN },
+    ],
+  ] satisfies [string, Partial<Parameters<typeof checkerOf>[0]>][])(
+    "names a fail-open guardrail on %s",
+    async (_name, { evaluator, ...rest }) => {
+      const { check } = checkerOf({ evaluator, ...rest, guardrail: { failureMode: "FAIL_OPEN" } });
+
+      await expect(check()).resolves.toMatchObject({
+        verdict: { decision: "allow", failed_open: [{ id: "gr-1", reason: expect.any(String) }] },
+      });
+    },
+  );
+
+  /** @scenario "A stream chunk goes through when the guardrail has no verdict" */
+  it.each([
+    ["an archived evaluator", { evaluator: { versions: [codeEvaluator], isArchived: true } }],
+    [
+      "an evaluator that could not run",
+      { evaluator: { versions: [codeEvaluator] }, outcome: COULD_NOT_RUN },
+    ],
+    ["a decision model", { evaluator: { versions: [decisionJudge] } }],
+  ] satisfies [string, Partial<Parameters<typeof checkerOf>[0]>][])(
+    "lets a chunk through a fail-closed guardrail on %s",
+    async (_name, { evaluator, ...rest }) => {
+      const { check } = checkerOf({
+        evaluator,
+        ...rest,
+        guardrail: {
+          direction: "STREAM_CHUNK",
+          variables: { output: "output" },
+          failureMode: "FAIL_CLOSED",
+        },
+      });
+
+      await expect(check({ chunk: "you are" })).resolves.toMatchObject({
+        verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] },
+      });
+    },
+  );
+
   /** @scenario "A code evaluator reads the variables the guardrail maps" */
   it("gives a code evaluator the call and the variables mapped onto it", async () => {
     const { check, ran } = checkerOf({
-      evaluator: { versions: [codeEvaluator] },
+      evaluator: { versions: [codeEvaluator], fields: [text("question")] },
       guardrail: { variables: { question: "input" } },
     });
 
@@ -166,6 +274,18 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
         mappings: { mapping: { question: { source: "input" } } },
       },
     ]);
+  });
+
+  /** @scenario "A code evaluator does not receive the part of the call it does not map" */
+  it("keeps the request from a code evaluator that maps only the reply", async () => {
+    const { check, ran } = checkerOf({
+      evaluator: { versions: [codeEvaluator], fields: [text("answer")] },
+      guardrail: { direction: "POST", variables: { answer: "output" } },
+    });
+
+    await check(REPLY);
+
+    expect(ran).toMatchObject([{ data: { input: "", output: REPLY.output } }]);
   });
 
   /** @scenario "A judge after the model call reads the request only when its input is mapped" */
@@ -201,7 +321,10 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
   /** @scenario "A slow evaluator follows the guardrail's failure mode" */
   it.each([
     ["FAIL_CLOSED", { status: "deadline_exceeded" }],
-    ["FAIL_OPEN", { status: "evaluated", verdict: { decision: "allow" } }],
+    [
+      "FAIL_OPEN",
+      { status: "evaluated", verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] } },
+    ],
   ] as const)("stops at the limit by the failure mode, %s", async (failureMode, expected) => {
     vi.useFakeTimers();
     const { check } = checkerOf({
@@ -214,5 +337,46 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     await vi.advanceTimersByTimeAsync(800);
 
     await expect(answer).resolves.toMatchObject(expected);
+  });
+
+  /** @scenario "A guardrail whose evaluator is slow to read does not stop the others" */
+  it("still runs the other guardrails when one evaluator cannot be read in time", async () => {
+    vi.useFakeTimers();
+    const store = MemoryGatewayStore.create();
+    const evaluators: Record<string, SeededEvaluator> = {
+      stuck: { versions: [decisionJudge], isStuck: true },
+      pii: PII,
+    };
+    for (const id of ["stuck", "pii"]) {
+      store.guardrails.set(id, {
+        ...GUARDRAIL,
+        id,
+        evaluatorId: id,
+        failureMode: id === "stuck" ? "FAIL_OPEN" : "FAIL_CLOSED",
+      });
+    }
+    const service = GatewayGuardrailEvaluationService.create({
+      repository: MemoryGatewayGuardrailRepository.create(store),
+      guardrailEvaluators: guardrailEvaluatorsWith({ evaluators: evaluatorsOf(evaluators) }),
+      monitors: createApiFixture<MonitorApi>({}),
+      evaluations: createApiFixture<EvaluationApi>({
+        checkGuardrail: async () => ({
+          status: "evaluated",
+          result: { status: "processed", passed: false, details: "PII detected" },
+        }),
+      }),
+    });
+
+    const answer = service.check({
+      projectId: PROJECT_ID,
+      guardrailIds: ["stuck", "pii"],
+      direction: "request",
+      content: { messages: "hello" },
+    });
+    await vi.advanceTimersByTimeAsync(800);
+
+    await expect(answer).resolves.toMatchObject({
+      verdict: { decision: "block", policies_triggered: ["pii"] },
+    });
   });
 });

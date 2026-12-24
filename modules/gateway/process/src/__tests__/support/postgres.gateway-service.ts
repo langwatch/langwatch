@@ -68,6 +68,9 @@ export class PrismaGatewayAdapter {
       monitors: options.monitors,
       projects: options.projects,
       audit: options.audit,
+      // No suite over this adapter attaches a guardrail to a key.
+      virtualKeys: { findUnrevokedInOrganization: async () => [] },
+      changes: options.changes,
     });
     return new PrismaGatewayAdapter(
       GatewayService.create({

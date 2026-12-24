@@ -10,6 +10,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
  * Real Postgres; only the evaluator call is injected. Guards the old always-allow stub regressing.
  * Spec: specs/ai-gateway/guardrail-check-endpoint.feature
  */
+import { fromDate } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -528,6 +529,38 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
       );
 
       expect(verdict.decision).toBe("block");
+    });
+  });
+
+  describe("when two edits that read the same guardrail are saved at once", () => {
+    it("saves one and refuses the other", async () => {
+      const id = `gr-edited-${suffix}`;
+      await createGuardrail({
+        id,
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        direction: "PRE",
+        failureMode: "FAIL_CLOSED",
+      });
+      const read = await guardrails.findById({ id, projectId: PROJECT_ID });
+      const edit = (change: { name: string } | { direction: "POST" }) =>
+        guardrails.update({
+          id,
+          projectId: PROJECT_ID,
+          actorUserId: USER_ID,
+          readAt: fromDate(read!.updatedAt),
+          ...change,
+        });
+
+      const results = await Promise.allSettled([
+        edit({ name: "Renamed" }),
+        edit({ direction: "POST" }),
+      ]);
+
+      expect(results.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+      expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+        reason: { code: "gateway_guardrail_changed" },
+      });
     });
   });
 

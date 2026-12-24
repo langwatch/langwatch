@@ -3,9 +3,11 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -44,6 +46,9 @@ func (c *Client) EvaluateChunk(ctx context.Context, bundle *domain.Bundle, _ *do
 	verdict, err := c.evaluateGuardrail(ctx, bundle, guardrailCall{
 		direction: "stream_chunk", content: chunk, timeout: c.guardrailTimeouts.StreamChunk,
 	})
+	if err == nil && verdict.FailedOpen {
+		recordStreamChunkFailOpen(ctx, errors.New(verdict.FailOpenReason))
+	}
 	if err != nil {
 		c.logger.Debug("guardrail_chunk_fail_open", zap.Error(err))
 		recordStreamChunkFailOpen(ctx, err)
@@ -100,6 +105,13 @@ type guardrailCheckResponse struct {
 	Decision          string   `json:"decision"`
 	Reason            string   `json:"reason,omitempty"`
 	PoliciesTriggered []string `json:"policies_triggered,omitempty"`
+	// FailedOpen names the guardrails that let an allowed call through without a verdict.
+	FailedOpen []guardrailFailedOpen `json:"failed_open,omitempty"`
+}
+
+type guardrailFailedOpen struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // contentFor packs the raw payload into the contract's content object.
@@ -227,11 +239,24 @@ func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) 
 	case "modify":
 		return domain.GuardrailVerdict{Action: domain.GuardrailModify, Message: result.Reason}, nil
 	case "allow":
-		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, nil
+		return domain.GuardrailVerdict{
+			Action:         domain.GuardrailAllow,
+			FailedOpen:     len(result.FailedOpen) > 0,
+			FailOpenReason: failOpenReason(result.FailedOpen),
+		}, nil
 	}
 	// An unrecognized verdict means the two sides disagree about the wire
 	// shape. Surface it as an error so the caller's failure mode decides,
 	// rather than silently allowing the request.
 	return domain.GuardrailVerdict{Action: domain.GuardrailAllow},
 		fmt.Errorf("guardrail check returned unknown decision %q", result.Decision)
+}
+
+// failOpenReason names each guardrail that failed open with why, for the span.
+func failOpenReason(failed []guardrailFailedOpen) string {
+	reasons := make([]string, 0, len(failed))
+	for _, f := range failed {
+		reasons = append(reasons, f.ID+": "+f.Reason)
+	}
+	return strings.Join(reasons, "; ")
 }

@@ -4,6 +4,7 @@
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
 import type { GatewayGuardrailEvaluator } from "@langwatch/gateway-contract";
+import type { AppErrorCode } from "@langwatch/handled-error/app-codes";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
@@ -14,13 +15,19 @@ import { fakeGatewayHost, renderWithGatewayHost } from "../../../testing.tsx";
 const state = vi.hoisted(() => ({
   evaluators: [] as unknown[],
   attachments: [] as unknown[],
+  guardrails: [] as unknown[],
+  /** What the reads fail with: the version at a label, and the key read again before attaching. */
+  labelError: null as unknown,
+  keyError: null as unknown,
+  retryLabel: vi.fn(),
   create: vi.fn(),
+  update: vi.fn(),
   updateKey: vi.fn(),
 }));
 
 vi.mock("../../../behavior/gateway-api.ts", () => {
   const reads: Record<string, (input: never) => unknown> = {
-    "gatewayGuardrails.list": () => [],
+    "gatewayGuardrails.list": () => state.guardrails,
     "gatewayGuardrails.evaluators": () => state.evaluators,
     "gatewayGuardrails.evaluatorAtLabel": ({ evaluatorId }: { evaluatorId: string }) =>
       (state.evaluators as { id: string }[]).find(({ id }) => id === evaluatorId),
@@ -37,6 +44,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
   };
   const writes: Record<string, unknown> = {
     "gatewayGuardrails.create": state.create,
+    "gatewayGuardrails.update": state.update,
     "virtualKeys.update": state.updateKey,
   };
   const node = (path: string[]): unknown =>
@@ -47,13 +55,20 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
           if (typeof property !== "string") return undefined;
           if (property === "useQuery") {
             return (input: never) => {
-              const data = reads[path.join(".")]?.(input);
+              const name = path.join(".");
+              const data = reads[name]?.(input);
+              const isLabel = name === "gatewayGuardrails.evaluatorAtLabel";
+              const error = isLabel ? state.labelError : null;
               return {
-                data,
+                data: error ? undefined : data,
                 isLoading: false,
-                isError: false,
-                error: null,
-                refetch: async () => ({ data, error: null }),
+                isError: !!error,
+                error,
+                // A refetch that fails still hands back what was read before.
+                refetch: async () => {
+                  if (isLabel) state.retryLabel();
+                  return { data, error: name === "virtualKeys.get" ? state.keyError : null };
+                },
               };
             };
           }
@@ -96,15 +111,27 @@ const hostWith = (guardrailsNameEvaluators: boolean) =>
 
 function openDrawer({
   virtualKeyId,
+  guardrailId,
   isEditorOn = true,
-}: { virtualKeyId?: string; isEditorOn?: boolean } = {}) {
+}: { virtualKeyId?: string; guardrailId?: string; isEditorOn?: boolean } = {}) {
   const onClose = vi.fn();
   renderWithGatewayHost(
-    <GuardrailDrawer virtualKeyId={virtualKeyId} projectId="proj-1" onClose={onClose} />,
+    <GuardrailDrawer
+      guardrailId={guardrailId}
+      virtualKeyId={virtualKeyId}
+      projectId="proj-1"
+      onClose={onClose}
+    />,
     { host: hostWith(isEditorOn) },
   );
   return { onClose, user: userEvent.setup() };
 }
+
+/** A failed read as tRPC hands it over, with the code the server named. */
+const failure = (code: AppErrorCode) =>
+  Object.assign(new Error(code), {
+    data: { error: { code, httpStatus: 404, meta: {}, reasons: [] } },
+  });
 
 const field = (name: string) => screen.findByTestId(`gateway-guardrail-${name}`);
 
@@ -112,9 +139,15 @@ describe("the guardrail drawer on evaluators", () => {
   beforeEach(() => {
     state.create.mockReset();
     state.updateKey.mockReset();
+    state.update.mockReset();
+    state.update.mockImplementation(async (input: object) => input);
     state.create.mockImplementation(async (input: object) => ({ id: "gr-new", ...input }));
     state.updateKey.mockResolvedValue({});
+    state.retryLabel.mockReset();
     state.attachments = [];
+    state.guardrails = [];
+    state.labelError = null;
+    state.keyError = null;
     state.evaluators = [
       evaluator({ id: "ev-tone", name: "Tone" }),
       evaluator({
@@ -205,6 +238,97 @@ describe("the guardrail drawer on evaluators", () => {
           guardrailAttachments: [{ direction: "pre", guardrailIds: ["gr-old", "gr-new"] }],
         },
       });
+    });
+
+    /** @scenario "A guardrail that could not be turned on for its key can be tried again" */
+    it("keeps the drawer open and turns on the guardrail it already created", async () => {
+      state.updateKey.mockRejectedValueOnce(new Error("the key is busy"));
+      const { user, onClose } = openDrawer({ virtualKeyId: "vk-1" });
+      await user.type(await field("name"), "Tone check");
+      await user.selectOptions(await field("evaluator"), "ev-tone");
+      await user.click(await field("submit"));
+
+      expect(await screen.findByText("The guardrail was created")).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Turn on for this key" }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(state.create).toHaveBeenCalledTimes(1);
+      expect(state.updateKey).toHaveBeenCalledTimes(2);
+    });
+
+    /** @scenario "A key that cannot be read again keeps the guardrails it has" */
+    it("writes nothing to the key when its refresh fails", async () => {
+      state.keyError = new Error("offline");
+      const { user } = openDrawer({ virtualKeyId: "vk-1" });
+
+      await user.type(await field("name"), "Tone check");
+      await user.selectOptions(await field("evaluator"), "ev-tone");
+      await user.click(await field("submit"));
+
+      expect(await screen.findByText("The guardrail was created")).toBeInTheDocument();
+      expect(state.updateKey).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The drawer does not offer a decision model on streamed chunks" */
+    it("disables the streamed chunk for a decision model and explains one already chosen", async () => {
+      const { user } = openDrawer();
+      await user.type(await field("name"), "Tone check");
+      await user.selectOptions(await field("direction"), "STREAM_CHUNK");
+      await user.selectOptions(await field("evaluator"), "ev-tone");
+
+      expect(screen.getByRole("option", { name: "On each streamed chunk" })).toBeDisabled();
+      expect(await screen.findByText(/does not check streamed chunks/)).toBeInTheDocument();
+      await user.click(await field("submit"));
+      expect(state.create).not.toHaveBeenCalled();
+
+      await user.selectOptions(await field("evaluator"), "ev-code");
+      expect(screen.getByRole("option", { name: "On each streamed chunk" })).toBeEnabled();
+    });
+
+    /** @scenario "The drawer tells a missing label from one it could not read" */
+    it.each([
+      ["evaluator_version_not_found", "No version of the evaluator has this label.", 0],
+      ["service_unavailable", "Couldn't read the version at this label.", 1],
+    ] as const)("on %s says: %s", async (code, message, retries) => {
+      state.labelError = failure(code);
+      const { user } = openDrawer();
+
+      await user.selectOptions(await field("evaluator"), "ev-code");
+      await user.selectOptions(await field("label"), "production");
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      for (const retry of screen.queryAllByRole("button", { name: "Try again" })) {
+        await user.click(retry);
+      }
+      expect(state.retryLabel).toHaveBeenCalledTimes(retries);
+    });
+
+    /** @scenario "A saved variable the evaluator no longer has can be removed" */
+    it("shows the variable the version no longer has and saves without it", async () => {
+      state.guardrails = [
+        {
+          id: "gr-1",
+          name: "Order check",
+          description: null,
+          evaluatorId: "ev-code",
+          evaluatorLabel: null,
+          variables: { question: "input", answer: "input", retired: "input" },
+          usesMonitor: false,
+          direction: "PRE",
+          failureMode: "FAIL_CLOSED",
+        },
+      ];
+      const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
+
+      await user.click(await screen.findByRole("button", { name: "Remove retired" }));
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(state.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "gr-1", variables: { question: "input", answer: "input" } }),
+      );
     });
 
     /** @scenario "The virtual key page opens the drawer for that key" */

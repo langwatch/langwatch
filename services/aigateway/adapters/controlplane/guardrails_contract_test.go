@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -776,6 +777,42 @@ func TestEvaluateChunkFailsOpenVisibly(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, stamped, "contract 7b requires the bypass on the span: %+v", spans[0].Attributes)
+}
+
+// @scenario "a guardrail that failed open is reported with its allow"
+func TestVerdictSaysWhichGuardrailsFailedOpen(t *testing.T) {
+	const allowed = `{"decision":"allow","reason":null,"policies_triggered":[],"failed_open":[{"id":"gr-1","reason":"no verdict in time"},{"id":"gr-2","reason":"archived"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(allowed))
+	}))
+	defer srv.Close()
+
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       signer.Sign,
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+		HTTPClient: srv.Client(),
+	})
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	ctx, span := provider.Tracer("test").Start(context.Background(), "gateway.request")
+
+	pre, err := client.EvaluatePre(ctx, &domain.Bundle{}, &domain.Request{Body: []byte(`{"messages":[]}`)})
+	require.NoError(t, err)
+	chunk, err := client.EvaluateChunk(ctx, &domain.Bundle{}, &domain.Request{}, []byte("partial"))
+	require.NoError(t, err)
+	span.End()
+
+	for _, verdict := range []domain.GuardrailVerdict{pre, chunk} {
+		require.Equal(t, domain.GuardrailAllow, verdict.Action)
+		require.True(t, verdict.FailedOpen)
+		require.Equal(t, "gr-1: no verdict in time; gr-2: archived", verdict.FailOpenReason)
+	}
+	require.Contains(t, exporter.GetSpans()[0].Attributes,
+		attribute.String("langwatch.guardrail.stream_chunk_fail_open", chunk.FailOpenReason))
 }
 
 // A chunk the control plane actually cleared must not be reported as a bypass.

@@ -112,6 +112,19 @@ Feature: The control plane evaluates guardrails for the gateway
       When the gateway posts a request-direction check
       Then the decision is "allow"
 
+    @unit
+    Scenario: a guardrail that failed open is reported with its allow
+      Given the control plane allows a check and names a guardrail that failed open, with the reason
+      When the data plane reads the verdict
+      Then it is an allow that carries the guardrail's id and the reason
+
+    @unit
+    Scenario: a guardrail that failed open is recorded on the span
+      Given a verdict that allows because a guardrail failed open
+      When the data plane applies it
+      Then the request proceeds
+      And the span carries "langwatch.guardrail.fail_open" and the reason
+
   Rule: Several guardrails aggregate into one verdict
 
     @integration

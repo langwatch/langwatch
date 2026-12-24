@@ -7398,10 +7398,15 @@ const presentations = {
     title: "Project not found",
     describe: () => "It may have been deleted, or your access to it may have been removed.",
   },
+  gateway_guardrail_changed: {
+    title: "This guardrail changed in the meantime",
+    describe: () =>
+      "Someone changed or removed this guardrail while you were saving. Reload the list and try again.",
+  },
   gateway_guardrail_engine_not_allowed: {
     title: "That evaluator does not run on the gateway",
     describe: () =>
-      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code. Choose one of those, or move the evaluator to a decision model.",
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
   },
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",

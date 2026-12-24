@@ -12835,7 +12835,7 @@ An evaluation has a time limit, after which the failure mode decides:
 | Response     | 5 seconds        | 15 seconds                  |
 | Stream chunk | 50 milliseconds  | 50 milliseconds             |
 
-On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When it takes longer, the request is refused with the retryable `503` below.
+On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When the list of guardrails takes longer, the request is refused with the retryable `503` below. When the evaluator of one guardrail takes longer, the failure mode of that guardrail decides and the others still run.
 
 On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
 
@@ -12931,7 +12931,11 @@ Only evaluators that answer fast can run on the gateway:
 - Specialised models, such as PII Detection
 - Code and workflows
 
-LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models are shown in the list but cannot be picked. LangWatch checks the version at the label on every request, so a label moved to an LLM judge counts as a failed evaluator and the failure mode decides.
+LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway. The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
+
+Decision models do not check streamed chunks, so that combination is not available.
+
+LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
 
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 
@@ -12946,7 +12950,6 @@ Creating, editing or archiving a guardrail is written to the audit log as `gatew
 - A request guardrail on a streaming request runs before the stream opens. A stream chunk guardrail is the only check on the streamed content; there is no whole-response check after a stream ends.
 
 **Also check:** [Policy Rules](/ai-gateway/policy-rules) for regex allow and deny lists that need no evaluator, [Evaluators](/evaluations/evaluators/overview) for the evaluator catalog, [Observability](/ai-gateway/observability) for the span attributes.
-
 ---
 
 # FILE: ./ai-gateway/langwatch-models.mdx

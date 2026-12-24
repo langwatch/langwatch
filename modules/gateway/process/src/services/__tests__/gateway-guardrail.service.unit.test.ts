@@ -3,13 +3,19 @@
  * Saving a guardrail on an evaluator at a label, over the memory catalogue.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
-import type { CreateGatewayGuardrailInput } from "@langwatch/gateway-contract";
+import type {
+  CreateGatewayGuardrailInput,
+  UpdateGatewayGuardrailInput,
+} from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
-import { memoryProjectWithTeam } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
+import {
+  memoryProjectWithTeam,
+  memoryVirtualKeySeed,
+} from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import {
   builtIn,
   codeEvaluator,
@@ -57,6 +63,8 @@ function catalogueWith({
           memoryProjectWithTeam({ projectId, teamId: "team-1", organizationId: "org-1" }),
       }),
       audit: repositories.audit,
+      virtualKeys: repositories.virtualKeys,
+      changes: repositories.changeEvents,
     });
   const create = (input: Partial<CreateGatewayGuardrailInput> & { evaluatorId: string }) =>
     service().create({
@@ -66,10 +74,20 @@ function catalogueWith({
       direction: "PRE",
       ...input,
     });
-  return { service, create, flag, listEnabledGuardrailMonitors };
+  const edit = (input: Omit<UpdateGatewayGuardrailInput, "projectId" | "actorUserId">) =>
+    service().update({ projectId: PROJECT_ID, actorUserId: "user-1", ...input });
+  return { service, create, edit, flag, listEnabledGuardrailMonitors, repositories };
 }
 
 const text = (identifier: string) => ({ identifier, type: "str" });
+/** An evaluator whose latest version, and "staging", require a variable "production" does not. */
+const TWO_VERSIONS: SeededEvaluator = {
+  versions: [
+    { ...codeEvaluator, fields: [text("question")] },
+    { ...codeEvaluator, fields: [text("question"), text("answer")] },
+  ],
+  labels: { production: 1, staging: 2 },
+};
 
 describe("GatewayGuardrailService", () => {
   describe("when the editor flag is on", () => {
@@ -95,17 +113,52 @@ describe("GatewayGuardrailService", () => {
     });
 
     /** @scenario "An engine that is too slow for a request in flight is refused" */
-    it.each([
+    it.each<[string, SeededEvaluator["versions"][0]]>([
       ["llm_judge", llmJudge],
       ["deterministic", builtIn("langwatch/query")],
       ["calls_language_model", builtIn("langevals/off_topic")],
       ["not_a_guardrail", builtIn("langevals/exact_match")],
+      ["agent", { ...builtIn("acme/agent"), engine: { kind: "agent", resultType: "pass_fail" } }],
+      ["unknown_engine", builtIn("acme/retired")],
     ])("refuses with the reason %s", async (reason, version) => {
       const { create } = catalogueWith({ seeds: { slow: { versions: [version] } } });
 
       await expect(create({ evaluatorId: "slow" })).rejects.toMatchObject({
         code: "gateway_guardrail_engine_not_allowed",
         meta: { reason },
+      });
+    });
+
+    /** @scenario "A decision model is refused on a streamed chunk" */
+    it("refuses a decision model on each streamed chunk", async () => {
+      const { create } = catalogueWith({ seeds: { judge: { versions: [decisionJudge] } } });
+
+      await expect(
+        create({
+          evaluatorId: "judge",
+          direction: "STREAM_CHUNK",
+          variables: { output: "output" },
+        }),
+      ).rejects.toMatchObject({
+        code: "gateway_guardrail_engine_not_allowed",
+        meta: { reason: "no_stream_chunks" },
+      });
+    });
+
+    /** @scenario "A specialised model after the model call reads only the reply by default" */
+    it("maps only the reply for PII detection after the model call", async () => {
+      const { create } = catalogueWith({
+        seeds: {
+          pii: { versions: [builtIn("presidio/pii_detection")] },
+          judge: { versions: [decisionJudge] },
+        },
+      });
+
+      await expect(create({ evaluatorId: "pii", direction: "POST" })).resolves.toMatchObject({
+        variables: { output: "output" },
+      });
+      await expect(create({ evaluatorId: "judge", direction: "POST" })).resolves.toMatchObject({
+        variables: { input: "input", output: "output" },
       });
     });
 
@@ -189,11 +242,116 @@ describe("GatewayGuardrailService", () => {
       await create({ ...after, name: "both", variables: { input: "input", output: "output" } });
       await create({ ...after, name: "reply", variables: { output: "output" } });
 
-      const entries = await service().listBundleEntries(PROJECT_ID);
+      const { guardrails: entries } = await service().bundleFor({
+        traceProjectId: PROJECT_ID,
+        guardrailAttachments: [],
+      });
 
       expect(entries.map(guardrailToWire)).toMatchObject([
         { name: "both", reads_request: true },
         { name: "reply", reads_request: false },
+      ]);
+    });
+  });
+
+  describe("when a guardrail that names its evaluator is edited", () => {
+    const guardrailAt = async (label: string) => {
+      const catalogue = catalogueWith({
+        seeds: { code: TWO_VERSIONS, judge: { versions: [decisionJudge] } },
+      });
+      const { id } = await catalogue.create({
+        evaluatorId: "code",
+        evaluatorLabel: label,
+        variables: { question: "input" },
+      });
+      return { ...catalogue, id };
+    };
+
+    /** @scenario "Renaming a guardrail does not check its evaluator again" */
+    it("renames it even when its evaluator no longer fits", async () => {
+      const { edit, repositories } = catalogueWith({
+        seeds: { judge: { versions: [llmJudge] } },
+      });
+      const { id } = await repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        evaluatorId: "judge",
+        evaluatorLabel: null,
+        variables: { input: "input" },
+        usesMonitor: false,
+        direction: "PRE",
+      });
+
+      await expect(edit({ id, name: "Renamed", failureMode: "FAIL_OPEN" })).resolves.toMatchObject({
+        name: "Renamed",
+        failureMode: "FAIL_OPEN",
+        variables: { input: "input" },
+      });
+    });
+
+    /** @scenario "A new label or direction checks the saved variables again" */
+    it.each([
+      ["a label whose version needs another variable", { evaluatorLabel: "staging" }],
+      ["a direction with no input", { direction: "STREAM_CHUNK" }],
+    ] as const)("refuses %s", async (_name, change) => {
+      const { edit, id } = await guardrailAt("production");
+
+      await expect(edit({ id, ...change })).rejects.toMatchObject({
+        code: "gateway_guardrail_variables_invalid",
+      });
+    });
+
+    /** @scenario "Another evaluator drops the variables of the one before" */
+    it("starts from the new evaluator's own variables", async () => {
+      const { edit, id } = await guardrailAt("production");
+
+      await expect(edit({ id, evaluatorId: "judge", evaluatorLabel: null })).resolves.toMatchObject(
+        { evaluatorId: "judge", variables: { input: "input" } },
+      );
+    });
+
+    /** @scenario "Two edits at once never save a mix that was not checked" */
+    it("refuses the edit that was checked against an older row", async () => {
+      const { create, edit } = catalogueWith({ seeds: { judge: { versions: [decisionJudge] } } });
+      const { id } = await create({
+        evaluatorId: "judge",
+        direction: "POST",
+        variables: { input: "input" },
+      });
+
+      const results = await Promise.allSettled([
+        edit({ id, direction: "PRE" }),
+        edit({ id, variables: { output: "output" } }),
+      ]);
+
+      expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+      expect(results[1]).toMatchObject({ reason: { code: "gateway_guardrail_changed" } });
+    });
+
+    /** @scenario "Editing or archiving a guardrail tells the gateway about the keys that run it" */
+    it("announces the keys that run it and no other", async () => {
+      const { create, edit, service, repositories } = catalogueWith({
+        seeds: { judge: { versions: [decisionJudge] } },
+      });
+      const { id } = await create({ evaluatorId: "judge" });
+      const attached = { guardrailAttachments: [{ direction: "pre", guardrailIds: [id] }] };
+      for (const [name, config, traceProjectId] of [
+        ["runs", attached, PROJECT_ID],
+        ["none", {}, PROJECT_ID],
+        ["elsewhere", attached, "project-2"],
+      ] as const) {
+        const seed = memoryVirtualKeySeed({ id: `vk-${name}`, name, organizationId: "org-1" });
+        await repositories.virtualKeys.create({ ...seed, config, traceProjectId });
+      }
+
+      await edit({ id, name: "Renamed" });
+      await service().archive({ id, projectId: PROJECT_ID, actorUserId: "user-1" });
+
+      const { events } = await repositories.changeEvents.since("org-1", 0n);
+      expect(events.map(({ kind, virtualKeyId }) => [kind, virtualKeyId])).toEqual([
+        ["VK_CONFIG_UPDATED", "vk-runs"],
+        ["VK_CONFIG_UPDATED", "vk-runs"],
       ]);
     });
   });

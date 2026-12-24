@@ -712,9 +712,9 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Name: { source: "name" },
       Description: { source: "description", content: "output" },
       EvaluatorId: { source: "evaluatorId" },
-      EvaluatorLabel: { source: "evaluatorLabel" },
-      Variables: { source: "variables" },
-      UsesMonitor: { source: "usesMonitor" },
+      evaluatorLabel: "omit", // exposing it changes the view and needs a reprovision step
+      variables: "omit", // exposing it changes the view and needs a reprovision step
+      usesMonitor: "omit", // which of two ways the guardrail runs; internal until monitors go
       Direction: { source: "direction" },
       FailureMode: { source: "failureMode" },
       ArchivedAt: { source: "archivedAt" },

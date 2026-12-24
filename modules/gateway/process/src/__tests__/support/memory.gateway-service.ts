@@ -38,6 +38,8 @@ export function memoryGatewayService({
       monitors: createApiFixture<MonitorApi>({}),
       projects,
       audit: repositories.audit,
+      virtualKeys: repositories.virtualKeys,
+      changes: repositories.changeEvents,
     }),
   });
   return { service, repositories };

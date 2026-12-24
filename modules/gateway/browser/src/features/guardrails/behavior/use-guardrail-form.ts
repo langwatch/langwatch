@@ -7,6 +7,7 @@ import {
   type GatewayGuardrailVariables,
   gatewayGuardrailVariableProblems,
 } from "@langwatch/gateway-contract";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useState } from "react";
 
 import { api } from "../../../behavior/gateway-api.ts";
@@ -52,7 +53,7 @@ function problemsOf({
   variables: GatewayGuardrailVariables;
 }): GuardrailFormProblems {
   const evaluator = values.evaluatorId
-    ? version && guardrailRefusalText(version)
+    ? version && guardrailRefusalText({ evaluator: version, direction: values.direction })
     : "Choose an evaluator.";
   return {
     ...(values.name.trim() ? {} : { name: "Enter a name." }),
@@ -135,8 +136,30 @@ export function useGuardrailForm({
       : undefined,
     /** The version at the chosen label is still being read, so a save has nothing to check yet. */
     isReadingLabel: label !== null && atLabelQuery.isLoading,
-    labelError: label !== null && atLabelQuery.isError,
+    labelProblem: labelProblemOf({ label, query: atLabelQuery }),
   };
+}
+
+const NO_SUCH_VERSION: ReadonlySet<string> = new Set([
+  "evaluator_version_not_found",
+  "gateway_guardrail_evaluator_invalid",
+]);
+
+export type GuardrailLabelProblem = { text: string; onRetry?: () => void };
+
+/** A label nothing has any more needs another choice; a read that failed only needs a retry. */
+function labelProblemOf({
+  label,
+  query,
+}: {
+  label: string | null;
+  query: { isError: boolean; error: unknown; refetch: () => unknown };
+}): GuardrailLabelProblem | null {
+  if (label === null || !query.isError) return null;
+  const code = readHandledError(query.error)?.code;
+  return code && NO_SUCH_VERSION.has(code)
+    ? { text: "No version of the evaluator has this label." }
+    : { text: "Couldn't read the version at this label.", onRetry: () => void query.refetch() };
 }
 
 /** What a guardrail reads until the member maps a variable. */

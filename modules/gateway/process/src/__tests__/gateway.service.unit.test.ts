@@ -173,6 +173,8 @@ function serviceFor(result: GatewayBudgetCheckResult): {
         monitors: unusedMonitors(),
         projects,
         audit: new NullGatewayAudit(),
+        virtualKeys: { findUnrevokedInOrganization: async () => [] },
+        changes: { append: async () => ({ revision: 0n }) },
       }),
     }),
     repository,
@@ -211,6 +213,8 @@ function serviceOverCatalogues({
       monitors: unusedMonitors(),
       projects,
       audit: new NullGatewayAudit(),
+      virtualKeys: { findUnrevokedInOrganization: async () => [] },
+      changes: { append: async () => ({ revision: 0n }) },
     }),
   });
 }

@@ -88,9 +88,11 @@ function GuardrailsPage() {
       refetchOnWindowFocus: false,
     },
   );
-  const evaluatorById = new Map<string, GuardrailEvaluator>(
-    [...(evaluatorsQuery.data ?? []), ...guardrailEvaluators].map((one) => [one.id, one]),
-  );
+  // A guardrail made on a monitor is listed by its monitor's name, any other by its evaluator's.
+  const evaluatorOf = (row: GuardrailRow): GuardrailEvaluator | undefined => {
+    const choices = row.usesMonitor === false ? evaluatorsQuery.data : guardrailEvaluators;
+    return choices?.find(({ id }) => id === row.evaluatorId);
+  };
   const canCreate = namesEvaluators || guardrailEvaluators.length > 0;
 
   const archiveMutation = api.gatewayGuardrails.archive.useMutation({
@@ -193,7 +195,7 @@ function GuardrailsPage() {
           {showGuardrails && (
             <GuardrailsTable
               rows={activeRows}
-              evaluatorById={evaluatorById}
+              evaluatorOf={evaluatorOf}
               canManage={canManage}
               onEdit={openGuardrail}
               onArchive={setArchiving}
@@ -245,13 +247,13 @@ type GuardrailEvaluator = { id: string; name: string; slug: string | null };
 
 function GuardrailsTable({
   rows,
-  evaluatorById,
+  evaluatorOf,
   canManage,
   onEdit,
   onArchive,
 }: {
   rows: GuardrailRow[];
-  evaluatorById: Map<string, GuardrailEvaluator>;
+  evaluatorOf: (row: GuardrailRow) => GuardrailEvaluator | undefined;
   canManage: boolean;
   onEdit: (row: GuardrailRow) => void;
   onArchive: (row: GuardrailRow) => void;
@@ -269,7 +271,7 @@ function GuardrailsTable({
       </ListTable.Header>
       <ListTable.Body>
         {rows.map((row) => {
-          const evaluator = evaluatorById.get(row.evaluatorId);
+          const evaluator = evaluatorOf(row);
           return (
             <ListTable.Row key={row.id} data-testid="gateway-guardrail-row">
               <ListTable.Cell>

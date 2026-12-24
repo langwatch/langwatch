@@ -408,6 +408,7 @@ export type GatewayGuardrailCheckResult =
         reason: string | null;
         modified_content: Record<string, unknown> | null;
         policies_triggered: string[];
+        failed_open: { id: string; reason: string }[];
       };
     };
 

@@ -415,6 +415,7 @@ describe("the gateway internal control plane", () => {
       expect(body.decision).toBe("block");
       expect(body).toHaveProperty("reason");
       expect(body).toHaveProperty("policies_triggered");
+      expect(body).toHaveProperty("failed_open");
       // The Go client used to read "action". If it ever comes back, the two
       // sides have drifted apart again and every verdict silently allows.
       expect(body).not.toHaveProperty("action");

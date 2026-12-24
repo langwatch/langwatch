@@ -5,40 +5,47 @@ import {
   GatewayGuardrailProjectNotFoundError,
   type ArchiveGatewayGuardrailInput,
   type CreateGatewayGuardrailInput,
+  type GatewayConfigBundlePersistence,
+  type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
-  type GatewayGuardrailBundleEntry,
   type UpdateGatewayGuardrailInput,
+  parseVirtualKeyConfig,
   serializeRowForAudit,
 } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import { fromDate } from "@langwatch/time";
 
 import type { GatewayAuditRepository } from "../repositories/gateway-audit.repository.ts";
+import type { GatewayChangeEventsRepository } from "../repositories/gateway-change-event.repository.ts";
 import type {
   GatewayGuardrailCreateRow,
   GatewayGuardrailRepository,
 } from "../repositories/gateway-guardrail.repository.ts";
+import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
+
+export type GatewayGuardrailBundle = Pick<
+  GatewayConfigBundlePersistence,
+  "guardrails" | "attachments"
+>;
+
+type GuardrailDependencies = {
+  repository: GatewayGuardrailRepository;
+  evaluators: EvaluatorApi;
+  guardrailEvaluators: GatewayGuardrailEvaluatorService;
+  monitors: MonitorApi;
+  projects: ProjectApi;
+  audit: GatewayAuditRepository;
+  virtualKeys: Pick<GatewayVirtualKeyRepository, "findUnrevokedInOrganization">;
+  changes: Pick<GatewayChangeEventsRepository, "append">;
+};
 
 /** Private guardrail catalogue collaborator owned by the singular Gateway service. */
 export class GatewayGuardrailService {
-  static create(input: {
-    repository: GatewayGuardrailRepository;
-    evaluators: EvaluatorApi;
-    guardrailEvaluators: GatewayGuardrailEvaluatorService;
-    monitors: MonitorApi;
-    projects: ProjectApi;
-    audit: GatewayAuditRepository;
-  }): GatewayGuardrailService {
-    return new GatewayGuardrailService({
-      repository: input.repository,
-      evaluators: input.evaluators,
-      guardrailEvaluators: input.guardrailEvaluators,
-      monitors: input.monitors,
-      projects: input.projects,
-      audit: input.audit,
-    });
+  static create(input: GuardrailDependencies): GatewayGuardrailService {
+    return new GatewayGuardrailService(input);
   }
 
   private readonly repository: GatewayGuardrailRepository;
@@ -47,36 +54,43 @@ export class GatewayGuardrailService {
   private readonly monitors: MonitorApi;
   private readonly projects: ProjectApi;
   private readonly audit: GatewayAuditRepository;
+  private readonly virtualKeys: GuardrailDependencies["virtualKeys"];
+  private readonly changes: GuardrailDependencies["changes"];
 
-  private constructor({
-    repository,
-    evaluators,
-    guardrailEvaluators,
-    monitors,
-    projects,
-    audit,
-  }: {
-    repository: GatewayGuardrailRepository;
-    evaluators: EvaluatorApi;
-    guardrailEvaluators: GatewayGuardrailEvaluatorService;
-    monitors: MonitorApi;
-    projects: ProjectApi;
-    audit: GatewayAuditRepository;
-  }) {
-    this.repository = repository;
-    this.evaluators = evaluators;
-    this.guardrailEvaluators = guardrailEvaluators;
-    this.monitors = monitors;
-    this.projects = projects;
-    this.audit = audit;
+  private constructor(input: GuardrailDependencies) {
+    this.repository = input.repository;
+    this.evaluators = input.evaluators;
+    this.guardrailEvaluators = input.guardrailEvaluators;
+    this.monitors = input.monitors;
+    this.projects = input.projects;
+    this.audit = input.audit;
+    this.virtualKeys = input.virtualKeys;
+    this.changes = input.changes;
   }
 
   list(projectId: string): Promise<GatewayGuardrailResource[]> {
     return this.repository.findAll(projectId);
   }
 
-  listBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]> {
-    return this.repository.findBundleEntries(projectId);
+  /** The project's guardrails a key's bundle carries, and its attachments that still name one. */
+  async bundleFor({
+    traceProjectId,
+    guardrailAttachments,
+  }: {
+    traceProjectId: string | null;
+    guardrailAttachments: readonly GatewayConfigGuardrailAttachment[];
+  }): Promise<GatewayGuardrailBundle> {
+    if (!traceProjectId) return { guardrails: [], attachments: [] };
+
+    const guardrails = await this.repository.findBundleEntries(traceProjectId);
+    const available = new Set(guardrails.map(({ id }) => id));
+    const attachments = guardrailAttachments
+      .map(({ direction, guardrailIds }) => ({
+        direction,
+        guardrailIds: guardrailIds.filter((id) => available.has(id)),
+      }))
+      .filter(({ guardrailIds }) => guardrailIds.length > 0);
+    return { guardrails, attachments };
   }
 
   findById(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null> {
@@ -119,9 +133,12 @@ export class GatewayGuardrailService {
       throw new GatewayGuardrailNotFoundError();
     }
 
-    const row = await this.repository.update(await this.changeOf({ input, existing }));
+    const change = await this.changeOf({ input, existing });
+    const row = await this.repository.update({ ...change, readAt: fromDate(existing.updatedAt) });
+    const organizationId = await this.organizationIdFor(input.projectId);
+    await this.announceTo({ organizationId, projectId: input.projectId, id: input.id });
     await this.audit.append({
-      organizationId: await this.organizationIdFor(input.projectId),
+      organizationId,
       projectId: input.projectId,
       actorUserId: input.actorUserId,
       action: "gateway.guardrail.updated",
@@ -144,8 +161,10 @@ export class GatewayGuardrailService {
     }
 
     await this.repository.archive(input);
+    const organizationId = await this.organizationIdFor(input.projectId);
+    await this.announceTo({ organizationId, projectId: input.projectId, id: input.id });
     await this.audit.append({
-      organizationId: await this.organizationIdFor(input.projectId),
+      organizationId,
       projectId: input.projectId,
       actorUserId: input.actorUserId,
       action: "gateway.guardrail.archived",
@@ -153,6 +172,29 @@ export class GatewayGuardrailService {
       targetId: existing.id,
       before: serializeRowForAudit(existing),
     });
+  }
+
+  /** Wakes the gateways holding a key that runs this guardrail, so they read its config again. */
+  private async announceTo({
+    organizationId,
+    projectId,
+    id,
+  }: {
+    organizationId: string;
+    projectId: string;
+    id: string;
+  }): Promise<void> {
+    const keys = await this.virtualKeys.findUnrevokedInOrganization(organizationId);
+    for (const key of keys) {
+      if (key.traceProjectId !== projectId) continue;
+      const { guardrailAttachments } = parseVirtualKeyConfig(key.config);
+      if (!guardrailAttachments.some(({ guardrailIds }) => guardrailIds.includes(id))) continue;
+      await this.changes.append({
+        organizationId,
+        kind: "VK_CONFIG_UPDATED",
+        virtualKeyId: key.id,
+      });
+    }
   }
 
   /** With the editor on, a guardrail names its evaluator; before it, a monitor does. */

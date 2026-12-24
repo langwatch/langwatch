@@ -1,17 +1,18 @@
-import type {
-  ArchiveGatewayGuardrailInput,
-  GatewayGuardrailBundleEntry,
-  GatewayGuardrailDirection,
-  GatewayGuardrailResource,
-  UpdateGatewayGuardrailInput,
+import {
+  type ArchiveGatewayGuardrailInput,
+  type GatewayGuardrailBundleEntry,
+  GatewayGuardrailChangedError,
+  type GatewayGuardrailDirection,
+  type GatewayGuardrailResource,
 } from "@langwatch/gateway-contract";
-import { nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
   type GatewayGuardrailCreateRow,
+  type GatewayGuardrailUpdateRow,
 } from "../gateway-guardrail.repository.ts";
 import { MemoryGatewayRowNotFoundError, type MemoryGatewayStore } from "./memory.gateway.store.ts";
 
@@ -74,7 +75,11 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return { ...row };
   }
 
-  async update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
+  async update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource> {
+    const live = this.#live(input.projectId).find(({ id }) => id === input.id);
+    if (live?.updatedAt.getTime() !== input.readAt.epochMilliseconds) {
+      throw new GatewayGuardrailChangedError();
+    }
     return this.#replace(input, {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
@@ -136,7 +141,11 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     if (row?.projectId !== target.projectId) {
       throw new MemoryGatewayRowNotFoundError("guardrail", target.id);
     }
-    const next = { ...row, ...changes, updatedAt: toDate(nowInstant()) };
+    // Two writes in one millisecond still leave two versions of the row.
+    const now = nowInstant();
+    const after = fromDate(row.updatedAt).add({ milliseconds: 1 });
+    const updatedAt = toDate(now.epochMilliseconds < after.epochMilliseconds ? after : now);
+    const next = { ...row, ...changes, updatedAt };
     this.store.guardrails.set(row.id, next);
 
     return { ...next };

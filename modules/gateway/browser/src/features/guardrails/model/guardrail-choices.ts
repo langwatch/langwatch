@@ -1,11 +1,12 @@
 /** The words the guardrail screens use, and what a saved form sends. */
-import type {
-  GatewayGuardrailDirection,
-  GatewayGuardrailEvaluator,
-  GatewayGuardrailFailureMode,
-  GatewayGuardrailRefusal,
-  GatewayGuardrailResource,
-  GuardrailAttachment,
+import {
+  type GatewayGuardrailDirection,
+  type GatewayGuardrailEvaluator,
+  type GatewayGuardrailFailureMode,
+  type GatewayGuardrailRefusal,
+  readGatewayGuardrailRefusal,
+  type GatewayGuardrailResource,
+  type GuardrailAttachment,
 } from "@langwatch/gateway-contract";
 
 /** What the guardrail form edits of a saved guardrail. */
@@ -57,6 +58,7 @@ const REFUSAL: Record<GatewayGuardrailRefusal, string> = {
   deterministic: "deterministic",
   calls_language_model: "calls a language model",
   not_a_guardrail: "gives no pass or fail",
+  no_stream_chunks: "does not check streamed chunks",
   unknown_engine: "unknown type",
 };
 
@@ -73,10 +75,20 @@ export function guardrailEvaluatorOptionText(evaluator: GatewayGuardrailEvaluato
     : `${evaluator.name} (${reason})`;
 }
 
-/** Why the chosen version cannot run on the gateway, or null when it can. */
-export function guardrailRefusalText(evaluator: GatewayGuardrailEvaluator): string | null {
-  if (evaluator.refusal === null) return null;
-  return `This version does not run on the gateway: ${REFUSAL[evaluator.refusal]}. Choose a decision model, a specialised model or code.`;
+/** Why the chosen version cannot run at this moment of the call, or null when it can. */
+export function guardrailRefusalText({
+  evaluator,
+  direction,
+}: {
+  evaluator: GatewayGuardrailEvaluator;
+  direction: GatewayGuardrailDirection;
+}): string | null {
+  const { refusal } = readGatewayGuardrailRefusal({ ...evaluator, direction });
+  if (refusal === null) return null;
+  if (refusal === "no_stream_chunks") {
+    return "A decision model does not check streamed chunks. Choose when it runs, or choose a specialised model or code.";
+  }
+  return `This version does not run on the gateway: ${REFUSAL[refusal]}. Choose a decision model, a specialised model or code.`;
 }
 
 const WIRE_DIRECTION = { PRE: "pre", POST: "post", STREAM_CHUNK: "stream_chunk" } as const;

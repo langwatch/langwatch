@@ -7,6 +7,7 @@ import type {
   GatewayGuardrailVariables,
   UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
+import type { Instant } from "@langwatch/time";
 
 export abstract class GatewayGuardrailRepository {
   abstract findAll(projectId: string): Promise<GatewayGuardrailResource[]>;
@@ -16,7 +17,8 @@ export abstract class GatewayGuardrailRepository {
     projectId: string;
   }): Promise<GatewayGuardrailResource | null>;
   abstract create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource>;
-  abstract update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
+  /** @throws GatewayGuardrailChangedError when the live row is not the one read at `readAt`. */
+  abstract update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource>;
   abstract archive(input: ArchiveGatewayGuardrailInput): Promise<void>;
   /**
    * The live guardrails a data-plane check may run: named by the caller,
@@ -36,6 +38,9 @@ export type GatewayGuardrailCreateRow = Omit<
   "evaluatorLabel" | "variables"
 > &
   Pick<GatewayGuardrailResource, "evaluatorLabel" | "variables" | "usesMonitor">;
+
+/** An edit, with the `updatedAt` of the row it was checked against. */
+export type GatewayGuardrailUpdateRow = UpdateGatewayGuardrailInput & { readAt: Instant };
 
 /** What running one guardrail needs off its row. */
 export type GatewayGuardrailCheckRow = {

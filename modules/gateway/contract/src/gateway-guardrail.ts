@@ -141,6 +141,19 @@ export class GatewayGuardrailEvaluatorInvalidError extends HandledError {
   }
 }
 
+/** The guardrail was saved by someone else after this edit read it. */
+export class GatewayGuardrailChangedError extends HandledError {
+  declare readonly code: "gateway_guardrail_changed";
+
+  constructor() {
+    super("gateway_guardrail_changed", "The guardrail changed since this edit read it", {
+      httpStatus: 409,
+      fault: "customer",
+    });
+    this.name = "GatewayGuardrailChangedError";
+  }
+}
+
 /** The evaluator's engine does not run on the gateway; `meta.reason` says why. */
 export class GatewayGuardrailEngineNotAllowedError extends HandledError {
   declare readonly code: "gateway_guardrail_engine_not_allowed";

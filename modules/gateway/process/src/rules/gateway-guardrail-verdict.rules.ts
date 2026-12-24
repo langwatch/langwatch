@@ -13,6 +13,8 @@ export type GuardrailCheckVerdict = {
   reason: string | null;
   modified_content: Record<string, unknown> | null;
   policies_triggered: string[];
+  /** Guardrails on fail open that let the call through without a verdict, each with why. */
+  failed_open: { id: string; reason: string }[];
 };
 
 /** The guardrail a verdict is for, as far as its verdict reads it. */
@@ -23,6 +25,7 @@ export const GUARDRAIL_ALLOW: GuardrailCheckVerdict = {
   reason: null,
   modified_content: null,
   policies_triggered: [],
+  failed_open: [],
 };
 
 /**
@@ -38,13 +41,14 @@ export function guardrailFailureVerdict({
   reason: string;
 }): GuardrailCheckVerdict {
   if (guardrail.failureMode === "FAIL_OPEN") {
-    return GUARDRAIL_ALLOW;
+    return { ...GUARDRAIL_ALLOW, failed_open: [{ id: guardrail.id, reason }] };
   }
 
   return {
     decision: "block",
     reason,
     modified_content: null,
+    failed_open: [],
     // The id, not the name: names are user-editable and not unique, while
     // the data plane and the audit trail treat the id as the policy handle.
     policies_triggered: [guardrail.id],
@@ -79,6 +83,7 @@ export function guardrailVerdictOf({
       reason: result.details ?? `${guardrail.name} did not pass`,
       modified_content: null,
       policies_triggered: [guardrail.id],
+      failed_open: [],
     };
   }
 

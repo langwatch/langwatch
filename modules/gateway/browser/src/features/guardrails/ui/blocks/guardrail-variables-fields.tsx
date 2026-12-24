@@ -1,4 +1,11 @@
-import { Field, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Button,
+  Field,
+  HStack,
+  NativeSelect,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import {
   type GatewayGuardrailDirection,
   type GatewayGuardrailField,
@@ -27,6 +34,8 @@ export function GuardrailVariablesFields({
   problems: Readonly<Record<string, string>>;
   onMap: (choice: { name: string; source: GatewayGuardrailSource | null }) => void;
 }) {
+  const retired = Object.keys(variables).filter((name) => !fields.some((one) => one.name === name));
+
   return (
     <VStack align="stretch" gap={3}>
       <VStack align="stretch" gap={0}>
@@ -63,6 +72,24 @@ export function GuardrailVariablesFields({
             </NativeSelect.Field>
           </NativeSelect.Root>
           <Field.ErrorText>{problems[name]}</Field.ErrorText>
+        </Field.Root>
+      ))}
+      {retired.map((name) => (
+        <Field.Root key={name} invalid>
+          <HStack width="full" justify="space-between">
+            <Field.Label fontFamily="mono">{name}</Field.Label>
+            <Button
+              size="2xs"
+              variant="outline"
+              aria-label={`Remove ${name}`}
+              onClick={() => onMap({ name, source: null })}
+            >
+              Remove
+            </Button>
+          </HStack>
+          <Field.ErrorText>
+            This version of the evaluator no longer has this variable.
+          </Field.ErrorText>
         </Field.Root>
       ))}
     </VStack>

@@ -6,9 +6,6 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** The evaluator engines that answer fast enough to hold a request open. */
-export const GATEWAY_GUARDRAIL_ENGINE_KINDS = ["decision", "specialised", "code"] as const;
-
 /** Why an evaluator cannot run on the gateway. */
 export const gatewayGuardrailRefusalSchema = z.enum([
   "llm_judge",
@@ -17,6 +14,8 @@ export const gatewayGuardrailRefusalSchema = z.enum([
   /** A built-in evaluator that asks a language model, so it is as slow as an LLM judge. */
   "calls_language_model",
   "not_a_guardrail",
+  /** A decision model skips every chunk of a streamed reply, so it would never check one. */
+  "no_stream_chunks",
   "unknown_engine",
 ]);
 export type GatewayGuardrailRefusal = z.infer<typeof gatewayGuardrailRefusalSchema>;
@@ -71,6 +70,19 @@ export function gatewayGuardrailSourcesOf(
   return direction === "POST" ? ["output", "input"] : ["output"];
 }
 
+/** Whether the evaluator can run at this point of the call; the refusal is null when it can. */
+export function readGatewayGuardrailRefusal({
+  refusal,
+  engineKind,
+  direction,
+}: Pick<GatewayGuardrailEvaluator, "refusal" | "engineKind"> & {
+  direction: Direction;
+}): Pick<GatewayGuardrailEvaluator, "refusal"> {
+  if (refusal) return { refusal };
+  const skipsChunks = direction === "STREAM_CHUNK" && engineKind === "decision";
+  return { refusal: skipsChunks ? "no_stream_chunks" : null };
+}
+
 /**
  * The variables a new guardrail starts with: each reads the part it is named after. A specialised
  * model after the model call checks the reply alone, as the request was checked before the call.
@@ -86,17 +98,19 @@ export function defaultGatewayGuardrailVariables({
 }): GatewayGuardrailVariables {
   const sources = gatewayGuardrailSourcesOf(direction);
   const hasOutput = fields.some(({ name }) => name === "output");
-  const variables: GatewayGuardrailVariables = {};
+  const variables = new Map<string, GatewayGuardrailSource>();
   for (const { name, isOptional } of fields) {
     if (name === "input" && engineKind === "specialised" && direction !== "PRE") {
-      if (!hasOutput) variables[name] = "output";
+      if (!hasOutput) variables.set(name, "output");
       continue;
     }
     const named = sources.find((source) => source === name);
-    if (named) variables[name] = named;
-    else if (!isOptional && name !== "output" && sources.length === 1) variables[name] = sources[0];
+    if (named) variables.set(name, named);
+    else if (!isOptional && name !== "output" && sources.length === 1) {
+      variables.set(name, sources[0]);
+    }
   }
-  return variables;
+  return Object.fromEntries(variables);
 }
 
 /** The variables that cannot be filled, each with what to change; empty when all can. */
@@ -110,24 +124,26 @@ export function gatewayGuardrailVariableProblems({
   direction: Direction;
 }): Record<string, string> {
   const sources = gatewayGuardrailSourcesOf(direction);
-  const problems: Record<string, string> = {};
+  const problems = new Map<string, string>();
   for (const [name, source] of Object.entries(variables)) {
     if (!fields.some((field) => field.name === name)) {
-      problems[name] = `The evaluator has no variable named ${name}.`;
+      problems.set(name, `The evaluator has no variable named ${name}.`);
     } else if (!sources.includes(source)) {
-      problems[name] =
+      problems.set(
+        name,
         source === "output"
           ? "The output exists only after the model call."
-          : "A stream chunk carries no input.";
+          : "A stream chunk carries no input.",
+      );
     }
   }
   for (const { name, isOptional } of fields) {
     if (!isOptional && !Object.hasOwn(variables, name)) {
-      problems[name] = `Choose what ${name} reads.`;
+      problems.set(name, `Choose what ${name} reads.`);
     }
   }
-  if (Object.keys(variables).length === 0 && Object.keys(problems).length === 0) {
-    problems[fields[0]?.name ?? "input"] = "Choose at least one variable to check.";
+  if (Object.keys(variables).length === 0 && problems.size === 0) {
+    problems.set(fields[0]?.name ?? "input", "Choose at least one variable to check.");
   }
-  return problems;
+  return Object.fromEntries(problems);
 }

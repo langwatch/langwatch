@@ -179,6 +179,20 @@ Feature: A2A proxy on the gateway
     Then the caller receives a JSON-RPC error with code -32012 and reason "a2a_content_blocked"
 
   @unit
+  Scenario: a reply check that reads the request receives the message sent
+    Given the caller's key has a response guardrail that reads the request
+    When the upstream replies to the caller's message
+    Then the check of the reply carries the text of that message
+    And without such a guardrail it carries the reply alone
+
+  @unit
+  Scenario: a guardrail that failed open on an A2A hop is recorded
+    Given a check that allows because a guardrail failed open
+    When the caller sends a message
+    Then the message goes on
+    And the hop's span carries "langwatch.guardrail.fail_open" and the reason
+
+  @unit
   Scenario: a streamed reply is forwarded event by event
     When the caller sends a JSON-RPC "SendStreamingMessage" to POST /a2a/billing
     And the upstream answers with a text/event-stream of three events

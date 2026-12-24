@@ -1,13 +1,13 @@
 import {
   type ArchiveGatewayGuardrailInput,
+  GatewayGuardrailChangedError,
   type GatewayGuardrailResource,
   type GatewayGuardrailBundleEntry,
   type GatewayGuardrailDirection,
   type GatewayGuardrailVariables,
   gatewayGuardrailVariablesSchema,
-  type UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
-import { type GatewayGuardrail, type PrismaClient } from "@langwatch/prisma-client/generated";
+import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
@@ -15,13 +15,17 @@ import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
   type GatewayGuardrailCreateRow,
+  type GatewayGuardrailUpdateRow,
 } from "../gateway-guardrail.repository.ts";
 
 /**
  * The client slice the guardrail catalogue binds to, named here so the
  * composition adapter can state what it needs without importing it directly.
  */
-export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail">;
+export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail"> & {
+  $transaction<Result>(work: (client: GuardrailTransaction) => Promise<Result>): Promise<Result>;
+};
+type GuardrailTransaction = Pick<Prisma.TransactionClient, "gatewayGuardrail" | "$queryRaw">;
 
 /** Private Prisma mapping for Gateway's project-scoped guardrail catalogue. */
 export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository {
@@ -114,21 +118,35 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return toResource(row);
   }
 
-  async update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
-    const row = await this.database.gatewayGuardrail.update({
-      where: { id: input.id, projectId: input.projectId },
-      data: {
-        name: input.name,
-        description: input.description,
-        evaluatorId: input.evaluatorId,
-        evaluatorLabel: input.evaluatorLabel,
-        variables: input.variables,
-        direction: input.direction,
-        failureMode: input.failureMode,
-        updatedById: input.actorUserId,
-      },
+  async update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource> {
+    const { id, projectId, readAt } = input;
+    return this.database.$transaction(async (transaction) => {
+      // Locked first, so of two edits that read the same row the second sees the first one's write.
+      await transaction.$queryRaw`
+        SELECT "id" FROM "GatewayGuardrail"
+         WHERE "projectId" = ${projectId} AND "id" = ${id} FOR UPDATE
+      `;
+      const unchanged = await transaction.gatewayGuardrail.findFirst({
+        where: { id, projectId, archivedAt: null, updatedAt: toDate(readAt) },
+        select: { id: true },
+      });
+      if (!unchanged) throw new GatewayGuardrailChangedError();
+
+      const row = await transaction.gatewayGuardrail.update({
+        where: { id, projectId },
+        data: {
+          name: input.name,
+          description: input.description,
+          evaluatorId: input.evaluatorId,
+          evaluatorLabel: input.evaluatorLabel,
+          variables: input.variables,
+          direction: input.direction,
+          failureMode: input.failureMode,
+          updatedById: input.actorUserId,
+        },
+      });
+      return toResource(row);
     });
-    return toResource(row);
   }
 
   async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {

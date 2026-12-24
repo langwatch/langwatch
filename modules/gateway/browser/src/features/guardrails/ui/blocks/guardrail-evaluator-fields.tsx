@@ -1,4 +1,4 @@
-import { Field, NativeSelect } from "@langwatch/design-system/primitives";
+import { Button, Field, NativeSelect, Text } from "@langwatch/design-system/primitives";
 
 import type { GuardrailForm } from "../../behavior/use-guardrail-form.ts";
 import {
@@ -16,8 +16,10 @@ export function GuardrailEvaluatorFields({
   /** Whether a save was tried, which is when a missing choice is pointed out. */
   isAttempted: boolean;
 }) {
-  const { values, evaluators, evaluator, version, change, labelError } = form;
-  const refusal = version ? guardrailRefusalText(version) : null;
+  const { values, evaluators, evaluator, version, change, labelProblem } = form;
+  const refusal = version
+    ? guardrailRefusalText({ evaluator: version, direction: values.direction })
+    : null;
   const problem = refusal ?? (isAttempted ? form.problems.evaluator : undefined);
   const fast = evaluators.filter(canPickGuardrailEvaluator);
   const refused = evaluators.filter((one) => !canPickGuardrailEvaluator(one));
@@ -57,7 +59,7 @@ export function GuardrailEvaluatorFields({
       </Field.Root>
 
       {evaluator && (
-        <Field.Root invalid={labelError}>
+        <Field.Root invalid={!!labelProblem}>
           <Field.Label>Version</Field.Label>
           <NativeSelect.Root size="sm">
             <NativeSelect.Field
@@ -78,7 +80,14 @@ export function GuardrailEvaluatorFields({
               ? "Every new version of the evaluator runs here as soon as it is saved."
               : "Runs the version this label points at. Move the label to change it."}
           </Field.HelperText>
-          <Field.ErrorText>No version of the evaluator has this label.</Field.ErrorText>
+          <Field.ErrorText>
+            <Text as="span">{labelProblem?.text}</Text>
+            {labelProblem?.onRetry && (
+              <Button size="2xs" variant="outline" onClick={labelProblem.onRetry}>
+                Try again
+              </Button>
+            )}
+          </Field.ErrorText>
         </Field.Root>
       )}
     </>

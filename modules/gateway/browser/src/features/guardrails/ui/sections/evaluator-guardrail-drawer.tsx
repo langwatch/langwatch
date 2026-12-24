@@ -1,20 +1,25 @@
 import { Drawer } from "@langwatch/design-system/drawer";
-import { Field, Input, NativeSelect, Textarea, VStack } from "@langwatch/design-system/primitives";
+import {
+  Alert,
+  Field,
+  Input,
+  NativeSelect,
+  Textarea,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import type {
   GatewayGuardrailDirection,
   GatewayGuardrailFailureMode,
 } from "@langwatch/gateway-contract";
 import { type FormEvent, useId, useState } from "react";
 
-import { api } from "../../../../behavior/gateway-api.ts";
-import { useShowErrorToast } from "../../../../behavior/gateway-feedback.ts";
-import { useOrganizationTeamProject } from "../../../../behavior/gateway-session.ts";
-import { useAttachGuardrail } from "../../behavior/use-attach-guardrail.ts";
 import { hasGuardrailProblems, useGuardrailForm } from "../../behavior/use-guardrail-form.ts";
+import { useSaveGuardrail } from "../../behavior/use-save-guardrail.ts";
 import {
   type EditableGuardrail,
   GUARDRAIL_FAILURE,
   GUARDRAIL_MOMENT,
+  guardrailRefusalText,
 } from "../../model/guardrail-choices.ts";
 import { GuardrailEvaluatorFields } from "../blocks/guardrail-evaluator-fields.tsx";
 import { GuardrailVariablesFields } from "../blocks/guardrail-variables-fields.tsx";
@@ -40,11 +45,16 @@ export function EvaluatorGuardrailDrawer({
   const [isAttempted, setIsAttempted] = useState(false);
   const form = useGuardrailForm({ projectId, guardrail });
   const { values, change, problems, version, variables } = form;
-  const { save, isSaving } = useSaveGuardrail({ projectId, guardrail, virtualKeyId, onClose });
+  const { save, turnOn, isSaving } = useSaveGuardrail({
+    projectId,
+    guardrail,
+    virtualKeyId,
+    onClose,
+  });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSaving || form.isReadingLabel || form.labelError) return;
+    if (isSaving || form.isReadingLabel || form.labelProblem) return;
     setIsAttempted(true);
     if (hasGuardrailProblems(problems)) return;
     void save({
@@ -58,6 +68,9 @@ export function EvaluatorGuardrailDrawer({
     });
   };
 
+  if (turnOn) {
+    return <GuardrailNotOnYet onTurnOn={turnOn} isSaving={isSaving} onClose={onClose} />;
+  }
   return (
     <Drawer
       open
@@ -117,7 +130,16 @@ export function EvaluatorGuardrailDrawer({
                 }
               >
                 {MOMENTS.map((moment) => (
-                  <option key={moment} value={moment}>
+                  <option
+                    key={moment}
+                    value={moment}
+                    disabled={
+                      moment === "STREAM_CHUNK" &&
+                      !!version &&
+                      version.refusal === null &&
+                      !!guardrailRefusalText({ evaluator: version, direction: moment })
+                    }
+                  >
                     {GUARDRAIL_MOMENT[moment].label}
                   </option>
                 ))}
@@ -126,15 +148,16 @@ export function EvaluatorGuardrailDrawer({
             <Field.HelperText>{GUARDRAIL_MOMENT[values.direction].help}</Field.HelperText>
           </Field.Root>
 
-          {version && version.refusal === null && (
-            <GuardrailVariablesFields
-              fields={version.fields}
-              direction={values.direction}
-              variables={variables}
-              problems={isAttempted ? problems.variables : {}}
-              onMap={form.mapVariable}
-            />
-          )}
+          {version &&
+            !guardrailRefusalText({ evaluator: version, direction: values.direction }) && (
+              <GuardrailVariablesFields
+                fields={version.fields}
+                direction={values.direction}
+                variables={variables}
+                problems={isAttempted ? problems.variables : {}}
+                onMap={form.mapVariable}
+              />
+            )}
 
           {values.direction !== "STREAM_CHUNK" && (
             <Field.Root required>
@@ -167,6 +190,45 @@ export function EvaluatorGuardrailDrawer({
   );
 }
 
+/** The guardrail exists but its key does not run it yet: only that step is left to try again. */
+function GuardrailNotOnYet({
+  onTurnOn,
+  isSaving,
+  onClose,
+}: {
+  onTurnOn: () => Promise<void>;
+  isSaving: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      size="md"
+      title="New guardrail"
+      footer={{
+        cancel: { onClick: onClose },
+        busy: isSaving,
+        primaryAction: {
+          label: "Turn on for this key",
+          onClick: () => void onTurnOn(),
+          loading: isSaving,
+        },
+      }}
+    >
+      <Alert.Root status="warning">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>The guardrail was created</Alert.Title>
+          <Alert.Description>
+            It is not on for this key yet. Turn it on here, or later from the key&apos;s page.
+          </Alert.Description>
+        </Alert.Content>
+      </Alert.Root>
+    </Drawer>
+  );
+}
+
 function primaryLabelOf({
   guardrail,
   virtualKeyId,
@@ -176,69 +238,4 @@ function primaryLabelOf({
 }): string {
   if (guardrail) return "Save changes";
   return virtualKeyId ? "Create and turn on" : "Create";
-}
-
-type GuardrailWrite = Omit<EditableGuardrail, "id" | "variables"> & {
-  variables: NonNullable<EditableGuardrail["variables"]>;
-};
-
-/** Saves the guardrail, then turns a new one on for the key the drawer was opened from. */
-function useSaveGuardrail({
-  projectId,
-  guardrail,
-  virtualKeyId,
-  onClose,
-}: {
-  projectId: string;
-  guardrail: EditableGuardrail | null;
-  virtualKeyId: string | undefined;
-  onClose: () => void;
-}): { save: (write: GuardrailWrite) => Promise<void>; isSaving: boolean } {
-  const utils = api.useUtils();
-  const showErrorToast = useShowErrorToast();
-  const { organization } = useOrganizationTeamProject();
-  const { attach } = useAttachGuardrail({
-    organizationId: organization?.id ?? "",
-    virtualKeyId,
-  });
-  const create = api.gatewayGuardrails.create.useMutation();
-  const update = api.gatewayGuardrails.update.useMutation();
-  const [isSaving, setIsSaving] = useState(false);
-
-  const write = async (input: GuardrailWrite): Promise<EditableGuardrail | null> => {
-    try {
-      const saved = guardrail
-        ? await update.mutateAsync({ ...input, projectId, id: guardrail.id })
-        : await create.mutateAsync({ ...input, projectId });
-      await utils.gatewayGuardrails.list.invalidate({ projectId });
-      return saved;
-    } catch (error) {
-      showErrorToast({
-        error,
-        fallbackTitle: guardrail ? "Couldn't save the guardrail" : "Couldn't create the guardrail",
-      });
-      return null;
-    }
-  };
-
-  const save = async (input: GuardrailWrite) => {
-    setIsSaving(true);
-    try {
-      const saved = await write(input);
-      if (!saved) return;
-      if (virtualKeyId && !guardrail) {
-        await attach(saved).catch((error: unknown) =>
-          showErrorToast({
-            error,
-            fallbackTitle: "The guardrail was created, but it is not on for this key yet",
-          }),
-        );
-      }
-      onClose();
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  return { save, isSaving };
 }

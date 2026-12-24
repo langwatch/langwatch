@@ -25,6 +25,14 @@ Feature: A gateway guardrail runs an evaluator at a label
         | a deterministic evaluator                        | deterministic        |
         | a built-in evaluator that calls a language model | calls_language_model |
         | a built-in evaluator that is no guardrail        | not_a_guardrail      |
+        | an agent judge                                   | agent                |
+        | an evaluator type this release does not know     | unknown_engine       |
+
+    @unit
+    Scenario: A decision model is refused on a streamed chunk
+      Given the editor flag is on and a decision judge
+      When a guardrail on each streamed chunk is created on it
+      Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "no_stream_chunks"
 
     @unit
     Scenario Outline: A fast engine is accepted
@@ -57,6 +65,18 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then it is refused with "gateway_guardrail_variables_invalid", naming "text"
 
     @unit
+    Scenario: A specialised model after the model call reads only the reply by default
+      Given the editor flag is on, PII detection and a decision judge
+      When a guardrail after the model call is created on each with no variables named
+      Then PII detection reads only the reply
+      And the decision judge reads the request and the reply
+
+    @unit
+    Scenario: A variable named like an object's own machinery is still checked
+      Given an evaluator that requires a variable named "__proto__"
+      Then it is mapped by default and named when nothing is mapped to it
+
+    @unit
     Scenario: With the editor flag off a guardrail still needs a guardrail monitor
       Given the editor flag is off and an evaluator with no guardrail monitor
       When a guardrail is created on it
@@ -67,6 +87,30 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given the editor flag is on and a guardrail made on a guardrail monitor
       When its name and failure mode are edited
       Then it still runs the monitor's evaluator
+
+    @unit
+    Scenario: Renaming a guardrail does not check its evaluator again
+      Given a guardrail whose evaluator's latest version no longer runs on the gateway
+      When its name and failure mode are edited
+      Then the edit is saved and its variables stay
+
+    @unit
+    Scenario: A new label or direction checks the saved variables again
+      Given a guardrail that maps every variable of the version at "production"
+      When it is moved to a label whose version needs another variable, or to streamed chunks
+      Then the edit is refused with "gateway_guardrail_variables_invalid"
+
+    @unit
+    Scenario: Another evaluator drops the variables of the one before
+      Given a guardrail on a code evaluator that maps "question"
+      When it is moved to a decision judge with no variables named
+      Then it reads the variables a new guardrail on that judge starts with
+
+    @unit
+    Scenario: Two edits at once never save a mix that was not checked
+      Given two edits that read the same guardrail, one of its direction and one of its variables
+      When both are saved
+      Then the second is refused with "gateway_guardrail_changed"
 
   Rule: Running it
 
@@ -84,6 +128,13 @@ Feature: A gateway guardrail runs an evaluator at a label
       And a fail-closed guardrail blocks and a fail-open one allows
 
     @unit
+    Scenario: A label moved to a version with other required variables stops the guardrail
+      Given a guardrail whose label now points at a version that requires a variable it does not map
+      When the gateway checks a request
+      Then the evaluator does not run
+      And a fail-closed guardrail blocks and a fail-open one allows
+
+    @unit
     Scenario: An archived evaluator stops the guardrail by its failure mode
       Given a guardrail on an evaluator that was archived
       When the gateway checks a request
@@ -94,6 +145,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given a guardrail on a code evaluator that maps "question" to the input
       When the gateway checks a request whose content is "hello"
       Then the evaluator receives "question" as "hello"
+
+    @unit
+    Scenario: A code evaluator does not receive the part of the call it does not map
+      Given a guardrail after the model call on a code evaluator that maps only the output
+      When the gateway checks a reply
+      Then the evaluator receives no text of the request
 
     @unit
     Scenario: A judge after the model call reads the request only when its input is mapped
@@ -109,9 +166,33 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then its evaluator reads an empty input, as before
 
     @unit
+    Scenario: A reply check that reads the request does not run without it
+      Given a guardrail after the model call whose variables read the input
+      When the check arrives without the request
+      Then the evaluator does not run and the guardrail's failure mode decides
+
+    @unit
     Scenario: A slow evaluator follows the guardrail's failure mode
       Given a guardrail on an evaluator that does not answer within the limit
       Then a fail-closed guardrail has no verdict and a fail-open one allows
+
+    @unit
+    Scenario: A guardrail whose evaluator is slow to read does not stop the others
+      Given a fail-open guardrail whose evaluator cannot be read in time and another guardrail
+      When the gateway checks a request
+      Then the other guardrail runs and its verdict counts
+
+    @unit
+    Scenario: A fail-open guardrail with no verdict is named in the answer
+      Given a fail-open guardrail whose evaluator gives no verdict
+      When the gateway checks a request
+      Then the check allows and names the guardrail and why it has no verdict
+
+    @unit
+    Scenario: A stream chunk goes through when the guardrail has no verdict
+      Given a fail-closed guardrail on each streamed chunk whose evaluator gives no verdict
+      When the gateway checks a chunk
+      Then the check allows and names the guardrail
 
   Rule: The data plane sends the request after the model call only when it is read
 
@@ -120,6 +201,24 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given one response guardrail whose variables read the input and one whose variables do not
       When the configuration is written for the gateway
       Then only the first is marked as reading the request
+
+    @unit
+    Scenario: Editing a guardrail reaches a gateway that already holds the key
+      Given a key that runs a guardrail after the model call
+      When the guardrail starts to read the request
+      Then the key's configuration has another version
+      And an edit of a guardrail the key does not run leaves the version as it was
+
+    @unit
+    Scenario: A key without guardrails keeps the version it had
+      Given a key that runs no guardrail
+      Then the project's guardrails add nothing to its configuration version
+
+    @unit
+    Scenario: Editing or archiving a guardrail tells the gateway about the keys that run it
+      Given one key that runs a guardrail and one that does not
+      When the guardrail is edited and then archived
+      Then only the first key's configuration is announced as changed, each time
 
   Rule: Choosing the evaluator
 
@@ -152,6 +251,45 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given the editor flag is on and the drawer was opened from a virtual key with one guardrail
       When a guardrail is created
       Then the key keeps the guardrail it had and gains the new one
+
+    @integration
+    Scenario: A guardrail that could not be turned on for its key can be tried again
+      Given the drawer was opened from a virtual key and the key could not be saved
+      When the guardrail was created
+      Then the drawer stays open, says it is not on for the key, and turns that guardrail on
+
+    @integration
+    Scenario: A key that cannot be read again keeps the guardrails it has
+      Given the drawer was opened from a virtual key whose refresh fails
+      When a guardrail is created
+      Then nothing is written to the key
+
+    @integration
+    Scenario: The drawer does not offer a decision model on streamed chunks
+      Given the editor flag is on and a decision judge
+      Then "On each streamed chunk" cannot be picked for it
+      And picking the judge after that choice says why and sends nothing
+
+    @integration
+    Scenario Outline: The drawer tells a missing label from one it could not read
+      Given a label whose version read fails with "<code>"
+      Then the drawer says "<text>"
+
+      Examples:
+        | code                        | text                                        |
+        | evaluator_version_not_found | No version of the evaluator has this label. |
+        | service_unavailable         | Couldn't read the version at this label.    |
+
+    @integration
+    Scenario: A saved variable the evaluator no longer has can be removed
+      Given a guardrail that maps a variable its evaluator's version no longer has
+      When the variable is removed and the guardrail saved
+      Then the guardrail is saved without it
+
+    @integration
+    Scenario: The list names a guardrail's evaluator, or the monitor of one made on a monitor
+      Given one evaluator with a guardrail that names it and one made on its monitor
+      Then the first shows the evaluator's name and the second the monitor's
 
     @integration
     Scenario: The virtual key page opens the drawer for that key

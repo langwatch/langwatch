@@ -647,7 +647,7 @@ Request:
   "direction": "request | response | stream_chunk",
   "guardrail_ids": ["guard_01HZ...", "guard_01HZ..."],
   "content": {
-    "messages": [...],           // present when direction=request
+    "messages": [...],           // present when direction=request, or =response when a guardrail has reads_request
     "output":   "...",           // present when direction=response
     "chunk":    "...",           // present when direction=stream_chunk
     "tools":    [...],
@@ -664,9 +664,12 @@ Response:
   "decision": "allow | block | modify",
   "reason": "PII detected: email",
   "modified_content": { "messages": [...] | "output": "..." | "chunk": "..." },
-  "policies_triggered": ["pii-email", "prompt-injection"]
+  "policies_triggered": ["pii-email", "prompt-injection"],
+  "failed_open": [{ "id": "guard_01HZ...", "reason": "guardrail evaluator timed out" }]
 }
 ```
+
+`failed_open` names each guardrail that let the call through without a verdict, on an allow only. The gateway records them on the span. A gateway that does not know the field ignores it.
 
 Gateway applies modifications **before** dispatch (request direction) or **before** returning to client (response/stream_chunk).
 

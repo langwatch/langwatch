@@ -23,7 +23,10 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
-import type { GuardrailCheckContent } from "../rules/gateway-guardrail-variables.rules.ts";
+import {
+  type GuardrailCheckContent,
+  GUARDRAIL_STORED_DIRECTION,
+} from "../rules/gateway-guardrail-variables.rules.ts";
 import {
   GUARDRAIL_ALLOW as ALLOW,
   type GuardrailCheckVerdict,
@@ -33,16 +36,11 @@ import {
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
 import {
   GatewayGuardrailPlanService,
+  type GuardrailPlan,
   type RunnableGuardrailPlan,
 } from "./gateway-guardrail-plan.service.ts";
 
 const logger = createLogger("langwatch:gateway:guardrail-evaluation");
-
-const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailDirection> = {
-  request: "PRE",
-  response: "POST",
-  stream_chunk: "STREAM_CHUNK",
-};
 
 /**
  * How long a guardrail has (guardrails.feature, "latency budget"). PII detection takes seconds
@@ -61,7 +59,7 @@ const SIBLING_BLOCKED = Symbol("a sibling guardrail blocked");
 
 /** When a guardrail must have answered, and the signal that aborts then. */
 type CheckDeadline = Readonly<{ at: number; signal: AbortSignal; clear: () => void }>;
-/** The lookups have the usual one too: no evaluator is known before them. */
+/** Finding the guardrails and their evaluators has the usual one: no evaluator is known yet. */
 type CheckDeadlines = Readonly<{ usual: CheckDeadline; pii: CheckDeadline }>;
 
 /** A fail-closed guardrail out of time has no verdict: the check answers a retryable 503. */
@@ -99,7 +97,7 @@ export class GatewayGuardrailEvaluationService {
   }
 
   storedDirectionFor(direction: GuardrailWireDirection): GatewayGuardrailDirection {
-    return WIRE_DIRECTION_TO_STORED[direction];
+    return GUARDRAIL_STORED_DIRECTION[direction];
   }
 
   /**
@@ -175,7 +173,7 @@ export class GatewayGuardrailEvaluationService {
     settled: AbortController;
     deadlines: CheckDeadlines | undefined;
   }): Promise<GuardrailOutcome[]> {
-    const guardrails = await untilAborted({
+    const rows = await untilAborted({
       signal: lookups,
       work: this.repository.findRunnableForCheck({
         projectId,
@@ -183,17 +181,16 @@ export class GatewayGuardrailEvaluationService {
         direction: this.storedDirectionFor(direction),
       }),
     });
-    if (guardrails.length === 0) {
-      return [];
-    }
-
-    const plans = await untilAborted({
-      signal: lookups,
-      work: this.plans.plansFor({ projectId, guardrails, direction, content }),
-    });
+    // A streamed chunk always goes through when a guardrail has no verdict on it.
+    const guardrails =
+      direction === "stream_chunk"
+        ? rows.map((row) => ({ ...row, failureMode: "FAIL_OPEN" }))
+        : rows;
+    const plans = this.plans.plansFor({ projectId, guardrails, direction, content });
 
     return Promise.all(
-      plans.map(async ({ guardrail, plan }): Promise<GuardrailOutcome> => {
+      plans.map(async ({ guardrail, plan: planning }): Promise<GuardrailOutcome> => {
+        const plan = await this.planBefore({ guardrail, projectId, planning, signal: lookups });
         const outcome =
           plan.kind === "runs"
             ? await this.runOne({
@@ -207,7 +204,7 @@ export class GatewayGuardrailEvaluationService {
                     ? deadlines?.pii
                     : deadlines?.usual,
               })
-            : guardrailFailureVerdict({ guardrail, reason: plan.reason });
+            : plan.outcome;
         if (outcome !== "deadline_exceeded" && outcome.decision === "block") {
           settled.abort(SIBLING_BLOCKED);
         }
@@ -217,13 +214,48 @@ export class GatewayGuardrailEvaluationService {
     );
   }
 
+  /** What the guardrail runs, or what it answers when that is not known in time or cannot run. */
+  private async planBefore({
+    guardrail,
+    projectId,
+    planning,
+    signal,
+  }: {
+    guardrail: { id: string; failureMode: string };
+    projectId: string;
+    planning: Promise<GuardrailPlan>;
+    signal: AbortSignal;
+  }): Promise<RunnableGuardrailPlan | { kind: "answered"; outcome: GuardrailOutcome }> {
+    const failed = (reason: string) =>
+      ({ kind: "answered", outcome: guardrailFailureVerdict({ guardrail, reason }) }) as const;
+    try {
+      const plan = await untilAborted({ signal, work: planning });
+      return plan.kind === "runs" ? plan : failed(plan.reason);
+    } catch (error) {
+      if (signal.aborted) {
+        return {
+          kind: "answered",
+          outcome: this.onStopped({ guardrail, signal, by: "cancelled" }),
+        };
+      }
+      logger.warn(
+        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        "guardrail evaluator could not be read",
+      );
+      return failed("guardrail evaluator could not be read");
+    }
+  }
+
   private aggregate(outcomes: GuardrailOutcome[]): GuardrailCheckAnswer {
     const verdicts = outcomes.filter((outcome) => outcome !== "deadline_exceeded");
     const blocked = verdicts.filter((verdict) => verdict.decision === "block");
     if (blocked.length === 0) {
       return verdicts.length < outcomes.length
         ? { status: "deadline_exceeded" }
-        : { status: "evaluated", verdict: ALLOW };
+        : {
+            status: "evaluated",
+            verdict: { ...ALLOW, failed_open: verdicts.flatMap((verdict) => verdict.failed_open) },
+          };
     }
 
     return {
@@ -237,6 +269,7 @@ export class GatewayGuardrailEvaluationService {
             .join("; ") || null,
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
+        failed_open: [],
       },
     };
   }
@@ -297,7 +330,7 @@ export class GatewayGuardrailEvaluationService {
     return this.verdictFor({ guardrail, result: outcome.result });
   }
 
-  /** A sibling's block decided it; a deadline is no verdict; a cancel fails by mode. */
+  /** A sibling's block decided it; a deadline passes or has no verdict; a cancel fails by mode. */
   private onStopped({
     guardrail,
     signal,
@@ -309,7 +342,9 @@ export class GatewayGuardrailEvaluationService {
   }): GuardrailOutcome {
     if (signal.reason === SIBLING_BLOCKED) return ALLOW;
     if (by === "deadline" || signal.reason === DEADLINE_PASSED) {
-      return guardrail.failureMode === "FAIL_OPEN" ? ALLOW : "deadline_exceeded";
+      return guardrail.failureMode === "FAIL_OPEN"
+        ? guardrailFailureVerdict({ guardrail, reason: "guardrail had no verdict in time" })
+        : "deadline_exceeded";
     }
 
     return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
@@ -355,14 +390,11 @@ function stoppedBy({
 function untilAborted<T>({ work, signal }: { work: Promise<T>; signal: AbortSignal }): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => reject(signal.reason);
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
     signal.addEventListener("abort", onAbort, { once: true });
     work
       .finally(() => signal.removeEventListener("abort", onAbort))
       .then(resolve)
       .catch(reject);
+    if (signal.aborted) onAbort();
   });
 }
