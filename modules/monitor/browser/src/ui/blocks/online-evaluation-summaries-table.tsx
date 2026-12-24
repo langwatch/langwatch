@@ -45,6 +45,7 @@ import {
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
@@ -102,6 +103,7 @@ function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
     matches: matchReadingOf(row.evaluator),
     level: resultsLevelOf({ level: row.level, query: row.query }),
     skipReason: summary.topSkipReason,
+    skipCode: summary.topSkipCode,
     isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
   return result.waiting ? idle : result;
@@ -262,13 +264,11 @@ function StatusCell({
     />
   );
   if (!row.autoPausedReason) return toggle;
+  const { badge } = autoPausedWordsOf({ reason: row.autoPausedReason, cause: row.autoPausedCause });
   return (
     <VStack align="start" gap={1}>
       {toggle}
-      <Tooltip
-        content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
-        showArrow
-      >
+      <Tooltip content={`${badge}: ${row.autoPausedReason}`} showArrow>
         <Badge
           colorPalette="orange"
           variant="subtle"
@@ -367,6 +367,7 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
+          <ModelNotice notice={row.modelNotice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>

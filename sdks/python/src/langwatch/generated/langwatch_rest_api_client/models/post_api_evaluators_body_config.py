@@ -11,8 +11,9 @@ T = TypeVar("T", bound="PostApiEvaluatorsBodyConfig")
 
 @_attrs_define
 class PostApiEvaluatorsBodyConfig:
-    """For a built-in evaluator: { evaluatorType, settings }. For a code evaluator: { code, inputs: [{ identifier, type }]
-    }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.
+    """For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the
+    online evaluation's own query: settings { resultType, column, failOnMatch }. For a code evaluator: { code, inputs:
+    [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.
 
     """
 

@@ -186,6 +186,36 @@ describe("given an evaluator whose judge provider rejects its key", () => {
   });
 });
 
+describe("given a code evaluator that raises an error naming order 401", () => {
+  /** @scenario "A customer's own error message never decides its cause" */
+  it("answers and files the code's own message under evaluator_error", async () => {
+    const reportEvaluation = vi.fn(() => Promise.resolve());
+    const send = mountWith({
+      runEvaluator: () =>
+        Promise.resolve({
+          status: "error",
+          error_type: "CODE_EVALUATOR_ERROR",
+          details: "ValueError: order 401 has no items",
+          traceback: [],
+        }),
+      reportEvaluation,
+    });
+
+    const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+
+    expect(await response.json()).toMatchObject({
+      kind: "evaluator_error",
+      details: "ValueError: order 401 has no items",
+    });
+    expect(reportEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: "ValueError: order 401 has no items",
+        reason: "evaluator_error",
+      }),
+    );
+  });
+});
+
 describe("given an evaluation whose cost cannot be recorded", () => {
   /** @scenario "A cost that cannot be recorded is the platform's failure, not the provider's" */
   it("answers a generic error with no provider hint and logs the cause at error", async () => {

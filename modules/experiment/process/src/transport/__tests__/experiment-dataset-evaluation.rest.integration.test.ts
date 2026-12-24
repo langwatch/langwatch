@@ -108,6 +108,26 @@ describe("given the dataset evaluation door", () => {
     },
   );
 
+  /** @scenario "A dataset evaluation's error answers a kind and hint, never our own cause" */
+  it("leaves the stored cause out of an errored answer", async () => {
+    const result = {
+      status: "error" as const,
+      error_type: "CODE_EVALUATOR_ERROR",
+      details: "ValueError: order 401 has no items",
+      traceback: [],
+      reason: "evaluator_error",
+    };
+
+    const response = await answering({ outcome: "evaluated", result })(JSON.stringify(BODY));
+
+    const { reason: _reason, ...published } = result;
+    await expect(response.json()).resolves.toEqual({
+      ...published,
+      kind: "evaluator_error",
+      hint: "The evaluator returned an error.",
+    });
+  });
+
   /** @scenario "A dataset evaluation refuses what it cannot run with main's status and body" */
   it("answers a body not sent as JSON with the framework's 400 malformed_request before the handler", async () => {
     const response = await mount(async () => {
