@@ -88,6 +88,7 @@ Feature: Messages sent while Langy is working wait their turn
     Given I clicked a card while Langy works
     When the click waits in the queue
     Then it is shown as queued, with no Edit and no Remove
+    And after a turn that did not finish, it says my answer is saved, not that it was not sent
 
   @integration
   Scenario: A click whose follow-up is refused waits for Send now

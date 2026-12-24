@@ -103,8 +103,10 @@ describe("given a message is queued while Langy works", () => {
           },
         ],
       });
-      renderQueue();
+      renderQueue({ paused: true });
 
+      expect(screen.getByText(/Your answer is saved, so tell Langy/)).toBeTruthy();
+      expect(screen.queryByText(/wasn't sent/)).toBeNull();
       expect(screen.getByText("Chose: Yes, delete")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Remove queued message" })).toBeNull();
