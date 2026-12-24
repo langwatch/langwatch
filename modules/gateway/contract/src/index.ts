@@ -9,6 +9,7 @@ export * from "./gateway-a2a-target.ts";
 export * from "./gateway.errors.ts";
 export * from "./gateway.money.ts";
 export * from "./gateway-guardrail.ts";
+export * from "./gateway-guardrail-evaluator.ts";
 export * from "./gateway.realtime-session.ts";
 export * from "./gateway.api.ts";
 export * from "./features/budget/gateway-budget.trpc.ts";

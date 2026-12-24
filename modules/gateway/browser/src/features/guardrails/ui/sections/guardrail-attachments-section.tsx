@@ -10,7 +10,8 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
-import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { api } from "../../../../behavior/gateway-api.ts";
 import { useGatewayToaster, useShowErrorToast } from "../../../../behavior/gateway-feedback.ts";
@@ -117,9 +118,11 @@ export function GuardrailAttachmentsSection({
     );
   }
 
+  const addAction = canAttach && <AddGuardrailButton vkId={vkId} projectId={projectId} />;
+
   if (guardrailsQuery.isLoading) {
     return (
-      <SectionShell>
+      <SectionShell action={addAction}>
         <SkeletonRows rows={3} />
       </SectionShell>
     );
@@ -128,7 +131,7 @@ export function GuardrailAttachmentsSection({
   const rows = guardrailsQuery.data ?? [];
   if (rows.length === 0) {
     return (
-      <SectionShell>
+      <SectionShell action={addAction}>
         <NoDataInfoBlock
           size="line"
           title={
@@ -194,7 +197,7 @@ export function GuardrailAttachmentsSection({
   };
 
   return (
-    <SectionShell>
+    <SectionShell action={addAction}>
       <VStack align="stretch" gap={4}>
         {byDirection.map(({ dir, meta, rows: dirRows }) => (
           <Box key={dir}>
@@ -217,6 +220,11 @@ export function GuardrailAttachmentsSection({
                 >
                   <HStack gap={2}>
                     <Text fontSize="sm">{row.name}</Text>
+                    {row.evaluatorLabel && (
+                      <Badge size="sm" variant="outline">
+                        {row.evaluatorLabel}
+                      </Badge>
+                    )}
                     {row.failureMode === "FAIL_CLOSED" ? (
                       <Badge size="sm" colorPalette="red" variant="subtle">
                         fail closed
@@ -254,12 +262,37 @@ export function GuardrailAttachmentsSection({
   );
 }
 
-function SectionShell({ children }: { children: React.ReactNode }) {
+/** Opens the guardrail drawer for this key; what it creates is on for the key at once. */
+function AddGuardrailButton({ vkId, projectId }: { vkId: string; projectId: string }) {
+  const host = useGatewayHost();
+  if (!host.guardrailsNameEvaluators()) return null;
+  if (!host.hasPermission("gatewayGuardrails:manage")) return null;
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      data-testid="gateway-guardrail-add"
+      onClick={() =>
+        host.openDrawer({
+          drawer: "gatewayGuardrail",
+          params: { virtualKeyId: vkId, projectId },
+        })
+      }
+    >
+      <Plus size={12} /> Add guardrail
+    </Button>
+  );
+}
+
+function SectionShell({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <Box>
-      <Text fontSize="sm" fontWeight="semibold" mb={2}>
-        Guardrails
-      </Text>
+      <HStack justifyContent="space-between" mb={2}>
+        <Text fontSize="sm" fontWeight="semibold">
+          Guardrails
+        </Text>
+        {action}
+      </HStack>
       <Separator mb={3} />
       {children}
     </Box>

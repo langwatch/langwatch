@@ -20,6 +20,7 @@ import {
   GatewayGuardrailEvaluationService,
   type GuardrailCheckAnswer,
 } from "../services/gateway-guardrail-evaluation.service.ts";
+import { guardrailEvaluatorsWith } from "./support/guardrail-evaluators.fixture.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const connection = databaseUrl ? createGatewayTestPrismaConnection(databaseUrl) : null;
@@ -96,8 +97,11 @@ function evaluated(answer: GuardrailCheckAnswer): GuardrailCheckVerdict {
 
 const guardrails = PrismaGatewayGuardrailRepository.create(prisma);
 
+const guardrailEvaluators = guardrailEvaluatorsWith();
+
 const guardrailWire = GatewayGuardrailEvaluationService.create({
   repository: guardrails,
+  guardrailEvaluators,
   monitors,
   evaluations: {
     checkGuardrail: async () => {
@@ -109,6 +113,7 @@ const guardrailWire = GatewayGuardrailEvaluationService.create({
 const serviceReturning = (result: SingleEvaluationResult) =>
   GatewayGuardrailEvaluationService.create({
     repository: guardrails,
+    guardrailEvaluators,
     monitors,
     evaluations: {
       checkGuardrail: async () => ({ status: "evaluated", result }),
@@ -392,6 +397,7 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
       // two guardrails genuinely behave differently in a single check.
       const routed = GatewayGuardrailEvaluationService.create({
         repository: guardrails,
+        guardrailEvaluators,
         monitors,
         evaluations: {
           checkGuardrail: async ({ settings }) => ({

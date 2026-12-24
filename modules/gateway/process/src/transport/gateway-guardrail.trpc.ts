@@ -18,6 +18,14 @@ export const gatewayGuardrailTrpcTransport: TrpcRouterDeclaration<
   .withPermission("gatewayGuardrails:view")
   .handle(({ app, input }) => app.findGuardrail({ id: input.id, projectId: input.projectId }))
 
+  .procedure("evaluators")
+  .withPermission("gatewayGuardrails:view")
+  .handle(({ app, input }) => app.listGuardrailEvaluators(input.projectId))
+
+  .procedure("evaluatorAtLabel")
+  .withPermission("gatewayGuardrails:view")
+  .handle(({ app, input }) => app.getGuardrailEvaluator(input))
+
   .procedure("create")
   .withPermission("gatewayGuardrails:manage")
   .handle(({ app, input, actor }) =>
@@ -26,6 +34,8 @@ export const gatewayGuardrailTrpcTransport: TrpcRouterDeclaration<
       name: input.name,
       description: input.description ?? null,
       evaluatorId: input.evaluatorId,
+      evaluatorLabel: input.evaluatorLabel,
+      variables: input.variables,
       direction: input.direction,
       failureMode: input.failureMode,
       actorUserId: actor.id,
@@ -41,6 +51,8 @@ export const gatewayGuardrailTrpcTransport: TrpcRouterDeclaration<
       name: input.name,
       description: input.description,
       evaluatorId: input.evaluatorId,
+      evaluatorLabel: input.evaluatorLabel,
+      variables: input.variables,
       direction: input.direction,
       failureMode: input.failureMode,
       actorUserId: actor.id,

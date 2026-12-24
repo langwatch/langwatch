@@ -28,6 +28,7 @@ import { api } from "../../../behavior/gateway-api.ts";
 import { useShowErrorToast } from "../../../behavior/gateway-feedback.ts";
 import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts";
 import { useCloseGatewayDrawer } from "../../../behavior/use-close-gateway-drawer.ts";
+import { EvaluatorGuardrailDrawer } from "../../../features/guardrails/ui/sections/evaluator-guardrail-drawer.tsx";
 import { useGatewayHost } from "../../../model/gateway-host.ts";
 import { Link } from "../../../ui/elements/gateway-link.tsx";
 import AiGatewayLayout from "../../../ui/sections/gateway-layout.tsx";
@@ -38,6 +39,8 @@ type GuardrailRow = {
   name: string;
   description: string | null;
   evaluatorId: string;
+  evaluatorLabel?: string | null;
+  usesMonitor?: boolean;
   direction: GatewayGuardrailDirection;
   failureMode: GatewayGuardrailFailureMode;
   archivedAt: string | Instant | null;
@@ -74,14 +77,21 @@ function GuardrailsPage() {
     { enabled: !!projectId, refetchOnWindowFocus: false },
   );
   const utils = api.useUtils();
+  const namesEvaluators = host.guardrailsNameEvaluators();
   const guardrailEvaluators = useGuardrailEvaluators({ projectId });
-  const evaluatorById = (() => {
-    const map = new Map<string, GuardrailEvaluator>();
-    for (const e of guardrailEvaluators) {
-      map.set(e.id, e);
-    }
-    return map;
-  })();
+  const evaluatorsQuery = api.gatewayGuardrails.evaluators.useQuery(
+    { projectId },
+    {
+      enabled:
+        !!projectId &&
+        (namesEvaluators || !!listQuery.data?.some((row) => row.usesMonitor === false)),
+      refetchOnWindowFocus: false,
+    },
+  );
+  const evaluatorById = new Map<string, GuardrailEvaluator>(
+    [...(evaluatorsQuery.data ?? []), ...guardrailEvaluators].map((one) => [one.id, one]),
+  );
+  const canCreate = namesEvaluators || guardrailEvaluators.length > 0;
 
   const archiveMutation = api.gatewayGuardrails.archive.useMutation({
     onSuccess: async () => {
@@ -155,14 +165,14 @@ function GuardrailsPage() {
         {canManage && (
           <Tooltip
             content="Add an evaluator that runs as a guardrail first, then you can create guardrails from it."
-            disabled={guardrailEvaluators.length > 0}
+            disabled={canCreate}
           >
             <span>
               <PageLayout.HeaderButton
                 primary
                 data-testid="gateway-guardrail-new"
                 onClick={() => openGuardrail()}
-                disabled={guardrailEvaluators.length === 0}
+                disabled={!canCreate}
               >
                 <Plus size={14} /> New guardrail
               </PageLayout.HeaderButton>
@@ -176,7 +186,7 @@ function GuardrailsPage() {
           {isLoadingGuardrails && <ListSkeleton />}
           {showGuardrailsEmpty && (
             <GuardrailsEmptyState
-              hasGuardrailEvaluators={guardrailEvaluators.length > 0}
+              canCreate={canCreate}
               evaluatorsHref={project?.slug ? `/${project.slug}/evaluators` : undefined}
             />
           )}
@@ -209,17 +219,17 @@ function GuardrailsPage() {
 }
 
 function GuardrailsEmptyState({
-  hasGuardrailEvaluators,
+  canCreate,
   evaluatorsHref,
 }: {
-  hasGuardrailEvaluators: boolean;
+  canCreate: boolean;
   evaluatorsHref: string | undefined;
 }) {
   return (
     <NoDataInfoBlock
       title="No guardrails yet"
       description={
-        hasGuardrailEvaluators
+        canCreate
           ? "Choose New guardrail to run one of your evaluators on requests, responses or both."
           : "None of your evaluators can run as a guardrail yet. Open an evaluator and set it to run as a guardrail, then come back to use it here."
       }
@@ -231,7 +241,7 @@ function GuardrailsEmptyState({
   );
 }
 
-type GuardrailEvaluator = { id: string; name: string; slug: string };
+type GuardrailEvaluator = { id: string; name: string; slug: string | null };
 
 function GuardrailsTable({
   rows,
@@ -284,6 +294,11 @@ function GuardrailsTable({
                     <Text fontSize="2xs" color="fg.muted" fontFamily="mono">
                       {evaluator.slug}
                     </Text>
+                    {row.usesMonitor === false && (
+                      <Badge size="sm" variant="outline">
+                        {row.evaluatorLabel ?? "latest version"}
+                      </Badge>
+                    )}
                   </VStack>
                 ) : (
                   <Text fontSize="xs" color="fg.muted" fontFamily="mono">
@@ -335,20 +350,64 @@ function GuardrailsTable({
   );
 }
 
-/** The guardrail editor, opened by address; `drawer.guardrailId` names the one to edit. */
+/**
+ * The guardrail editor, opened by address: `drawer.guardrailId` names the one to edit, and
+ * `drawer.virtualKeyId` the key a new one is turned on for, with that key's project.
+ */
 export function GuardrailDrawer({
   guardrailId,
+  virtualKeyId,
+  projectId: keyProjectId,
   onClose: callerClose,
 }: {
   guardrailId?: string;
+  virtualKeyId?: string;
+  projectId?: string;
   /** Absent when a link opened the drawer. */
   onClose?: () => void;
 }) {
   const onClose = useCloseGatewayDrawer(callerClose);
+  const host = useGatewayHost();
+  const { project } = useOrganizationTeamProject();
+  const projectId = keyProjectId ?? project?.id ?? "";
+  const listQuery = api.gatewayGuardrails.list.useQuery(
+    { projectId },
+    { enabled: !!projectId && !!guardrailId, refetchOnWindowFocus: false },
+  );
+  const existing = listQuery.data?.find((row) => row.id === guardrailId);
+
+  // What names the evaluator is fixed when a guardrail is made, whatever the flag says later.
+  const namesEvaluator = guardrailId
+    ? existing?.usesMonitor === false
+    : host.guardrailsNameEvaluators();
+  if (namesEvaluator) {
+    return (
+      <EvaluatorGuardrailDrawer
+        key={guardrailId ?? "new"}
+        projectId={projectId}
+        guardrail={existing ?? null}
+        virtualKeyId={virtualKeyId}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <MonitorGuardrailDrawer guardrailId={guardrailId} projectId={projectId} onClose={onClose} />
+  );
+}
+
+/** The editor of a guardrail that runs what an evaluator's guardrail monitor says. */
+function MonitorGuardrailDrawer({
+  guardrailId,
+  projectId,
+  onClose,
+}: {
+  guardrailId: string | undefined;
+  projectId: string;
+  onClose: () => void;
+}) {
   const showErrorToast = useShowErrorToast();
   const utils = api.useUtils();
-  const { project } = useOrganizationTeamProject();
-  const projectId = project?.id ?? "";
   const listQuery = api.gatewayGuardrails.list.useQuery(
     { projectId },
     { enabled: !!projectId && !!guardrailId, refetchOnWindowFocus: false },

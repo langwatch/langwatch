@@ -1,0 +1,163 @@
+import {
+  defaultGatewayGuardrailVariables,
+  type GatewayGuardrailDirection,
+  type GatewayGuardrailEvaluator,
+  type GatewayGuardrailFailureMode,
+  type GatewayGuardrailSource,
+  type GatewayGuardrailVariables,
+  gatewayGuardrailVariableProblems,
+} from "@langwatch/gateway-contract";
+import { useState } from "react";
+
+import { api } from "../../../behavior/gateway-api.ts";
+import { type EditableGuardrail, guardrailRefusalText } from "../model/guardrail-choices.ts";
+
+type FormValues = {
+  name: string;
+  description: string;
+  evaluatorId: string;
+  label: string | null;
+  direction: GatewayGuardrailDirection;
+  failureMode: GatewayGuardrailFailureMode;
+  /** What the member chose; null reads the variables the evaluator starts with. */
+  variables: GatewayGuardrailVariables | null;
+};
+
+export type GuardrailFormProblems = {
+  name?: string;
+  evaluator?: string;
+  /** Each variable with nothing to read, by name. */
+  variables: Record<string, string>;
+};
+
+function initialValues(guardrail: EditableGuardrail | null): FormValues {
+  return {
+    name: guardrail?.name ?? "",
+    description: guardrail?.description ?? "",
+    evaluatorId: guardrail?.evaluatorId ?? "",
+    label: guardrail?.evaluatorLabel ?? null,
+    direction: guardrail?.direction ?? "PRE",
+    failureMode: guardrail?.failureMode ?? "FAIL_CLOSED",
+    variables: guardrail?.variables ?? null,
+  };
+}
+
+function problemsOf({
+  values,
+  version,
+  variables,
+}: {
+  values: FormValues;
+  version: GatewayGuardrailEvaluator | undefined;
+  variables: GatewayGuardrailVariables;
+}): GuardrailFormProblems {
+  const evaluator = values.evaluatorId
+    ? version && guardrailRefusalText(version)
+    : "Choose an evaluator.";
+  return {
+    ...(values.name.trim() ? {} : { name: "Enter a name." }),
+    ...(evaluator ? { evaluator } : {}),
+    variables:
+      version && !evaluator
+        ? gatewayGuardrailVariableProblems({
+            variables,
+            fields: version.fields,
+            direction: values.direction,
+          })
+        : {},
+  };
+}
+
+/** The guardrail form: its values, the evaluator version they name and what is missing. */
+export function useGuardrailForm({
+  projectId,
+  guardrail,
+}: {
+  projectId: string;
+  /** The guardrail being edited; null for a new one. */
+  guardrail: EditableGuardrail | null;
+}) {
+  const [values, setValues] = useState<FormValues>(() => initialValues(guardrail));
+  const evaluatorsQuery = api.gatewayGuardrails.evaluators.useQuery(
+    { projectId },
+    { enabled: !!projectId, refetchOnWindowFocus: false },
+  );
+  const { evaluatorId, label } = values;
+  const atLabelQuery = api.gatewayGuardrails.evaluatorAtLabel.useQuery(
+    { projectId, evaluatorId, label },
+    { enabled: !!projectId && !!evaluatorId && label !== null, refetchOnWindowFocus: false },
+  );
+  const evaluators = evaluatorsQuery.data ?? [];
+  const evaluator = evaluators.find(({ id }) => id === evaluatorId);
+  const version = label === null ? evaluator : atLabelQuery.data;
+  const variables = values.variables ?? startingVariables({ version, values });
+
+  const change = (next: Partial<Omit<FormValues, "variables">>) =>
+    setValues((current) => {
+      const readsAnew =
+        next.evaluatorId !== undefined || next.label !== undefined || next.direction !== undefined;
+      return {
+        ...current,
+        ...(next.evaluatorId === undefined ? {} : { label: null }),
+        ...next,
+        ...(readsAnew ? { variables: null } : {}),
+      };
+    });
+  const mapVariable = ({
+    name,
+    source,
+  }: {
+    name: string;
+    source: GatewayGuardrailSource | null;
+  }) => {
+    const { [name]: _replaced, ...others } = variables;
+    setValues((current) => ({
+      ...current,
+      variables: source === null ? others : { ...others, [name]: source },
+    }));
+  };
+
+  return {
+    values,
+    change,
+    mapVariable,
+    evaluators,
+    evaluator,
+    version,
+    variables,
+    problems: problemsOf({ values, version, variables }),
+    isLoading: evaluatorsQuery.isLoading,
+    loadError: evaluatorsQuery.isError
+      ? {
+          title: "Couldn't load the evaluators",
+          onRetry: () => void evaluatorsQuery.refetch(),
+        }
+      : undefined,
+    /** The version at the chosen label is still being read, so a save has nothing to check yet. */
+    isReadingLabel: label !== null && atLabelQuery.isLoading,
+    labelError: label !== null && atLabelQuery.isError,
+  };
+}
+
+/** What a guardrail reads until the member maps a variable. */
+function startingVariables({
+  version,
+  values,
+}: {
+  version: GatewayGuardrailEvaluator | undefined;
+  values: FormValues;
+}): GatewayGuardrailVariables {
+  if (!version) return {};
+  const { fields, engineKind } = version;
+  return defaultGatewayGuardrailVariables({ fields, engineKind, direction: values.direction });
+}
+
+export type GuardrailForm = ReturnType<typeof useGuardrailForm>;
+
+export function hasGuardrailProblems({
+  name,
+  evaluator,
+  variables,
+}: GuardrailFormProblems): boolean {
+  return !!name || !!evaluator || Object.keys(variables).length > 0;
+}

@@ -1,6 +1,5 @@
 import type {
   ArchiveGatewayGuardrailInput,
-  CreateGatewayGuardrailInput,
   GatewayGuardrailBundleEntry,
   GatewayGuardrailDirection,
   GatewayGuardrailResource,
@@ -8,9 +7,11 @@ import type {
 } from "@langwatch/gateway-contract";
 import { nowInstant, toDate } from "@langwatch/time";
 
+import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
+  type GatewayGuardrailCreateRow,
 } from "../gateway-guardrail.repository.ts";
 import { MemoryGatewayRowNotFoundError, type MemoryGatewayStore } from "./memory.gateway.store.ts";
 
@@ -37,6 +38,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         this.store.evaluators.find((entry) => entry.id === row.evaluatorId)?.slug ?? null,
       direction: wireDirectionOf(row.direction),
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
+      readsRequest: guardrailReadsRequest(row),
     }));
   }
 
@@ -48,7 +50,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return row?.projectId === input.projectId && row.archivedAt === null ? { ...row } : null;
   }
 
-  async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
+  async create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource> {
     const now = toDate(nowInstant());
     const row: GatewayGuardrailResource = {
       id: this.store.newId("gatewayguardrail"),
@@ -56,6 +58,9 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       name: input.name,
       description: input.description ?? null,
       evaluatorId: input.evaluatorId,
+      evaluatorLabel: input.evaluatorLabel,
+      variables: input.variables,
+      usesMonitor: input.usesMonitor,
       direction: input.direction,
       failureMode: input.failureMode ?? "FAIL_CLOSED",
       createdById: input.actorUserId,
@@ -74,6 +79,8 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
       ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+      ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+      ...(input.variables === undefined ? {} : { variables: input.variables }),
       ...(input.direction === undefined ? {} : { direction: input.direction }),
       ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
       updatedById: input.actorUserId,
@@ -98,7 +105,15 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
           row.archivedAt === null &&
           row.direction === input.direction,
       )
-      .map(({ id, name, evaluatorId, failureMode }) => ({ id, name, evaluatorId, failureMode }));
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        evaluatorId: row.evaluatorId,
+        evaluatorLabel: row.evaluatorLabel,
+        variables: row.variables,
+        usesMonitor: row.usesMonitor,
+        failureMode: row.failureMode,
+      }));
   }
 
   /** Live rows, by direction then name, as the catalogue is listed. */

@@ -2,6 +2,11 @@ import { HandledError } from "@langwatch/handled-error";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import {
+  type GatewayGuardrailRefusal,
+  gatewayGuardrailVariablesSchema,
+} from "./gateway-guardrail-evaluator.ts";
+
 export const gatewayGuardrailDirectionSchema = z.enum(["PRE", "POST", "STREAM_CHUNK"]);
 
 /**
@@ -27,6 +32,12 @@ const gatewayGuardrailResourceSchemaDefinition = z.object({
   name: z.string(),
   description: z.string().nullable(),
   evaluatorId: z.string(),
+  /** The deploy label the evaluator runs at; null runs its latest version. */
+  evaluatorLabel: z.string().nullable(),
+  /** Which part of the call each variable reads; null on a guardrail made on a monitor. */
+  variables: gatewayGuardrailVariablesSchema.nullable(),
+  /** Whether the evaluator's guardrail monitor says what runs, not the guardrail itself. */
+  usesMonitor: z.boolean(),
   direction: gatewayGuardrailDirectionSchema,
   failureMode: gatewayGuardrailFailureModeSchema,
   createdById: z.string().nullable(),
@@ -50,6 +61,8 @@ const gatewayGuardrailBundleEntrySchemaDefinition = z.object({
   evaluatorSlug: z.string().nullable(),
   direction: z.enum(["pre", "post", "stream_chunk"]),
   failureMode: z.enum(["fail_open", "fail_closed"]),
+  /** Whether a check after the model call reads the request too, so the gateway sends it. */
+  readsRequest: z.boolean(),
 });
 export interface GatewayGuardrailBundleEntrySchema extends Named<
   typeof gatewayGuardrailBundleEntrySchemaDefinition
@@ -64,6 +77,8 @@ const createGatewayGuardrailInputSchemaDefinition = z.object({
   name: z.string().min(1).max(128),
   description: z.string().max(512).nullable().optional(),
   evaluatorId: z.string(),
+  evaluatorLabel: z.string().min(1).max(64).nullable().optional(),
+  variables: gatewayGuardrailVariablesSchema.optional(),
   direction: gatewayGuardrailDirectionSchema,
   failureMode: gatewayGuardrailFailureModeSchema.optional(),
   actorUserId: z.string(),
@@ -123,6 +138,42 @@ export class GatewayGuardrailEvaluatorInvalidError extends HandledError {
       { httpStatus: 400, fault: "customer" },
     );
     this.name = "GatewayGuardrailEvaluatorInvalidError";
+  }
+}
+
+/** The evaluator's engine does not run on the gateway; `meta.reason` says why. */
+export class GatewayGuardrailEngineNotAllowedError extends HandledError {
+  declare readonly code: "gateway_guardrail_engine_not_allowed";
+
+  constructor(reason: GatewayGuardrailRefusal) {
+    super(
+      "gateway_guardrail_engine_not_allowed",
+      "Only a decision model, a specialised model or code can run on the gateway",
+      { httpStatus: 400, fault: "customer", meta: { reason } },
+    );
+    this.name = "GatewayGuardrailEngineNotAllowedError";
+  }
+}
+
+/** Variables that cannot be filled from the call; `meta.fieldErrors` names each one. */
+export class GatewayGuardrailVariablesInvalidError extends HandledError {
+  declare readonly code: "gateway_guardrail_variables_invalid";
+
+  constructor(problems: Readonly<Record<string, string>>) {
+    super(
+      "gateway_guardrail_variables_invalid",
+      "Some of the evaluator's variables have nothing to read",
+      {
+        httpStatus: 400,
+        fault: "customer",
+        meta: {
+          fieldErrors: Object.fromEntries(
+            Object.entries(problems).map(([name, problem]) => [name, [problem]]),
+          ),
+        },
+      },
+    );
+    this.name = "GatewayGuardrailVariablesInvalidError";
   }
 }
 

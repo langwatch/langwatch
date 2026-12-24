@@ -1,7 +1,7 @@
 /**
  * Runs the guardrails a virtual key references and aggregates them into the single verdict the Go
- * data plane consumes. A gateway guardrail binds an evaluator, eligible only with an enabled
- * as-guardrail monitor in the same project, and that monitor carries the check run here too.
+ * data plane consumes. What a guardrail runs is its evaluator at its label, or, on one made on a
+ * monitor, what the evaluator's enabled as-guardrail monitor says (ADR-281).
  */
 
 import {
@@ -22,17 +22,25 @@ import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-con
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
+import type {
+  GatewayGuardrailCheckRow,
+  GatewayGuardrailRepository,
+} from "../repositories/gateway-guardrail.repository.ts";
+import { guardrailEvaluatorDataOf } from "../rules/gateway-guardrail-variables.rules.ts";
 import {
   GUARDRAIL_ALLOW as ALLOW,
   type GuardrailCheckVerdict,
   guardrailFailureVerdict,
   guardrailVerdictOf,
 } from "../rules/gateway-guardrail-verdict.rules.ts";
+import type {
+  GatewayGuardrailEvaluatorService,
+  GuardrailEvaluatorRun,
+} from "./gateway-guardrail-evaluator.service.ts";
 
 const logger = createLogger("langwatch:gateway:guardrail-evaluation");
 
-type GuardrailCheckContent = {
+export type GuardrailCheckContent = {
   messages?: unknown;
   output?: unknown;
   chunk?: unknown;
@@ -72,24 +80,50 @@ export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
   | Readonly<{ status: "deadline_exceeded" }>;
 
-export class GatewayGuardrailEvaluationService {
-  private constructor(
-    private readonly repository: GatewayGuardrailRepository,
-    private readonly monitors: MonitorApi,
-    /** Evaluation owns running a guardrail's evaluator, its deadline and its cost. */
-    private readonly evaluations: Pick<EvaluationApi, "checkGuardrail">,
-  ) {}
+type GuardrailEvaluationDependencies = {
+  repository: GatewayGuardrailRepository;
+  monitors: MonitorApi;
+  evaluations: Pick<EvaluationApi, "checkGuardrail">;
+  guardrailEvaluators: Pick<GatewayGuardrailEvaluatorService, "readForCheck">;
+};
 
-  static create(input: {
-    repository: GatewayGuardrailRepository;
-    monitors: MonitorApi;
-    evaluations: Pick<EvaluationApi, "checkGuardrail">;
-  }): GatewayGuardrailEvaluationService {
-    return new GatewayGuardrailEvaluationService(
-      input.repository,
-      input.monitors,
-      input.evaluations,
-    );
+/** What one guardrail runs, over what data, and the id its cost is recorded under. */
+type RunnableGuardrailPlan = {
+  kind: "runs";
+  run: GuardrailEvaluatorRun;
+  data: { input: string; output: string };
+  mappings: unknown;
+  referenceId: string;
+};
+type GuardrailPlan = RunnableGuardrailPlan | { kind: "refused"; reason: string };
+
+/** A guardrail made on a monitor whose evaluator has no enabled guardrail monitor any more. */
+const NO_GUARDRAIL_MONITOR: GuardrailPlan = {
+  kind: "refused",
+  reason: "guardrail evaluator is not enabled for guardrail execution",
+};
+
+export class GatewayGuardrailEvaluationService {
+  private readonly repository: GatewayGuardrailRepository;
+  private readonly monitors: MonitorApi;
+  /** Evaluation owns running a guardrail's evaluator, its deadline and its cost. */
+  private readonly evaluations: Pick<EvaluationApi, "checkGuardrail">;
+  private readonly guardrailEvaluators: Pick<GatewayGuardrailEvaluatorService, "readForCheck">;
+
+  private constructor({
+    repository,
+    monitors,
+    evaluations,
+    guardrailEvaluators,
+  }: GuardrailEvaluationDependencies) {
+    this.repository = repository;
+    this.monitors = monitors;
+    this.evaluations = evaluations;
+    this.guardrailEvaluators = guardrailEvaluators;
+  }
+
+  static create(input: GuardrailEvaluationDependencies): GatewayGuardrailEvaluationService {
+    return new GatewayGuardrailEvaluationService(input);
   }
 
   storedDirectionFor(direction: GuardrailWireDirection): GatewayGuardrailDirection {
@@ -105,11 +139,14 @@ export class GatewayGuardrailEvaluationService {
     direction,
     content,
     toolsFirst = false,
+    readsRequest = false,
   }: {
     direction: GuardrailWireDirection;
     content: GuardrailCheckContent | undefined;
     /** Tools and MCP servers before the messages, which grow at the end turn by turn. */
     toolsFirst?: boolean;
+    /** Whether a check after the model call reads the request that came with the reply. */
+    readsRequest?: boolean;
   }): { input: string; output: string } {
     const asText = (value: unknown): string => {
       if (value === undefined || value === null) {
@@ -123,7 +160,7 @@ export class GatewayGuardrailEvaluationService {
       return JSON.stringify(value);
     };
 
-    if (direction === "request") {
+    if (direction === "request" || readsRequest) {
       // tools and mcps are part of what a request-direction guardrail is meant
       // to inspect. Scoring only the messages would let a policy that exists to
       // catch a dangerous tool call pass on an empty string.
@@ -136,7 +173,8 @@ export class GatewayGuardrailEvaluationService {
         .map(asText)
         .filter((part) => part !== "");
 
-      return { input: parts.join("\n"), output: "" };
+      const output = direction === "response" ? asText(content?.output) : "";
+      return { input: parts.join("\n"), output };
     }
 
     if (direction === "response") {
@@ -231,37 +269,27 @@ export class GatewayGuardrailEvaluationService {
       return [];
     }
 
-    const monitorsByEvaluator = await untilAborted({
+    const plans = await untilAborted({
       signal: lookups,
-      work: this.guardrailMonitors({
-        projectId,
-        evaluatorIds: guardrails.map((guardrail) => guardrail.evaluatorId),
-      }),
+      work: this.plansFor({ projectId, guardrails, direction, content }),
     });
 
-    const data = this.evaluationDataFor({ direction, content });
-    // PII detection counts findings in any order; tools first repeat its pieces (ADR-213 v3).
-    const piiData = this.evaluationDataFor({ direction, content, toolsFirst: true });
-
     return Promise.all(
-      guardrails.map(async (guardrail): Promise<GuardrailOutcome> => {
-        const monitor = monitorsByEvaluator.get(guardrail.evaluatorId);
-        // A guardrail whose evaluator lost its AS_GUARDRAIL monitor fails by its failure mode.
-        const outcome = monitor
-          ? await this.runOne({
-              guardrail,
-              monitor,
-              data: monitor.checkType === PII_DETECTION_EVALUATOR ? piiData : data,
-              direction,
-              projectId,
-              run,
-              deadline:
-                monitor.checkType === PII_DETECTION_EVALUATOR ? deadlines?.pii : deadlines?.usual,
-            })
-          : guardrailFailureVerdict({
-              guardrail,
-              reason: "guardrail evaluator is not enabled for guardrail execution",
-            });
+      plans.map(async ({ guardrail, plan }): Promise<GuardrailOutcome> => {
+        const outcome =
+          plan.kind === "runs"
+            ? await this.runOne({
+                guardrail,
+                plan,
+                direction,
+                projectId,
+                run,
+                deadline:
+                  plan.run.checkType === PII_DETECTION_EVALUATOR
+                    ? deadlines?.pii
+                    : deadlines?.usual,
+              })
+            : guardrailFailureVerdict({ guardrail, reason: plan.reason });
         if (outcome !== "deadline_exceeded" && outcome.decision === "block") {
           settled.abort(SIBLING_BLOCKED);
         }
@@ -295,6 +323,61 @@ export class GatewayGuardrailEvaluationService {
     };
   }
 
+  /** What each guardrail runs and reads; one that cannot run fails by its failure mode. */
+  private async plansFor({
+    projectId,
+    guardrails,
+    direction,
+    content,
+  }: {
+    projectId: string;
+    guardrails: GatewayGuardrailCheckRow[];
+    direction: GuardrailWireDirection;
+    content: GuardrailCheckContent | undefined;
+  }): Promise<{ guardrail: GatewayGuardrailCheckRow; plan: GuardrailPlan }[]> {
+    const onMonitors = guardrails.filter((guardrail) => guardrail.usesMonitor);
+    const monitors =
+      onMonitors.length === 0
+        ? new Map<string, EnabledGuardrailMonitor>()
+        : await this.guardrailMonitors({
+            projectId,
+            evaluatorIds: onMonitors.map((guardrail) => guardrail.evaluatorId),
+          });
+    // PII detection counts findings in any order; tools first repeat its pieces (ADR-213 v3).
+    const callFor = ({ checkType, readsRequest }: { checkType: string; readsRequest: boolean }) =>
+      this.evaluationDataFor({
+        direction,
+        content,
+        toolsFirst: checkType === PII_DETECTION_EVALUATOR,
+        readsRequest,
+      });
+
+    return Promise.all(
+      guardrails.map(async (guardrail) => {
+        if (guardrail.usesMonitor) {
+          const monitor = monitors.get(guardrail.evaluatorId);
+          if (!monitor) return { guardrail, plan: NO_GUARDRAIL_MONITOR };
+          const data = callFor({ checkType: monitor.checkType, readsRequest: false });
+          return { guardrail, plan: monitorPlanOf({ monitor, data }) };
+        }
+        const reading = await this.guardrailEvaluators.readForCheck({
+          projectId,
+          evaluatorId: guardrail.evaluatorId,
+          label: guardrail.evaluatorLabel,
+        });
+        if (reading.kind === "refused") return { guardrail, plan: reading };
+        const { checkType } = reading.run;
+        const read = guardrailEvaluatorDataOf({
+          checkType,
+          variables: guardrail.variables,
+          call: callFor({ checkType, readsRequest: direction === "response" }),
+        });
+        // The guardrail itself is what a run without a monitor is recorded under.
+        return { guardrail, plan: { ...reading, ...read, referenceId: guardrail.id } };
+      }),
+    );
+  }
+
   private async guardrailMonitors({
     projectId,
     evaluatorIds,
@@ -318,16 +401,14 @@ export class GatewayGuardrailEvaluationService {
 
   private async runOne({
     guardrail,
-    monitor,
-    data,
+    plan,
     direction,
     projectId,
     run,
     deadline,
   }: {
     guardrail: { id: string; name: string; failureMode: string };
-    monitor: EnabledGuardrailMonitor;
-    data: { input: string; output: string };
+    plan: RunnableGuardrailPlan;
     direction: GuardrailWireDirection;
     projectId: string;
     run: AbortSignal;
@@ -340,16 +421,16 @@ export class GatewayGuardrailEvaluationService {
     try {
       outcome = await this.evaluations.checkGuardrail({
         projectId,
-        evaluatorType: monitor.checkType,
-        settings: (monitor.parameters ?? {}) as Record<string, unknown>,
-        evaluatorVersion: monitor.evaluatorVersion ?? null,
-        data,
-        mappings: monitor.mappings,
-        workflowId: monitor.workflowId,
-        evaluatorId: monitor.evaluatorId,
+        evaluatorType: plan.run.checkType,
+        settings: plan.run.settings,
+        evaluatorVersion: plan.run.evaluatorVersion,
+        data: plan.data,
+        mappings: plan.mappings,
+        workflowId: plan.run.workflowId,
+        evaluatorId: plan.run.evaluatorId,
         direction,
-        guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
-        verdictEngine: monitor.verdictEngine ?? null,
+        guardrail: { id: guardrail.id, name: guardrail.name, monitorId: plan.referenceId },
+        verdictEngine: plan.run.verdictEngine,
         signal,
         deadlineMs:
           deadline === undefined
@@ -406,6 +487,29 @@ export class GatewayGuardrailEvaluationService {
 
     return guardrailVerdictOf({ guardrail, result });
   }
+}
+
+function monitorPlanOf({
+  monitor,
+  data,
+}: {
+  monitor: EnabledGuardrailMonitor;
+  data: { input: string; output: string };
+}): RunnableGuardrailPlan {
+  return {
+    kind: "runs",
+    run: {
+      evaluatorId: monitor.evaluatorId,
+      checkType: monitor.checkType,
+      settings: (monitor.parameters ?? {}) as Record<string, unknown>,
+      workflowId: monitor.workflowId ?? null,
+      evaluatorVersion: monitor.evaluatorVersion ?? null,
+      verdictEngine: monitor.verdictEngine ?? null,
+    },
+    data,
+    mappings: monitor.mappings,
+    referenceId: monitor.id,
+  };
 }
 
 function startDeadline(afterMs: number): CheckDeadline {

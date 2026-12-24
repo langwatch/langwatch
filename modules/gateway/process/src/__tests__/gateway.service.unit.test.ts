@@ -16,6 +16,7 @@ import { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.re
 import { GatewayCacheRuleService } from "../services/gateway-cache-rule.service.ts";
 import { GatewayGuardrailService } from "../services/gateway-guardrail.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
+import { guardrailEvaluatorsWith } from "./support/guardrail-evaluators.fixture.ts";
 
 class FakeBudgetRepository extends GatewayBudgetRepository {
   input: GatewayBudgetCheckReadInput | null = null;
@@ -168,6 +169,7 @@ function serviceFor(result: GatewayBudgetCheckResult): {
       guardrails: GatewayGuardrailService.create({
         repository: new EmptyGuardrailRepository(),
         evaluators: createApiFixture<EvaluatorApi>(),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: unusedMonitors(),
         projects,
         audit: new NullGatewayAudit(),
@@ -205,6 +207,7 @@ function serviceOverCatalogues({
     guardrails: GatewayGuardrailService.create({
       repository: guardrailRepository,
       evaluators: createApiFixture<EvaluatorApi>(),
+      guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: unusedMonitors(),
       projects,
       audit: new NullGatewayAudit(),

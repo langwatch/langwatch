@@ -17,12 +17,20 @@ import (
 
 // EvaluatePre runs pre-request guardrails.
 func (c *Client) EvaluatePre(ctx context.Context, bundle *domain.Bundle, req *domain.Request) (domain.GuardrailVerdict, error) {
-	return c.evaluateGuardrail(ctx, bundle, "request", req.Body, c.guardrailTimeouts.Pre)
+	return c.evaluateGuardrail(ctx, bundle, guardrailCall{
+		direction: "request", content: req.Body, timeout: c.guardrailTimeouts.Pre,
+	})
 }
 
 // EvaluatePost runs post-response guardrails.
-func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, _ *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) {
-	return c.evaluateGuardrail(ctx, bundle, "response", resp.Body, c.guardrailTimeouts.Post)
+func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, req *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) {
+	call := guardrailCall{
+		direction: "response", content: resp.Body, timeout: c.guardrailTimeouts.Post,
+	}
+	if bundle.Config.Guardrails.ResponseReadsRequest && req != nil {
+		call.request = req.Body
+	}
+	return c.evaluateGuardrail(ctx, bundle, call)
 }
 
 // EvaluateChunk runs stream-chunk guardrails.
@@ -33,7 +41,9 @@ func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, _ *dom
 // allow the gateway could not justify and an allow a guardrail actually
 // granted are not the same thing to whoever is watching enforcement.
 func (c *Client) EvaluateChunk(ctx context.Context, bundle *domain.Bundle, _ *domain.Request, chunk []byte) (domain.GuardrailVerdict, error) {
-	verdict, err := c.evaluateGuardrail(ctx, bundle, "stream_chunk", chunk, c.guardrailTimeouts.StreamChunk)
+	verdict, err := c.evaluateGuardrail(ctx, bundle, guardrailCall{
+		direction: "stream_chunk", content: chunk, timeout: c.guardrailTimeouts.StreamChunk,
+	})
 	if err != nil {
 		c.logger.Debug("guardrail_chunk_fail_open", zap.Error(err))
 		recordStreamChunkFailOpen(ctx, err)
@@ -143,11 +153,35 @@ func assistantText(payload []byte) string {
 	return string(payload)
 }
 
-func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, direction string, content []byte, timeout time.Duration) (domain.GuardrailVerdict, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+// guardrailCall is one direction's check: what it judges and how long it may take.
+type guardrailCall struct {
+	direction string
+	content   []byte
+	// request is the body the model answered, only for a response check that reads it.
+	request []byte
+	timeout time.Duration
+}
+
+// contentOf packs the judged payload, with the request beside a reply that is
+// read together with it.
+func contentOf(call guardrailCall) (guardrailCheckContent, error) {
+	packed, err := contentFor(call.direction, call.content)
+	if err != nil || len(call.request) == 0 {
+		return packed, err
+	}
+	request, err := contentFor("request", call.request)
+	if err != nil {
+		return packed, err
+	}
+	packed.Messages, packed.Tools, packed.MCPs = request.Messages, request.Tools, request.MCPs
+	return packed, nil
+}
+
+func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, call guardrailCall) (domain.GuardrailVerdict, error) {
+	ctx, cancel := context.WithTimeout(ctx, call.timeout)
 	defer cancel()
 
-	packed, err := contentFor(direction, content)
+	packed, err := contentOf(call)
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
 	}
@@ -155,9 +189,9 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, d
 	body, err := json.Marshal(guardrailCheckRequest{
 		VirtualKeyID: bundle.VirtualKeyID,
 		ProjectID:    bundle.ProjectID,
-		Direction:    direction,
+		Direction:    call.direction,
 		Content:      packed,
-		GuardrailIDs: bundle.Config.Guardrails.IDs(direction),
+		GuardrailIDs: bundle.Config.Guardrails.IDs(call.direction),
 	})
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err

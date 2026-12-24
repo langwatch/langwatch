@@ -15,6 +15,7 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { guardrailEvaluatorsWith } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import type { GatewayGuardrailRepository } from "../../repositories/gateway-guardrail.repository.ts";
 import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluation.service.ts";
 
@@ -29,7 +30,15 @@ function gatewayOverEvaluation() {
   const gateway = GatewayGuardrailEvaluationService.create({
     repository: createApiFixture<GatewayGuardrailRepository>({
       findRunnableForCheck: async () => [
-        { id: "gr-polite", name: "Polite", evaluatorId: "ev-polite", failureMode: "FAIL_CLOSED" },
+        {
+          id: "gr-polite",
+          name: "Polite",
+          evaluatorId: "ev-polite",
+          evaluatorLabel: null,
+          variables: null,
+          usesMonitor: true,
+          failureMode: "FAIL_CLOSED",
+        },
       ],
     }),
     monitors: createApiFixture<MonitorApi>({
@@ -42,6 +51,7 @@ function gatewayOverEvaluation() {
         },
       ],
     }),
+    guardrailEvaluators: guardrailEvaluatorsWith(),
     evaluations: createApiFixture<EvaluationApi>({
       checkGuardrail: async (input) => {
         const outcome = await evaluation.checkGuardrail(input);

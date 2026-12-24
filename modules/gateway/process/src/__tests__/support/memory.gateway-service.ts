@@ -10,6 +10,7 @@ import type { MemoryGatewayStore } from "../../repositories/memory/memory.gatewa
 import { GatewayCacheRuleService } from "../../services/gateway-cache-rule.service.ts";
 import { GatewayGuardrailService } from "../../services/gateway-guardrail.service.ts";
 import { GatewayService, type GatewayBudgetOrganizations } from "../../services/gateway.service.ts";
+import { guardrailEvaluatorsWith } from "./guardrail-evaluators.fixture.ts";
 
 /**
  * Gateway's budget service over the memory registry, composed as gateway.app.ts composes it.
@@ -33,6 +34,7 @@ export function memoryGatewayService({
     guardrails: GatewayGuardrailService.create({
       repository: repositories.guardrails,
       evaluators: createApiFixture<EvaluatorApi>({}),
+      guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: createApiFixture<MonitorApi>({}),
       projects,
       audit: repositories.audit,

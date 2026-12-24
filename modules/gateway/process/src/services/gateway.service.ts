@@ -24,6 +24,7 @@ import {
   type GatewayCacheRuleResource,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
+  type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayResolvedBudget,
   type ResetGatewayBudgetInput,
@@ -331,6 +332,18 @@ export class GatewayService {
     projectId: string;
   }): Promise<GatewayGuardrailResource | null> {
     return this.guardrails.findById(input);
+  }
+
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
+    return this.guardrails.listEvaluators(projectId);
+  }
+
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator> {
+    return this.guardrails.getEvaluator(input);
   }
 
   guardrailCreate(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {

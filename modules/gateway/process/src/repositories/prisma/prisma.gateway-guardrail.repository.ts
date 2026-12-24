@@ -1,17 +1,20 @@
 import {
   type ArchiveGatewayGuardrailInput,
-  type CreateGatewayGuardrailInput,
   type GatewayGuardrailResource,
   type GatewayGuardrailBundleEntry,
   type GatewayGuardrailDirection,
+  type GatewayGuardrailVariables,
+  gatewayGuardrailVariablesSchema,
   type UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
 import { type GatewayGuardrail, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { nowInstant, toDate } from "@langwatch/time";
 
+import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
+  type GatewayGuardrailCreateRow,
 } from "../gateway-guardrail.repository.ts";
 
 /**
@@ -39,10 +42,19 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     ids: string[];
     direction: GatewayGuardrailDirection;
   }): Promise<GatewayGuardrailCheckRow[]> {
-    return this.database.gatewayGuardrail.findMany({
+    const rows = await this.database.gatewayGuardrail.findMany({
       where: { id: { in: ids }, projectId, archivedAt: null, direction },
-      select: { id: true, name: true, evaluatorId: true, failureMode: true },
+      select: {
+        id: true,
+        name: true,
+        evaluatorId: true,
+        evaluatorLabel: true,
+        variables: true,
+        usesMonitor: true,
+        failureMode: true,
+      },
     });
+    return rows.map((row) => ({ ...row, ...storedVariables(row) }));
   }
 
   async findAll(projectId: string): Promise<GatewayGuardrailResource[]> {
@@ -66,6 +78,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
       evaluatorSlug: row.evaluator?.slug ?? null,
       direction: guardrailDirectionOf(row.direction),
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
+      readsRequest: guardrailReadsRequest({ ...row, ...storedVariables(row) }),
     }));
   }
 
@@ -82,13 +95,16 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return row ? toResource(row) : null;
   }
 
-  async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
+  async create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource> {
     const row = await this.database.gatewayGuardrail.create({
       data: {
         projectId: input.projectId,
         name: input.name,
         description: input.description ?? null,
         evaluatorId: input.evaluatorId,
+        evaluatorLabel: input.evaluatorLabel,
+        ...(input.variables ? { variables: input.variables } : {}),
+        usesMonitor: input.usesMonitor,
         direction: input.direction,
         failureMode: input.failureMode ?? "FAIL_CLOSED",
         createdById: input.actorUserId,
@@ -105,6 +121,8 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         name: input.name,
         description: input.description,
         evaluatorId: input.evaluatorId,
+        evaluatorLabel: input.evaluatorLabel,
+        variables: input.variables,
         direction: input.direction,
         failureMode: input.failureMode,
         updatedById: input.actorUserId,
@@ -128,6 +146,9 @@ function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
     name: row.name,
     description: row.description,
     evaluatorId: row.evaluatorId,
+    evaluatorLabel: row.evaluatorLabel,
+    ...storedVariables(row),
+    usesMonitor: row.usesMonitor,
     direction: row.direction,
     failureMode: row.failureMode,
     createdById: row.createdById,
@@ -136,6 +157,13 @@ function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function storedVariables(row: Pick<GatewayGuardrail, "variables">): {
+  variables: GatewayGuardrailVariables | null;
+} {
+  const parsed = gatewayGuardrailVariablesSchema.safeParse(row.variables);
+  return { variables: parsed.success ? parsed.data : null };
 }
 
 function guardrailDirectionOf(direction: string) {

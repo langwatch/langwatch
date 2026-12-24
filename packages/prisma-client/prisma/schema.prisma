@@ -6419,6 +6419,12 @@ model GatewayGuardrail {
   description String?
   evaluatorId String
   evaluator   Evaluator                   @relation("EvaluatorGatewayGuardrails", fields: [evaluatorId], references: [id], onDelete: Restrict)
+  /// The deploy label the evaluator runs at; null runs its latest version (ADR-281).
+  evaluatorLabel String?
+  /// Which part of the call each evaluator variable reads: { name: "input" | "output" }.
+  variables   Json?
+  /// Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-281.
+  usesMonitor Boolean                     @default(true)
   direction   GatewayGuardrailDirection
   failureMode GatewayGuardrailFailureMode @default(FAIL_CLOSED)
 

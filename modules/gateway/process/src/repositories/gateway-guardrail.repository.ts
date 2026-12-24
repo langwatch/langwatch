@@ -4,6 +4,7 @@ import type {
   CreateGatewayGuardrailInput,
   GatewayGuardrailResource,
   GatewayGuardrailBundleEntry,
+  GatewayGuardrailVariables,
   UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
 
@@ -14,7 +15,7 @@ export abstract class GatewayGuardrailRepository {
     id: string;
     projectId: string;
   }): Promise<GatewayGuardrailResource | null>;
-  abstract create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
+  abstract create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource>;
   abstract update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   abstract archive(input: ArchiveGatewayGuardrailInput): Promise<void>;
   /**
@@ -29,10 +30,20 @@ export abstract class GatewayGuardrailRepository {
   }): Promise<GatewayGuardrailCheckRow[]>;
 }
 
+/** A new row, with who names its evaluator already decided. */
+export type GatewayGuardrailCreateRow = Omit<
+  CreateGatewayGuardrailInput,
+  "evaluatorLabel" | "variables"
+> &
+  Pick<GatewayGuardrailResource, "evaluatorLabel" | "variables" | "usesMonitor">;
+
 /** What running one guardrail needs off its row. */
 export type GatewayGuardrailCheckRow = {
   id: string;
   name: string;
   evaluatorId: string;
+  evaluatorLabel: string | null;
+  variables: GatewayGuardrailVariables | null;
+  usesMonitor: boolean;
   failureMode: string;
 };

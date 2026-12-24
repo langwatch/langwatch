@@ -19,6 +19,7 @@ import {
   type GatewayGuardrailDatabase,
 } from "../../repositories/prisma/prisma.gateway-guardrail.repository.ts";
 import { GatewayCacheRuleService } from "../../services/gateway-cache-rule.service.ts";
+import { GatewayGuardrailEvaluatorService } from "../../services/gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailService } from "../../services/gateway-guardrail.service.ts";
 import { GatewayService, type GatewayBudgetOrganizations } from "../../services/gateway.service.ts";
 
@@ -59,6 +60,11 @@ export class PrismaGatewayAdapter {
     const guardrails = GatewayGuardrailService.create({
       repository: PrismaGatewayGuardrailRepository.create(options.database),
       evaluators: options.evaluators,
+      guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
+        evaluators: options.evaluators,
+        projects: options.projects,
+        flags: { isEnabled: async () => false },
+      }),
       monitors: options.monitors,
       projects: options.projects,
       audit: options.audit,

@@ -1,0 +1,119 @@
+import {
+  type Evaluator,
+  type EvaluatorApi,
+  type EvaluatorField,
+  EvaluatorVersionNotFoundError,
+} from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+
+import { GatewayGuardrailEvaluatorService } from "../../services/gateway-guardrail-evaluator.service.ts";
+
+type EvaluatorVersion = Pick<Evaluator, "type" | "config"> & { workflowId?: string };
+
+export const decisionJudge: EvaluatorVersion = {
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is it polite?" },
+  },
+};
+export const llmJudge: EvaluatorVersion = {
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-6-luna", prompt: "is it polite?" },
+  },
+};
+export const builtIn = (evaluatorType: string): EvaluatorVersion => ({
+  type: "evaluator",
+  config: { evaluatorType, settings: {} },
+});
+export const codeEvaluator: EvaluatorVersion = { type: "code", config: {} };
+export const workflowEvaluator: EvaluatorVersion = {
+  type: "workflow",
+  config: {},
+  workflowId: "wf-1",
+};
+
+const CALL_FIELDS: EvaluatorField[] = [
+  { identifier: "input", type: "str", optional: true },
+  { identifier: "output", type: "str", optional: true },
+];
+
+/** One evaluator of the project: its versions, oldest first, and the version each label names. */
+export type SeededEvaluator = {
+  versions: [EvaluatorVersion, ...EvaluatorVersion[]];
+  labels?: Record<string, number>;
+  fields?: EvaluatorField[];
+  isArchived?: boolean;
+};
+
+/** Evaluator's own API over named evaluators, reading labels and versions as the module does. */
+export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorApi {
+  const at = ({ id, version }: { id: string; version?: number }): Evaluator | undefined => {
+    const seed = seeds[id];
+    if (!seed) return undefined;
+    const number = version ?? seed.versions.length;
+    const row = seed.versions[number - 1];
+    if (!row) return undefined;
+    return {
+      id,
+      projectId: "project-1",
+      name: id,
+      slug: id,
+      type: row.type,
+      config: row.config,
+      engine: null,
+      workflowId: row.workflowId ?? null,
+      copiedFromEvaluatorId: null,
+      archivedAt: seed.isArchived ? new Date(0) : null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      version: number,
+      labels: Object.entries(seed.labels ?? {}).map(([label, named]) => ({
+        label,
+        version: named,
+      })),
+    };
+  };
+  const withFields = (evaluator: Evaluator | undefined) =>
+    evaluator && {
+      ...evaluator,
+      fields: seeds[evaluator.id]?.fields ?? CALL_FIELDS,
+      outputFields: [],
+    };
+
+  return createApiFixture<EvaluatorApi>({
+    findById: async ({ id }) => at({ id }),
+    findByIdWithFields: async ({ id }) => withFields(at({ id })),
+    getAllWithFields: async () => Object.keys(seeds).flatMap((id) => withFields(at({ id })) ?? []),
+    findByIdOrSlugWithFields: async ({ idOrSlug, label }) => {
+      const version = label ? seeds[idOrSlug]?.labels?.[label] : undefined;
+      if (label && version === undefined) {
+        throw new EvaluatorVersionNotFoundError({ evaluatorId: idOrSlug, label });
+      }
+      return withFields(at({ id: idOrSlug, version }));
+    },
+    atLabelOrLatest: async ({ evaluator, label }) =>
+      at({ id: evaluator.id, version: label ? seeds[evaluator.id]?.labels?.[label] : undefined }) ??
+      evaluator,
+  });
+}
+
+/** The service a guardrail reads its evaluator through, with the editor flag on or off. */
+export function guardrailEvaluatorsWith({
+  evaluators = createApiFixture<EvaluatorApi>({}),
+  isEditorOn = false,
+}: {
+  evaluators?: EvaluatorApi;
+  isEditorOn?: boolean;
+} = {}): GatewayGuardrailEvaluatorService {
+  return GatewayGuardrailEvaluatorService.create({
+    evaluators,
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" }),
+    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+  });
+}

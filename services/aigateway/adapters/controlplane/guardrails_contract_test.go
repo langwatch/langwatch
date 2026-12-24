@@ -681,6 +681,47 @@ func controlPlaneDecisions(t *testing.T, service string) []string {
 	return decisions
 }
 
+// A response check carries the request only when a guardrail reads it: the
+// request can be a whole conversation, sent twice for nothing otherwise.
+func TestEvaluatePostSendsTheRequestOnlyWhenItIsRead(t *testing.T) {
+	var sent guardrailCheckRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = guardrailCheckRequest{}
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		_, _ = w.Write([]byte(`{"decision":"allow"}`))
+	}))
+	defer srv.Close()
+
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       signer.Sign,
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+		HTTPClient: srv.Client(),
+	})
+	req := &domain.Request{Body: []byte(`{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"lookup"}]}`)}
+	resp := &domain.Response{Body: []byte(`{"choices":[{"message":{"content":"hello"}}]}`)}
+
+	for _, readsRequest := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reads the request: %t", readsRequest), func(t *testing.T) {
+			bundle := &domain.Bundle{Config: domain.BundleConfig{
+				Guardrails: domain.GuardrailsConfig{
+					Post:                 []domain.GuardrailEntry{{ID: "guard_1", Evaluator: "tone"}},
+					ResponseReadsRequest: readsRequest,
+				},
+			}}
+			_, err := client.EvaluatePost(context.Background(), bundle, req, resp)
+			require.NoError(t, err)
+
+			require.Equal(t, "response", sent.Direction)
+			require.Equal(t, "hello", sent.Content.Output)
+			require.Equal(t, readsRequest, len(sent.Content.Messages) > 0)
+			require.Equal(t, readsRequest, len(sent.Content.Tools) > 0)
+		})
+	}
+}
+
 // The stream-chunk direction is the one that fails open by design, so a slow
 // or unreachable policy service never stalls a stream a user is already
 // reading. That behavior must not change. What must be visible is that the
