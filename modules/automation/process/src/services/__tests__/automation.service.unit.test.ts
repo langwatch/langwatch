@@ -398,7 +398,9 @@ describe("AutomationService trigger and fire-history lifecycle", () => {
       triggers.rowsById.set(`${stored.projectId}:t`, stored);
       const update = vi
         .spyOn(triggers, "update")
-        .mockImplementation((command) => Promise.resolve(triggerSchema.parse({ ...stored, ...command })));
+        .mockImplementation((command) =>
+          Promise.resolve(triggerSchema.parse({ ...stored, ...command })),
+        );
 
       const saved = await makeService(triggers).update({
         id: "t",
