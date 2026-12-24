@@ -505,7 +505,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       const result = await service.test({ input: inputOf({}, 6), by: USER });
 
-      expect(timeout.mock.calls).toEqual([[20]]);
+      expect(timeout.mock.calls).toEqual([[500]]);
       expect(runs).toHaveLength(5);
       expect(aborted).toEqual(["t1", "t2", "t3", "t4", "t5"]);
       expect(result.traces.slice(0, 5).map((trace) => trace.details)).toEqual(

@@ -360,6 +360,25 @@ describe("EvaluatorModule", () => {
       });
     });
 
+    /** @scenario A type that names both of its models is created in a project with no defaults */
+    it("creates a type that names its model and its embeddings model with no defaults", async () => {
+      const { app } = harness({
+        modelProviders: { resolveModelForFeature: vi.fn(refuseUnconfiguredModel) },
+      });
+      const settings = {
+        model: "openai/gpt-6-luna",
+        embeddings_model: "openai/text-embedding-3-small",
+      };
+
+      const created = await app.createWithResolvedDefaults({
+        projectId: "project-1",
+        name: "Response relevancy",
+        config: { evaluatorType: "ragas/response_relevancy", settings },
+      });
+
+      expect(created.config).toMatchObject({ settings });
+    });
+
     /** @scenario A judge that sends an empty model still refuses when no default model is configured */
     it("still refuses a judge whose model is empty", async () => {
       const { app, repository } = harness({
