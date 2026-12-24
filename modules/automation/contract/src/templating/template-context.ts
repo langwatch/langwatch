@@ -1,7 +1,7 @@
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { Drop } from "liquidjs";
 
 import type { AlertType } from "../trigger.ts";
-import { HiddenContentDrop } from "./hidden-content-drop.ts";
 
 /**
  * The variable contract every trigger-notification template renders against, for
@@ -424,6 +424,39 @@ export function buildExampleGraphAlertTemplateContext({
     },
     baseHost,
   });
+}
+
+/**
+ * Metadata whose custom names were hidden, as a template reads it: a name that is not shown
+ * prints the marker, at any depth. Listed or printed whole, it is the plain value.
+ */
+class HiddenContentDrop extends Drop {
+  readonly #marker: string;
+  readonly #shown: Readonly<Record<string, unknown>> | undefined;
+
+  constructor({ marker, shown }: { marker: string; shown?: Readonly<Record<string, unknown>> }) {
+    super();
+    this.#marker = marker;
+    this.#shown = shown;
+  }
+
+  /** Liquid's read of any name: the shown value, else the marker, which can be read into again. */
+  override liquidMethodMissing(key: string | number): unknown {
+    const shown = this.#shown;
+    if (shown && Object.hasOwn(shown, key) && shown[key] !== this.#marker) return shown[key];
+    if (shown && key === "size") return Object.keys(shown).length;
+    return new HiddenContentDrop({ marker: this.#marker });
+  }
+
+  /** What Liquid prints, compares and loops over. */
+  valueOf(): unknown {
+    return this.#shown ?? this.#marker;
+  }
+
+  /** What the `json` filter writes. */
+  toJSON(): unknown {
+    return this.valueOf();
+  }
 }
 
 /** A match's metadata for a template; the marker as a name says custom names were hidden. */
