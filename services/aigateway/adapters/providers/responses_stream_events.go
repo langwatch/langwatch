@@ -26,6 +26,8 @@ type translatedResponsesIterator struct {
 	// asked reads the answer out of a schema tool the gateway sent itself.
 	asked *askedResponsesStream
 	queue []*bfschemas.BifrostResponsesStreamResponse
+	// failed is the error chunk that ends the stream once queue is drained.
+	failed *bfschemas.BifrostStreamChunk
 }
 
 func newTranslatedResponsesIterator(ch chan *bfschemas.BifrostStreamChunk, model string) *translatedResponsesIterator {
@@ -39,16 +41,28 @@ func newTranslatedResponsesIterator(ch chan *bfschemas.BifrostStreamChunk, model
 }
 
 func (it *translatedResponsesIterator) Next(ctx context.Context) bool {
+	chunk := it.nextChunk(ctx)
+	return chunk != nil && it.take(chunk)
+}
+
+// nextChunk is the chunk Next shows next, nil once the stream is over. An
+// error chunk comes after the events it completed, and ends the stream.
+func (it *translatedResponsesIterator) nextChunk(ctx context.Context) *bfschemas.BifrostStreamChunk {
 	for len(it.queue) == 0 {
+		if it.failed != nil {
+			failed := it.failed
+			it.failed = nil
+			return failed
+		}
 		if it.done {
-			return false
+			return nil
 		}
 		chunk := it.receive(ctx)
 		switch {
 		case chunk == nil:
 		case chunk.BifrostError != nil:
 			it.queue = it.completeAll(it.asked.release())
-			it.take(chunk)
+			it.failed, it.done = chunk, true
 		case chunk.BifrostChatResponse != nil:
 			it.queue = it.completeAll(it.chat.take(chunk.BifrostChatResponse))
 		case it.endsWithoutStop(chunk.BifrostResponsesStreamResponse):
@@ -57,12 +71,12 @@ func (it *translatedResponsesIterator) Next(ctx context.Context) bool {
 		case chunk.BifrostResponsesStreamResponse != nil:
 			it.queue = it.completeAll(it.asked.take(chunk.BifrostResponsesStreamResponse))
 		default:
-			return it.take(chunk)
+			return chunk
 		}
 	}
 	event := it.queue[0]
 	it.queue = it.queue[1:]
-	return it.take(&bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: event})
+	return &bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: event}
 }
 
 // completeAll completes the events of a chat chunk, or of a chat stream's end.

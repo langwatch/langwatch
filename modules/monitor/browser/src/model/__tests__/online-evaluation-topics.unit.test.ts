@@ -1,6 +1,6 @@
 /**
  * Topic clustering as a pure value: written and read back as the topic clustering evaluator,
- * refused away from batch level, never tested on a few traces, and its Results tab drill-down.
+ * refused away from batch level, tested over its whole window, and its Results tab drill-down.
  * @see modules/monitor/specs/online-evaluation-editor-topic-clustering.feature
  */
 import { describe, expect, it } from "vitest";
@@ -23,8 +23,8 @@ import {
 const TOPICS: JudgeDraft = { ...DEFAULT_JUDGE, engine: "topics" };
 
 describe("given Topic clustering picked", () => {
-  /** @scenario "Test it does not run a topic clustering draft" */
-  it("blocks Test it, saying topics are found over a whole window and to save first", () => {
+  /** @scenario "Test it runs a topic clustering draft" */
+  it("lets Test it run, since the test groups the whole window", () => {
     const reason = testBlockedReason({
       isQueryConfirmed: true,
       hasJudgeIssues: false,
@@ -33,9 +33,7 @@ describe("given Topic clustering picked", () => {
       isCodeChanged: false,
     });
 
-    expect(reason).toBe(
-      "Topics are found over a whole window, so Test it cannot group a few traces. Save, and the next window groups its conversations.",
-    );
+    expect(reason).toBeUndefined();
   });
 
   it("writes the specialised engine, reads it back, and is refused away from batch level", () => {

@@ -455,13 +455,17 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
-	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
+	dropped := append(paramsDroppedFrom(dispatchCtx), mistralDrops(cred, req.Body)...)
+	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
+		return nil, err
+	}
+	resp, berr := r.completeChat(bfCtx, bfReq, cred)
 	if berr != nil {
 		// Raw-forward paths (/v1/messages, OpenAI-compat chat) ask Bifrost
 		// to retain the provider's native response bytes on the error —
@@ -513,7 +517,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if _, translated := policyLaneFor(provider); translated {
 		body = ensureChoicesPresent(body)
 	}
-	body = injectParamsDropped(body, paramsDroppedFrom(dispatchCtx))
+	body = injectParamsDropped(body, dropped)
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
@@ -883,7 +887,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
 		return nil, err
 	}
-	dropped := paramsDroppedFrom(dispatchCtx)
+	dropped := append(paramsDroppedFrom(dispatchCtx), mistralDrops(cred, req.Body)...)
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
@@ -891,7 +895,10 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {
-		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped})
+		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped, inbound: req.Body, asked: req.Body})
+	}
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
+		return nil, err
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
@@ -1349,8 +1356,8 @@ func (r *BifrostRouter) responseFromBifrostError(
 	}
 	if raw.parseFailure != nil && r.logger != nil {
 		r.logger.Warn("provider 2xx body did not fit the engine schema, forwarded as-is",
-			zap.String("provider", string(berr.ExtraFields.Provider)),
-			zap.String("model", berr.ExtraFields.OriginalModelRequested),
+			zap.String("provider", string(berr.ExtraFields.RoutingInfo.Provider)),
+			zap.String("model", berr.ExtraFields.RoutingInfo.Model),
 			zap.Int("prompt_tokens", raw.usage.PromptTokens),
 			zap.Int("completion_tokens", raw.usage.CompletionTokens),
 			zap.Error(raw.parseFailure))
@@ -1378,19 +1385,8 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		}
 		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
 	}
-	u := domain.Usage{
-		WebSearchRequests: webSearchRequestsFromRawJSON(body),
-		PromptTokens:      firstInt(usage, "input_tokens", "prompt_tokens"),
-		CompletionTokens:  firstInt(usage, "output_tokens", "completion_tokens"),
-		TotalTokens:       int(usage.Get("total_tokens").Int()),
-		CacheReadTokens: firstInt(usage,
-			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
-		ReasoningTokens: firstInt(usage,
-			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
-	}
-	if u.TotalTokens == 0 {
-		u.TotalTokens = u.PromptTokens + u.CompletionTokens
-	}
+	u := openAIUsage(usage)
+	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
 	split := domain.ImageTokenSplit{
 		InputImage:  int(usage.Get("input_tokens_details.image_tokens").Int()),
 		InputText:   int(usage.Get("input_tokens_details.text_tokens").Int()),
@@ -1432,6 +1428,28 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 		return max(int(n.Int()), 0)
 	}
 	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
+}
+
+// openAIUsage reads an OpenAI usage object under the names of either dialect:
+// Responses (input_tokens / output_tokens) or chat (prompt_tokens /
+// completion_tokens). The input total includes the tokens read from the prompt
+// cache and those written to it, and both are reported on their own too.
+func openAIUsage(usage gjson.Result) domain.Usage {
+	u := domain.Usage{
+		PromptTokens:     firstInt(usage, "input_tokens", "prompt_tokens"),
+		CompletionTokens: firstInt(usage, "output_tokens", "completion_tokens"),
+		TotalTokens:      int(usage.Get("total_tokens").Int()),
+		CacheReadTokens: firstInt(usage,
+			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
+		CacheCreationTokens: firstInt(usage,
+			"input_tokens_details.cache_write_tokens", "prompt_tokens_details.cache_write_tokens"),
+		ReasoningTokens: firstInt(usage,
+			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
+	}
+	if u.TotalTokens == 0 {
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	}
+	return u
 }
 
 // firstInt returns the first of the paths that resolves to a number under
@@ -1626,7 +1644,7 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		// unblocks outbound-delta diagnosis (headers, body) when a
 		// provider-side behavior (e.g. Anthropic cache) fires on direct
 		// curl but not through the gateway. Do NOT set in production.
-		// bifrost v1.5 typed ProxyConfig.URL as *EnvVar (value/env_var/from_env).
+		// bifrost v1.5 typed ProxyConfig.URL as a secret reference.
 		proxyURLEnv := envVar(proxyURL)
 		cfg.ProxyConfig = &bfschemas.ProxyConfig{
 			Type: bfschemas.HTTPProxy,
@@ -1655,10 +1673,10 @@ func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
 }
 
 // warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
-// override that bifrost v1.5 no longer forwards. logger may be nil.
+// override that bifrost no longer forwards. logger may be nil.
 func warnIgnoredAzureAPIVersion(cred domain.Credential, logger *zap.Logger) {
 	if v := cred.Extra["api_version"]; v != "" && logger != nil {
-		logger.Warn("azure api_version override is ignored: bifrost v1.5 sets api-version itself",
+		logger.Warn("azure api_version override is ignored: bifrost sets api-version itself",
 			zap.String("api_version", v))
 	}
 }
@@ -1696,7 +1714,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		warnIgnoredAzureAPIVersion(cred, logger)
 		// bifrost v1.5 moved model->deployment mapping off AzureKeyConfig onto
 		// Key.Aliases, resolved uniformly via Aliases.Resolve.
-		k.Aliases = bfschemas.KeyAliases(cred.DeploymentMap)
+		k.Aliases = keyAliases(cred.DeploymentMap)
 		k.AzureKeyConfig = &bfschemas.AzureKeyConfig{
 			Endpoint: envVar(endpoint),
 		}
@@ -1708,7 +1726,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// gatewayproxy (/go/proxy) keeps the litellm aws_* names. Accept both
 		// so neither route lands here with empty credentials.
 		// bifrost v1.5 moved model->deployment mapping onto Key.Aliases (see Azure).
-		k.Aliases = bfschemas.KeyAliases(cred.DeploymentMap)
+		k.Aliases = keyAliases(cred.DeploymentMap)
 		cfg := &bfschemas.BedrockKeyConfig{
 			AccessKey: envVar(credExtra(cred, "access_key", "aws_access_key_id")),
 			SecretKey: envVar(credExtra(cred, "secret_key", "aws_secret_access_key")),
@@ -1758,8 +1776,19 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 	return k
 }
 
-func envVar(v string) bfschemas.EnvVar {
-	return bfschemas.EnvVar{Val: v, FromEnv: false}
+// envVar carries a credential value as it is. It never goes through
+// NewSecretVar, which reads an "env." or "vault." prefix as a reference.
+func envVar(v string) bfschemas.SecretVar {
+	return bfschemas.SecretVar{Val: v}
+}
+
+// keyAliases carries the model to deployment map of a credential.
+func keyAliases(deployments map[string]string) bfschemas.KeyAliases {
+	aliases := make(bfschemas.KeyAliases, len(deployments))
+	for model, deployment := range deployments {
+		aliases[model] = bfschemas.AliasConfig{ModelID: deployment}
+	}
+	return aliases
 }
 
 // --- Provider mapping ---
@@ -2367,6 +2396,9 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 	if d := resp.Usage.PromptTokensDetails; d != nil {
 		u.CacheReadTokens = d.CachedReadTokens
 		u.CacheCreationTokens = d.CachedWriteTokens
+		if d.CachedWriteTokenDetails != nil {
+			u.CacheCreation1hTokens = d.CachedWriteTokenDetails.CachedWriteTokens1h
+		}
 		split.InputAudio = d.AudioTokens
 		split.InputText = d.TextTokens
 	}
@@ -2417,8 +2449,8 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 // web_search_call output item per query, which is what OpenAI bills.
 func countWebSearchCalls(output []bfschemas.ResponsesMessage) int {
 	count := 0
-	for _, item := range output {
-		if item.Type != nil && *item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+	for i := range output {
+		if kind := output[i].Type; kind != nil && *kind == bfschemas.ResponsesMessageTypeWebSearchCall {
 			count++
 		}
 	}
@@ -2590,33 +2622,38 @@ func (it *bifrostStreamIterator) takePassthrough(body []byte) {
 	}
 }
 
-// mergePassthroughUsage keeps the last non-zero value of each counter:
-// Anthropic states prompt and cache tokens once on message_start and output
-// tokens on each message_delta, so replacing per chunk would drop the former.
-// Gemini states the full usage on every chunk that has it.
+// mergePassthroughUsage adds one chunk's counts to the running usage.
 func (it *bifrostStreamIterator) mergePassthroughUsage(u domain.Usage) {
-	keepNonZero(&it.usage.PromptTokens, u.PromptTokens)
-	keepNonZero(&it.usage.CompletionTokens, u.CompletionTokens)
-	keepNonZero(&it.usage.CacheReadTokens, u.CacheReadTokens)
-	keepNonZero(&it.usage.CacheCreationTokens, u.CacheCreationTokens)
-	keepNonZero(&it.usage.CacheCreation1hTokens, u.CacheCreation1hTokens)
+	mergeStreamedUsage(&it.usage, u)
+}
+
+// mergeStreamedUsage keeps the last non-zero value of each counter: Anthropic
+// may state prompt and cache tokens on message_start only. The prompt never
+// falls, so a message_delta that leaves its cached tokens out keeps the larger
+// count. Gemini states the full usage on every chunk that has it.
+func mergeStreamedUsage(total *domain.Usage, u domain.Usage) {
+	total.PromptTokens = max(total.PromptTokens, u.PromptTokens)
+	keepNonZero(&total.CompletionTokens, u.CompletionTokens)
+	keepNonZero(&total.CacheReadTokens, u.CacheReadTokens)
+	keepNonZero(&total.CacheCreationTokens, u.CacheCreationTokens)
+	keepNonZero(&total.CacheCreation1hTokens, u.CacheCreation1hTokens)
 	// A chunk that reports no audio tokens must not clear an earlier count,
 	// or a streamed audio turn prices at the text rate.
-	keepNonZero(&it.usage.InputAudioTokens, u.InputAudioTokens)
-	keepNonZero(&it.usage.OutputAudioTokens, u.OutputAudioTokens)
-	keepNonZero(&it.usage.ReasoningTokens, u.ReasoningTokens)
-	keepNonZero(&it.usage.WebSearchRequests, u.WebSearchRequests)
+	keepNonZero(&total.InputAudioTokens, u.InputAudioTokens)
+	keepNonZero(&total.OutputAudioTokens, u.OutputAudioTokens)
+	keepNonZero(&total.ReasoningTokens, u.ReasoningTokens)
+	keepNonZero(&total.WebSearchRequests, u.WebSearchRequests)
 	// Prefer the parser's total: Gemini's totalTokenCount can exceed
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
-		it.usage.TotalTokens = u.TotalTokens
-	} else if it.usage.PromptTokens > 0 || it.usage.CompletionTokens > 0 {
-		it.usage.TotalTokens = it.usage.PromptTokens + it.usage.CompletionTokens
+		total.TotalTokens = u.TotalTokens
+	} else if total.PromptTokens > 0 || total.CompletionTokens > 0 {
+		total.TotalTokens = total.PromptTokens + total.CompletionTokens
 	}
 	// The two cache-write counters merge independently across
 	// chunks, so keep the running usage obeying the rule that the
 	// hour-long count is a portion of the total.
-	it.usage = it.usage.ReconcileCacheWrites()
+	*total = total.ReconcileCacheWrites()
 }
 
 func keepNonZero(dst *int, v int) {
@@ -2729,19 +2766,11 @@ func anthropicCacheCreation1h(body []byte) int {
 //	event: message_delta
 //	data: {"type":"message_delta","usage":{"output_tokens":N}}
 //
-// The `message_start` event has the only input-side counters; subsequent
-// `message_delta` events overwrite output_tokens as the response grows.
-// Returns (Usage{}, false) for any other event so the iterator keeps the
-// last-seen values (the final message_delta wins for completion tokens,
-// the message_start wins for prompt + cache tokens).
+// Input counts stand on message_start, and again on message_delta when the
+// answer read more on its way (a web search). Returns (Usage{}, false) for any
+// other event, so the iterator keeps what it has read.
 func parseAnthropicPassthroughUsage(body []byte) (domain.Usage, bool) {
-	if len(body) == 0 {
-		return domain.Usage{}, false
-	}
-	// SSE chunks may contain multiple `event: ... / data: ...` frames in
-	// one byte slice; scan all `data: {` lines so the message_start and
-	// any trailing message_delta in the same buffered chunk both update
-	// the running counters.
+	// One socket read may hold several `event: ... / data: ...` frames.
 	var usage domain.Usage
 	var matched bool
 	scan := body
@@ -2750,58 +2779,45 @@ func parseAnthropicPassthroughUsage(body []byte) (domain.Usage, bool) {
 		if i < 0 {
 			break
 		}
+		// gjson parses a leading object regardless of what follows it.
 		scan = scan[i+len("data: "):]
-		// Locate the JSON object's closing brace by scanning the
-		// {...} balanced span. gjson parses a leading object regardless
-		// of trailing garbage, so we hand it the slice from `{` onward.
-		ev := gjson.GetBytes(scan, "type").String()
-		switch ev {
-		case "message_start":
-			m := gjson.GetBytes(scan, "message.usage")
-			if m.Exists() {
-				usage.PromptTokens = int(m.Get("input_tokens").Int())
-				usage.CompletionTokens = int(m.Get("output_tokens").Int())
-				usage.CacheReadTokens = int(m.Get("cache_read_input_tokens").Int())
-				usage.CacheCreationTokens = int(m.Get("cache_creation_input_tokens").Int())
-				// How long those writes live, which decides their rate.
-				// Present only when the request asked for the extended
-				// TTL; absent leaves it zero and they price short-lived.
-				usage.CacheCreation1hTokens = int(m.Get("cache_creation.ephemeral_1h_input_tokens").Int())
-				usage.WebSearchRequests = int(m.Get("server_tool_use.web_search_requests").Int())
-				usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-				matched = true
-			}
-		case "message_delta":
-			u := gjson.GetBytes(scan, "usage")
-			if u.Exists() {
-				// message_delta only updates output_tokens; preserve the
-				// input-side counters captured at message_start (carried
-				// in the caller's it.usage via last-seen semantics).
-				// The searches run while the answer streams, so the
-				// running count arrives on message_delta.
-				if searches := int(u.Get("server_tool_use.web_search_requests").Int()); searches > 0 {
-					usage.WebSearchRequests = searches
-					matched = true
-				}
-				out := int(u.Get("output_tokens").Int())
-				if out > 0 {
-					usage.CompletionTokens = out
-					// PromptTokens/CacheRead/CacheCreation stay zero in
-					// this branch; the iterator's last-seen carry-over
-					// keeps the message_start values intact for the
-					// final Usage().
-					matched = true
-				}
-			}
+		if counts := anthropicEventUsage(scan); counts.Exists() {
+			mergeStreamedUsage(&usage, anthropicStreamedUsage(counts))
+			matched = true
 		}
 	}
-	if !matched {
-		return domain.Usage{}, false
+	// A message_delta alone holds no prompt, so the total is the iterator's
+	// to compute from the merged counts.
+	usage.TotalTokens = 0
+	return usage, matched
+}
+
+// anthropicEventUsage is the usage block of one Anthropic stream event.
+func anthropicEventUsage(event []byte) gjson.Result {
+	switch gjson.GetBytes(event, "type").String() {
+	case "message_start":
+		return gjson.GetBytes(event, "message.usage")
+	case "message_delta":
+		return gjson.GetBytes(event, "usage")
 	}
-	if usage.TotalTokens == 0 {
-		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	}
-	return usage, true
+	return gjson.Result{}
+}
+
+// anthropicStreamedUsage reads one Anthropic usage block. Anthropic states the
+// cached tokens beside input_tokens, and domain.Usage holds them inside
+// PromptTokens, as the lanes Bifrost decodes do.
+func anthropicStreamedUsage(counts gjson.Result) domain.Usage {
+	u := domain.Usage{
+		CompletionTokens:    int(counts.Get("output_tokens").Int()),
+		CacheReadTokens:     int(counts.Get("cache_read_input_tokens").Int()),
+		CacheCreationTokens: int(counts.Get("cache_creation_input_tokens").Int()),
+		// Present only when the request asked for the hour-long lifetime;
+		// absent leaves it zero and the writes price short-lived.
+		CacheCreation1hTokens: int(counts.Get("cache_creation.ephemeral_1h_input_tokens").Int()),
+		WebSearchRequests:     int(counts.Get("server_tool_use.web_search_requests").Int()),
+	}.ReconcileCacheWrites()
+	u.PromptTokens = int(counts.Get("input_tokens").Int()) + u.CacheReadTokens + u.CacheCreationTokens
+	return u
 }
 
 func (it *bifrostStreamIterator) RawFraming() bool { return it.rawFraming }

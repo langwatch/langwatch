@@ -157,8 +157,19 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     await this.postOrThrow(path, body).catch(() => undefined);
   }
 
+  /**
+   * Strict mode: without it Customer.io answers 200 for a refused key and drops the call
+   * (langwatch/langwatch#10940). Assumed, not checked against real Customer.io: strict answers
+   * 401 or 403 for that key, 400 for an invalid call, and takes or refuses a batch whole.
+   */
   private postOrThrow(path: CustomerIoPath, body: unknown): Promise<void> {
-    return this.sendOrThrow({ path, url: `${this.baseUrl}${path}`, method: "POST", body });
+    return this.sendOrThrow({
+      path,
+      url: `${this.baseUrl}${path}`,
+      method: "POST",
+      body,
+      strict: true,
+    });
   }
 
   /** Logs and reports a failure, then rejects with it. */
@@ -168,12 +179,15 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     method,
     body,
     logsFailure = true,
+    strict = false,
   }: {
     path: CustomerIoPath;
     url: string;
     method: "POST" | "PUT";
     body: unknown;
     logsFailure?: boolean;
+    /** Sends `X-Strict-Mode: 1`; the Track API has no such mode. */
+    strict?: boolean;
   }): Promise<void> {
     if (!this.apiKey) return;
 
@@ -185,10 +199,11 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         method,
         headers: {
           "Content-Type": "application/json",
-          // Private (sk_) and public keys work only as a bearer token; Basic auth
-          // takes only the legacy write key, and Customer.io drops any other key
-          // without an error.
+          // Private (sk_) and public keys work only as a bearer token; Basic auth would
+          // take only the legacy write key. Without strict mode, Customer.io drops a call
+          // with a key it does not accept, silently.
           Authorization: `Bearer ${this.apiKey}`,
+          ...(strict ? { "X-Strict-Mode": "1" } : {}),
         },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -204,7 +219,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         if (logsFailure) {
           this.logger.error(
             { path, status: response.status, responseBody: responseBody.slice(0, 500) },
-            `[CIO] <<< ${path} FAILED: HTTP ${response.status}`,
+            failureMessage(path, response.status),
           );
         }
         this.errorReporter?.capture(failure, { path, status: response.status });
@@ -218,4 +233,10 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     }
     if (failure) throw failure;
   }
+}
+
+function failureMessage(path: CustomerIoPath, status: number): string {
+  return status === 401 || status === 403
+    ? `[CIO] <<< ${path} FAILED: Customer.io refused the API key (HTTP ${status})`
+    : `[CIO] <<< ${path} FAILED: HTTP ${status}`;
 }

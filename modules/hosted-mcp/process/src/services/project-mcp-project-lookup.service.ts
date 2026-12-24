@@ -26,7 +26,7 @@ const HOSTED_MCP_ROUTE = "MCP /mcp";
  */
 export type McpLiveProjectLookup =
   | { kind: "live"; project: { id: string; teamId: string } }
-  | { kind: "ingestion_only" }
+  | { kind: "ingestion_only"; personalProject: boolean }
   | { kind: "unknown" };
 
 /**
@@ -82,7 +82,7 @@ export class ProjectMcpProjectLookupService {
 
     if (await this.#isClosed(identity)) {
       this.#recordOutsideScope({ project: identity, enforced: true });
-      return { kind: "ingestion_only" };
+      return { kind: "ingestion_only", personalProject: true };
     }
 
     const live = { kind: "live", project: { id: identity.id, teamId: identity.teamId } } as const;
@@ -93,7 +93,7 @@ export class ProjectMcpProjectLookupService {
     const enforced = await legacyProjectKeyScopeEnforced(flags);
     this.#recordOutsideScope({ project: identity, enforced });
 
-    return enforced ? { kind: "ingestion_only" } : live;
+    return enforced ? { kind: "ingestion_only", personalProject: false } : live;
   }
 
   /** The key names nobody, so a personal project is closed to it whatever the flags say. */

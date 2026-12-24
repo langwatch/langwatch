@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 
 import { createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
+import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
 
 export {
@@ -19,7 +20,11 @@ export {
   readyIdIndexedClientDouble,
   type ScriptedStatements,
 } from "./idIndexedClientDouble.ts";
-export { type VendorStatements, vendorQueryClient } from "./vendorQueryClient.ts";
+export {
+  type VendorStatements,
+  vendorQueryClient,
+  vendorQueryDriver,
+} from "./vendorQueryClient.ts";
 export { filledTestRow } from "./filledTestRow.ts";
 export { routedTestQueryClient } from "./routedTestQueryClient.ts";
 export {
@@ -158,6 +163,119 @@ export function nativeClickHouseBaseUrl(
 ): string | null {
   if (environment.CI) return null;
   return environment.LANGWATCH_TEST_CLICKHOUSE_URL ?? null;
+}
+
+/** A server a suite provisions its own users, profiles and row policies on. */
+export interface TestClickHouseServer {
+  url: string;
+  username: string;
+  password: string;
+  /** The image's profile pins as session settings on a native server; empty on a container. */
+  settings: Record<string, string | number>;
+  /** Drops the suite's databases, users and their profiles and policies; stops a container. */
+  release: (owned: { databases: string[]; users: string[] }) => Promise<void>;
+}
+
+/**
+ * The native server when `LANGWATCH_TEST_CLICKHOUSE_URL` is set outside CI (it already allows the
+ * `SQL_` prefix and access management), else a container with the tuning and profile pins.
+ */
+export async function startTestClickHouseServer({
+  name,
+  environment,
+}: {
+  name: string;
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseServer> {
+  const baseUrl = nativeClickHouseBaseUrl(environment);
+  return baseUrl ? nativeServer(baseUrl) : containerServer(name);
+}
+
+function nativeServer(baseUrl: string): TestClickHouseServer {
+  const parsed = new URL(baseUrl);
+  const username = decodeURIComponent(parsed.username) || "default";
+  const password = decodeURIComponent(parsed.password);
+  parsed.username = "";
+  parsed.password = "";
+  parsed.pathname = "/";
+  const url = parsed.toString().replace(/\/$/, "");
+  const settings = profilePinSettings();
+  const release: TestClickHouseServer["release"] = async ({ databases, users }) => {
+    const admin = createClient({ url, username, password, clickhouse_settings: settings });
+    try {
+      await dropOwned({ admin, databases, users });
+    } finally {
+      await admin.close();
+    }
+  };
+  return { url, username, password, settings, release };
+}
+
+async function containerServer(name: string): Promise<TestClickHouseServer> {
+  const pins = testClickHouseProfilePins();
+  const container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
+    .withName(`${name}-${process.pid}-ch`)
+    .withResourcesQuota({ memory: 3 })
+    .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
+    .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
+    .withStartupTimeout(120_000)
+    .start();
+  return {
+    url: container.getHttpUrl(),
+    username: container.getUsername(),
+    password: container.getPassword(),
+    settings: {},
+    release: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/** The image's default-profile pins as settings, for a server that does not mount the file. */
+function profilePinSettings(): Record<string, string | number> {
+  const parsed = loadYaml(testClickHouseProfilePins().file.content) as {
+    profiles: { default: Record<string, string | number> };
+  };
+  return parsed.profiles.default;
+}
+
+/** A shared server outlives the suite: its row policies, profiles, users and databases go. */
+async function dropOwned({
+  admin,
+  databases,
+  users,
+}: {
+  admin: ReturnType<typeof createClient>;
+  databases: string[];
+  users: string[];
+}): Promise<void> {
+  const policies = await admin.query({
+    query: `SELECT short_name, database, table FROM system.row_policies
+      WHERE hasAny(apply_to_list, {users:Array(String)}) OR has({databases:Array(String)}, database)`,
+    query_params: { users, databases },
+    format: "JSONEachRow",
+  });
+  for (const policy of await policies.json<{
+    short_name: string;
+    database: string;
+    table: string;
+  }>()) {
+    await admin.command({
+      query: `DROP ROW POLICY IF EXISTS \`${policy.short_name}\` ON \`${policy.database}\`.\`${policy.table}\``,
+    });
+  }
+  const profiles = await admin.query({
+    query: `SELECT name FROM system.settings_profiles WHERE hasAny(apply_to_list, {users:Array(String)})`,
+    query_params: { users },
+    format: "JSONEachRow",
+  });
+  for (const profile of await profiles.json<{ name: string }>()) {
+    await admin.command({ query: `DROP SETTINGS PROFILE IF EXISTS \`${profile.name}\`` });
+  }
+  for (const user of users) await admin.command({ query: `DROP USER IF EXISTS \`${user}\`` });
+  for (const database of databases) {
+    await admin.command({ query: `DROP DATABASE IF EXISTS \`${database}\`` });
+  }
 }
 
 /**

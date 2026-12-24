@@ -3,6 +3,7 @@ import {
   expandLatestAlias,
   isCodexModel,
   ModelExecutionUnavailableError,
+  type ModelCostRate,
   ModelProviderDisabledError,
   type ModelProviderApi,
   ModelProviderUnavailableError,
@@ -56,6 +57,8 @@ type ModelProviderExecutionHandleInput = {
   onlineEvaluation?: SpendOnlineEvaluation | undefined;
   /** A JSON answer carries its schema to the provider. */
   sendsJsonSchema?: boolean;
+  /** The project's cost rules the caller read, to price a call on the customer's own account. */
+  projectRates?: readonly ModelCostRate[];
 };
 
 /**
@@ -65,7 +68,11 @@ type ModelProviderExecutionHandleInput = {
  */
 type ModelProviderResolutionGateway = Pick<
   ModelProviderApi,
-  "resolveModelForFeature" | "findAlternateModel" | "getExecutionProviders" | "prepareExecution"
+  | "resolveModelForFeature"
+  | "findAlternateModel"
+  | "getExecutionProviders"
+  | "prepareExecution"
+  | "isManagedProvider"
 >;
 
 export type ModelProviderExecutionHandleOptions = {
@@ -205,7 +212,12 @@ export class ModelProviderExecutionHandleService {
   static async prepareEmbeddingModel(
     input: ModelProviderExecutionHandleInput &
       ModelProviderExecutionHandleOptions & { featureKey: string },
-  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
+  ): Promise<{
+    handle: EmbeddingModel;
+    model: string;
+    modelProviderId: string;
+    projectRates: readonly ModelCostRate[];
+  }> {
     const { projectId } = input;
     const resolved = await ModelProviderExecutionHandleService.resolveProvider(input);
     const handle = embeddingHandleForParameters({
@@ -226,14 +238,43 @@ export class ModelProviderExecutionHandleService {
     const modelProviderId = rowNamesModel({ row: resolved.modelProvider, model: resolved.model })
       ? resolved.modelProvider.id
       : "";
-    return { handle, model: resolved.model, modelProviderId };
+    return {
+      handle,
+      model: resolved.model,
+      modelProviderId,
+      projectRates: ModelProviderExecutionHandleService.ownAccountRates({ input, resolved }),
+    };
+  }
+
+  /**
+   * The caller's project rules when the call runs on the customer's own provider account; none
+   * on a provider LangWatch supplies, whose calls keep the catalogue price (10986).
+   */
+  private static ownAccountRates({
+    input,
+    resolved,
+  }: {
+    input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions;
+    resolved: { providerKey: string; organizationId: string };
+  }): readonly ModelCostRate[] {
+    if (!input.projectRates?.length) return [];
+    const isManaged = input.modelProviders.isManagedProvider({
+      organizationId: resolved.organizationId,
+      provider: resolved.providerKey,
+    });
+    return isManaged ? [] : input.projectRates;
   }
 
   /** The model the cascade resolved and its enabled provider row; refuses a missing one. */
   private static async resolveProvider(
     input: ModelProviderExecutionHandleInput &
       ModelProviderExecutionHandleOptions & { featureKey: string },
-  ): Promise<{ model: string; providerKey: string; modelProvider: LegacyModelProviderExecution }> {
+  ): Promise<{
+    model: string;
+    providerKey: string;
+    modelProvider: LegacyModelProviderExecution;
+    organizationId: string;
+  }> {
     const { projectId, model, featureKey } = input;
     const project = await input.projects.findWithTeam(projectId);
     if (!project) {
@@ -255,19 +296,29 @@ export class ModelProviderExecutionHandleService {
     if (!modelProvider.enabled) {
       throw new ModelProviderUnavailableError({ providerKey, reason: "disabled" });
     }
-    return { model: model_, providerKey, modelProvider };
+    return {
+      model: model_,
+      providerKey,
+      modelProvider,
+      organizationId: project.team.organizationId,
+    };
   }
 
   /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
   static async prepareVercelAIModel(
     input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
-  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
+  ): Promise<{
+    handle: LanguageModel;
+    model: string;
+    dialect: ExecutionDialect;
+    projectRates: readonly ModelCostRate[];
+  }> {
     const { projectId, featureKey = "prompt.create_default" } = input;
-    const {
-      model: model_,
-      providerKey,
-      modelProvider,
-    } = await ModelProviderExecutionHandleService.resolveProvider({ ...input, featureKey });
+    const resolved = await ModelProviderExecutionHandleService.resolveProvider({
+      ...input,
+      featureKey,
+    });
+    const { model: model_, providerKey, modelProvider } = resolved;
 
     // Codex never goes through the nlpgo chat-completions proxy: the codex
     // backend is Responses-only and its OAuth session lives at the AI
@@ -284,7 +335,8 @@ export class ModelProviderExecutionHandleService {
         model: model_,
         featureKey,
       });
-      return { handle, model: model_, dialect: "chat" };
+      // A codex call writes no ledger row: its run keeps the caller's rules as before.
+      return { handle, model: model_, dialect: "chat", projectRates: input.projectRates ?? [] };
     }
 
     const litellmParams = await prepareLitellmParams(input.modelProviders, null, {
@@ -310,6 +362,7 @@ export class ModelProviderExecutionHandleService {
         (await input.privateEndpoints?.headersForProject({ projectId })),
     });
     const handle = dialect === "chat" ? ChatCacheUsageService.create().withCacheWrites(sent) : sent;
+    const projectRates = ModelProviderExecutionHandleService.ownAccountRates({ input, resolved });
     const metered = input.metering
       ? input.metering.metered(handle, {
           projectId,
@@ -320,24 +373,31 @@ export class ModelProviderExecutionHandleService {
             : "",
           featureKey,
           onlineEvaluation: input.onlineEvaluation,
+          ...(projectRates.length > 0 ? { projectRates } : {}),
         })
       : handle;
-    return { handle: metered, model: model_, dialect };
+    return { handle: metered, model: model_, dialect, projectRates };
   }
 
   resolve(input: ModelProviderExecutionHandleInput): Promise<LanguageModel> {
     return ModelProviderExecutionHandleService.getVercelAIModel({ ...this.options, ...input });
   }
 
-  resolveEmbedding(
-    input: ModelProviderExecutionHandleInput & { featureKey: string },
-  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
+  resolveEmbedding(input: ModelProviderExecutionHandleInput & { featureKey: string }): Promise<{
+    handle: EmbeddingModel;
+    model: string;
+    modelProviderId: string;
+    projectRates: readonly ModelCostRate[];
+  }> {
     return ModelProviderExecutionHandleService.prepareEmbeddingModel({ ...this.options, ...input });
   }
 
-  resolveWithModel(
-    input: ModelProviderExecutionHandleInput,
-  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
+  resolveWithModel(input: ModelProviderExecutionHandleInput): Promise<{
+    handle: LanguageModel;
+    model: string;
+    dialect: ExecutionDialect;
+    projectRates: readonly ModelCostRate[];
+  }> {
     return ModelProviderExecutionHandleService.prepareVercelAIModel({
       ...this.options,
       sendsJsonSchema: true,

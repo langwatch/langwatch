@@ -24,7 +24,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   Scenario: A variable added to a moved evaluation replaces its mappings
     Given a moved evaluation that maps input and output
     When the member's query selects a variable
-    Then How to judge names that variable alone
+    Then How to judge no longer names the mapped fields, and the variable's row says "Not in the prompt"
     And Test it sends no mappings that would replace it with the mapped fields
 
   @integration
@@ -47,6 +47,15 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     Then the preview and the test name the evaluation's own mappings
     And the preview names the judge's model and token limit, so a long trace is cut as the run cuts it
     And the listed rows and verdicts show
+
+  @integration
+  Scenario: Backtest reads a moved evaluation's own inputs
+    Given a moved LLM judge whose prompt names input, and a moved PII detection
+    When the member opens Backtest
+    Then a run on past traces sends the evaluation's own mappings
+    And on a dataset each field the evaluation reads takes a column
+    And a field the judge's prompt does not name may be left out, as may PII detection's until none is left
+    And the run sends the columns picked
 
   @integration
   Scenario: Test it says when it does not apply the kept conditions

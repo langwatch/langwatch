@@ -138,6 +138,7 @@ describe("given a JSON read whose path element is an expression", () => {
         /arrayMap\((\w+) -> JSONExtractFloat\(JSONExtractRaw\(TraceMetricsJson, (\w+)\)/.exec(
           statement.sql,
         );
+      expect(lambda).not.toBeNull();
       expect(lambda?.[2]).toBe(lambda?.[1]);
       expect(Object.values(statement.params)).toEqual(
         expect.arrayContaining(["proj_a", "totalCost"]),

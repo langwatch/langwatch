@@ -45,8 +45,12 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	if len(call.req.Body) == 0 {
 		return nil, fmt.Errorf("empty responses request body")
 	}
+	body, err := withAcceptedCacheLifetimes(bfCtx, policyTarget{provider: call.provider, model: call.model}, call.req.Body)
+	if err != nil {
+		return nil, err
+	}
 	var oaReq bfopenai.OpenAIResponsesRequest
-	if err := sonic.Unmarshal(call.req.Body, &oaReq); err != nil {
+	if err := sonic.Unmarshal(body, &oaReq); err != nil {
 		return nil, fmt.Errorf("parse responses body: %w", err)
 	}
 	var stored struct {
