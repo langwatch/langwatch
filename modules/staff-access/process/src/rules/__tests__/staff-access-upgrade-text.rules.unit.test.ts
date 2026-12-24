@@ -82,8 +82,8 @@ describe("findDatabaseCodes", () => {
     ["Stopped on query: SELECT (MEMORY_LIMIT_EXCEEDED)", []],
     ["query: SELECT 1 -- . (MEMORY_LIMIT_EXCEEDED)", []],
     [
-      "Code: 62. DB::Exception: Syntax error: SELECT (TOO_SLOW) FROM t. (SYNTAX_ERROR) (version 25.8.1 (official build))",
-      ["clickhouse_62", "clickhouse_SYNTAX_ERROR"],
+      "Code: 62. DB::Exception: Syntax error: SELECT FROM -- . (MEMORY_LIMIT_EXCEEDED)",
+      ["clickhouse_62"],
     ],
     ["Database temporarily unavailable", []],
   ])("reads %s", (text, codes) => {
