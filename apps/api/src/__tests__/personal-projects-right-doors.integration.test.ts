@@ -28,7 +28,11 @@ import {
   seedOrganization,
   signUpSession,
 } from "./api-live.fixture.ts";
-import { langWatchQLEnvironment, provisionLangWatchQL } from "./live-langwatch-ql.fixture.ts";
+import {
+  langWatchQLEnvironment,
+  mapLangWatchQLKeys,
+  provisionLangWatchQL,
+} from "./live-langwatch-ql.fixture.ts";
 import { startMigratedClickHouseEndpoint } from "./monitor-performance.fixture.ts";
 import {
   type Answer,
@@ -552,6 +556,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       sessions,
       license: signedEnterpriseLicense({ privateKey: signing.privateKey }),
     });
+    await mapLangWatchQLKeys({ projects: Object.values(world.projects) });
     const { olives, mias, shop, beas } = world.projects;
     traces.olives = await sendTrace({ projectId: olives.id, text: HERON });
     traces.mias = await sendTrace({ projectId: mias.id, text: "Mia's own notes" });
@@ -642,7 +647,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
         const { id } = world.projects.olives;
         const refusalOf = ({ status, body }: Answer) => {
           const { code, message, meta } = z
-            .looseObject({ code: z.string(), message: z.string(), meta: z.unknown() })
+            .looseObject({ code: z.string(), message: z.string(), meta: z.unknown().optional() })
             .parse(JSON.parse(body));
           return { status, code, message, meta };
         };

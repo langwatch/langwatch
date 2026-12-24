@@ -263,6 +263,22 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
   # Operations
   # ---------------------------------------------------------------------------
 
+  # Rendered config has no restrictive form, so writing one there as a plain policy would hide less.
+  @unit
+  Scenario: Only SQL can hold a policy that narrows every other one
+    Given an identity whose policy is joined with AND to the server's other policies
+    When its access model is written as SQL and as a config file
+    Then the SQL says so and the config file is refused
+
+  # ADR-272's app reader needs ClickHouse 26.8 and is proven on self-run servers only. While the
+  # shared server has a reader, an organization on a managed server is refused its reads.
+  @unit
+  Scenario: The app reader is not provisioned on a managed server
+    Given the shared server has an app reader and an organization is on a managed server
+    When the upgrade provisions the app reader
+    Then the managed server is left out and named, whether or not its reader route is set
+    And every other server gets its reader
+
   @unit
   Scenario: A managed server without a backup log leaves the shared server's backup state alone
     Given the managed server has no system.backup_log and the shared server has one

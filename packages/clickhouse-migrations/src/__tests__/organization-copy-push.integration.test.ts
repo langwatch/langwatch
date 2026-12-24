@@ -225,7 +225,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
           "INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventOccurredAt, EventTimestamp) " +
           "SELECT 'project_a', 'trace', toString(number), toString(number), 'made_up', toString(number), at, at " +
           "FROM (SELECT number, toUnixTimestamp64Milli(now64(3) - toIntervalWeek(number)) AS at FROM numbers(150))",
-        clickhouse_settings: { max_partitions_per_insert_block: 0 },
+        clickhouse_settings: { max_partitions_per_insert_block: "0" },
       });
 
       const report = await pushWith({ replaceExisting: true }).copy();

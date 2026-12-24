@@ -287,7 +287,10 @@ describe("given a pushed organisation's server that is managed, and the same one
       expect(at, table).toBeLessThan(grants);
     }
     expect(managed.join("\n")).not.toContain("metric_log_0");
-    expect(selfRun.join("\n")).not.toContain(" ON system.");
+    expect(selfRun.join("\n")).not.toContain("RESTRICTIVE");
+    expect(selfRun.filter((statement) => statement.includes(" ON system."))).toEqual([
+      expect.stringContaining(" ON system.user_query_log\n"),
+    ]);
   });
 });
 

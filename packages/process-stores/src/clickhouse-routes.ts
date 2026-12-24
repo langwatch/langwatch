@@ -21,20 +21,30 @@ import type {
 
 const logger = createLogger("langwatch:stores:clickhouse-routes");
 
+/** `CLICKHOUSE_READER_URL__<label>__<orgId>`: each private server as the app reader (ADR-272). */
+export const READER_ROUTE_ENV_PREFIX = "CLICKHOUSE_READER_URL__";
+
+/** `CLICKHOUSE_WRITER_URL__<label>__<orgId>`: each private server as the insert-only writer. */
+export const WRITER_ROUTE_ENV_PREFIX = "CLICKHOUSE_WRITER_URL__";
+
 /**
- * Each organization's own server, and the variables present but unusable, from the family. A route
- * whose server kind cannot be read is unusable too: its statements would be sent on a guess.
+ * Each organization's own server, the variables present but unusable, and the retired routes,
+ * from the family; `prefix` names the identity's family (system, reader or writer). A route whose
+ * server kind cannot be read is unusable too: its statements would be sent on a guess.
  */
 export function clickhouseRouteFamilyOf(
   family: ReadonlyMap<string, string>,
   retiredFamily: ReadonlyMap<string, string> = new Map(),
-  serverKinds: ReadonlyMap<string, string> = new Map(),
+  {
+    prefix = PRIVATE_ROUTE_ENV_PREFIX,
+    serverKinds = new Map(),
+  }: { prefix?: string; serverKinds?: ReadonlyMap<string, string> } = {},
 ): {
   routes: readonly ClickHousePrivateRoute[];
   malformed: readonly MalformedPrivateVariable[];
   retired: readonly ClickHouseRetiredRoute[];
 } {
-  const table = parseRoutingTable(Object.fromEntries(family));
+  const table = parseRoutingTable(Object.fromEntries(family), { prefix });
 
   for (const { envVar, reason } of table.skipped) {
     logger.warn({ envVar, reason }, "ClickHouse private route skipped");
@@ -44,8 +54,7 @@ export function clickhouseRouteFamilyOf(
   }
 
   const { kinds, refused } = parseServerKinds(Object.fromEntries(serverKinds));
-  const labelOf = (variable: string) =>
-    privateRouteNameOf({ prefix: PRIVATE_ROUTE_ENV_PREFIX, variable }).label;
+  const labelOf = (variable: string) => privateRouteNameOf({ prefix, variable }).label;
   const unreadable = [...refused].filter(([organizationId]) => table.routes.has(organizationId));
   for (const [organizationId, variables] of unreadable) {
     logger.error(

@@ -17,7 +17,7 @@ function settingsFor(instance: string) {
       ["CLICKHOUSE_URL__other__org_2", URL],
     ]),
     new Map(),
-    new Map([["CLICKHOUSE_SERVER_KIND__acme__org_1", "managed"]]),
+    { serverKinds: new Map([["CLICKHOUSE_SERVER_KIND__acme__org_1", "managed"]]) },
   );
   return vendorClickHouseClientOptions({
     config: { url: "http://shared.clickhouse:8123/langwatch", privateRoutes: routes },

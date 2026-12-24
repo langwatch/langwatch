@@ -33,7 +33,9 @@ describe("given an organisation's own route and its server kind", () => {
   describe("when the kind cannot be read", () => {
     /** @scenario "The stores refuse a route whose server kind cannot be read" */
     it("refuses that route by the kind variable and serves the other", () => {
-      const { routes, malformed } = clickhouseRouteFamilyOf(ROUTES, new Map(), kinds("Managed"));
+      const { routes, malformed } = clickhouseRouteFamilyOf(ROUTES, new Map(), {
+        serverKinds: kinds("Managed"),
+      });
 
       expect(malformed).toEqual([
         {
@@ -55,7 +57,9 @@ describe("given an organisation's own route and its server kind", () => {
   describe("when the kind can be read", () => {
     /** @scenario "The stores refuse a route whose server kind cannot be read" */
     it("serves both routes", () => {
-      const { routes, malformed } = clickhouseRouteFamilyOf(ROUTES, new Map(), kinds("managed"));
+      const { routes, malformed } = clickhouseRouteFamilyOf(ROUTES, new Map(), {
+        serverKinds: kinds("managed"),
+      });
 
       expect(malformed).toEqual([]);
       expect(routes.map((route) => route.isManaged)).toEqual([true, true]);

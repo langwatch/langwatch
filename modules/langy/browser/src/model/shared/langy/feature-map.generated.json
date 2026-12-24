@@ -1777,6 +1777,7 @@
               },
               "cli": [
                 "model-provider list",
+                "model-provider create",
                 "model-provider set"
               ],
               "skill": null,

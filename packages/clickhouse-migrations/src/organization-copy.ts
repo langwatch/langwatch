@@ -48,12 +48,14 @@ import { literal, quoted } from "./organization-copy.sql.ts";
 /**
  * Long copies keep the HTTP connection alive with progress headers and never time out. A block
  * may hold rows of every week the organization has, and the server's own limit is 100 (Code 252).
+ * The TLS handshake between the servers gets 10 seconds, where a busy one misses the default of 1.
  */
 const COPY_SETTINGS = {
   send_progress_in_http_headers: 1,
   http_headers_progress_interval_ms: "60000",
   max_execution_time: 0,
-  max_partitions_per_insert_block: 0,
+  max_partitions_per_insert_block: "0",
+  connect_timeout_with_failover_secure_ms: 10_000,
 } as const;
 
 /** A pushed insert reaches the target as blocks and is written before it answers. */
@@ -63,7 +65,7 @@ const PUSH_SETTINGS = { async_insert: 0, distributed_foreground_insert: 1 } as c
 const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
 
 /** Fetching a large part can take a replica longer than a server waits by default. */
-const SYNC_REPLICAS_SETTINGS = { distributed_ddl_task_timeout: 3600, receive_timeout: 3600 };
+const SYNC_REPLICAS_SETTINGS = { distributed_ddl_task_timeout: "3600", receive_timeout: 3600 };
 
 interface ApplyingStates {
   added: string[];

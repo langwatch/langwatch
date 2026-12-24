@@ -5,22 +5,21 @@
  * migrated ClickHouse (ARCHITECTURE.md §7: one tier per process). Secrets are synthetic.
  */
 import { AutomationApi } from "@langwatch/automation-contract";
-import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
-import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import { OrganizationApi } from "@langwatch/organization-contract";
-import { processConfig, Server } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { processModules } from "../process-modules.generated.ts";
+import {
+  bootIsolatedLiveWorker,
+  liveStoresConfigured,
+  type LiveWorker,
+} from "./worker-live.fixture.ts";
 
-const clickHouseUrl = process.env.LANGWATCH_TEST_CLICKHOUSE_URL;
-const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
-const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
+/** This suite's own Redis database, so no other process takes its jobs. */
+const REDIS_DB_INDEX = "9";
 
 const FAILING_MONITOR = "monitor-failing";
 const PASSING_MONITOR = "monitor-passing";
@@ -28,60 +27,10 @@ const REWRITTEN_MONITOR = "monitor-rewritten";
 /** Two settlement wake scans: a dropped match dispatches alongside its confirmed siblings. */
 const DROP_MARGIN_MS = 10_000;
 
-/** Migrates this suite's endpoint database; `CLICKHOUSE_CLUSTER` would demand a Keeper. */
-async function migratedClickHouse(): Promise<string> {
-  const [endpoint] = await startTestClickHouseEndpoints({
-    suite: "worker-dispatch-recheck",
-    names: ["schema"],
-    environment: process.env,
-  });
-  if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
-  const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-  delete process.env.CLICKHOUSE_CLUSTER;
-  try {
-    await ClickHouseMigrateTask.createFromConfig({
-      config: { buildTime: false, sharedUrl: endpoint.url, privateEndpoints: [] },
-    }).execute();
-  } finally {
-    if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-  }
-  return endpoint.url;
-}
-
-/** Boots and runs the worker; its own Redis database keeps its jobs from other processes. */
-async function bootWorker({ clickhouse }: { clickhouse: string }) {
-  const server = await Server.create("langwatch-worker")
-    .withEnvironment({
-      NODE_ENV: "test",
-      // No quick tunnel from a test process: it would open a real one where cloudflared is on PATH.
-      VOICE_TUNNEL: "false",
-      VOICE_WS_PORT: "0",
-      WORKER_METRICS_PORT: "0",
-      BASE_HOST: "http://langwatch.test",
-      API_KEY_PEPPER: "synthetic-api-key-pepper",
-      CREDENTIALS_SECRET: "0".repeat(64),
-      DATABASE_URL: databaseUrl,
-      REDIS_URL: redisUrl,
-      REDIS_DB_INDEX: "9",
-      CLICKHOUSE_URL: clickhouse,
-    })
-    .withConfig(processConfig(processModules, "worker"))
-    .withProcessOwnership(false)
-    .withSecrets((_config, secrets) => secrets.withEnv())
-    .start();
-  const application = await server
-    .container("worker")
-    .boot({ classifyEventLogRetention: classifyEventLogRowRetention });
-  await server.run(application);
-  return { server, application };
-}
-
-type Worker = Awaited<ReturnType<typeof bootWorker>>;
-
-describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
+describe.skipIf(!liveStoresConfigured)(
   "given the worker settles evaluation-filtered automations",
   () => {
-    let worker: Worker;
+    let worker: LiveWorker;
     let projectId: string;
     const traceId = `trace-${generate("test").toString()}`;
     const triggers: Record<string, string> = {};
@@ -95,7 +44,7 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
     };
 
     beforeAll(async () => {
-      worker = await bootWorker({ clickhouse: await migratedClickHouse() });
+      worker = await bootIsolatedLiveWorker({ redisDbIndex: REDIS_DB_INDEX });
       const { organization, team } = await worker.application
         .service(OrganizationApi)
         .createForProvisioning({ name: `Dispatch Recheck ${generate("test").toString()}` });
@@ -225,7 +174,7 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
     }, 400_000);
 
     afterAll(async () => {
-      await worker?.server.close();
+      await worker?.close();
     });
 
     describe("when the trace holds the verdict the filter asks for", () => {

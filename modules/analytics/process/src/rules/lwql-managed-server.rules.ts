@@ -53,6 +53,7 @@ export const LWQL_MANAGED_HIDDEN_SYSTEM_TABLES = [
   "text_log",
   "trace_log",
   "user_processes",
+  "user_query_log",
 ] as const;
 
 /** A log whose columns an upgrade changed keeps its old rows as `<name>_<n>`. */
