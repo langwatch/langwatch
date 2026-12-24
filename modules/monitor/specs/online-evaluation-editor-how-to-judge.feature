@@ -1,14 +1,15 @@
 Feature: How to judge, Test it and Save in the online evaluation editor
   The online evaluation editor (/:project/online-evaluations/new, and
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
-  evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
-  cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
+  evaluate, How to judge, and When it runs and what happens, which ends on the follow-up actions.
+  Test it sits beside them and the cost strip with the daily cap sits under them. How to judge
+  picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
   Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
-  evaluation with its query, sample and daily cap (ADR-241). Editing How to judge on a saved
+  evaluation with its query, sample and daily cap (ADR-275). Editing How to judge on a saved
   evaluation appends an evaluator version with an optional message; the query is saved on the
   evaluation, never on the version.
 
@@ -33,12 +34,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the editor is shown where checks that run every minute are not available
     When the editor opens
     Then Deterministic is dimmed and cannot be picked
-    And one line under the tiles says Deterministic needs checks that run every minute
+    And hovering its tile, or moving keyboard focus to it, says Deterministic needs checks that run every minute
+
+  @integration
+  Scenario: Every engine's tile says what the engine is good for
+    Given an evaluation where every engine can be picked
+    When the member hovers any of the seven tiles, or moves keyboard focus to it
+    Then a tooltip above the tile says in one line what that engine is good for
+    And a tile that is switched off says why instead
 
   @integration
   Scenario: Specialised model opens the form for ready-made evaluators
     When the editor opens
-    Then one line under the tiles says ready-made evaluators such as RAG checks and content safety are set up in their own form
+    Then hovering Specialised model says it holds ready-made evaluators such as RAG checks and content safety
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
     Then the online evaluation drawer opens for a new evaluation
@@ -53,8 +61,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Deterministic over the default query asks for a true or false column
     Given the query selects only the trace's input and output, as a new evaluation does
     When the member picks Deterministic
-    Then the sentence reads "Every trace needs a true or false column to be matched, such as a condition AS matched."
-    And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
+    Then the sentence reads "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched."
+    And with the result type Score it reads "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
 
   @unit
@@ -139,8 +147,66 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: An LLM judge passes or fails and fails on false by default
     When the member picks LLM judge
-    Then the result type is "Pass or fail" with the answers true and false
-    And false is marked as a fail
+    Then the result type is "Pass or fail" with the answers Pass and Fail
+    And Fail is marked as a fail
+
+  # The default model of a new LLM judge
+
+  @unit
+  Scenario: A new LLM judge starts on the project's default model
+    Given the project's default model setting names a model one of its providers offers
+    When a new LLM judge is started
+    Then it starts on that model, an alias such as "anthropic/latest" read as the model it stands for
+
+  @unit
+  Scenario: A new LLM judge starts on a model one of the project's providers offers
+    Given the project's only provider is Anthropic, or Azure with its own deployment
+    And its default model setting names no model that provider offers
+    When a new LLM judge is started
+    Then it starts on that provider's model, and on Azure on the project's own deployment
+
+  @unit
+  Scenario: A project with no provider is asked to add one before its LLM judge runs
+    Given a project with no enabled model provider
+    When a new LLM judge is started
+    Then it names no model
+
+  @integration
+  Scenario: The editor starts an LLM judge on a model the project can call
+    Given a project whose only model provider is Anthropic
+    When the member picks LLM judge
+    Then the model is an Anthropic one, and Save writes it into the evaluator
+
+  @integration
+  Scenario: The editor asks for a model provider when the project has none
+    Given a project with no enabled model provider
+    When the member picks LLM judge
+    Then the model field says to add a provider in Model providers
+    And Save asks to pick a model and writes nothing
+
+  @integration
+  Scenario: The project's models that fail to load can be retried
+    Given the project's model providers cannot be read
+    When the member picks LLM judge
+    Then the model field says the models could not be loaded and offers Retry
+    And no model is named until they are read
+
+  @unit
+  Scenario: The default score prompt says what each number means
+    When a new LLM judge is set to a score, at trace or conversation level
+    Then its prompt says in a few words what each number from 1 to 5 means
+
+  @unit
+  Scenario: A system message someone wrote stays when the result type changes
+    Given a saved LLM judge written as messages whose system message was edited
+    When it is opened and its result type is switched
+    Then every message stays exactly as written
+
+  @unit
+  Scenario: Changing the result type changes the default prompt in both ways of writing it
+    Given an LLM judge written as messages, its system message still the default
+    When the member changes the result type
+    Then the system message and the single prompt both read the new default
 
   @integration
   Scenario: Marking answers sets what counts as a fail
@@ -150,10 +216,17 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then both count as a fail and resolved does not
 
   @integration
-  Scenario: The answers read as coloured chips next to a Skip chip
+  Scenario: The answers read as coloured chips
     Given an LLM judge with the result type "Pass or fail"
-    Then the answer that counts as a fail is a red chip and the other a green one
-    And a Skip chip says a skipped trace counts as neither
+    Then the answers read Pass and Fail, as the result type does, not true and false
+    And the answer that counts as a fail is a red chip and the other a green one
+    And no Skip chip sits among the answers, and no line under them explains skipping
+    And why a trace was skipped shows on its own skipped verdict in Test it
+
+  @integration
+  Scenario: A judge that fails on true reads True and False, so no red answer says Pass
+    Given an LLM judge with the result type "Pass or fail" whose true answer counts as a fail
+    Then the answers read True as a red chip and False as a green one
 
   @integration
   Scenario: The model shows what it costs per 1,000 judged traces
@@ -180,6 +253,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the range reads from 1 to 5
     And no answer can be marked as a fail
 
+  @unit
+  Scenario: Changing the result type and back keeps the marks and the reasons
+    Given a category judge with escalated marked as a fail and the reason wrong_order_status
+    When the member picks Score and then Category again
+    Then escalated still counts as a fail and the reason is still there
+
   @integration
   Scenario: A prompt variable the query does not select is refused
     Given the query selects input and output
@@ -188,12 +267,147 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the prompt says {{context}} is not one of the query's variables
 
   @integration
-  Scenario: A decision model judge asks extra questions and reads a reason on fail
+  Scenario: A decision model judge asks only the question in its prompt
     Given the project has a decision model
     When the member picks Decision model and that model
-    And adds the question "Did the agent ask for the order number?"
-    And adds the reason wrong_order_status
-    Then the evaluator saves the question and the reason as its decision asks
+    Then How to judge offers no extra questions and no reasons on fail
+    And anything more to ask goes in the question itself, or in another evaluation
+
+  @integration
+  Scenario: The prompt is written in the prompt editor the Prompts page uses
+    Given the query selects input and output
+    When the member picks LLM judge
+    Then the prompt is edited in the prompt editor Prompts and Workflows use
+    And that editor is handed input and output as the variables it offers after {{
+
+  @integration
+  Scenario: An LLM judge's prompt has a small switch in its corner to write messages instead
+    Given the query selects input and output
+    When the member picks LLM judge
+    Then the judge has a single prompt, with a small Prompt switch in the corner of the field
+    When the member switches it to Messages
+    Then the prompt is the system message, edited in the messages editor the Prompts page uses
+    And the member can add user and assistant messages that read the query's variables
+
+  @unit
+  Scenario: The single prompt follows the system message as it is edited
+    Given an LLM judge in messages mode
+    When the member edits the system message and then picks Decision model
+    Then the decision model's question is the edited system message
+    When the member edits that question and picks LLM judge again
+    Then the system message is the edited question
+
+  @unit
+  Scenario: Messages with no system message are kept when the mode is switched and back
+    Given an LLM judge in messages mode with only user and assistant messages
+    When the member switches it to Prompt and back to Messages
+    Then the messages are as they were, none added
+    And a prompt edited in between comes back as one user message
+
+  @unit
+  Scenario: A version that only moves a message to another role shows in the prompt's changes
+    Given two versions of an LLM judge whose messages have the same text in other roles
+    When the model changed between them too
+    Then the changes list the model and the prompt
+
+  @integration
+  Scenario: An edited message is sent once and stays as written
+    Given an LLM judge in messages mode with a user message
+    When the member edits the user message
+    Then the judge holds the edit, and no earlier text comes back over it
+
+  @integration
+  Scenario: An LLM judge written as messages saves them and opens with them
+    Given an LLM judge in messages mode with a system message and a user message reading {{output}}
+    When the member presses Save
+    Then the evaluator's settings hold the messages
+    And its prompt holds the messages' text, for any path that reads only a prompt
+    When the member opens that evaluation again
+    Then How to judge shows the messages, not a single prompt
+
+  @integration
+  Scenario: Switching an LLM judge back to a single prompt saves only the prompt
+    Given an LLM judge in messages mode
+    When the member switches it back to Prompt and presses Save
+    Then the prompt is the system message
+    And the evaluator's settings hold no messages
+
+  @integration
+  Scenario: A decision model judge takes a single question, so messages are off
+    Given the project has a decision model
+    When the member picks Decision model
+    Then the switch to Messages is off and says a decision model reads one question
+
+  @integration
+  Scenario: A message reading a variable the query does not select is refused
+    Given an LLM judge in messages mode and a query selecting input and output
+    When a user message reads {{context}} and the member presses Save
+    Then nothing is written
+    And How to judge says {{context}} is not one of the query's variables
+
+  @integration
+  Scenario: An empty message is refused
+    Given an LLM judge in messages mode
+    When one message is left empty and the member presses Save
+    Then nothing is written
+    And How to judge asks to write that message or remove it
+
+  @integration
+  Scenario: Code is written in the workflow code editor
+    Given the query selects input and output
+    When the member picks Code
+    Then the code is edited in the code editor Workflows use
+    And that editor is handed input and output as the code's inputs
+
+  @integration
+  Scenario: Renaming a variable renames it in the judge's prompt
+    Given an LLM judge whose prompt reads {{output}}
+    When the member renames the variable output to answer in What to evaluate
+    Then the prompt reads {{answer}} where it read {{output}}
+    And the prompt editor offers answer after {{
+
+  @unit
+  Scenario: A rename reaches only the variable's own references
+    Given a prompt reading {{ output | upcase }} and {{output_text}}
+    And code reading output and the string "output"
+    When output is renamed to answer
+    Then the prompt reads {{ answer | upcase }} and keeps {{output_text}}
+    And the code reads answer and keeps the string "output"
+    And the word output in a comment, a longer string or an attribute is kept, but a field of an f-string is renamed
+    And a field holding a nested dictionary or a brace in a string is renamed to its last brace
+    And adding, removing or reordering variables is not read as a rename
+
+  @unit
+  Scenario: A variable replaced by one that reads something else is not a rename
+    Given the query selects input and output
+    When output is replaced by model, which reads another column
+    Then the prompt and the code keep reading output, for the member to change
+
+  @unit
+  Scenario: A rename keeps the names of the arguments the code passes to other functions
+    Given code calling format(output=output)
+    When output is renamed to answer
+    Then the code calls format(output=answer)
+
+  @unit
+  Scenario: A rename to a name the code already uses leaves the code as it is
+    Given code that sets answer from output, or takes answer as another parameter
+    When output is renamed to answer
+    Then the code stays exactly as written
+
+  @unit
+  Scenario: A rename the code cannot follow leaves the code as it is
+    Given code that reads its variables through locals or eval, takes output again in a lambda, prints the name in an f-string or has no __call__
+    When output is renamed to answer
+    Then the code stays exactly as written
+
+  @integration
+  Scenario: Code that already uses a variable's name for something else says so
+    Given code that sets answer from output
+    When the member renames the variable output to answer in What to evaluate
+    Then the editor says the code already uses the name answer for something else
+    And asks to rename the variable or change that name in the code
+    And does not offer to take the variables, which would change the verdict
 
   @integration
   Scenario: A decision model judge without decision models says where to add one
@@ -212,7 +426,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the query selects question and answer
     When the member picks Code
     Then the code's __call__ takes question and answer
-    And the hint names question and answer without template braces
     And saving writes them as the code evaluator's inputs
 
   @integration
@@ -318,7 +531,38 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a new evaluation whose query parses
     When the editor opens Test it
     Then Test it lists the traces of the last 7 days the query matches, the first variable as the title and the second under it
-    And no judge runs until the member presses Run on a trace or Run all
+    And no judge runs until the member presses Run on a trace or Test
+
+  @integration
+  Scenario: Test it reads the range the member picks
+    Given Test it reads the last 7 days by default
+    When the member picks the last 24 hours, 30 days or 90 days, or a custom start and end date
+    Then Test it lists the latest traces of that range the query matches, and runs over it
+
+  @integration
+  Scenario: A custom range that cannot be read says why
+    When the member picks a start after the end, an unfinished date or more than 90 days
+    Then Test it says what to change, reads nothing and Test it is disabled
+
+  @integration
+  Scenario: Test it runs on as many examples as the member picks
+    Given Test it lists 5 matches by default
+    When the member picks 10, 20 or 50
+    Then that many of the latest matches are listed and Test it runs every one
+    And at most 10 are judged at once, each verdict showing as its request answers
+
+  @integration
+  Scenario: Test it says how many matched and what a run is expected to cost
+    Given more traces matched than Test it lists
+    Then it says how many it lists, of about how many where the cost estimate already counted them
+    And it says what running the listed ones is expected to cost when a judge call has a price
+    And no read is made for either
+
+  @integration
+  Scenario: Listed traces that did not run are counted
+    Given a run whose request failed, or a listed trace the query no longer matches
+    Then the summary says how many did not run beside the verdicts
+    And a range that starts before the project's retention says how many days the project keeps
 
   @integration
   Scenario: Test it says when it cannot list the matching traces and offers Retry
@@ -339,9 +583,191 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then its row says it no longer matches the query instead of offering Run again
 
   @integration
+  Scenario: Test runs every listed trace side by side
+    Given Test it lists the matching traces
+    When the member presses Test it
+    Then the list stays and every row shows that it is running
+    And each verdict shows on its own row as its trace answers
+
+  @integration
+  Scenario: Test it lists traces as the Trace Explorer draws them
+    Given Test it lists the matching traces
+    Then each row is drawn by the trace list row of the Trace Explorer, with its input and output
+    And a trace row carries no text of its own beside them
+
+  @integration
+  Scenario: An opened Test it row opens its trace or its conversation
+    Given Test it judged a trace, and at conversation level a conversation
+    When the member opens the row and presses the link with its id
+    Then the trace opens over the editor
+    And a conversation opens on its conversation view
+
+  @integration
+  Scenario: A decision model is picked from the picker the other models use
+    Given the project has a decision model and the hosted one is released
+    When the member picks Decision model
+    Then the picker names the model in full with its provider's logo and price
+    And its list says in a line what each model is
+
+  @integration
+  Scenario: A variable the prompt never names is marked on its own row
+    Given an LLM judge whose prompt reads {{output}} only
+    When the member opens Variables
+    Then the row of {{input}} says "Not in the prompt" and the row of {{output}} does not
+    And nothing under the prompt says so
+
+  @integration
+  Scenario: A skipped row says why on hover
+    Given Test it judged a trace and the judge skipped it because there was nothing to judge
+    When the member hovers its "skipped" verdict
+    Then it reads that the judge had nothing to read, in plain words
+
+  @integration
+  Scenario: A verdict the member disagrees with goes to Langy with a note
+    Given Test it judged a trace
+    When the member presses Disagree on it and writes what the judge should have said
+    And presses Ask Langy
+    Then Langy is asked with the prompt, the disagreed verdict and the note
+
+  @integration
+  Scenario: Langy is asked about what the judge runs on
+    Given Test it judged a trace and the member disagreed with it
+    When the member presses Ask Langy
+    Then a Code judge sends its code, and PII detection the kinds of data it looks for
+    And a Deterministic check and Topic clustering send the query
+    And none of them sends a prompt it never reads
+
+  @integration
+  Scenario: A disagreement does not carry over to a new verdict
+    Given the member disagreed with a trace's verdict and wrote a note
+    When the trace is judged again
+    Then the new verdict is not marked as disagreed and the note is gone
+
+  @integration
+  Scenario: Backtest runs the unsaved judge on a dataset and counts how often it agrees
+    Given a dataset with columns named after the query's variables and a label column
+    When the member opens Backtest, picks the dataset and picks label as the expected answer
+    Then each variable already points at the column with its name
+    And Run backtest sends the unsaved draft, the dataset, each variable's column and label
+    And each row shows its expected answer beside the judge's verdict
+    And the pane says how many verdicts match label
+
+  @integration
+  Scenario: Backtest says what it still needs before it can run
+    When the member opens Backtest
+    Then Run backtest is off and the pane asks for a dataset
+    When the member picks a dataset whose columns do not match the variables
+    Then the pane names the variables that still need a column
+
+  @integration
+  Scenario: Switching the backtest's source keeps the other source's run and picks
+    Given a finished backtest on past traces and a dataset with its columns picked
+    When the member switches to the other source and back
+    Then the run, the dataset and its columns are still there
+
+  @integration
+  Scenario: A variable's column can be cleared
+    Given a dataset with columns named after the query's variables
+    When the member picks no column for one variable
+    Then it stays without one and the pane asks for it
+
+  @unit
+  Scenario: A backtest's verdicts are counted, and its scores read as their spread
+    Given a backtest that scored three rows from 0.2 to 0.9, skipped four and failed on one
+    Then its tally reads "scores 0.2 to 0.9, skipped 4, error 1"
+    And passes and fails are counted, the most frequent first
+
+  @unit
+  Scenario: A backtest's verdict named true or false reads as its answer
+    Given a category verdict labelled "true" with no pass or fail
+    Then its row reads "true", while a pass or fail verdict reads pass or fail
+
+  @integration
+  Scenario: Backtest says why a run failed and offers Retry
+    Given the backtest is refused because the dataset was not found
+    When the member runs the backtest
+    Then the pane says the dataset was not found and offers Retry
+
+  @integration
+  Scenario: Backtest runs the unsaved judge on past traces by default and tallies the verdicts
+    Given a new online evaluation
+    When the member opens Backtest, picks the last 30 days and runs it
+    Then Past traces is the source and the unsaved draft is sent with 30 days and no evaluation
+    And each matched trace is listed with the judge's verdict
+    And the pane says how the verdicts fell
+
+  @integration
+  Scenario: Backtest on past traces takes a range and a count, as Your traces does
+    Given Backtest runs on 20 traces of the last 7 days by default
+    When the member picks another range or 5, 10 or 50 traces
+    Then that many of the range's latest matches are judged
+    And the pane says what the run is expected to cost, and after it when more traces matched
+
+  @integration
+  Scenario: Backtest on past traces shows each verdict as it comes and counts what did not run
+    When a backtest's requests answer one after another and one fails
+    Then every listed trace shows before it is judged, with a spinner in place of its verdict
+    And each verdict shows as its request answers, with how many are judged so far
+    And at the end the pane says how many traces did not run, and so does each of their rows
+
+  @integration
+  Scenario: Backtest on a saved evaluation counts how many verdicts agree with the current version
+    Given the member edits a saved online evaluation
+    When the member runs Backtest on past traces
+    Then the saved evaluation is sent so each verdict is compared with its stored one
+    And the pane says how many of the compared verdicts agree with the current version
+    And a trace whose verdict changed shows the stored verdict struck through, as "was fail"
+
+  @integration
+  Scenario: Backtest on past traces says when no trace matched in the window
+    Given the query matched no trace in the picked window
+    When the member runs Backtest on past traces
+    Then the pane says no trace in the range matches the query
+
+  @integration
+  Scenario: Backtest on past traces says why it was refused
+    Given the backtest is refused because the query cannot be run
+    When the member runs Backtest on past traces
+    Then the pane says to fix the query and offers Retry
+
+  @integration
+  Scenario: Backtest says when the project has no datasets
+    Given the project has no datasets
+    When the member opens Backtest
+    Then the pane says to create one on the Datasets page
+
+  @integration
   Scenario: Test it off for the project says so
     When Test it answers that it is unavailable
     Then the panel says Test it is not on for this project
+
+  # Header
+
+  @integration
+  Scenario: The name is the page title, with an Edit button
+    Given a saved evaluation named "Polite answers"
+    When the member opens its edit address
+    Then the header shows "Polite answers" as the page title, at the breadcrumb's size
+    And an Edit button turns it into a field of the same size, which a press on Enter closes
+    And the header holds History and Save changes as small header buttons, with no Cancel button
+
+  @integration
+  Scenario: A new evaluation with no name opens on the name field
+    When the member opens a new evaluation
+    Then the name shows as a field with "Name this evaluation"
+    And saving with no name marks the field
+
+  @integration
+  Scenario: A new evaluation is on from its first save
+    When the member opens a new evaluation
+    Then the header button reads "Turn on", where a saved evaluation reads "Save changes"
+    And pressing it creates the evaluation switched on
+
+  @integration
+  Scenario: The daily cap sits right after the estimated cost
+    When the member opens the editor
+    Then the cost strip shows the daily cap right after the estimated cost, clear of the Ask Langy button
+    And When it runs and what happens has no daily cap
 
   # Save
 
@@ -359,6 +785,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the evaluator is created with the judge's settings
     And the online evaluation is created with the query, trace level, the evaluator, a daily cap of 5 and a sample of 0.5
     And the member returns to the online evaluations page with "Online evaluation saved"
+
+  @integration
+  Scenario: The editor has no Cancel button
+    When the member opens the editor
+    Then the header offers Save and no Cancel, because leaving without saving is just going back
 
   @integration
   Scenario: Save names what is missing
@@ -398,6 +829,33 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a variable the query adds is listed after the saved inputs
 
   @integration
+  Scenario: A new evaluation starts with a daily cap of 1 USD
+    When the member starts an evaluation from blank and picks an engine that costs money
+    Then the daily cap reads 1 and can be changed or cleared
+    And Save sends a cap of 1
+    And a saved evaluation opens with the cap it has, none included
+
+  @integration
+  Scenario: The daily cap says what happens when it is reached
+    When the member points at the help next to the daily cap
+    Then it says the evaluation stops for the rest of the UTC day
+    And that calls already running, and calls that start before the latest spend is read, still finish and are charged, so a day can end over the cap
+
+  @integration @regression
+  Scenario: The daily cap says it cannot count a judge model with no price
+    Given an LLM judge whose model has no price, from a cost rule or the catalogue
+    When a daily cap is set, the 1 USD a new evaluation starts with or one the member types
+    Then the cost strip says under the cap that the cap cannot count this model
+    And it says nothing for a priced model or when the cap is empty
+
+  @integration
+  Scenario: The daily cap says what it counts when the evaluator is a workflow
+    Given a saved online evaluation whose evaluator is a workflow
+    When the member points at the help next to the daily cap
+    Then it says only the workflow's LLM nodes count toward the cap
+    And that its evaluator nodes and nested workflows count toward budgets
+
+  @integration
   Scenario: A daily cap that is not an amount is refused
     When the daily cap reads "abc" and the member presses Save
     Then nothing is written
@@ -424,12 +882,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the prompt changes and Save is pressed again
     Then the saved evaluator is updated with the new prompt
     And the online evaluation is created with that evaluator, with no second evaluator
-
-  @integration
-  Scenario: Retrying a save after removing every extra question clears them on the saved evaluator
-    Given a new decision judge with one extra question whose evaluator saved and whose online evaluation did not
-    When the question is removed and Save is pressed again
-    Then the saved evaluator is updated with no decision asks
 
   @integration
   Scenario: A saved evaluation opens with its query, judge, sample and cap
@@ -550,6 +1002,53 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then only the label move is retried, with no second version
 
   @integration
+  Scenario: A label move that fails on a judge already running says only that
+    Given an evaluation on a label that points at no version, so it runs the latest one
+    And its new version was written and the label move to it failed
+    Then the failure names the label and the version, and does not say the new judge is not in use
+    When the evaluator was read again and Save is pressed again
+    Then only the label move is retried, with no second version
+
+  @integration
+  Scenario: A failed move of a label picked in the same save says which judge runs
+    Given a saved evaluation on the latest version, and a label that points at an older one
+    When the member picks that label, changes How to judge and saves, and the label move fails
+    Then the failure says the new judge is not in use
+
+  @integration
+  Scenario: An evaluation on the latest version is saved before its new judge
+    Given a saved evaluation that runs the latest version of its evaluator, or a label that points at none
+    When the member changes the query and How to judge and saves
+    Then the online evaluation is updated first and the evaluator version is written after it
+    And so the new judge never runs over the old query
+
+  @integration
+  Scenario: An evaluation on a label moves the label last
+    Given a saved evaluation that uses the production label
+    When the member changes How to judge and saves with "Move production to v3" ticked
+    Then the evaluator version is written, then the online evaluation, then production is moved
+
+  @integration
+  Scenario: A judge that could not be saved says so, and Save again writes it
+    Given a save whose online evaluation was updated and whose evaluator version failed
+    Then the failure says the judge was not saved, and the editor stays open with the change
+    When Save is pressed again
+    Then one evaluator version is written and the save ends
+
+  @integration
+  Scenario: An evaluation that could not be saved leaves its judge alone
+    Given a saved evaluation that runs the latest version of its evaluator
+    When its update fails
+    Then no evaluator version is written
+
+  @integration
+  Scenario: An evaluation on a label that fails to save keeps the version it wrote
+    Given a saved evaluation on the production label whose update fails after the version was written
+    Then production is not moved
+    When Save is pressed again
+    Then no second version is written, and production moves to the first
+
+  @integration
   Scenario: Changing only the query writes no evaluator version
     Given a saved evaluation
     When the member edits only the statement and presses Save changes
@@ -565,19 +1064,22 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: The judge's prompt and answers say what to do in plain words
     When LLM judge is picked
-    Then the prompt hint says to put {{input}} and {{output}} where the judge should read them
-    And the answers say clicking one switches it between pass and fail
+    Then no line under the prompt or the answers explains how they work
+    And that holds when the prompt stops reading {{input}}
+    And a score judge's range and a Deterministic column have no line under them either
 
   @integration
   Scenario: Follow-up actions say they cannot be set up yet
     When the editor opens
     Then the follow-up actions are shown but cannot be ticked
     And a line under them says they cannot be set up here yet
+    And the row is labelled Follow-up, which reads right for one action or several
 
   @integration
   Scenario: Uses version picks the label the evaluation follows
     Given a saved evaluation whose evaluator has the labels production and staging
-    When the member picks staging under Uses version and saves
+    Then the editor itself shows no Uses version picker
+    When the member opens History, presses Pin a version, picks staging and saves
     Then the online evaluation is updated to follow staging
 
   @integration
@@ -598,3 +1100,33 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then its row reads "trace" and the trace id's last 8 characters, past any "trace_" prefix
     And the line under it reads each variable by name, such as "matched 0 · tokens 48,210"
     And a trace with text variables reads its first two texts, or one text over the short trace id and the other values
+
+  @unit
+  Scenario: A skip reason reads in plain words
+    Given a skipped verdict whose details name the reason nothing_to_judge
+    Then the hover reads that the judge had nothing to read
+    And details naming no known reason read as they are
+
+  @unit
+  Scenario: A conversation row shows the message the query matched
+    Given a query over conversations that filters on the text "refund"
+    And a conversation whose second user message asks for a refund
+    Then its row shows that message under its role, from a little before the matched words
+    And the system prompt, the transcript's heading and its role marks never show
+    And a text the judge reads beside the conversation, such as a tool's output, shows under its name
+    But with neither, the row shows the last user message as its input
+    And a trace row adds nothing to its trace
+
+  @unit
+  Scenario: The default prompt puts each variable under its own label
+    When the member picks LLM judge at trace level
+    Then the default prompt states the task first, then "Input:" over {{input}} and "Output:" over {{output}}
+    So the judge sees where the input ends and the output starts
+    And a prompt saved with an earlier default still follows the level, as one nobody edited
+
+  @unit
+  Scenario: An opened Test it row reads its variables for a person
+    Given a judged row whose variables are a conversation transcript, a JSON object and a plain text
+    Then the transcript reads as its messages, each with its role, without the heading, totals or turn headers
+    And the JSON reads as a tree rather than one line of text
+    And the plain text reads as it is, an empty one as "empty"

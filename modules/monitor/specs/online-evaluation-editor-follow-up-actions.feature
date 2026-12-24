@@ -51,6 +51,20 @@ Feature: Follow-up actions in the online evaluation editor
       And picking the average score shows its line and window
 
     @unit
+    Scenario: The average score line starts inside the judge's range
+      Given a judge scoring from 1 to 5
+      When the alert is set to the average score, or a batch's average score
+      Then its line starts at 3
+      And with no known range it starts at 0.5
+
+    @integration
+    Scenario: The average score line follows the judge's range until it is typed
+      Given an alert on the average score whose line was not typed
+      When the judge's range changes from 1 to 5 into 0 to 10
+      Then the line moves from 3 to 5
+      And a line the member typed, or a saved one, stays
+
+    @unit
     Scenario: A saved trigger the block printed reads back into its controls
       Given a trigger whose statement and rule the block wrote
       When the block reads it back
@@ -102,10 +116,18 @@ Feature: Follow-up actions in the online evaluation editor
       Then the row tells the editor it is blocked
       And "Pick a dataset." shows next to "Add to dataset" as an alert the tick points to
 
+    @integration
+    Scenario: A just ticked action shows no issue before Save
+      Given the member has no email address to default to
+      When the member ticks "Send alert" and its settings open with no address yet
+      Then nothing turns red, and "Add an email address." shows only as why Send a test is off
+      But the row still tells the editor it is blocked
+      And once the member presses Save the issue shows next to "Send alert"
+
     @unit
-    Scenario: A webhook URL the save would refuse is marked before Save
+    Scenario: A webhook URL the save would refuse is caught by the editor
       Given the member ticked "Send alert" to a webhook on "https://hooks.example.com:8443/in"
-      Then "Only the default https port (443) is allowed." shows next to "Send alert"
+      Then the editor holds the save back, and once Save is pressed "Only the default https port (443) is allowed." shows next to "Send alert"
       And a plain http URL shows "The webhook URL must use https."
 
     @unit
@@ -212,6 +234,11 @@ Feature: Follow-up actions in the online evaluation editor
       Then the alert is saved under the name it was given
 
     @integration
+    Scenario: Send a test says why it is off
+      Given an alert to an email address that is not filled in yet
+      Then Send a test is off and the reason reads "Add an email address."
+
+    @integration
     Scenario: Send a test from a saved alert repeats its stored webhook settings
       Given a saved webhook alert that sends PUT with a kept header and a body
       When the member sends a test
@@ -279,7 +306,7 @@ Feature: Follow-up actions in the online evaluation editor
       When the block reads it
       Then it is shown undrawn, so a save does not round it to 90%
 
-  Rule: At batch level the block offers only an alert on the batch results (ADR-263)
+  Rule: At batch level only an alert on the batch results can be set up (ADR-263)
 
     @unit
     Scenario: A batch alert writes its statement and a rule that fires once per window
@@ -294,7 +321,8 @@ Feature: Follow-up actions in the online evaluation editor
     Scenario: At batch level the alert offers the batch conditions and saves a batch alert
       Given a batch-level evaluation with no follow-up actions
       When the member ticks Send alert
-      Then only Send alert is offered, with When set to the pass rate under 90%
+      Then Send alert opens with When set to the pass rate under 90%
+      And Add to dataset and Add a label show switched off, with a line saying which levels they work at
       And the conditions are the pass rate, the average score, fewer judged than a line, and an early stop
       And saving the evaluation saves one alert named "<evaluation>: batch alert" with its batch rule
 

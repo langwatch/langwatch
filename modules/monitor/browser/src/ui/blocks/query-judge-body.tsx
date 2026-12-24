@@ -6,7 +6,6 @@
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
   Alert,
-  Box,
   Field,
   HStack,
   NativeSelect,
@@ -22,29 +21,8 @@ import {
   QUERY_RESULT_TYPE_CHOICES,
   type QueryJudge,
 } from "../../model/online-evaluation-deterministic.ts";
+import { AnswerChip } from "../elements/answer-chip.tsx";
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
-
-/** One of the two results a Matched or No match column gives; red when it counts as a fail. */
-function ResultChip({ label, isFail, testId }: { label: string; isFail: boolean; testId: string }) {
-  return (
-    <Box
-      as="span"
-      height="28px"
-      display="inline-flex"
-      alignItems="center"
-      paddingX={3}
-      borderRadius="full"
-      textStyle="sm"
-      fontWeight="medium"
-      bg={isFail ? "red.subtle" : "bg.muted"}
-      color={isFail ? "red.fg" : "fg.muted"}
-      data-fail={isFail}
-      data-testid={testId}
-    >
-      {label}
-    </Box>
-  );
-}
 
 export function QueryJudgeBody({
   judge,
@@ -67,19 +45,7 @@ export function QueryJudgeBody({
         </Alert.Indicator>
         <Alert.Content>
           <Alert.Description>
-            No model is called. The query's SELECT computes the result in its column{" "}
-            <Box
-              as="code"
-              textStyle="xs"
-              fontFamily="mono"
-              paddingX={1}
-              borderRadius="sm"
-              bg="orange.subtle"
-              color="orange.fg"
-            >
-              {judge.column}
-            </Box>
-            . Free to run, checked once a minute.
+            No model is called, so it is free to run. Results come once a minute.
           </Alert.Description>
         </Alert.Content>
       </Alert.Root>
@@ -96,10 +62,14 @@ export function QueryJudgeBody({
         />
         {judge.resultType === "matched" && (
           <HStack gap={2} flexWrap="wrap">
-            <ResultChip label="Matched" isFail={judge.failOnMatch} testId="query-result-matched" />
-            <ResultChip
+            <AnswerChip
+              label="Matched"
+              tone={judge.failOnMatch ? "fail" : "neutral"}
+              testId="query-result-matched"
+            />
+            <AnswerChip
               label="No match"
-              isFail={!judge.failOnMatch}
+              tone={judge.failOnMatch ? "neutral" : "fail"}
               testId="query-result-no-match"
             />
             <Checkbox
@@ -110,7 +80,7 @@ export function QueryJudgeBody({
               }
               data-testid="query-fail-on-match"
             >
-              <Text textStyle="sm" color="fg.muted">
+              <Text textStyle="xs" color="fg.muted">
                 Matched counts as a fail
               </Text>
             </Checkbox>
@@ -135,15 +105,7 @@ export function QueryJudgeBody({
           </NativeSelect.Field>
           <NativeSelect.Indicator />
         </NativeSelect.Root>
-        {error ? (
-          <Field.ErrorText id={errorId}>{error}</Field.ErrorText>
-        ) : (
-          <Field.HelperText>
-            {judge.resultType === "matched"
-              ? "true or 1 reads as Matched, false or 0 as No match, an empty value skips the trace."
-              : "The column's number is the score; an empty value skips the trace."}
-          </Field.HelperText>
-        )}
+        {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
       </RowField>
     </VStack>
   );

@@ -128,6 +128,22 @@ describe("ViewAutomationDrawer next firing", () => {
     });
   });
 
+  describe("given an automation that is held for the project's owner", () => {
+    /** @scenario "OH06 The owner reads that an automation is held" */
+    it("says nothing goes out until she saves it again", () => {
+      viewDrawerState.trigger = TRACE_AUTOMATION_ROW;
+      viewDrawerState.nextFiring = {
+        kind: "paused",
+        subject: "automation",
+        pausedReason: "owner_must_save",
+      };
+      renderDrawer();
+
+      expect(screen.getByText("Nothing, while this automation is paused")).toBeDefined();
+      expect(screen.getByText(/Save this automation again to turn it back on\./)).toBeDefined();
+    });
+  });
+
   describe("given an automation that batches its notifications", () => {
     describe("when the drawer renders", () => {
       /** @scenario A digest automation shows when its next window closes */

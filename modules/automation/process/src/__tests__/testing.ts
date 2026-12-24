@@ -16,6 +16,7 @@ import { AutomationSlackConnectionService } from "../features/slack/services/aut
 import { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
 import { AutomationRunawayRepository } from "../repositories/automation-runaway.repository.ts";
 import type { TriggerSecretSeal } from "../repositories/trigger.repository.ts";
+import type { AutomationHolds } from "../services/automation-owner-hold.service.ts";
 import { AutomationLogger } from "../services/automation.service.ts";
 import { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
@@ -24,6 +25,12 @@ import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts
 const PLAIN_SECRETS: TriggerSecretSeal = {
   openSecret: ({ sealed }) => sealed,
   sealSecret: ({ plain }) => plain,
+};
+
+/** A project where nothing waits for an owner, as every shared one is. */
+export const NOTHING_HELD: AutomationHolds = {
+  isHeld: async () => false,
+  findHeld: async () => new Set(),
 };
 
 /** Slack as a project with no connections: every destination is the automation's own. */

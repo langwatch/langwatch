@@ -10,10 +10,14 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  onlineEvaluationBacktestInputSchema,
+  onlineEvaluationBacktestResultSchema,
   onlineEvaluationTestInputSchema,
   onlineEvaluationTestPreviewInputSchema,
   onlineEvaluationTestPreviewSchema,
   onlineEvaluationTestResultSchema,
+  onlineEvaluationTraceBacktestInputSchema,
+  onlineEvaluationTraceBacktestResultSchema,
   onlineEvaluationEstimateInputSchema,
   onlineEvaluationEstimateSchema,
   runTraceEvaluationInputSchema,
@@ -23,6 +27,8 @@ import {
   monitorPerformanceForProjectInputSchema,
   onlineEvaluationBatchesInputSchema,
   onlineEvaluationBatchesSchema,
+  onlineEvaluationLatestResultsInputSchema,
+  onlineEvaluationLatestResultsSchema,
   onlineEvaluationPerformanceSchema,
   onlineEvaluationResultsInputSchema,
   onlineEvaluationResultsSchema,
@@ -68,6 +74,24 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .mutation("testOnlineEvaluation")
   .withInput(onlineEvaluationTestInputSchema)
   .withOutput(onlineEvaluationTestResultSchema)
+
+  /**
+   * Runs an unsaved online evaluation on a dataset's first rows, each variable read from a column,
+   * and compares each verdict with an expected column. Reports nothing; each call's cost is an
+   * EVALUATION_TEST cost row.
+   */
+  .mutation("backtestOnlineEvaluation")
+  .withInput(onlineEvaluationBacktestInputSchema)
+  .withOutput(onlineEvaluationBacktestResultSchema)
+
+  /**
+   * Runs an unsaved online evaluation on the latest traces its query matched over a window, and
+   * compares each verdict with the one the saved evaluation stored for that trace. Reports
+   * nothing; each call's cost is an EVALUATION_TEST cost row.
+   */
+  .mutation("backtestOnlineEvaluationOnTraces")
+  .withInput(onlineEvaluationTraceBacktestInputSchema)
+  .withOutput(onlineEvaluationTraceBacktestResultSchema)
 
   /**
    * The traces a test of the draft's query would run on, with their variables, before any judge
@@ -116,6 +140,11 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("getOnlineEvaluationResults")
   .withInput(onlineEvaluationResultsInputSchema)
   .withOutput(onlineEvaluationResultsSchema)
+
+  /** The Results tab's latest results: one evaluation's newest, details redacted (ADR-245). */
+  .query("listOnlineEvaluationLatestResults")
+  .withInput(onlineEvaluationLatestResultsInputSchema)
+  .withOutput(onlineEvaluationLatestResultsSchema)
 
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   .query("listOnlineEvaluationBatches")

@@ -727,7 +727,8 @@ const EVALUATIONS: UngatedViewDefinition = {
     {
       name: "Reason",
       type: "Nullable(String)",
-      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      description:
+        "Why the run did not pass: the reason code the judge gave for a fail, the cause of an error, or the code of a skip. Null when none was given.",
       sourceColumns: ["Reason"],
       nullIsValue: true,
     },
@@ -2103,6 +2104,15 @@ const CONVERSATIONS: UngatedViewDefinition = {
       expression: (source) => latestOfConversation({ source, column: "CustomerId" }),
     },
     {
+      name: "Origin",
+      type: "String",
+      description:
+        "Which product surface produced the latest trace. Empty until it is known, which counts as application.",
+      sourceColumns: ["Origin", "OccurredAt", "TraceId", "UpdatedAt"],
+      aggregate: true,
+      expression: (source) => latestOfConversation({ source, column: "Origin" }),
+    },
+    {
       name: "Models",
       type: "Array(String)",
       description: "Every model used anywhere in the conversation, sorted, each once.",
@@ -2836,6 +2846,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     table: "coding_agent_session_events",
     alias: "declared",
     kind: "LEFT",
+    // One relation row per declaration, each session's intervals `[TimeUnixMs, Until)` disjoint.
+    matchesAtMostOneRow: true,
     select: attributeDeclarationsSql,
     on:
       `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
@@ -3757,7 +3769,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       UserId: "inherit",
       ConversationId: "inherit",
       CustomerId: "inherit",
-      Origin: "omit",
+      Origin: "inherit",
       Models: "inherit",
       Labels: "inherit",
       TotalCost: "omit",

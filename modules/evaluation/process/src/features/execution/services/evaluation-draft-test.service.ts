@@ -1,85 +1,45 @@
-import { type AnalyticsApi, type LangWatchQLRunCaller } from "@langwatch/analytics-contract";
-import {
-  OnlineEvaluationTestUnavailableError,
-  type OnlineEvaluationTestInput,
-  type OnlineEvaluationTestPreview,
-  type OnlineEvaluationTestPreviewInput,
-  type OnlineEvaluationTestResult,
-  type OnlineEvaluationTestTrace,
+import type {
+  OnlineEvaluationTestInput,
+  OnlineEvaluationTestPreview,
+  OnlineEvaluationTestPreviewInput,
+  OnlineEvaluationTestResult,
+  OnlineEvaluationTestTrace,
+  OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import {
-  MonitorQueryInvalidError,
-  type MonitorApi,
-  type MonitorMatchPlan,
-} from "@langwatch/monitor-contract";
-import { Temporal } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
 
-import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
-import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
+import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
-  DRAFT_TEST_KEY_PAGES,
-  DRAFT_TEST_WINDOW_MS,
-  draftTestIssues,
+  DRAFT_TOPIC_TEST_TRACES,
   draftTestTraceOf,
   type DraftTestTraceInput,
-  draftTraceIdsOf,
-  draftVariablesOf,
   OUT_OF_TIME,
   TIMED_OUT,
   TOO_LARGE,
-  DRAFT_CONVERSATION_KEY,
-  draftBatchReadOf,
-  draftBatchScheduleOf,
-  draftPageConversationIdsOf,
-  draftReadsByConversation,
-  type DraftReadBounds,
-  draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
-import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
-import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
-import { failedRun } from "./evaluation-draft-test-failure.service.ts";
-import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
+import { judgeDraftTrace } from "./evaluation-draft-test-judge.service.ts";
+import { groupDraftTopics } from "./evaluation-draft-test-topics.service.ts";
+import {
+  EvaluationDraftTraceReadService,
+  type EvaluationDraftTraceReadDeps,
+} from "./evaluation-draft-trace-read.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
-
-const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
 
 type Draft = OnlineEvaluationTestInput["draft"];
 
-type EvaluationDraftTestDeps = Readonly<{
-  flag: Pick<EvaluationEditorFlagService, "isOn">;
-  monitors: Pick<MonitorApi, "describeQuery">;
-  analytics: Pick<
-    AnalyticsApi,
-    | "resolveRunCaller"
-    | "describeLangWatchQLStatement"
-    | "validateLangWatchQL"
-    | "executeLangWatchQLPass"
-    | "hydrateLangWatchQLTextPage"
-    | "assertLangWatchQLWithinBounds"
-  >;
-  runner: Pick<EvaluationVerdictRunService, "runDraft">;
-  costs: Pick<EvaluationCostService, "recordEntry">;
-  /** Whether the member holds `cost:view`, through the same protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
-  now?: () => number;
-  deadlineMs?: number;
-}>;
-
-/** The draft's statement, accepted for the member, with the window its passes read. */
-type DraftRead = Readonly<{
-  caller: LangWatchQLRunCaller;
-  plan: MonitorMatchPlan;
-}> &
-  DraftReadBounds;
-
-/** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
-type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
+type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
+  Readonly<{
+    runner: Pick<EvaluationVerdictRunService, "runDraft">;
+    costs: Pick<EvaluationCostService, "recordEntry">;
+    /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
+    topics: EvaluationTopics;
+  }>;
 
 /**
  * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
@@ -92,7 +52,11 @@ export class EvaluationDraftTestService {
     return new EvaluationDraftTestService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationDraftTestDeps) {}
+  private readonly reads: EvaluationDraftTraceReadService;
+
+  private constructor(private readonly deps: EvaluationDraftTestDeps) {
+    this.reads = EvaluationDraftTraceReadService.create(deps);
+  }
 
   async test({
     input,
@@ -101,12 +65,50 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const result = await this.run({ input, by });
+    const { projectId, draft, limit, window, traceIds, conversationIds } = input;
+    const result = await this.run({
+      projectId,
+      draft,
+      limit,
+      ...(window === undefined ? {} : { window }),
+      ...(traceIds === undefined ? {} : { traceIds }),
+      ...(conversationIds === undefined ? {} : { conversationIds }),
+      userId: by.id,
+    });
     const protections = await this.deps.traces.resolveViewerProtections({
-      projectId: input.projectId,
+      projectId,
       userId: by.id,
     });
     return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  /**
+   * The draft judged on the latest `limit` traces (conversations, at conversation level) its query
+   * matched in the window, or on the listed ones it names: a backtest's read. Costs come back as
+   * written; the caller hides them from a member without `cost:view`.
+   */
+  async judgeWindow({
+    by,
+    ...run
+  }: {
+    projectId: string;
+    draft: Draft;
+    window: OnlineEvaluationTestWindow;
+    limit: number;
+    traceIds?: readonly string[];
+    conversationIds?: readonly string[];
+    by: Readonly<{ id: string }>;
+    /** The deadline of `startDeadline`, already running for the caller's own reads. */
+    signal: AbortSignal;
+  }): Promise<OnlineEvaluationTestResult> {
+    return this.run({ ...run, userId: by.id });
+  }
+
+  /** The one deadline a request has, and a guard that refuses a read once it passes. */
+  startDeadline(): { signal: AbortSignal; bounded: <T>(read: Promise<T>) => Promise<T> } {
+    const deadlineMs = this.deadlineMs();
+    const signal = AbortSignal.timeout(deadlineMs);
+    return { signal, bounded: (read) => beforeDeadline({ read, signal, deadlineMs }) };
   }
 
   /**
@@ -121,37 +123,57 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit } = input;
+    const { projectId, level, query, schedule, limit, mapped, window: asked } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
-    const { window, traces, hasMore } = await this.matched({
+    const { window, cutToDays, traces, hasMore } = await this.reads.read({
       projectId,
       level,
       query,
       schedule,
       limit,
+      mapped,
+      ...(asked === undefined ? {} : { window: asked }),
       userId: by.id,
       signal,
     });
-    return { window, traces, hasMore };
+    const listed = traces.map(({ mapped: _input, ...trace }) => trace);
+    return { window, cutToDays, traces: listed, hasMore };
   }
 
   private async run({
-    input,
-    by,
+    projectId,
+    draft,
+    limit,
+    traceIds,
+    conversationIds,
+    window: asked,
+    userId,
+    signal = AbortSignal.timeout(this.deadlineMs()),
   }: {
-    input: OnlineEvaluationTestInput;
-    by: Readonly<{ id: string }>;
+    projectId: string;
+    draft: Draft;
+    limit: number;
+    traceIds?: readonly string[];
+    conversationIds?: readonly string[];
+    window?: OnlineEvaluationTestWindow;
+    userId: string;
+    signal?: AbortSignal;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit, traceIds, conversationIds } = input;
-    const signal = AbortSignal.timeout(this.deadlineMs());
-    const matched = await this.matched({
+    const by = { id: userId };
+    // Topics are found over a window, so a topic clustering draft reads it whole, never a few rows.
+    const isTopics = draft.level === "batch" && isTopicClusteringEngine(draft.engine);
+    const named = isTopics ? undefined : traceIds;
+    const matched = await this.reads.read({
       projectId,
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
-      limit,
-      ...(traceIds === undefined ? {} : { traceIds }),
-      ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
+      limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
+      mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
+      ...(named === undefined ? {} : { traceIds: named }),
+      ...(isTopics && traceIds !== undefined ? { sampleIncludes: traceIds } : {}),
+      ...(conversationIds === undefined ? {} : { conversationIds }),
+      ...(asked === undefined ? {} : { window: asked }),
       userId: by.id,
       signal,
     });
@@ -159,224 +181,35 @@ export class EvaluationDraftTestService {
     if (matched.traces.length === 0) {
       return { window, traces: [], hasMore, totalCostUsd: 0, hasLateCosts: false };
     }
-    const traces = await this.judgeAll({
-      projectId,
-      draft,
-      userId: by.id,
-      signal,
-      inputs: matched.traces,
-      tooLarge: matched.tooLarge,
-    });
-    const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    const grouped = isTopics
+      ? await groupDraftTopics({
+          topics: this.deps.topics,
+          costs: this.deps.costs,
+          projectId,
+          draft,
+          userId: by.id,
+          signal,
+          inputs: matched.traces,
+          tooLarge: matched.tooLarge,
+        })
+      : undefined;
+    const judged =
+      grouped?.traces ??
+      (await this.judgeAll({
+        projectId,
+        draft,
+        userId: by.id,
+        signal,
+        inputs: matched.traces,
+        tooLarge: matched.tooLarge,
+      }));
+    // Run on one listed row, a topic draft still groups the window and answers for that row.
+    const wanted = isTopics && traceIds !== undefined ? new Set(traceIds) : undefined;
+    const traces = wanted ? judged.filter((trace) => wanted.has(trace.traceId)) : judged;
+    const totalCostUsd =
+      grouped?.costUsd ?? judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
     const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
     return { window, traces, hasMore, totalCostUsd, hasLateCosts };
-  }
-
-  /**
-   * The read a test and a preview share: flag, refusals, a keys pass, a page pass, all before the
-   * deadline. Given `traceIds`, the page pass alone reads them through the statement, so an id the
-   * query does not match in the window comes back with no row and is left out (ADR-244).
-   */
-  private async matched({
-    projectId,
-    level,
-    query,
-    limit,
-    traceIds: wanted,
-    conversationIds: wantedConversations,
-    schedule,
-    userId,
-    signal,
-  }: {
-    projectId: string;
-    level: Draft["level"];
-    query: string;
-    schedule?: Draft["schedule"];
-    limit: number;
-    traceIds?: readonly string[];
-    conversationIds?: readonly string[];
-    userId: string;
-    signal: AbortSignal;
-  }): Promise<MatchedTraces> {
-    const deadlineMs = this.deadlineMs();
-    const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
-    if (!(await bounded(this.deps.flag.isOn(projectId)))) {
-      throw new OnlineEvaluationTestUnavailableError();
-    }
-    const read = await bounded(this.readOf({ projectId, level, query, schedule, userId }));
-    const sql = query;
-    const matched =
-      wanted === undefined
-        ? await bounded(
-            this.matchedTraceIds({
-              read,
-              sql,
-              want: limit + 1,
-              signal,
-              byConversation: draftReadsByConversation({ level, query }),
-            }),
-          )
-        : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
-    const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
-    const window = { from: isoOf(read.shown.fromMs), to: isoOf(read.shown.toMs) };
-    const hasMore = matched.ids.length > traceIds.length || matched.more;
-    if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
-
-    const byTrace = new Map<string, Record<string, unknown>>();
-    // A cut page leaves out rows that still match: read those ids again until a page is complete.
-    // Ids no read brings back are too large to read alone, and are answered as that, not dropped.
-    let pending = traceIds;
-    let tooLarge = new Set<string>();
-    while (pending.length > 0) {
-      await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
-      const page = await bounded(
-        this.deps.analytics.hydrateLangWatchQLTextPage({
-          ...this.passCaller(read),
-          sql,
-          calls: this.callsOf({ projectId, sql, read }),
-          traceIds: pending,
-          ...draftPageConversationIdsOf({
-            level,
-            wanted: wantedConversations,
-            traceIds: pending,
-            conversations: matched.conversations,
-          }),
-          ...read.bound,
-        }),
-      );
-      for (const row of page.rows) byTrace.set(String(row.TraceId), row);
-      const missing = pending.filter((id) => !byTrace.has(id));
-      if (page.isComplete) break;
-      if (missing.length === pending.length) {
-        tooLarge = new Set(missing);
-        break;
-      }
-      pending = missing;
-    }
-    const kept = traceIds.filter((id) => byTrace.has(id) || tooLarge.has(id));
-    const traces = kept.map((traceId) => {
-      const conversationId = matched.conversations.get(traceId);
-      return {
-        traceId,
-        ...(conversationId === undefined ? {} : { conversationId }),
-        variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
-      };
-    });
-    return { window, traces, hasMore, tooLarge };
-  }
-
-  /**
-   * Up to `want` distinct matched traces. Keys come in trace order, so when the statement repeats
-   * a trace's row the read goes on after the last key, for a few pages; `more` if rows were left.
-   * At conversation level the keys also carry each trace's conversation, for the page pass.
-   */
-  private async matchedTraceIds({
-    read,
-    sql,
-    want,
-    signal,
-    byConversation,
-  }: {
-    read: DraftRead;
-    sql: string;
-    want: number;
-    signal: AbortSignal;
-    byConversation: boolean;
-  }): Promise<{ ids: string[]; more: boolean; conversations: Map<string, string> }> {
-    const ids: string[] = [];
-    const conversations = new Map<string, string>();
-    let after: string | undefined;
-    for (let page = 0; page < DRAFT_TEST_KEY_PAGES; page++) {
-      signal.throwIfAborted();
-      await this.deps.analytics.assertLangWatchQLWithinBounds({
-        projectId: read.caller.project.id,
-      });
-      signal.throwIfAborted();
-      const keys = await this.deps.analytics.executeLangWatchQLPass({
-        ...this.passCaller(read),
-        sql,
-        pass: {
-          kind: "keys",
-          keyColumns: byConversation ? [DRAFT_CONVERSATION_KEY] : [],
-          limit: want,
-          ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
-        },
-        ...read.bound,
-      });
-      const pageIds = draftTraceIdsOf(keys.rows);
-      ids.push(...pageIds.filter((id) => !ids.includes(id)));
-      for (const [traceId, conversation] of draftConversationsOf(keys.rows)) {
-        conversations.set(traceId, conversation);
-      }
-      if (keys.rows.length < want || ids.length >= want) {
-        return { ids, more: false, conversations };
-      }
-      after = pageIds.at(-1);
-    }
-    return { ids, more: true, conversations };
-  }
-
-  /** Describes the draft and refuses one that cannot be tested, before any trace is read. */
-  private async readOf({
-    projectId,
-    level,
-    query,
-    schedule,
-    userId,
-  }: {
-    projectId: string;
-    level: Draft["level"];
-    query: string;
-    schedule: Draft["schedule"];
-    userId: string;
-  }): Promise<DraftRead> {
-    const batchSchedule = level === "batch" ? draftBatchScheduleOf(schedule) : undefined;
-    const described = await this.deps.monitors.describeQuery({
-      projectId,
-      level,
-      query,
-      ...(batchSchedule ? { schedule: batchSchedule } : {}),
-    });
-    if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
-    const statement = await this.deps.analytics.describeLangWatchQLStatement({
-      projectId,
-      sql: query,
-    });
-    const issues = statement.valid
-      ? draftTestIssues({ selections: statement.selections, plan: described.matchPlan })
-      : statement.issues.map((issue) => ({ field: "query" as const, ...issue }));
-    if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
-    const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
-    const nowMs = this.now();
-    if (batchSchedule) {
-      const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs });
-      return { caller, plan: described.matchPlan, ...bounds };
-    }
-    const fromMs = nowMs - DRAFT_TEST_WINDOW_MS;
-    return {
-      caller,
-      plan: described.matchPlan,
-      bound: { window: { fromMs } },
-      shown: { fromMs, toMs: nowMs },
-    };
-  }
-
-  private passCaller({ caller }: DraftRead) {
-    return {
-      project: caller.project,
-      protections: caller.protections,
-      isInstantEvalsEnabled: false,
-    };
-  }
-
-  /** The app-function calls the page hydrates, as the validator records them for the member. */
-  private callsOf({ projectId, sql, read }: { projectId: string; sql: string; read: DraftRead }) {
-    return this.deps.analytics.validateLangWatchQL({
-      projectId,
-      protections: read.caller.protections,
-      sql,
-      isInstantEvalsEnabled: false,
-    }).appFunctions;
   }
 
   /** Runs every trace, a few at a time; a trace not started before the deadline is skipped. */
@@ -422,70 +255,15 @@ export class EvaluationDraftTestService {
     draft: Draft;
     userId: string;
     signal: AbortSignal;
-    input: Readonly<{ traceId: string; variables: Record<string, unknown> }>;
+    input: DraftTestTraceInput;
     tooLarge: ReadonlySet<string>;
   }): Promise<SingleEvaluationResult> {
     if (tooLarge.has(input.traceId)) return TOO_LARGE;
     if (signal.aborted) return OUT_OF_TIME;
-    return this.judgeOne({ projectId, draft, userId, signal, ...input });
-  }
-
-  /**
-   * One call; a failure is that trace's error, never the whole test's. A call still running at the
-   * deadline answers as out of time; it is told to stop, and its cost is written if it finishes.
-   */
-  private async judgeOne({
-    projectId,
-    draft,
-    userId,
-    traceId,
-    variables,
-    signal,
-  }: {
-    projectId: string;
-    draft: Draft;
-    userId: string;
-    traceId: string;
-    variables: Record<string, unknown>;
-    signal: AbortSignal;
-  }): Promise<SingleEvaluationResult> {
-    const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
-    if (callFree.kind === "answered") return callFree.result;
-    const run = Promise.resolve()
-      .then(() =>
-        this.deps.runner.runDraft({
-          projectId,
-          evaluatorType: draft.evaluatorType,
-          data: evaluatorDataOfVariables({ evaluatorType: draft.evaluatorType, variables }),
-          settings: draft.settings,
-          engine: draft.engine,
-          ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),
-          ...(draft.evaluatorVersion === undefined
-            ? {}
-            : { evaluatorVersion: draft.evaluatorVersion }),
-          signal,
-        }),
-      )
-      .then((result) => {
-        void recordDraftTestCost({
-          costs: this.deps.costs,
-          projectId,
-          draft,
-          userId,
-          traceId,
-          result,
-        });
-        return result;
-      })
-      .catch((error: unknown) => failedRun({ projectId, traceId, error }));
-    return Promise.race([run, outOfTimeWhen(signal)]);
+    return judgeDraftTrace({ deps: this.deps, projectId, draft, userId, signal, input });
   }
 
   private deadlineMs(): number {
     return this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
-  }
-
-  private now(): number {
-    return (this.deps.now ?? Date.now)();
   }
 }

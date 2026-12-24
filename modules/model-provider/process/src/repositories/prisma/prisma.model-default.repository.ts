@@ -2,6 +2,7 @@ import {
   ModelDefaultNotFoundError,
   modelDefaultConfigSchema,
   type ModelDefaultConfig,
+  type ModelDefaultModelCount,
   type ModelDefaultScope,
 } from "@langwatch/model-provider-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
@@ -20,7 +21,7 @@ type Database = Pick<
   PrismaClient,
   "modelDefaultConfig" | "modelDefaultConfigScope" | "$executeRaw"
 >;
-type RootDatabase = Database & Pick<PrismaClient, "$transaction">;
+type RootDatabase = Database & Pick<PrismaClient, "$transaction" | "$queryRaw">;
 
 /**
  * Writes queue on advisory locks and the wait counts against the transaction
@@ -47,6 +48,20 @@ export class PrismaModelDefaultRepository implements ModelDefaultRepository {
     });
 
     return rows.map(toConfig);
+  }
+
+  countByModel({ models }: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    return this.database.$queryRaw<ModelDefaultModelCount[]>`
+      SELECT r."value" AS "model", c."organizationId", COUNT(DISTINCT c."id")::int AS "configs"
+      FROM "ModelDefaultConfig" c
+      CROSS JOIN LATERAL jsonb_each_text(c."config") r
+      WHERE r."value" = ANY(${[...models]})
+      GROUP BY 1, 2
+      ${skipTenantCheck({
+        // Staff count every organization's defaults on a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
   }
 
   async findForOrganization(organizationId: string): Promise<ModelDefaultConfig[]> {
@@ -208,6 +223,7 @@ function isModelDefaultDatabase(database: object): database is RootDatabase {
     "modelDefaultConfig" in database &&
     "modelDefaultConfigScope" in database &&
     "$executeRaw" in database &&
+    "$queryRaw" in database &&
     "$transaction" in database
   );
 }

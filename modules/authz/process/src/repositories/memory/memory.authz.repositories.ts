@@ -15,6 +15,7 @@ import { MemoryAuthzGrantProjectionRepository } from "./memory.authz-grant-proje
 import { MemoryAuthzLedgerReadRepository } from "./memory.authz-ledger-read.repository.ts";
 import { MemoryAuthzLineageEpochRepository } from "./memory.authz-lineage-epoch.repository.ts";
 import { MemoryAuthzListingRepository } from "./memory.authz-listing.repository.ts";
+import { MemoryAuthzLookRecordRepository } from "./memory.authz-look-record.repository.ts";
 import { MemoryAuthzManagedGrantRepository } from "./memory.authz-managed-grant.repository.ts";
 import { MemoryAuthzMembershipStampRepository } from "./memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzMigrationRepository } from "./memory.authz-migration.repository.ts";
@@ -58,6 +59,7 @@ export function memoryAuthzRepositoriesOver({
     ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
     braidLocks: MemoryAuthzBraidLockRepository.create(),
     braidWrites: MemoryAuthzBraidWriteRepository.create(),
+    lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
     organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
   };
 }

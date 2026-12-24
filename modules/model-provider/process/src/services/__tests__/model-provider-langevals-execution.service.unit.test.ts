@@ -43,35 +43,6 @@ function serviceFor({
 }
 
 describe("ModelProviderLangevalsExecutionService", () => {
-  describe("given a Mistral model", () => {
-    const parameters = { model: "mistral/mistral-5-nano", api_key: "mistral-key" };
-
-    /**
-     * @scenario "Mistral evaluators default to the EU endpoint"
-     * @scenario "Mistral topic clustering defaults to the EU endpoint"
-     */
-    it("uses the EU base URL for the shared langevals model call", async () => {
-      const { service } = serviceFor({ parameters });
-
-      const call = await service.prepare({ model: parameters.model, projectId: "acme-prod" });
-
-      expect(call).toEqual({
-        parameters: { ...parameters, api_base: "https://api.eu.mistral.ai/v1" },
-        headers: {},
-      });
-    });
-
-    /** @scenario "Langevals honors a saved Mistral base URL" */
-    it("uses the base URL saved on the provider", async () => {
-      const configured = { ...parameters, api_base: "https://mistral.example.com/v1" };
-      const { service } = serviceFor({ parameters: configured });
-
-      const call = await service.prepare({ model: configured.model, projectId: "acme-prod" });
-
-      expect(call).toEqual({ parameters: configured, headers: {} });
-    });
-  });
-
   describe("given a model whose base URL host is bound in the project's organization", () => {
     const parameters = {
       model: "openai/judge",
@@ -136,6 +107,26 @@ describe("ModelProviderLangevalsExecutionService", () => {
         await expect(
           service.prepare({ model: "custom/judge", projectId: "acme-prod" }),
         ).rejects.toMatchObject({ code: "private_model_endpoints_unavailable" });
+      });
+    });
+  });
+
+  describe("given a Mistral model with no base URL whose EU host is bound", () => {
+    /** @scenario "A langevals call to a bound Mistral EU host goes through nlpgo" */
+    it("sends the call to nlpgo's proxy with the EU endpoint in the signed parameters", async () => {
+      const { service } = serviceFor({
+        parameters: { model: "mistral/mistral-5-nano", api_key: "customer-key" },
+        bindings: [{ hostname: "api.eu.mistral.ai", addresses: ["10.20.1.40"], port: 443 }],
+      });
+
+      const call = await service.prepare({
+        model: "mistral/mistral-5-nano",
+        projectId: "acme-prod",
+      });
+
+      expect(call.parameters.api_base).toBe(PROXY);
+      expect(JSON.parse(call.parameters.extra_headers!)).toMatchObject({
+        "x-litellm-api_base": "https://api.eu.mistral.ai/v1",
       });
     });
   });

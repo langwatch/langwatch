@@ -4,16 +4,28 @@
  * a describe that refuses a batch statement without its period as the server does.
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type * as Time from "@langwatch/time";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { newBatchMinuteOf } from "../../../model/online-evaluation-batch.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+
+/** The schedule's clock reads the faked Date too, whatever Temporal the runtime has. */
+vi.mock("@langwatch/time", async (importOriginal) => {
+  const actual = await importOriginal<typeof Time>();
+  return {
+    ...actual,
+    nowInstant: () => actual.Temporal.Instant.fromEpochMilliseconds(Date.now()),
+  };
+});
 
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 type DescribeInput = { level: "trace" | "thread" | "conversation" | "batch"; query: string };
@@ -160,8 +172,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -170,6 +187,26 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
 const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
 const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The minute this project's new batches start at. */
+const MINUTE = newBatchMinuteOf("proj-1");
+
+function timeOf(hour: number) {
+  return `${String(hour).padStart(2, "0")}:${String(MINUTE).padStart(2, "0")}`;
+}
+
+/** The hour and weekday a new batch starts at: the ones it is now. */
+function nowSlot() {
+  const now = new Date();
+  const hour = now.getHours();
+  return {
+    hour,
+    weekday: now.getDay(),
+    at: timeOf(hour),
+    weekdayName: WEEKDAYS[now.getDay()] ?? "",
+  };
+}
 
 const TRACE_PERIOD =
   "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
@@ -185,7 +222,7 @@ const CONVERSATION_BATCH_STATEMENT = [
 
 const SAVED_SCHEDULE = { cron: "0 0 * * 1", timezone: "Europe/Amsterdam" };
 
-function savedMonitor() {
+function savedMonitor(overrides: Record<string, unknown> = {}) {
   return {
     id: "monitor_1",
     name: "Weekly resolved",
@@ -213,13 +250,23 @@ function savedMonitor() {
     sample: 1,
     dailyCapUsd: null,
     evaluatorLabel: null,
+    ...overrides,
   };
 }
 
+/** One clock for the schedule a new batch starts at and the slot these tests expect. */
+const FROZEN_NOW = Date.parse("2026-12-22T15:20:00Z");
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(FROZEN_NOW);
   store.writes = [];
   store.estimate = undefined;
   store.saved = undefined;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -282,6 +329,7 @@ function estimateMatching(perDay: number) {
     window: { days: 7, start: "2026-12-11T00:00:00Z", end: "2026-12-18T00:00:00Z" },
     traces: daily,
     matched: daily,
+    matchedUnit: "trace",
     calls: daily,
     costPerCallUsd: null,
     costPerDayUsd: null,
@@ -318,7 +366,7 @@ describe("given a new online evaluation", () => {
     expect(segment("batch-item", "Trace")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-item", "Conversation")).toBeInTheDocument();
     expect(screen.getByTestId("batch-hint")).toHaveTextContent(
-      "Every day at 00:00, over the day before.",
+      `Every day at ${nowSlot().at}, over the day before.`,
     );
   });
 
@@ -328,11 +376,13 @@ describe("given a new online evaluation", () => {
     await pickBatch();
     await openTab("Query");
     expect(statement()).toContain("FROM traces");
-    expect(statement()).toContain(TRACE_PERIOD);
+    expect(statement()).toContain(
+      `${TRACE_PERIOD}\n  AND ${applicationTrafficConditionOf("trace")}`,
+    );
     await pause();
     await openTab("Plain words");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
-      /^Every day's traces, the judge reads the input and the output\./,
+      /^Every day's traces from your live application, not tests or simulations, the judge reads the input and the output\./,
     );
     expect(screen.queryByText("Bound the batch by its window.")).toBeNull();
   });
@@ -346,7 +396,9 @@ describe("given a new online evaluation", () => {
     await openTab("Variables");
     await pick("batch-item", "Conversation");
     await openTab("Query");
-    expect(statement()).toBe(CONVERSATION_BATCH_STATEMENT);
+    expect(statement()).toBe(
+      `${CONVERSATION_BATCH_STATEMENT}\n  AND ${applicationTrafficConditionOf("conversation")}`,
+    );
 
     await openTab("Variables");
     await pick("batch-item", "Trace");
@@ -359,9 +411,11 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickBatch();
     await pick("batch-period", "Weekly");
+    const slot = nowSlot();
     expect(screen.getByTestId("batch-hint")).toHaveTextContent(
-      "Every Monday at 00:00, over the week before.",
+      `Every ${slot.weekdayName} at ${slot.at}, over the week before.`,
     );
+    const weeklyCron = `${MINUTE} ${slot.hour} * * ${slot.weekday}`;
     await pause();
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
     await user().click(screen.getByTestId("engine-llm_judge"));
@@ -372,19 +426,138 @@ describe("given a new online evaluation", () => {
     const written = wrote("monitors.create")[0];
     expect(written).toMatchObject({
       level: "batch",
-      schedule: { cron: "0 0 * * 1", timezone: VIEWER_ZONE },
+      schedule: { cron: weeklyCron, timezone: VIEWER_ZONE },
       endRule: null,
       sample: 1,
     });
     expect(written?.query).toContain(TRACE_PERIOD);
     expect(wrote("describe").at(-1)).toMatchObject({
       level: "batch",
-      schedule: { cron: "0 0 * * 1", timezone: VIEWER_ZONE },
+      schedule: { cron: weeklyCron, timezone: VIEWER_ZONE },
     });
   });
 
-  /** @scenario "At batch level the sample control and per-trace follow-up actions are hidden" */
-  it("hides the sample and offers only Send alert", async () => {
+  /** @scenario "A weekly batch of conversations saves from plain words alone" */
+  it("saves a weekly conversation batch picked in the level popover, never refused", async () => {
+    renderNew();
+    const isRefused = () => screen.queryByText(/Bound the batch by its window/) !== null;
+    await user().click(screen.getByTestId("plain-level"));
+    await screen.findByTestId("level-settings");
+    for (const [control, label] of [
+      ["level-picker", "Batch"],
+      ["batch-period", "Weekly"],
+      ["batch-item", "Conversation"],
+    ] as const) {
+      await pick(control, label);
+      await pause();
+      expect(isRefused()).toBe(false);
+    }
+    fireEvent.keyDown(screen.getByTestId("level-settings"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
+
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await pause();
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    const { hour, weekday } = nowSlot();
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      level: "batch",
+      query: `${CONVERSATION_BATCH_STATEMENT}\n  AND ${applicationTrafficConditionOf("conversation")}`,
+      schedule: { cron: `${MINUTE} ${hour} * * ${weekday}`, timezone: VIEWER_ZONE },
+    });
+    expect(isRefused()).toBe(false);
+  });
+
+  /** @scenario "The batch settings offer the day, the hour and the window" */
+  it("offers the weekday, the hour and the window, and a picked hour reaches the save", async () => {
+    renderNew();
+    await pickBatch();
+    await pick("batch-period", "Weekly");
+    const slot = nowSlot();
+    expect(screen.getByTestId("batch-weekday")).toHaveValue(String(slot.weekday));
+    expect(screen.getByTestId("batch-hour")).toHaveValue(String(slot.hour));
+    expect(screen.getByTestId("batch-window")).toHaveValue("7");
+    const hour = slot.hour === 9 ? 10 : 9;
+    fireEvent.change(screen.getByTestId("batch-hour"), { target: { value: String(hour) } });
+    fireEvent.change(screen.getByTestId("batch-window"), { target: { value: "14" } });
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
+      `Every ${slot.weekdayName} at ${timeOf(hour)}, over the 14 days before.`,
+    );
+    await pause();
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      schedule: {
+        cron: `${MINUTE} ${hour} * * ${slot.weekday}`,
+        timezone: VIEWER_ZONE,
+        windowDays: 14,
+      },
+    });
+  });
+
+  /** @scenario "Overlapping windows say an item can be judged more than once" */
+  it("warns that a daily batch over 7 days judges a trace up to 7 times", async () => {
+    renderNew();
+    await pickBatch();
+    await pick("batch-period", "Daily");
+    expect(screen.queryByTestId("batch-overlap-note")).toBeNull();
+    fireEvent.change(screen.getByTestId("batch-window"), { target: { value: "7" } });
+    expect(screen.getByTestId("batch-overlap-note")).toHaveTextContent(
+      "Each batch reads the 7 days before and a new one runs every day, so a trace can be judged up to 7 times and cost up to 7 times the estimate.",
+    );
+  });
+
+  /** @scenario "A batch query typed without its window is never refused for it" */
+  it("saves a typed conversations query bounded by LastTraceAt instead of refusing it", async () => {
+    renderNew();
+    await pickBatch();
+    await openTab("Query");
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: {
+        value:
+          "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS input,\n  conversation(ConversationId) AS output\nFROM conversations",
+      },
+    });
+    await pause();
+    expect(screen.queryByText("Bound the batch by its window.")).toBeNull();
+    expect(screen.queryByText("This query cannot be saved")).toBeNull();
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Typed" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    const query = String(wrote("monitors.create")[0]?.query);
+    expect(query).toContain("LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}");
+    expect(query).toContain("LastTraceAt < {dashboard_context_period_end:DateTime64(3)}");
+  });
+
+  /** @scenario "A batch query typed without its window is never refused for it" */
+  it("saves a typed traces query bounded by OccurredAt instead of refusing it", async () => {
+    renderNew();
+    await pickBatch();
+    await openTab("Query");
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: {
+        value: "SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces",
+      },
+    });
+    await pause();
+    expect(screen.queryByText("Bound the batch by its window.")).toBeNull();
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Typed" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]?.query).toContain(TRACE_PERIOD);
+  });
+
+  /** @scenario "At batch level the sample control is hidden" */
+  it("hides the sample", async () => {
     renderNew();
     expect(screen.getByLabelText("Share of matches judged, slider")).toBeInTheDocument();
     await pickBatch();
@@ -393,10 +566,6 @@ describe("given a new online evaluation", () => {
     expect(screen.getByTestId("batch-runs-on")).toHaveTextContent(
       "Every match in the batch, up to 10,000 traces.",
     );
-    const followUps = screen.getByTestId("follow-up-actions");
-    expect(within(followUps).getAllByText("Send alert").length).toBeGreaterThan(0);
-    expect(within(followUps).queryAllByText("Add to dataset")).toEqual([]);
-    expect(within(followUps).queryAllByText("Add a label")).toEqual([]);
   });
 
   /** @scenario "The editor shows the batch limit before saving" */
@@ -416,7 +585,7 @@ describe("given a new online evaluation", () => {
     await pickBatch();
     await pick("batch-period", "Hourly");
     await pause();
-    const hourly = { cron: "0 * * * *", timezone: VIEWER_ZONE };
+    const hourly = { cron: `${MINUTE} * * * *`, timezone: VIEWER_ZONE };
     expect(wrote("preview").at(-1)).toMatchObject({
       level: "batch",
       schedule: hourly,
@@ -429,20 +598,44 @@ describe("given a new online evaluation", () => {
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
       draft: { level: "batch", schedule: hourly, query: expect.stringContaining(TRACE_PERIOD) },
     });
-    expect(await screen.findByText(/^Latest batch, .* matching the filters$/)).toBeTruthy();
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).not.toHaveProperty("window");
+    expect(screen.getByTestId("test-range")).toHaveTextContent("Latest batch");
+    expect(await screen.findByTestId("test-plan")).toHaveTextContent(
+      /\d{2}:\d{2} to .*\d{2}:\d{2}/,
+    );
     expect(screen.getByTestId("test-empty")).toHaveTextContent(
       "No trace in this window matches the query.",
     );
   });
+
+  /** @scenario "A batch-level draft can be tested on a picked range instead of its latest batch" */
+  it("sends the picked range, and none again for the latest batch", async () => {
+    renderNew();
+    await pause();
+    await pickBatch();
+    await pause();
+    await user().click(screen.getByTestId("test-range"));
+    await user().click(await screen.findByText("Last 7 days"));
+    await waitFor(() =>
+      expect(wrote("preview").at(-1)).toMatchObject({ level: "batch", window: { days: 7 } }),
+    );
+
+    await user().click(screen.getByTestId("test-range"));
+    await user().click(await screen.findByRole("button", { name: "Latest batch" }));
+    await waitFor(() => expect(wrote("preview").at(-1)).not.toHaveProperty("window"));
+  });
 });
 
 describe("given a saved batch-level evaluation", () => {
-  /** @scenario "A saved batch-level evaluation opens with its period and item" */
-  it("shows Batch, Weekly and Conversation, and saves the same schedule back", async () => {
+  beforeEach(async () => {
     store.saved = savedMonitor();
     renderEdit();
     await pause();
     await openTab("Variables");
+  });
+
+  /** @scenario "A saved batch-level evaluation opens with its period and item" */
+  it("shows Batch, Weekly and Conversation, and saves the same schedule back", async () => {
     expect(segment("level-picker", "Batch")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-item", "Conversation")).toHaveAttribute("data-state", "checked");
@@ -461,5 +654,58 @@ describe("given a saved batch-level evaluation", () => {
       schedule: SAVED_SCHEDULE,
       endRule: null,
     });
+  });
+
+  /** @scenario "Switching a saved conversation batch to Trace lists traces with the trace statement" */
+  it("previews the trace statement at trace level, with no schedule, and lists without failing", async () => {
+    store.writes = [];
+    await pick("level-picker", "Trace");
+    await pause();
+
+    const previews = wrote("preview");
+    expect(previews.length).toBeGreaterThan(0);
+    for (const preview of previews) {
+      expect(preview).toMatchObject({
+        level: "trace",
+        query: expect.stringContaining("FROM traces"),
+      });
+      expect(preview).not.toHaveProperty("schedule");
+      expect(String(preview.query)).not.toContain("dashboard_context_period");
+    }
+    expect(screen.queryByTestId("test-preview-failed")).toBeNull();
+  });
+});
+
+describe("given a saved query the words cannot say", () => {
+  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
+  it("adds no application condition when a saved query with a comment moves to Batch", async () => {
+    store.saved = {
+      ...savedMonitor(),
+      level: "trace",
+      schedule: null,
+      query: "SELECT TraceId, CapturedOutput AS output FROM traces -- all traffic",
+    };
+    renderEdit();
+    await pause();
+    await openTab("Variables");
+    await pick("level-picker", "Batch");
+    await openTab("Query");
+    expect(statement()).toContain("dashboard_context_period_start");
+    expect(statement()).not.toContain("langwatch.origin");
+  });
+
+  /** @scenario "Kept conditions on a batch-level evaluation say they do not apply" */
+  it("shows the kept condition and says it does not apply at Batch level", async () => {
+    store.saved = savedMonitor({
+      preconditions: [{ field: "input", rule: "contains", value: "refund" }],
+    });
+    renderEdit();
+    await pause();
+
+    const block = within(screen.getByTestId("only-when"));
+    expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "so they do not apply at Batch level.",
+    );
   });
 });

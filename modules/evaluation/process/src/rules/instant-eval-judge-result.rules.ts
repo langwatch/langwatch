@@ -4,6 +4,7 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
+import { INSTANT_EVAL_LIMIT_REACHED_CODE } from "@langwatch/evaluation-contract";
 import type {
   EvaluationResultError,
   EvaluationResultSkipped,
@@ -18,6 +19,7 @@ import {
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
+import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
 import {
   INSTANT_EVAL_JUDGE_QUESTION_ID,
   scoreOnJudgeRange,
@@ -166,13 +168,18 @@ function verdictResultOf({
 }
 
 /**
- * The one place a reason Instant Evals did not judge is worded: skipped, or an error that alerts.
+ * The one place a reason Instant Evals did not judge is worded: skipped with its code beside the
+ * sentence, or an error that alerts.
  */
 export function instantEvalSkipResultOf(
   reason: InstantEvalJudgeSkipReason,
-): SingleEvaluationResult {
+): CausedEvaluationResult {
   if (SKIPPED_REASONS.has(reason)) {
-    return { status: "skipped", details: `Instant Evals skipped this evaluation: ${reason}` };
+    return {
+      status: "skipped",
+      details: `Instant Evals skipped this evaluation: ${reason}`,
+      reason,
+    };
   }
   const message = NEXT_STEPS[reason];
   return errorResultOf({ code: reason, ...(message ? { message } : {}) });
@@ -190,14 +197,26 @@ const NEXT_STEPS: Partial<Record<InstantEvalJudgeSkipReason, string>> = {
     "The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
 };
 
-/** A refused judge call, returned as an error naming its code so it is never read as a skip. */
+/** What a paying organization at the $1 limit reads: never an upgrade (ADR-174 decision 19). */
+const LIMIT_REACHED_MESSAGE =
+  "This organization reached its Instant Evals limit. To keep judging, pick another model for this judge or contact LangWatch.";
+
+/**
+ * A refused judge call, returned as an error naming its code so it is never read as a skip. A
+ * paying organization's $1 refusal is stored under its own code, so no surface offers an upgrade.
+ */
 export function instantEvalRefusalResultOf({
   code,
   message,
+  isPaying = false,
 }: {
   code: InstantEvalJudgeRefusalCode;
   message: string;
+  isPaying?: boolean;
 }): SingleEvaluationResult {
+  if (code === "instant_eval_free_budget_exhausted" && isPaying) {
+    return errorResultOf({ code: INSTANT_EVAL_LIMIT_REACHED_CODE, message: LIMIT_REACHED_MESSAGE });
+  }
   return errorResultOf({ code, message });
 }
 

@@ -11,6 +11,7 @@ import type {
   gatewayGuardrailTrpc,
   gatewaySpendEventTrpc,
   gatewayUsageTrpc,
+  langwatchModelsPlaygroundTrpc,
   VirtualKeyApiScopeAssignment,
   virtualKeyTrpc,
 } from "@langwatch/gateway-contract";
@@ -176,7 +177,8 @@ export type GatewayApiMap = ContractApiMap<typeof routingPolicyTrpc> &
   ContractApiMap<typeof gatewayCacheRuleTrpc> &
   ContractApiMap<typeof gatewayGuardrailTrpc> &
   ContractApiMap<typeof gatewaySpendEventTrpc> &
-  ContractApiMap<typeof gatewayUsageTrpc> & {
+  ContractApiMap<typeof gatewayUsageTrpc> &
+  ContractApiMap<typeof langwatchModelsPlaygroundTrpc> & {
     webhookEndpoints: {
       list: {
         query: { input: { organizationId: string }; output: WebhookEndpointView[] };

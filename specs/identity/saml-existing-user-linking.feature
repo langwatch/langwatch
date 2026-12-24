@@ -37,6 +37,15 @@ Feature: Signed SAML linking to an existing local account
     And the first session records that generated Identifier while local email verification remains false
     And repeating sign-in keeps one account, membership, and migration record
 
+  # Otherwise the person stays on the legacy sign-in path until a later migration pass.
+  @integration @regression
+  Scenario: A fresh SAML callback finalizes the person's identity while the worker is behind
+    Given a signed SAML callback for an address with no User, Account, or Identifier
+    And the worker is a second behind on the identity events the arrival records
+    When the production arrival hook admits the new user
+    Then the arrival waits for the worker to apply them before it checks the person's identity
+    And D01 is finalized by the time the sign-in answers
+
   @integration @regression
   Scenario: Unprojected session attribution refuses uncertain account evidence
     Given the callback has no current transaction or no exact owned native account

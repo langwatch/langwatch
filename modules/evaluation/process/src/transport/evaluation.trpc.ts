@@ -32,6 +32,24 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission(["evaluations:manage", "traces:view"])
     .handle(({ app, input, actor }) => app.testOnlineEvaluation(input, { id: actor.id }))
 
+    /** A backtest reads a dataset's rows instead of traces, so `datasets:view` on top. */
+    .procedure("backtestOnlineEvaluation")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "datasets:view"])
+    .handle(({ app, input, actor }) =>
+      app.backtestOnlineEvaluation({ input, by: { id: actor.id } }),
+    )
+
+    // The test's own gate: the past traces are read as the member, through their protections.
+    .procedure("backtestOnlineEvaluationOnTraces")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) =>
+      app.backtestOnlineEvaluationOnTraces({ input, by: { id: actor.id } }),
+    )
+
     // The test's own gate: the preview reads the same traces and content as the member.
     .procedure("previewOnlineEvaluationTest")
     .withPermission(["evaluations:manage", "traces:view"])
@@ -89,6 +107,13 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .procedure("getOnlineEvaluationResults")
     .withPermission("evaluations:view")
     .handle(({ app, input, actor }) => app.getOnlineEvaluationResults(input, { id: actor.id }))
+
+    /** Statuses and verdicts; details only for a caller who may read captured content. */
+    .procedure("listOnlineEvaluationLatestResults")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) =>
+      app.listOnlineEvaluationLatestResults(input, { id: actor.id }),
+    )
 
     /** Counts and statuses of each window, never a trace's content. */
     .procedure("listOnlineEvaluationBatches")

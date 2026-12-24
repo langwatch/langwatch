@@ -1,7 +1,5 @@
 import { DEFAULT_AZURE_API_VERSION } from "@langwatch/model-provider-contract";
 
-export const MISTRAL_DEFAULT_BASE_URL = "https://api.eu.mistral.ai/v1";
-
 /**
  * The documented API root and default endpoint of every provider the probe
  * knows how to reach.
@@ -14,7 +12,7 @@ export const providerDefaultBaseUrls: Record<string, string> = {
   groq: "https://api.groq.com/openai/v1",
   xai: "https://api.x.ai/v1",
   cerebras: "https://api.cerebras.ai/v1",
-  mistral: MISTRAL_DEFAULT_BASE_URL,
+  mistral: "https://api.eu.mistral.ai/v1",
   doubleword: "https://api.doubleword.ai/v1",
 };
 
@@ -48,7 +46,7 @@ export const PROVIDER_AUTH_OVERRIDES: Partial<Record<string, AuthStrategy>> = {
 /**
  * The model a credential check asks Agent Platform to run.
  */
-export const AGENT_PLATFORM_PROBE_MODEL = "gemini-2.5-flash";
+export const AGENT_PLATFORM_PROBE_MODEL = "gemini-3.5-flash-lite";
 
 /** Agent Platform's own host; `gemini`'s `apiRoot` stays the Gemini API host. */
 export const AGENT_PLATFORM_API_ROOT = "https://aiplatform.googleapis.com";

@@ -14,6 +14,7 @@ import {
   type RecordedSinceInput,
 } from "@langwatch/audit-log-contract";
 import { generate } from "@langwatch/ksuid";
+import { auditedProjectIds } from "@langwatch/organization-contract";
 import { type Instant, Temporal, nowInstant, toDate } from "@langwatch/time";
 
 import type { AuditLogRepository } from "../audit-log.repository.ts";
@@ -93,7 +94,7 @@ export class MemoryAuditLogRepository implements AuditLogRepository {
     return matches.map((row) =>
       auditLogHistoryEntrySchema.parse({
         id: row.id,
-        userId: row.userId,
+        userId: row.userId ?? null,
         action: row.action,
         createdAt: toDate(row.createdAt),
         args: row.args ?? null,
@@ -156,6 +157,10 @@ export class MemoryAuditLogRepository implements AuditLogRepository {
           userAgent: row.userAgent ?? null,
           targetKind: row.targetKind ?? null,
           targetId: row.targetId ?? null,
+          auditedProjectIds: auditedProjectIds({
+            ...row,
+            details: [row.args, row.before, row.after],
+          }),
         }),
       );
   }
@@ -164,11 +169,14 @@ export class MemoryAuditLogRepository implements AuditLogRepository {
 function matchesEntity(row: MemoryAuditLogRow, input: ListAuditLogEntityHistoryInput): boolean {
   const inProject = row.projectId === input.projectId;
   const inFamily = row.action.startsWith(input.actionPrefix);
-  const namesEntity = input.argumentNames.some(
-    (name) => argumentOf(row.args, name) === input.entityId,
-  );
+  const namesEntity =
+    input.entityId === undefined ||
+    input.argumentNames.some((name) => argumentOf(row.args, name) === input.entityId) ||
+    (input.includesTarget === true && row.targetId === input.entityId);
+  const counts = input.succeededOnly !== true || row.error === undefined;
+  const isExcepted = row.userId !== undefined && input.exceptUserIds?.includes(row.userId) === true;
 
-  return inProject && inFamily && namesEntity;
+  return inProject && inFamily && namesEntity && counts && !isExcepted;
 }
 
 function argumentOf(args: AuditLogJsonValue | undefined, name: string): AuditLogJsonValue {

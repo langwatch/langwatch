@@ -11,7 +11,7 @@ type EvaluationEditorFlagDeps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
-/** Whether a project runs its online evaluations on the editor's runtime (ADR-239, ADR-241). */
+/** Whether a project runs its online evaluations on the editor's runtime (ADR-239, ADR-275). */
 export class EvaluationEditorFlagService {
   static create(deps: EvaluationEditorFlagDeps): EvaluationEditorFlagService {
     return new EvaluationEditorFlagService(deps);
@@ -20,8 +20,13 @@ export class EvaluationEditorFlagService {
   private constructor(private readonly deps: EvaluationEditorFlagDeps) {}
 
   /** On, off, or the lookup's own error: for reads that refuse while off, not runs. */
-  async isOnStrictly(projectId: string): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+  async isOnStrictly(
+    projectId: string,
+    organizationOf?: () => Promise<string | undefined>,
+  ): Promise<boolean> {
+    const organizationId = organizationOf
+      ? await organizationOf()
+      : await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return false;
     return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
       kind: "project",

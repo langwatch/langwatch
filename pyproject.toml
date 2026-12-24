@@ -50,6 +50,7 @@ constraint-dependencies = [
   "fsspec>=2026.6.0", # security: fsspec advisory covering <2026.6.0 (#2751)
   "langgraph-sdk>=0.4.6", # security: langgraph-sdk advisories covering <=0.4.3 (#2750) and 0.4.0-0.4.5 (#3305)
   "langgraph>=1.2.14", # security: LangGraph SDK v3 streaming identifiers advisory covering 1.2.3-1.2.13 (#3306)
+  "langgraph-checkpoint>=4.4.1", # security: GHSA-p437-qqcj-92cc covering 4.0.1-4.4.0
   "notebook>=7.6.3", # security: notebook advisory covering 7.5.0-7.6.2 (#2815)
   "multidict>=6.9.1", # security: multidict advisory covering 6.7.0-6.9.0 (#2818)
   "aiohttp>=3.14.4", # security: aiohttp advisories covering <=3.14.3, two HIGH (#2854-#2856)
@@ -67,4 +68,5 @@ constraint-dependencies = [
   "nbconvert>=7.18.0", # security: GHSA-2jj5-w3xv-pmqg, GHSA-5j5r-362v-cxq3 and GHSA-rqhv-8q8m-8cx5 covering <7.18.0
   "websockets>=17.4", # security: GHSA-6m5v-9gmr-5665 covering <17.4
   "sqlalchemy>=2.0.59", # security: GHSA-r8f3-r58r-x62g covering <2.0.59
+  "pyyaml>=6.0.5", # security: CVE-2026-142207 covering <=6.0.4
 ]

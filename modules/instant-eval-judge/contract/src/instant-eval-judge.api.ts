@@ -250,7 +250,16 @@ export interface InstantEvalJudgeCall extends InstantEvalClassification {
   readonly spendModel?: string;
   /** The gateway key that made the call, so its spend charges that key's budgets (ADR-270). */
   readonly virtualKeyId?: string;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  readonly onlineEvaluation?: InstantEvalJudgeOnlineEvaluation | undefined;
 }
+
+/** The online evaluation a judge call is made for, as its spend row names it (ADR-275). */
+export type InstantEvalJudgeOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
+}>;
 
 /** How a judge call is billed when it is not in-platform Instant Evals (ADR-252). */
 export type InstantEvalBilledAs = "model_call";
@@ -509,6 +518,8 @@ export interface InstantEvalJudgeCompletionCall {
   readonly schema: Readonly<{ name: string; schema: unknown }>;
   readonly requestKey?: string;
   readonly signal?: AbortSignal;
+  /** The gateway key that made the call, so its spend row names that key (ADR-270, ADR-271). */
+  readonly virtualKeyId?: string;
   readonly billedAs?: InstantEvalBilledAs;
   /** Instant only: the project's routed Instant flag is on, so a routable call sends `search`. */
   readonly isInstantRouted?: boolean;
