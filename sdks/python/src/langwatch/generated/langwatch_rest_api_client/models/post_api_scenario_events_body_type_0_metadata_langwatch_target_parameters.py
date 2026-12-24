@@ -10,9 +10,6 @@ if TYPE_CHECKING:
     from ..models.post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters_additional_property_type_1_type_0 import (
         PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0,
     )
-    from ..models.post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters_additional_property_type_1_type_1_item import (
-        PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters")
@@ -26,7 +23,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
         str,
         bool
         | float
-        | list[PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0
         | str,
     ] = _attrs_field(init=False, factory=dict)
@@ -43,10 +40,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
             ):
                 field_dict[prop_name] = prop.to_dict()
             elif isinstance(prop, list):
-                field_dict[prop_name] = []
-                for additional_property_type_1_type_1_item_data in prop:
-                    additional_property_type_1_type_1_item = additional_property_type_1_type_1_item_data.to_dict()
-                    field_dict[prop_name].append(additional_property_type_1_type_1_item)
+                field_dict[prop_name] = prop
 
             else:
                 field_dict[prop_name] = prop
@@ -57,9 +51,6 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters_additional_property_type_1_type_0 import (
             PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0,
-        )
-        from ..models.post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters_additional_property_type_1_type_1_item import (
-            PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item,
         )
 
         d = dict(src_dict)
@@ -73,7 +64,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
             ) -> (
                 bool
                 | float
-                | list[PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item]
+                | list[Any]
                 | PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0
                 | str
             ):
@@ -90,14 +81,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
                 try:
                     if not isinstance(data, list):
                         raise TypeError()
-                    additional_property_type_1_type_1 = []
-                    _additional_property_type_1_type_1 = data
-                    for additional_property_type_1_type_1_item_data in _additional_property_type_1_type_1:
-                        additional_property_type_1_type_1_item = PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item.from_dict(
-                            additional_property_type_1_type_1_item_data
-                        )
-
-                        additional_property_type_1_type_1.append(additional_property_type_1_type_1_item)
+                    additional_property_type_1_type_1 = cast(list[Any], data)
 
                     return additional_property_type_1_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
@@ -105,9 +89,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
                 return cast(
                     bool
                     | float
-                    | list[
-                        PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item
-                    ]
+                    | list[Any]
                     | PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0
                     | str,
                     data,
@@ -131,7 +113,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
     ) -> (
         bool
         | float
-        | list[PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0
         | str
     ):
@@ -142,7 +124,7 @@ class PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters:
         key: str,
         value: bool
         | float
-        | list[PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0
         | str,
     ) -> None:

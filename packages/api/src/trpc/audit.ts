@@ -242,6 +242,8 @@ const REDACTED_SCALAR_FIELDS_BY_ACTION: Record<string, readonly string[]> = {
   // Any value is replaced: a rejected call is audited before its input is parsed.
   "privateModelEndpoint.register": ["addresses", "port"],
   "privateModelEndpoint.update": ["addresses", "port"],
+  // A Playground run carries the member's own text: keep what ran, not what it read.
+  "langwatchModelsPlayground.run": ["text", "question", "criteria"],
 };
 
 /**

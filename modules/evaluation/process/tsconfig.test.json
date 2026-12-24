@@ -38,6 +38,21 @@
     },
     {
       "path": "../../data-privacy/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../model-provider/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../api-key/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../enterprise/modules/managed-provider/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../secret/contract/tsconfig.build.json"
     }
   ],
   "exclude": [

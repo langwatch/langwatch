@@ -99,6 +99,17 @@ describe("EvaluationGuardrailCheckService", () => {
     });
   });
 
+  /** @scenario "A guardrail's call names the online evaluation it is made for" */
+  it("names its online evaluation on the run it charges", async () => {
+    const { service, runEvaluation } = serviceRunning(async () => failing);
+
+    await service.check(checkInput);
+
+    expect(runEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({ onlineEvaluation: { id: "mon-pii", name: "PII" } }),
+    );
+  });
+
   describe("when the guardrail runs a code, workflow or custom evaluator", () => {
     const mappings = {
       mapping: {
@@ -153,6 +164,22 @@ describe("EvaluationGuardrailCheckService", () => {
 
       expect(runEvaluation).toHaveBeenCalledWith(
         expect.objectContaining({ evaluatorType: "workflow", workflowId: "workflow_1" }),
+      );
+    });
+
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("names the saved evaluator a workflow guardrail runs", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({
+        ...checkInput,
+        evaluatorType: "workflow",
+        workflowId: "workflow_1",
+        evaluatorId: "evaluator_1",
+      });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ workflowId: "workflow_1", evaluatorId: "evaluator_1" }),
       );
     });
 

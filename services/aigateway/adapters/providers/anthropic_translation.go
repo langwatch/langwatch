@@ -11,6 +11,7 @@ import (
 	"github.com/bytedance/sonic"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -79,8 +80,13 @@ func buildMessagesResponsesRequest(
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
+	var toolDocuments heldDocuments
 	if provider == bfschemas.Bedrock {
+		anthReq.Messages = openCompacted(anthReq.Messages)
+		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
+	} else {
+		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}
 
 	bfReq := anthReq.ToBifrostResponsesRequest(bfCtx)
@@ -88,12 +94,19 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("anthropic messages body could not be converted")
 	}
 
+	toolDocuments.restore(bfReq.Input)
 	bfReq.Provider = provider
 	bfReq.Model = model
 	bfReq.Fallbacks = nil
 	normalizeReasoningBudget(bfReq)
 	restoreReasoningItemIDs(bfReq)
 	dropAnthropicOnlyParams(bfReq)
+	deployed := bedrockModelID(model, credentialFromContext(bfCtx))
+	freeSchemaTool(bfReq, deployed)
+	settleResponsesThinking(bfCtx, bfReq, deployed)
+	if gjson.GetBytes(req.Body, "output_config.effort").Exists() && losesEffort(provider, deployed) {
+		recordParamsDropped(bfCtx, []string{"output_config.effort"})
+	}
 
 	return bfReq, nil
 }
@@ -182,6 +195,9 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 		return r.dispatchMessagesTranslatedBedrockVPCE(ctx, bfCtx, bfReq, model, cred, endpoint)
 	}
 
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+	}
 	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
@@ -271,6 +287,9 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		return r.dispatchMessagesTranslatedBedrockVPCEStream(ctx, bfCtx, bfReq, req, model, cred, endpoint)
 	}
 
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+	}
 	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}

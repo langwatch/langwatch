@@ -41,7 +41,7 @@ class RunTestSuiteBody:
             of running everything again. Send the same request with it: the same key over a different configuration starts
             its own batch. Defaults to a new key per call.
         parameters (RunTestSuiteBodyParameters | Unset): Constant values applied to every scenario in the run, e.g. a
-            fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target
+            customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target
             that names the same parameter in its runParameters overrides it for that target.
         note (str | Unset): One short line describing why this batch was run, e.g. a commit hash or what you changed. It
             is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.

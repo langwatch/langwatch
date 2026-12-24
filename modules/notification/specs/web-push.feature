@@ -134,6 +134,12 @@ Feature: Web Push delivery
       Then the subscription's last success time is set
 
     @unit
+    Scenario: Each send records the push service's answer on its span
+      Given a subscribed browser
+      When the push service answers a send
+      Then the send's span carries the answer's HTTP status
+
+    @unit
     Scenario: A device the push service no longer knows is deleted
       Given a subscribed browser
       When the push service answers 404 or 410

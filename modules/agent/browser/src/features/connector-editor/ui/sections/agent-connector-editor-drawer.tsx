@@ -1,6 +1,6 @@
 /**
  * The Scenario Connector editor: the call, setup and teardown code LangWatch stores and runs,
- * the secrets the blocks may read and the fixture types its setup can create (ADR-194).
+ * and the secrets the blocks may read (ADR-194).
  * @see modules/agent/specs/scenario-connector-agent.feature
  */
 

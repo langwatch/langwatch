@@ -5,9 +5,17 @@
  */
 import { isGovernanceOriginTrace } from "@langwatch/enterprise-governance-contract";
 import type { TriggerContext } from "@langwatch/eventing";
-import type { TraceProcessingEvent, TraceSummaryData } from "@langwatch/trace-contract";
+import { createLogger } from "@langwatch/observability";
+import {
+  BLANK_TRACE_ID_SKIPPED,
+  traceAddressingOf,
+  type TraceProcessingEvent,
+  type TraceSummaryData,
+} from "@langwatch/trace-contract";
 
 import type { TraceProjectMilestonesService } from "../services/trace-project-milestones.service.ts";
+
+const logger = createLogger("langwatch:trace-processing:trace-failed");
 
 /** How long after a trace's first span, and after a span's append, a failure still records. */
 export const TRACE_FAILED_WINDOW_MS = 60 * 60_000;
@@ -59,6 +67,15 @@ export function createTraceFailedHandler(
   deps: TraceFailedSubscriberDeps,
 ): (event: TraceProcessingEvent, context: TriggerContext<TraceSummaryData>) => Promise<void> {
   return async (event, { tenantId, aggregateId, state }) => {
+    const addressing = traceAddressingOf({
+      traceId: aggregateId,
+      tenantId,
+      consumer: "trace_processing.traceFailed",
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+      return;
+    }
     if (isGovernanceOriginTrace(state.attributes)) return;
 
     const origin = state.attributes["langwatch.origin"];

@@ -1,5 +1,5 @@
 import { AUTHZ_RESOURCES, type AuthzPermission } from "@langwatch/authorization";
-import { bindingScopeCanGrantPermission } from "@langwatch/authz-contract";
+import { bindingScopeCanGrantPermission, builtinRolePermissions } from "@langwatch/authz-contract";
 
 /**
  * Partition of authz permissions: full access (ceiling), auth-scope
@@ -65,7 +65,7 @@ const ACTION_EXCLUSIONS: Record<string, string> = {
 /**
  * Fully excluded families: secrets (reading = obtaining), agentCache (stores
  * sessions), langy (recursive authority), ops (platform surgery), featureFlags
- * (release machinery, not tenant data), braids (a person's decision), spans (never granted).
+ * (release machinery, not tenant data), braids + personalProjects (a person's), spans.
  */
 const FULLY_EXCLUDED_FAMILIES: Record<string, string> = {
   secrets: "reading a stored credential is obtaining it; there is no safe read",
@@ -82,6 +82,9 @@ const FULLY_EXCLUDED_FAMILIES: Record<string, string> = {
   braids:
     "shares a project's spans into another project's traces, a person's " +
     "decision made in the screen; an agent never braids (ADR-201 §2)",
+  personalProjects:
+    "looks inside other people's personal projects, a right given to a person " +
+    "by name; the assistant holds it for nobody (ADR-272)",
   spans: "a braid grant's own permission, minted at proof time and never granted (ADR-201 §3)",
 };
 
@@ -362,4 +365,25 @@ export function classifyForLangy(permission: string): LangyPermissionVerdict {
   }
 
   return { disposition: "granted" };
+}
+
+/**
+ * What a scope's team key holds, and so what a team member must hold (ADR-232 decisions 6 and 8).
+ * ADR-232 open question 1: until a product owner picks the set, it is a built-in Member's
+ * permissions inside Langy's policy, so a Member or an Admin is on the team and a Viewer is not.
+ */
+export const LANGY_TEAM_KEY_PERMISSIONS: readonly AuthzPermission[] = Object.freeze(
+  nonEmptyTeamKey(
+    langyCandidatePermissions().filter((permission) =>
+      builtinRolePermissions("member").has(permission),
+    ),
+  ),
+);
+
+/** Membership holds every permission of the set: an empty one would put everyone on every team. */
+function nonEmptyTeamKey(permissions: AuthzPermission[]): AuthzPermission[] {
+  if (permissions.length === 0) {
+    throw new Error("Langy's team key holds no permission; refusing to treat everyone as a member");
+  }
+  return permissions;
 }

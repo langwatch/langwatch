@@ -96,9 +96,10 @@ React Query key (`sharedTrace.get({ token })`) and dedupe onto a single request.
 
 A view is a _viewing_, not an HTTP request. Within a 30-minute window the same
 viewer re-opening a link — a refresh, a restored tab — does not consume another,
-via a Redis `SET NX` keyed on the share id and a hash of the viewer's IP and
-user agent (`ShareViewDedupeService`, mirroring the span-dedupe service). Without
-this a single-view link dies the moment its recipient presses refresh, which is
+via a Redis key on the share id and a hash of the viewer's IP and user agent,
+written once the view has been counted. Two opens by one viewer at the same
+instant may therefore count twice: accounting errs toward consuming. Without
+the key a single-view link dies the moment its recipient presses refresh, which is
 not what an operator means by "one view". This is accounting only: authorization
 is re-evaluated in full on every request, so a revoked, expired or kill-switched
 link stops resolving immediately, and no cookie, session or grant is introduced.

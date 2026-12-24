@@ -1,6 +1,6 @@
 /**
  * Finishing a run: what it cost, recorded once, and the hold it was accepted
- * under, dropped only after that record landed.
+ * under, handed to that record's spend row to release.
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
@@ -40,6 +40,9 @@ function finishing({ recorderFails = false }: { recorderFails?: boolean } = {}):
           order.push("release");
           released.push({ reservationId });
         },
+        forgetSpent: async () => {
+          order.push("forget");
+        },
       },
       pricing: INSTANT_EVAL_PRICING,
       now: () => AT,
@@ -75,8 +78,8 @@ describe("given a run that judged rows", () => {
     });
 
     /** @scenario "A hold is released when the run's spend lands" */
-    it("drops the hold only after the spend is recorded", async () => {
-      const { service, order, released } = finishing();
+    it("leaves the hold for the spend row to release, naming it on the record", async () => {
+      const { service, order, released, recorded } = finishing();
 
       await service.finish({
         runId: RUN_ID,
@@ -86,8 +89,9 @@ describe("given a run that judged rows", () => {
         requests: 10,
       });
 
-      expect(order).toEqual(["spend", "release"]);
-      expect(released).toEqual([{ reservationId: RUN_ID }]);
+      expect(recorded[0]).toMatchObject({ holdId: RUN_ID });
+      expect(order).toEqual(["spend", "forget"]);
+      expect(released).toEqual([]);
     });
   });
 

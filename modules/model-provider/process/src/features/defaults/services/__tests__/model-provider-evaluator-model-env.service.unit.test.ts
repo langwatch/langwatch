@@ -1,4 +1,5 @@
 import {
+  llmModels,
   modelProviderExecutionSchema,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -160,7 +161,9 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       );
       expect(await prepare("vertex_ai/gemini-2.5-pro")).not.toHaveProperty("X_LITELLM_max_tokens");
       expect(await prepare("vertex_ai/gemini-2.5-pro", 128000)).toMatchObject({
-        X_LITELLM_max_tokens: "65536",
+        X_LITELLM_max_tokens: String(
+          llmModels.models["gemini/gemini-2.5-pro"]!.maxCompletionTokens,
+        ),
       });
       expect(await prepare("vertex_ai/my-tuned-endpoint", 4000)).toMatchObject({
         X_LITELLM_max_tokens: "4000",
@@ -179,6 +182,38 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       expect(env).toMatchObject({
         X_LITELLM_EMBEDDINGS_model: "openai/gpt-5-mini",
         X_LITELLM_EMBEDDINGS_api_key: "sk-test",
+      });
+    });
+  });
+
+  describe("given an embeddings model on an evaluator with generation settings", () => {
+    /** @scenario "An embeddings model is sent no generation parameters" */
+    it("sends the judge's settings to the judge only", async () => {
+      const settings = { max_tokens: 2048, temperature: 0.7, top_p: 1 };
+      const bedrock = provider({
+        provider: "bedrock",
+        models: ["anthropic.claude-haiku"],
+        embeddingsModels: ["amazon.titan-embed-text-v2:0"],
+      });
+
+      const embeddings = await service({ bedrock }).prepare({
+        ...base,
+        embeddings: true,
+        model: "bedrock/amazon.titan-embed-text-v2:0",
+        settings,
+      });
+      const judge = await service({ bedrock }).prepare({
+        ...base,
+        model: "bedrock/anthropic.claude-haiku",
+        settings,
+      });
+
+      expect(
+        Object.keys(embeddings.env).filter((key) => /max_tokens|temperature|top_p/.test(key)),
+      ).toEqual([]);
+      expect(judge.env).toMatchObject({
+        X_LITELLM_max_tokens: "2048",
+        X_LITELLM_temperature: "0.7",
       });
     });
   });

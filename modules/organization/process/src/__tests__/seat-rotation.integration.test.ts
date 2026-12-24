@@ -757,6 +757,43 @@ describe.skipIf(!DB_URL)("Seat rotation", () => {
       expect(await prisma.seatHold.count({ where: { organizationId } })).toBe(0);
     });
 
+    /** @scenario "A freed full seat never goes to a person held for a Lite Member seat" */
+    it("passes over a directory arrival held for a Lite Member seat", async () => {
+      const { organizationId, adminId, bar } = await acme();
+      await prisma.organization.update({
+        where: { id: organizationId },
+        data: { directorySeat: "LITE" },
+      });
+      for (const name of ["Lite1", "Lite2", "Lite3", "Lite4", "Lite5"]) {
+        await prisma.organizationUser.create({
+          data: {
+            userId: await person(name),
+            organizationId,
+            role: OrganizationUserRole.EXTERNAL,
+          },
+        });
+      }
+      const arrival = await person("Arrival");
+      const admission = await memberships.createMembership({ organizationId, userId: arrival });
+      expect(admission).toMatchObject({ seat: "EXTERNAL", pending: true });
+      await remove(organizationId, adminId, bar);
+      await heldUntil({
+        organizationId,
+        userId: bar,
+        seatTakenAt: daysFromNow(-30),
+        until: new Date(Date.now() - 60 * 60 * 1000),
+      });
+
+      const outcome = await memberships.runSeatHoldCheck();
+
+      expect(outcome.admitted).toBe(0);
+      const row = await membershipOf(organizationId, arrival);
+      expect(row).toMatchObject({ role: OrganizationUserRole.EXTERNAL });
+      expect(row?.disabledAt).not.toBeNull();
+      expect(row?.seatPendingSince).not.toBeNull();
+      expect(await fullSeatsInUse(organizationId)).toBe(4);
+    });
+
     /** @scenario "A seat hold check that fails in one organization retries it and admits in the others" */
     it("retries an organization whose admission failed without holding up the others", async () => {
       const failing = await acme({ waiting: ["Qux"] });

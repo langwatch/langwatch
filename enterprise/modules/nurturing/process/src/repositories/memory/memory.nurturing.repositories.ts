@@ -4,6 +4,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type { NurturingClaimRepository } from "../nurturing-claim.repository.ts";
 import type { NurturingRepositories } from "../nurturing.repositories.ts";
+import { MemoryNurturingEmailVerifiedSyncRepository } from "./memory.nurturing-email-verified-sync.repository.ts";
 import { MemoryNurturingErasedUserRepository } from "./memory.nurturing-erased-user.repository.ts";
 import { MemoryNurturingEvaluationDayRepository } from "./memory.nurturing-evaluation-day.repository.ts";
 import { MemoryNurturingVirtualKeyRepository } from "./memory.nurturing-gateway-key.repository.ts";
@@ -60,6 +61,7 @@ export class MemoryNurturingRepositories {
       personalProjects: MemoryNurturingPersonalProjectRepository.create({ erasedUsers }),
       tracedProjects: MemoryNurturingTracedProjectRepository.create(),
       claims: MemoryNurturingClaimRepository.create(),
+      emailVerifiedSync: MemoryNurturingEmailVerifiedSyncRepository.create(),
     };
   }
 }

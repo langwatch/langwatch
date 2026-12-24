@@ -202,6 +202,9 @@ export const callerCountryContext = defineMiddlewareContext("callerCountry", z.s
 /** When a route points a delivery at a URL the caller names, read from its parsed input. */
 export type RestSendsToUrl = SendsToUrlMark;
 
+/** The tenant a deployment-secret caller's verified body names, or null when it names none. */
+export type RestSignedTenant = (signedBody: string) => AuthzDeclaredScopeId | null;
+
 /** What a superseded family or route answers with, and what replaces it. */
 export type RestDeprecation = Readonly<{
   /** The path of the family or route that replaces this one. */
@@ -673,6 +676,8 @@ export type RestTransportRoute<Api> = Readonly<{
   readonly servesContent?: true;
   /** Present exactly when the route can point a delivery at a URL the caller names. */
   readonly sendsToUrl?: RestSendsToUrl;
+  /** Present exactly when a deployment-secret route reads its tenant from the signed body. */
+  readonly signedTenant?: RestSignedTenant;
   /** Present exactly when operator flags open the route to a legacy project key. */
   readonly legacyKeyScopes?: readonly [string, ...string[]];
   /** Present exactly when the route's create is replayable under a caller key. */
@@ -766,6 +771,7 @@ type RouteState = Readonly<{
   spendExempt?: string;
   servesContent?: true;
   sendsToUrl?: RestSendsToUrl;
+  signedTenant?: RestSignedTenant;
   legacyKeyScopes?: readonly [string, ...string[]];
   idempotency?: RestIdempotency;
   rawResponse?: RestRawResponse;
@@ -1280,6 +1286,22 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       path: this.path,
       operation: this.operation,
       state: { ...this.state, servesContent: true },
+    });
+  }
+
+  /**
+   * A deployment secret names no tenant: the account gates judge the one its verified raw text
+   * body names (ADR-220 decision 11). Only on an `internal_secret` route that reads a raw body.
+   */
+  withSignedTenant(reader: RestSignedTenant): RouteBuilder<Api, S> {
+    if (this.state.signedTenant) throw new Error("REST route already declared withSignedTenant()");
+
+    return new RouteBuilder<Api, S>({
+      router: this.router,
+      method: this.method,
+      path: this.path,
+      operation: this.operation,
+      state: { ...this.state, signedTenant: reader },
     });
   }
 
@@ -1802,6 +1824,11 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       operation: this.operation,
       state: this.state,
     });
+    assertSignedTenantDoor({
+      operation: this.operation,
+      state: this.state,
+      door: this.state.credential ?? this.router.credential,
+    });
 
     this.router.assertRouteAvailable(
       this.state.methods ?? [this.method],
@@ -2253,6 +2280,7 @@ function doorParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
     ...(state.mintsCredential ? { mintsCredential: state.mintsCredential } : {}),
     ...(state.runsCode ? { runsCode: state.runsCode } : {}),
     ...(state.refusedOnAggregate ? { refusedOnAggregate: state.refusedOnAggregate } : {}),
+    ...(state.signedTenant ? { signedTenant: state.signedTenant } : {}),
     ...staffParts(state),
     ...(state.legacyKeyScopes ? { legacyKeyScopes: state.legacyKeyScopes } : {}),
     ...(state.credential ? { credential: state.credential } : {}),
@@ -2766,6 +2794,29 @@ function assertPublicRouteConstraints({
   if (state.runsCode) {
     throw new Error(
       `REST ${operation} reaches the workflow runner, so it cannot answer with no caller`,
+    );
+  }
+}
+
+/** Only a deployment secret names no tenant, and its body is trusted as the bytes it signed. */
+function assertSignedTenantDoor({
+  operation,
+  state,
+  door,
+}: {
+  operation: string;
+  state: RouteState;
+  door: RestDoorCredential;
+}): void {
+  if (!state.signedTenant) return;
+  if (door !== "internal_secret") {
+    throw new Error(
+      `REST ${operation} reads a signed tenant, which only a deployment secret door may`,
+    );
+  }
+  if (state.rawBody?.form !== "text") {
+    throw new Error(
+      `REST ${operation} reads a signed tenant and needs a raw text body to read it from`,
     );
   }
 }

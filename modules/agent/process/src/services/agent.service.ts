@@ -35,7 +35,6 @@ import type { AgentRepository, AgentPresenceInput } from "../repositories/agent.
 import { nextAgentId } from "../rules/agent-id.rules.ts";
 import { movesStoredSecrets } from "../rules/agent-secrets.rules.ts";
 import {
-  declaredAgentFixtureTypes,
   declaredAgentParameters,
   runParametersKeepingStored,
   workflowFieldsKeepingStored,
@@ -60,6 +59,10 @@ export class AgentService {
     return this.#repository.findWorkflowConfigs(input);
   }
 
+  listLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]> {
+    return this.#repository.findLinkedWorkflowIds(input);
+  }
+
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
     return this.#repository.updateWorkflowConfig(input);
   }
@@ -77,7 +80,6 @@ export class AgentService {
     return records.map(({ config, ...state }) => ({
       ...state,
       parameters: declaredAgentParameters({ type: state.type, config }),
-      fixtureTypes: declaredAgentFixtureTypes({ type: state.type, config }),
     }));
   }
 

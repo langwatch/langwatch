@@ -206,6 +206,13 @@ export const langyTrpcTransport: TrpcRouterDeclaration<LangyApi, typeof langyTrp
       app.getModelsAllowed({ ...input, caller: callerOf(actor, person) }),
     )
 
+    .procedure("teamAccess")
+    .withMiddlewareContext(sessionPersonContext)
+    .withPermission("langy:view")
+    .handle(({ app, input, actor }, person) =>
+      app.getTeamAccess({ ...input, caller: callerOf(actor, person) }),
+    )
+
     .procedure("recordFeedback")
     .withMiddlewareContext(sessionPersonContext)
     .withPermission("langy:create")

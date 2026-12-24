@@ -1,0 +1,91 @@
+package providers
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+// answersInChat reports whether a converted Responses call is a chat completion
+// on the provider's wire. Anthropic, Bedrock and Gemini have converters of their
+// own, which Claude on Azure and both families on Vertex share.
+func answersInChat(call translatedResponses) bool {
+	switch call.cred.ProviderID {
+	case domain.ProviderAzure, domain.ProviderGemini:
+		return false
+	case domain.ProviderVertex:
+		return call.provider == bfschemas.Vertex && !bfschemas.IsAnthropicModel(call.model) &&
+			!bfschemas.IsGeminiModel(call.model) && !bfschemas.IsGemmaModel(call.model) && !bfschemas.IsAllDigitsASCII(call.model)
+	default:
+		_, converted := policyLaneFor(call.provider)
+		return !converted
+	}
+}
+
+// chatFromResponses is the chat request a Responses request stands for, with the
+// attachments bifrost's conversion leaves out.
+func chatFromResponses(ctx context.Context, bfReq *bfschemas.BifrostResponsesRequest) (*bfschemas.BifrostChatRequest, error) {
+	chat := bfReq.ToChatRequest()
+	if chat == nil {
+		return nil, classifyRequestBuildError(ctx, fmt.Errorf("responses body could not be converted to a chat request"))
+	}
+	restoreResponsesAttachments(bfReq, chat)
+	return chat, nil
+}
+
+// chatCall is a Responses call on its way to a provider's chat route.
+type chatCall struct {
+	bfCtx *bfschemas.BifrostContext
+	call  translatedResponses
+	bfReq *bfschemas.BifrostResponsesRequest
+}
+
+// dispatchResponsesAsChat sends the call as a chat completion and gives the
+// answer back as a Responses object.
+func (r *BifrostRouter) dispatchResponsesAsChat(ctx context.Context, c chatCall) (*domain.Response, error) {
+	chat, err := chatFromResponses(ctx, c.bfReq)
+	if err != nil {
+		return nil, err
+	}
+	answer, berr := r.bf.ChatCompletionRequest(c.bfCtx, chat)
+	if berr != nil {
+		if forwarded, ok := r.responseFromBifrostError(berr, c.bfCtx, c.call.req.Type); ok {
+			return forwarded, nil
+		}
+		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
+	}
+	resp := responsesFromChat(answer)
+	settleResponse(resp)
+	return &domain.Response{Body: publicWireBody(resp), StatusCode: http.StatusOK, Usage: extractResponsesUsage(resp)}, nil
+}
+
+// dispatchResponsesAsChatStream is the streaming sibling. Mistral's chat stream
+// is read by its own lane, as on /v1/chat/completions.
+func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c chatCall) (domain.StreamIterator, error) {
+	chat, err := chatFromResponses(ctx, c.bfReq)
+	if err != nil {
+		return nil, err
+	}
+	if usesMistralStreamLane(c.call.cred, chat.Provider) {
+		ch, cancel, err := r.startMistralChat(ctx, mistralStreamCall{bfCtx: c.bfCtx, bfReq: chat, cred: c.call.cred})
+		if err != nil {
+			return nil, err
+		}
+		it := newTranslatedResponsesIterator(ch, c.call.model)
+		it.cancel = cancel
+		return it, nil
+	}
+	if chat.Params == nil {
+		chat.Params = &bfschemas.ChatParameters{}
+	}
+	chat.Params.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
+	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, chat)
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
+	}
+	return newTranslatedResponsesIterator(ch, c.call.model), nil
+}

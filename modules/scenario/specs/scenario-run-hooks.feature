@@ -34,7 +34,7 @@ Feature: Scenario run hooks: setup and teardown
 
     @unit
     Scenario: The simulated user and the judge see the current state each turn
-      Given a run whose state is "order 42"
+      Given a run whose setup returned no changes and whose state is "order 42"
       When the simulated user and the judge are given a turn
       Then both read "order 42"
       And after a state update both read the update on the next turn
@@ -203,7 +203,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: Setup's state shows as JSON you can fold and copy
       Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
       When the run is opened
-      Then "State at start" shows that state as indented JSON
+      Then "Handoff state" shows that state as indented JSON
       And every non-empty object and array in it has a fold toggle
       And folding "project" hides its fields
       And copying puts the state on the clipboard as JSON indented by two spaces
@@ -212,7 +212,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A long string in the state shows in full
       Given a setup that returns a state holding a 250-character string
       When the run is opened
-      Then "State at start" shows all 250 characters of it
+      Then "Handoff state" shows all 250 characters of it
 
     @integration
     Scenario: Teardown's returned object shows as JSON you can fold and copy
@@ -267,6 +267,15 @@ Feature: Scenario run hooks: setup and teardown
       When the run is opened
       Then the Setup band shows "The state was over 64 KiB, so the run keeps no copy of it."
       And it shows no state JSON and no "Created" list
+
+    @integration
+    Scenario: Hook changes over a limit show the note
+      Given a setup with a state whose changes were over a limit
+      When the run is opened
+      Then the Setup band shows "Setup's changes were over a limit, so the run keeps no copy of them."
+      And it does not show "Setup reported no changes." or the hint to return changes
+      And it shows no "Created" list, and the state is folded under "Handoff state"
+      And a teardown whose changes were over a limit shows "Teardown's changes were over a limit, so the run keeps no copy of them."
 
   Rule: Timeouts
 
@@ -396,6 +405,12 @@ Feature: Scenario run hooks: setup and teardown
       When the result is recorded
       Then the record keeps the first 1000 characters of the error
 
+    @integration
+    Scenario: A failed setup's record keeps the state it returned
+      Given a setup that failed with the state {"accountId": "acct_42"} beside its error
+      When the run is recorded
+      Then setup's record is "failed" with the state {"accountId": "acct_42"}
+
     @unit
     Scenario: A failed setup whose record cannot be written is logged as an error
       Given a run whose setup failed
@@ -409,11 +424,211 @@ Feature: Scenario run hooks: setup and teardown
       When the result is recorded
       Then the record marks the state as too large and keeps no partial copy
 
+    @unit
+    Scenario: Call block changes over the cap are dropped and marked
+      Given a run whose call blocks reported changes over 64 KiB in all
+      When the result is recorded
+      Then the record keeps the turns that fit, drops the rest whole and marks the calls as too large
+      And the conversation says the later turns' changes were not kept
+
+    @unit
+    Scenario: Hook changes over a limit are dropped and marked
+      Given a hook result, from the child or posted to /api/scenario-events, whose changes break a limit
+      When the result is recorded
+      Then the record keeps none of the changes and marks them as too large
+      And changes at a limit and within every other one are kept as they came
+      And a call block turn whose changes break a limit keeps none of them and is marked on its own
+      And the conversation says that turn's changes were over a limit
+
     @integration
     Scenario: The processor records hooks off the child's result line
       Given a scenario child that writes a result line naming a setup and a teardown result
       When the processor runs the job and the child exits
       Then the run records both hooks
+
+  # Decided in ADR-237: a hook reports what it changed as plain sentences; state stays handoff data.
+  Rule: What changed
+
+    @unit
+    Scenario: The simulated user and the judge read the parameters and what setup changed, not the state
+      Given the run parameters loyaltyTier "gold" and refundAmount 49.95
+      And a setup that returned the changes "Created account acct_42 with loyalty tier gold" and "Added order ord_7" and the state accountId "acct_42"
+      When the simulated user and the judge are given a turn
+      Then both read the system note "Parameters: loyaltyTier=gold, refundAmount=49.95" and "Setup changed: Created account acct_42 with loyalty tier gold; Added order ord_7"
+      And neither reads the state
+
+    @unit
+    Scenario: A red team run's judge reads what setup changed
+      Given a red team run whose setup returned the change "Created account acct_42"
+      When the judge is given a turn
+      Then it reads the system note "Setup changed: Created account acct_42"
+      And the attacker is left as it is
+
+    @unit
+    Scenario: A setup that returns no changes still shows its state to the judge
+      Given a setup that returned the state accountId "acct_42" and no changes
+      When the simulated user and the judge are given a turn
+      Then both read "Current test state" with the state
+      And the setup result has a state and no changes, which the run page reads as the hint to return changes
+
+    @unit
+    Scenario: A run with no parameters and an empty list of changes adds no note, whatever its state
+      Given a run with no parameters whose setup returned an empty list of changes and a state
+      When the simulated user and the judge are given a turn
+      Then neither is given a system note
+
+    @unit
+    Scenario: The note prints object and list parameters as JSON and strings as they are
+      Given the run parameters customer {"tier": "gold", "orders": 2}, orders [{"id": "ord_7"}, "ord_8"] and loyaltyTier "gold"
+      When the simulated user and the judge are given a turn
+      Then the note reads customer={"tier":"gold","orders":2} and orders=[{"id":"ord_7"},"ord_8"]
+      And it reads loyaltyTier=gold, without quotes
+      And it never reads "[object Object]"
+
+    @unit
+    Scenario: A connector setup may return changes beside its state and secrets
+      Given a connector setup block that returns the changes "Created account acc_1", a state and a run-scoped secret
+      When setup runs
+      Then setup records "ok" with the changes "Created account acc_1" and the state
+
+    @unit
+    Scenario: A connector setup that fails another check keeps the changes it reported on its record
+      Given a connector setup block that returns the changes "Created account acc_1" and 51 secrets
+      When setup runs
+      Then setup records "failed" with the changes "Created account acc_1"
+      And a failed setup whose changes break a limit records none of them, marked as over a limit
+
+    @unit
+    Scenario: A connector setup whose changes are not a list of strings fails, naming the shape
+      Given a connector setup block whose changes are not a list of strings
+      When setup runs
+      Then it fails with a message naming the shape
+
+    @unit
+    Scenario: A connector block whose changes break a limit keeps its answer, with the changes dropped and marked
+      Given any connector block whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
+      When that block runs
+      Then the block succeeds: setup keeps its state, the call answers its reply and teardown records "ok"
+      And the run keeps none of that block's changes and marks them as too large
+      And the judge and the simulated user are shown neither setup's changes nor its state
+
+    @unit
+    Scenario: A connector block's changes are scrubbed of secrets
+      Given a connector setup block whose change names a secret the connector holds
+      When setup runs
+      Then the recorded change holds "[redacted]" in its place
+
+    @unit
+    Scenario: A connector teardown's changes are recorded beside what else it returned
+      Given a connector teardown block that returns the changes "Deleted account acc_1" and deleted 1
+      When teardown runs
+      Then teardown records the changes "Deleted account acc_1" and the returned object deleted 1
+
+    @unit
+    Scenario: A connector teardown that returns only a state shows what it holds
+      Given a connector whose teardown block returns {"state": {"deleted": 1}}
+      When the run's teardown is recorded
+      Then the returned object is {"deleted": 1}
+
+    @unit
+    Scenario: A connector teardown whose state is not an object shows the whole answer
+      Given a connector whose teardown block returns {"state": "pending"}
+      When the run's teardown is recorded
+      Then the returned object is {"state": "pending"}
+
+    @unit
+    Scenario: A connector block's changes field that is not a list of strings is not read
+      Given a connector block written before changes, whose `changes` field is not a list of strings
+      When its teardown or call block answers
+      Then teardown's whole answer is the returned object, and the call block's reply is used
+      And neither records changes
+
+    @integration
+    Scenario: Each change a hook reports is a scenario.change span event on its hook span
+      Given a setup that returns the changes "Created account acc_1" and "Added order ord_7"
+      And a teardown that returns the changes "Deleted account acc_1"
+      When a scenario runs
+      Then the "scenario.setup" span has a "scenario.change" event per setup change, its summary the change
+      And the "scenario.teardown" span has a "scenario.change" event with the summary "Deleted account acc_1"
+      And the setup span is exported and its trace id kept on the setup result, though setup runs before the scenario starts
+
+    @integration
+    Scenario: A connector call block's changes attach to their turn
+      Given a connector call block whose second turn returns the changes "Refunded order ord_7"
+      When a scenario runs with two turns
+      Then the second turn's span has a "scenario.change" event with the summary "Refunded order ord_7"
+      And the run's hooks record the changes "Refunded order ord_7" under turn 1
+      And the simulated user and the judge are not shown them, neither in a note nor in the trace the judge reads
+
+    @unit
+    Scenario: The judge's change-blind span collector forwards every collector method
+      Given the scenario library's judge span collector
+      When the change-blind collector that wraps it is checked
+      Then it forwards every method the library's collector has to the collector the tracer feeds
+
+    @integration
+    Scenario: A connected agent's setup changes reach the judge's note
+      Given a connected agent whose setup answers the changes "Created account acct_42" and the state accountId "acct_42"
+      When a scenario runs against it
+      Then the setup result records the changes
+      And the simulated user and the judge read "Setup changed: Created account acct_42" and not the state
+
+    @unit
+    Scenario: Changes are kept on the run with the hook results
+      Given a child result line whose setup reported changes and whose call blocks reported changes on a turn
+      When the result is recorded
+      Then the run keeps the setup's changes and each turn's changes
+      And a result line with only call block changes is still recorded
+
+    @unit
+    Scenario: The run shows what setup changed, with the handoff state collapsed
+      Given a setup that returned the changes "Created account acct_42" and "Added order ord_7" and the state accountId "acct_42"
+      When the run is opened
+      Then the Setup band lists "Created account acct_42" and "Added order ord_7"
+      And the state accountId "acct_42" is collapsed under "Handoff state" until it is opened
+      And the band shows no "Created" list, so each change is named once
+
+    @unit
+    Scenario: A setup that returns no changes shows its state and a hint to return changes
+      Given a setup that returned the state accountId "acct_42" and no changes
+      When the run is opened
+      Then the Setup band shows, first under its title, a note that the judge and the simulated user read the state until setup returns changes
+      And it shows the state accountId "acct_42" under "Handoff state"
+
+    @unit
+    Scenario: A setup that returns an empty list of changes says so
+      Given a setup that returned an empty list of changes and no state
+      When the run is opened
+      Then the Setup band shows "Setup reported no changes."
+
+    @unit
+    Scenario: A call block's changes show under their turn
+      Given a run whose call block reported "Looked up order ord_3" on its first turn and "Refunded order ord_3" on its second
+      And both turns share one trace
+      When the run is opened
+      Then each change shows under the agent's reply on its own turn
+      And a change on a turn with no reply to show it under shows after the conversation
+
+    @unit
+    Scenario: A red team run shows its call block's changes after the conversation
+      Given a red team run whose call block reported changes on its first three turns
+      And the attacker rolled the second turn back after a refusal, removing its reply
+      When the run is opened
+      Then no change shows under a reply, since the replies no longer line up with the calls
+      And each turn's changes show after the conversation, under the turn they were reported on
+
+    @unit
+    Scenario: A red team run that errors still shows its call block's changes after the conversation
+      Given a red team run whose call block reported changes before the run threw
+      When the child reports the failed run
+      Then the run's hooks record is marked as one whose turns may roll back, and the mark is kept on the run
+      And when the run is opened, each turn's changes show after the conversation, with no red team report needed
+
+    @unit
+    Scenario: A teardown's changes are shown on the run
+      Given a teardown that returned the changes "Deleted account acct_42"
+      When the run is opened
+      Then the Teardown band lists "Deleted account acct_42" first, above anything else teardown returned
 
   # Decided in ADR-194: a Scenario Connector agent's blocks are code LangWatch stores and runs.
   Rule: Scenario Connector agents
@@ -573,13 +788,13 @@ Feature: Scenario run hooks: setup and teardown
     @unit
     Scenario: A connector setup that answers outside the state shape fails setup
       Given a setup block that returns {"accountId": "acc_1"} instead of a state
-      Then setup records "failed" naming the expected { state, secrets? } shape
+      Then setup records "failed" naming the expected { changes?, state?, secrets? } shape
 
     @unit
     Scenario: A connector setup that fails on its state still lets teardown remove its data
       Given a setup block that makes test data, returns the run-scoped secret ACCOUNT_TOKEN and a state over 64 KiB or not an object
       When a scenario runs against the agent
-      Then setup records "failed" with no state and no secret value
+      Then setup records "failed" with no secret value, and a state over 64 KiB marked too large and kept in no copy
       And the teardown block can read ACCOUNT_TOKEN
       And it receives the state setup returned, scrubbed, when that state is an object
 
@@ -739,7 +954,7 @@ Feature: Scenario run hooks: setup and teardown
       And a connector agent with only a call block
       When a scenario runs against it
       Then setup records "failed" with "Connector steps are not released for this project yet."
-      And no secret or fixture row is read
+      And no secret row is read
       And the code runner is not called
 
     @unit
@@ -762,20 +977,19 @@ Feature: Scenario run hooks: setup and teardown
       When a connector block calls a metadata address
       Then the call is refused
 
-  # Decided 2 Dec 2026 (decision record scenario-params-as-fixtures): setup params are test
-  # fixtures keyed by entity type, with explicit {"$ref"} links. There is no mode or world switch
-  # param; a different world is a different scenario. LangWatch validates the fixtures and passes
-  # them through unchanged; only the connector's setup knows the real ids, so it resolves the refs.
-  Rule: Fixture parameters
+  # Decided 10 Dec 2026 (decision record drop-scenario-fixtures): a parameter value is a scalar or
+  # any JSON object or list. LangWatch checks only its size and depth and passes it through
+  # unchanged; there are no entity types, no {"$ref"} links and no schema defaults.
+  Rule: Object and list parameter values
 
     @unit
-    Scenario: A parameter value can be a fixture: one entity object or a list of them
-      Given a run with the parameters customers [{"name": "Anna", "loyalty_tier": "gold"}] and project {}
+    Scenario: A parameter value can be any JSON object or list
+      Given a run with the parameters customers [{"name": "Anna"}], project {}, ids [1, 2] and grid [[1], [null]]
       When the run's parameters are resolved
-      Then both values are kept as they were sent
+      Then every value is kept as it was sent
 
     @unit
-    Scenario: A scenario carries its own fixtures as parameter defaults
+    Scenario: A scenario carries object and list values as parameter defaults
       Given a scenario that declares customers with the default [{"name": "Anna"}]
       When it runs with no supplied values
       Then the run's parameters hold customers [{"name": "Anna"}]
@@ -787,159 +1001,93 @@ Feature: Scenario run hooks: setup and teardown
       Then the run's parameters hold loyalty_tier "gold"
 
     @unit
-    Scenario Outline: A fixture value that is not entities is refused before the run is scheduled
-      Given a run whose parameter customers is <value>
-      When its values are read
-      Then they are refused
-
-      Examples:
-        | value              |
-        | [1, 2]             |
-        | ["Anna"]           |
-        | [[{"name":"Anna"}]] |
-        | [null]             |
-
-    @unit
     Scenario: All parameter values together are capped at 64 KiB
       Given a run whose parameters serialize to more than 65,536 bytes
       When its values are read
       Then they are refused with "Parameter values are limited to 65536 bytes in total"
 
     @unit
-    Scenario: Fixture defaults that pass 64 KiB together refuse the run before it is scheduled
-      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+    Scenario: Defaults that pass 64 KiB together refuse the run before it is scheduled
+      Given a scenario whose defaults serialize to more than 65,536 bytes
       When it runs with no supplied values
       Then the run is refused with scenario_parameter_values_too_large before any job is scheduled
 
     @unit
-    Scenario: Fixture defaults that pass 64 KiB together are refused when the scenario is saved
-      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+    Scenario: Defaults that pass 64 KiB together are refused when the scenario is saved
+      Given a scenario whose defaults serialize to more than 65,536 bytes
       When it is created or updated
       Then the save is refused with scenario_parameter_values_too_large and nothing is stored
 
     @integration
-    Scenario: Restoring a version whose fixture defaults pass 64 KiB together is refused
-      Given an earlier version of a scenario whose fixture defaults serialize to more than 65,536 bytes
+    Scenario: Restoring a version whose defaults pass 64 KiB together is refused
+      Given an earlier version of a scenario whose defaults serialize to more than 65,536 bytes
       When that version is restored
       Then the restore is refused with scenario_parameter_values_too_large and nothing is stored
       And a version whose defaults fit the cap restores
 
     @unit
-    Scenario: A fixture nested more than 32 levels deep is refused before it is read
+    Scenario: A value nested more than 32 levels deep is refused before it is read
       Given a run whose parameter project nests 33 levels of objects and lists
       When its values are read, by the platform or by the runner
-      Then they are refused with "A fixture nests at most 32 levels of objects and lists"
-      And a fixture nested thousands of levels deep is refused the same way
+      Then they are refused with "A parameter value nests at most 32 levels of objects and lists"
+      And a value nested thousands of levels deep is refused the same way
+      And a value nested 32 levels deep is kept
 
     @unit
-    Scenario Outline: A $ref must be exactly one path to a field of an entity
-      Given a run whose order fixture has the customerId <ref>
-      When its values are read
-      Then they are refused as a malformed $ref
-
-      Examples:
-        | ref                                         |
-        | {"$ref": "customers[0]"}                    |
-        | {"$ref": "customers[-1].id"}                |
-        | {"$ref": "customers[0].id.extra"}           |
-        | {"$ref": 3}                                 |
-        | {"$ref": "customers[0].id", "note": "x"}    |
-
-    @unit
-    Scenario: A bare string that looks like a path is a plain value, not a reference
-      Given a run whose order fixture has the customerId "customers[0].id"
+    Scenario: An object shaped like a link is an ordinary value
+      Given a run with orders [{"customerId": {"$ref": "customers[1].id"}}] and no customers
       When the run's parameters are resolved
-      Then the value is passed on as the text "customers[0].id"
+      Then orders is kept as it was sent and the run carries no refusal
 
     @unit
-    Scenario: A $ref to an earlier entity is passed through unresolved
-      Given a run with customers [{"name": "Anna"}] then orders [{"customerId": {"$ref": "customers[0].id"}}]
-      When the run's parameters are resolved
-      Then orders keeps the object {"$ref": "customers[0].id"}
-
-    @unit
-    Scenario: A $ref may point at an earlier item of the same list
-      Given a run with customers [{"name": "Anna"}, {"referredBy": {"$ref": "customers[0].id"}}]
-      When the run's parameters are resolved
-      Then the run carries no refusal
-
-    @unit
-    Scenario: A $ref to a single-object fixture names no index
-      Given a run with project {} then users [{"projectId": {"$ref": "project.id"}}]
-      When the run's parameters are resolved
-      Then the run carries no refusal
-
-    @unit
-    Scenario Outline: A $ref that does not point at an earlier entity refuses the run
-      Given a run with customers [{"name": "Anna"}] then orders [{"customerId": <ref>}]
-      When the run's parameters are resolved
-      Then the run is refused with scenario_parameter_fixture_invalid naming <ref>
-
-      Examples:
-        | ref                              |
-        | {"$ref": "customers[1].id"}      |
-        | {"$ref": "orders[0].id"}         |
-        | {"$ref": "refunds[0].id"}        |
-        | {"$ref": "customers.id"}         |
-        | {"$ref": "loyalty_tier.id"}      |
-
-    @unit
-    Scenario: A $ref to an entity that comes later refuses the run
-      Given a run with orders [{"customerId": {"$ref": "customers[0].id"}}] then customers [{"name": "Anna"}]
-      When the run's parameters are resolved
-      Then the run is refused with scenario_parameter_fixture_invalid
-
-    @unit
-    Scenario: The fixtures reach every connector block as params, unchanged
-      Given a run with customers and orders fixtures, orders holding a $ref
+    Scenario: Object and list values reach every connector block as params, unchanged
+      Given a run with the parameters customers [{"name": "Anna"}] and ids [1, 2]
       When the setup, call and teardown blocks are called
-      Then each block's params hold the fixtures as the run resolved them, the $ref included
+      Then each block's params hold both values as the run resolved them
 
-    # A connected agent's params are JSON scalars on the wire, so its fixtures travel in run.fixtures.
+    # Object values reach a connected agent only through params; the run carries no copy.
     @unit
-    Scenario: A connected agent's calls with a fixture parameter are accepted by the relay
+    Scenario: A connected agent's calls with an object parameter are accepted by the relay
       Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
       When the child sends setup, a turn and teardown
       Then the relay's call schema accepts each call
 
     @unit
-    Scenario: A connected agent's hooks and turns receive the fixtures in run.fixtures
+    Scenario: A connected agent's calls carry object values in params
       Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
       When the child sends setup, a turn and teardown
-      Then each call's run.fixtures holds customers [{"name": "Anna"}]
-      And each call's params hold loyalty_tier "gold" and no customers
+      Then each call's params hold loyalty_tier "gold" and customers [{"name": "Anna"}]
+      And each call's run holds no other copy of them
 
     @unit
-    Scenario: The Go runner sends a connected agent's fixtures in run.fixtures
+    Scenario: The Go runner sends object values in params
       Given a connected agent and a run with the parameters loyalty_tier "gold", customers [{"name": "Anna"}] and project {}
       When the Go runner sends a turn
-      Then the call's params hold only loyalty_tier "gold"
-      And its run.fixtures holds customers and project
+      Then the call's params hold loyalty_tier, customers and project
+      And the call carries no other copy of them
 
     @unit
-    Scenario: The call run carries fixtures of entity objects and refuses any other value
-      Given a call envelope whose run.fixtures holds customers [{"name": "Anna"}] and project {}
+    Scenario: The call envelope carries JSON values in params
+      Given a call envelope whose params hold loyalty_tier "gold", customers [{"name": "Anna"}] and ids [1, 2]
       When the envelope is read
-      Then the fixtures are kept as they were sent
-      And a run.fixtures value that is a scalar or a list of scalars is refused
-      And a run.fixtures value nested more than 32 levels deep is refused, however deep it goes
+      Then the params are kept as they were sent
+      And a value nested more than 32 levels deep is refused, however deep it goes
 
     @unit
-    Scenario: A connected agent's setup reads the fixtures from run.fixtures
+    Scenario: A connected agent reads object values from params
       Given an agent connected with the Python or TypeScript SDK
-      When a setup call arrives whose run carries customers with a $ref and project {}
-      Then setup reads them from run.fixtures unchanged, the $ref unresolved
-      And its scalar parameters arrive as before
+      When a setup call arrives whose params carry customers [{"name": "Anna"}], project {} and loyalty_tier "gold"
+      Then setup reads all three from params unchanged
 
-    # The connector's own code resolves refs and fills defaults; LangWatch never calls its API.
-    # Shown in docs/agent-testing/scenario-connector.mdx and exercised by the Python example's
-    # tests in sdks/python/examples/scenario-test-data; no platform test binds it.
+    # The connector's own code creates the test data; LangWatch never calls its API. Shown in
+    # docs/agent-testing/scenario-connector.mdx and the Python example's tests in
+    # sdks/python/examples/scenario-test-data; no platform test binds it.
     @integration @unimplemented
-    Scenario: Setup returns the same shape with defaults and real ids filled in
-      Given a connector whose setup creates each fixture in parameter order with its own factory
-      When setup runs with customers [{"name": "Anna"}] and orders [{"customerId": {"$ref": "customers[0].id"}}]
-      Then setup returns {"state": {"customers": [{"id": ..., "name": "Anna", ...}], "orders": [{"id": ..., "customerId": <Anna's id>, ...}]}}
-      And teardown deletes the orders, then the customers, and may return counts such as {"deleted": {"orders": 1, "customers": 1}}
+    Scenario: Setup creates the test data its parameters describe and returns the real ids
+      Given a connector whose setup creates a customer for each entry of its customers parameter
+      When setup runs with customers [{"name": "Anna"}]
+      Then setup returns {"state": {"customers": [{"id": ..., "name": "Anna"}]}}
+      And teardown deletes the customers and may return counts such as {"deleted": {"customers": 1}}
 
   # A test runner runs the user's own setup and teardown and reports them; the SDK never runs hooks.
   Rule: Hooks reported through the public events route

@@ -6,6 +6,7 @@
 
 import type { AbortSignalLike, QueryRequest } from "./query.ts";
 import {
+  isDriverTimeout,
   isServerTimeout,
   isTransientClickHouseError,
   jitteredBackoffMs,
@@ -188,14 +189,17 @@ export class RetryPolicy {
     // reading only the explicit one would silently retry work nobody is
     // waiting for, which is the exact failure this option exists to prevent.
     const abortSignal = signal ?? request?.signal;
-    // A statement that opted out of retrying its timeout answers with it at once.
+    // A statement that opted out of retrying its timeout answers with it at once, the server's
+    // time cap or the client's request deadline alike.
     const attempt =
       request?.retryOnTimeout === false
         ? async () => {
             try {
               return await task();
             } catch (error) {
-              throw isServerTimeout(error) ? new FinalFailure(error) : error;
+              const timedOut =
+                isServerTimeout(error) || (error instanceof Error && isDriverTimeout(error));
+              throw timedOut ? new FinalFailure(error) : error;
             }
           }
         : task;

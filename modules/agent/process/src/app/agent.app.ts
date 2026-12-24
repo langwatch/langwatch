@@ -55,6 +55,7 @@ import {
   type AgentPage,
   type AgentOverview,
   type AgentCaller,
+  type AgentRequestKey,
   type AgentLabel,
   type AgentVersions,
   type AgentVersionSelector,
@@ -63,7 +64,7 @@ import {
 } from "@langwatch/agent-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
-import { AuthzApi } from "@langwatch/authz-contract";
+import { AuthzApi, deriveKeyPrincipal } from "@langwatch/authz-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -85,11 +86,7 @@ import {
 } from "../eventing/agent-workflow-fields.pipeline.ts";
 import type { AgentRepositories } from "../repositories/agent.repositories.ts";
 import { agentPlatformUrl } from "../rules/agent-platform-url.rules.ts";
-import {
-  agentWithResolvedFields,
-  declaredAgentFixtureTypes,
-  declaredAgentParameters,
-} from "../rules/agent-view.rules.ts";
+import { agentWithResolvedFields, declaredAgentParameters } from "../rules/agent-view.rules.ts";
 import { AgentCopyService } from "../services/agent-copy.service.ts";
 import { AgentHttpSecretsService } from "../services/agent-http-secrets.service.ts";
 import { AgentVersionService } from "../services/agent-version.service.ts";
@@ -249,6 +246,20 @@ export class AgentModule implements AgentApi {
     return { ...page, data: await this.#enrich(page.data, input) };
   }
 
+  authorizeContentWrite({
+    projectId,
+    key,
+  }: {
+    projectId: string;
+    key: AgentRequestKey;
+  }): Promise<void> {
+    return this.#permissions.authorizeContentPermission({
+      principal: deriveKeyPrincipal(key),
+      projectId,
+      permission: "project:view",
+    });
+  }
+
   async create(input: CreateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields> {
     await this.#voiceRelease.assertWritable({ type: input.type, projectIds: [input.projectId] });
     const created = await this.#agents.create({
@@ -301,6 +312,10 @@ export class AgentModule implements AgentApi {
 
   listWorkflowConfigs(input: AgentWorkflowInput): Promise<AgentWorkflowConfig[]> {
     return this.#agents.listWorkflowConfigs(input);
+  }
+
+  listLinkedWorkflowIds(input: { projectId: string }): Promise<string[]> {
+    return this.#agents.listLinkedWorkflowIds(input);
   }
 
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
@@ -578,6 +593,7 @@ export class AgentModule implements AgentApi {
       output: outcome.output,
       ...(outcome.session !== void 0 ? { session: outcome.session } : {}),
       ...(outcome.state != null ? { state: outcome.state } : {}),
+      ...(outcome.changes ? { changes: outcome.changes } : {}),
       instance: { hostname: outcome.instance.hostname, label: outcome.instance.label },
       durationMs: outcome.durationMs,
     };
@@ -663,7 +679,6 @@ export class AgentModule implements AgentApi {
       hostLabel: agent.hostLabel ?? null,
       lastSeenAt: agent.lastSeenAt ?? null,
       parameters: declaredAgentParameters(agent),
-      fixtureTypes: declaredAgentFixtureTypes(agent),
       ...this.#presence.agentPresenceView({
         agent,
         owners,

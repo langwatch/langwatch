@@ -11,10 +11,46 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import {
+  monitorDailyCapUsdSchema,
+  monitorEndRuleSchema,
+  monitorLevelInputSchema,
+  monitorMatchPlanSchema,
+  monitorQueryStatementSchema,
+  monitorScheduleSchema,
+} from "./monitor-query.ts";
+import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorMappingStateSchema,
+  refusePreconditionsNoRunCanApply,
 } from "./monitor.ts";
+
+/** The query fields on a write: each left out keeps what the monitor has (ADR-235). */
+const monitorRestQueryWriteFields = {
+  query: monitorQueryStatementSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. " +
+        "Needs release_online_evaluations_editor on the project.",
+    ),
+  endRule: monitorEndRuleSchema
+    .nullable()
+    .optional()
+    .describe(
+      "When a conversation ends, at level conversation. A queried conversation with neither this " +
+        "nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule " +
+        "GET /api/v1/monitors/defaults answers.",
+    ),
+  schedule: monitorScheduleSchema
+    .nullable()
+    .optional()
+    .describe("When a batch runs and over how many days, at level batch."),
+  dailyCapUsd: monitorDailyCapUsdSchema
+    .nullable()
+    .optional()
+    .describe("The most the online evaluation spends in a UTC day; null for no cap."),
+};
 
 const monitorRestIdParamsSchemaDefinition = z.object({
   id: z.string().min(1).describe("The monitor id."),
@@ -81,8 +117,10 @@ export interface MonitorRestMappingsSchema extends Named<
 export const monitorRestMappingsSchema: MonitorRestMappingsSchema =
   monitorRestMappingsSchemaDefinition;
 
-/** Any JSON list, as main accepted and stored. */
-const monitorRestPreconditionsSchemaDefinition = z.array(z.unknown());
+/** A list of conditions a run can apply, refused by element otherwise. */
+const monitorRestPreconditionsSchemaDefinition = z
+  .array(z.unknown())
+  .superRefine(refusePreconditionsNoRunCanApply);
 export interface MonitorRestPreconditionsSchema extends Named<
   typeof monitorRestPreconditionsSchemaDefinition
 > {}
@@ -117,6 +155,26 @@ const monitorRestResponseSchemaDefinition = z.object({
   createdById: z.string().nullable().describe("The user who created the monitor, when recorded."),
   updatedById: z.string().nullable().describe("The user who changed the monitor last."),
   platformUrl: z.string().url(),
+  query: monitorQueryStatementSchema
+    .nullable()
+    .optional()
+    .describe("The LangWatchQL statement, where the project has the query fields."),
+  endRule: monitorEndRuleSchema.nullable().optional(),
+  schedule: monitorScheduleSchema.nullable().optional(),
+  dailyCapUsd: z.number().nullable().optional(),
+  cappedUntil: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
+    ),
+  matchPlan: monitorMatchPlanSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Which conditions run on the arriving trace and which need the conversation or the window.",
+    ),
 });
 export interface MonitorRestResponseSchema extends Named<
   typeof monitorRestResponseSchemaDefinition
@@ -134,12 +192,15 @@ const monitorRestCreateInputSchemaDefinition = z.object({
   mappings: monitorRestMappingsSchema,
   sample: z.number().min(0).max(1).default(1.0),
   evaluatorId: z.string().min(1).optional(),
-  level: z.enum(["trace", "thread"]).default("trace"),
+  level: monitorLevelInputSchema
+    .default("trace")
+    .describe("trace, conversation (sent as thread before), or batch."),
   threadIdleTimeout: z.number().int().positive().nullable().optional(),
   evaluatorLabel: monitorEvaluatorLabelSchema
     .nullable()
     .optional()
     .describe("Run the evaluator at this deploy label, such as production; null runs the latest."),
+  ...monitorRestQueryWriteFields,
 });
 export interface MonitorRestCreateInputSchema extends Named<
   typeof monitorRestCreateInputSchemaDefinition
@@ -150,19 +211,26 @@ export const monitorRestCreateInputSchema: MonitorRestCreateInputSchema =
 const monitorRestUpdateInputSchemaDefinition = z.object({
   name: z.string().min(1).optional(),
   enabled: z.boolean().optional(),
-  checkType: z.string().optional(),
+  checkType: z
+    .string()
+    .optional()
+    .describe(
+      "The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; " +
+        "GET /api/v1/monitors/defaults?evaluatorId= answers it.",
+    ),
   executionMode: monitorExecutionModeSchema.optional(),
   preconditions: monitorRestPreconditionsSchema.optional(),
   parameters: z.record(z.string(), z.json()).optional(),
   mappings: monitorRestMappingsSchema,
   sample: z.number().min(0).max(1).optional(),
   evaluatorId: z.string().min(1).nullable().optional(),
-  level: z.enum(["trace", "thread"]).optional(),
+  level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(),
   evaluatorLabel: monitorEvaluatorLabelSchema
     .nullable()
     .optional()
     .describe("Run the evaluator at this deploy label, such as production; null runs the latest."),
+  ...monitorRestQueryWriteFields,
 });
 export interface MonitorRestUpdateInputSchema extends Named<
   typeof monitorRestUpdateInputSchemaDefinition

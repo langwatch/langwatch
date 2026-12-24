@@ -33,11 +33,14 @@ import type {
   ModelProviderCredentialVerdict,
   ModelProviderExecution,
   ModelProviderExecutionParameters,
+  ModelProviderEmbeddingInput,
+  ModelProviderEmbeddingResult,
   ModelProviderExecutionPrepareInput,
+  ModelProviderJudgeStructuredInput,
+  ModelProviderJudgeStructuredResult,
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,
-  CodexTokenKeys,
   ModelProviderListProjectInput,
   ModelProviderRequester,
   ModelProviderResolution,
@@ -91,7 +94,8 @@ export interface ModelProviderWriteRequest {
   readonly customKeys?: Record<string, unknown> | null;
   readonly customModels?: Model[] | null;
   readonly customEmbeddingsModels?: Model[] | null;
-  readonly extraHeaders?: { key: string; value: string }[] | null;
+  readonly clearedSecrets?: string[];
+  readonly extraHeaders?: { key: string; value?: string; storedKey?: string }[] | null;
   readonly routingHandle?: string | null;
   readonly langySkipPermissionsModels?: string[] | null;
   readonly scopes?: ModelDefaultScope[];
@@ -189,10 +193,6 @@ export interface ModelProviderPlaygroundCompletion {
 export type ModelProviderCodexDeviceSignIn = Readonly<
   z.infer<typeof modelProviderCodexSignInStartSchema>
 >;
-/** Codex step 2..n: one poll of the pending device authorization. */
-export type ModelProviderCodexDeviceApproval =
-  | Readonly<{ status: "pending" }>
-  | Readonly<{ status: "complete"; keys: CodexTokenKeys }>;
 /** The rule a customer is still typing, priced against the spans it matches. */
 export interface ModelCostPreviewRequest {
   readonly projectId: string;
@@ -204,6 +204,13 @@ export interface ModelCostPreviewRequest {
   readonly cacheCreationCostPerToken?: number;
   readonly cacheCreation1hCostPerToken?: number;
 }
+/** How many default model configs of one organization name one model. */
+export type ModelDefaultModelCount = Readonly<{
+  model: string;
+  organizationId: string;
+  configs: number;
+}>;
+
 /**
  * What the install-wide usage report reads here (ADR-156, section 10): the
  * providers configured, by name only (never a key, endpoint or deployment),
@@ -294,10 +301,24 @@ export interface ModelProviderApi {
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**
+   * One judge verdict (ADR-236): the object parsed by `schema`, the usage, the model and the cost
+   * priced by the project's rules then the catalogue. Media to a text-only model refuses as
+   * `model_input_unsupported`; a provider or schema failure as `ai_call_failed`.
+   */
+  judgeStructured<Schema extends z.ZodType>(
+    input: ModelProviderJudgeStructuredInput<Schema>,
+  ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>>;
+  /**
    * Runs a feature's plain-text completion on its configured model. Throws
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.
    */
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }>;
+  /**
+   * Embeds texts with a feature's configured embeddings model, in calls of 100, 4 in flight.
+   * Throws `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when it fails,
+   * and `EmbeddingsSpentError` (that failure plus its cost) when priced batches answered first.
+   */
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult>;
   /** Streams one browser playground completion through the configured execution proxy. */
   runPlaygroundCompletion(
     input: ModelProviderPlaygroundRequest,
@@ -325,13 +346,14 @@ export interface ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict>;
-  startCodexDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn>;
-  pollCodexDeviceSignIn(input: {
-    deviceAuthId: string;
-    userCode: string;
-  }): Promise<ModelProviderCodexDeviceApproval>;
-  /** Polls the device sign-in; on approval saves the codex provider (and the coding defaults). */
+  /** Starts the project's one live device sign-in, bound to `by` (ADR-002). */
+  startCodexDeviceSignIn(
+    input: Readonly<{ projectId: string }>,
+    by: ModelProviderCaller,
+  ): Promise<ModelProviderCodexDeviceSignIn>;
+  /** Polls the starter's sign-in; saves only when the approver is the starter (ADR-002). */
   completeCodexDeviceSignIn(
     input: ModelProviderCodexSignInCompletionInput,
     by: ModelProviderCaller,
@@ -433,6 +455,8 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Default model configs that name one of the models, across every organization. */
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
   /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**

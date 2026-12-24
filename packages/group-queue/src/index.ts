@@ -36,9 +36,11 @@ export {
   GroupQueueError,
   HandBackGroupQueueError,
   isQueueStagingClosed,
+  isTenantBacklogFull,
   NonRetryableGroupQueueError,
   QueueStagingClosedError,
   refusesRetry,
+  TenantBacklogFullError,
 } from "./errors.ts";
 export type { MintStorageUri, ObjectStore } from "./storage.ts";
 export { readTenantClaimedGroups } from "./tenantClaims.ts";

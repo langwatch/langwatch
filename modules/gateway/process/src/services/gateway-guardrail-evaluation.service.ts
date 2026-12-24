@@ -4,7 +4,12 @@
  * as-guardrail monitor in the same project, and that monitor carries the check run here too.
  */
 
-import type { EvaluationApi, GuardrailCheckOutcome } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultFailureOf,
+  type EvaluationApi,
+  type GuardrailCheckOutcome,
+  redactedErrorOf,
+} from "@langwatch/evaluation-contract";
 import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
@@ -18,10 +23,14 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
+import {
+  GUARDRAIL_ALLOW as ALLOW,
+  type GuardrailCheckVerdict,
+  guardrailFailureVerdict,
+  guardrailVerdictOf,
+} from "../rules/gateway-guardrail-verdict.rules.ts";
 
 const logger = createLogger("langwatch:gateway:guardrail-evaluation");
-
-type GuardrailDecision = "allow" | "block" | "modify";
 
 type GuardrailCheckContent = {
   messages?: unknown;
@@ -29,13 +38,6 @@ type GuardrailCheckContent = {
   chunk?: unknown;
   tools?: unknown;
   mcps?: unknown;
-};
-
-export type GuardrailCheckVerdict = {
-  decision: GuardrailDecision;
-  reason: string | null;
-  modified_content: Record<string, unknown> | null;
-  policies_triggered: string[];
 };
 
 const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailDirection> = {
@@ -69,13 +71,6 @@ type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
 export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
   | Readonly<{ status: "deadline_exceeded" }>;
-
-const ALLOW: GuardrailCheckVerdict = {
-  decision: "allow",
-  reason: null,
-  modified_content: null,
-  policies_triggered: [],
-};
 
 export class GatewayGuardrailEvaluationService {
   private constructor(
@@ -263,7 +258,7 @@ export class GatewayGuardrailEvaluationService {
               deadline:
                 monitor.checkType === PII_DETECTION_EVALUATOR ? deadlines?.pii : deadlines?.usual,
             })
-          : this.onFailure({
+          : guardrailFailureVerdict({
               guardrail,
               reason: "guardrail evaluator is not enabled for guardrail execution",
             });
@@ -351,8 +346,10 @@ export class GatewayGuardrailEvaluationService {
         data,
         mappings: monitor.mappings,
         workflowId: monitor.workflowId,
+        evaluatorId: monitor.evaluatorId,
         direction,
         guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
+        verdictEngine: monitor.verdictEngine ?? null,
         signal,
         deadlineMs:
           deadline === undefined
@@ -360,9 +357,12 @@ export class GatewayGuardrailEvaluationService {
             : Math.max(0, deadline.at - nowInstant().epochMilliseconds),
       });
     } catch (error) {
-      logger.warn({ guardrailId: guardrail.id, projectId, error }, "guardrail evaluator threw");
+      logger.warn(
+        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        "guardrail evaluator threw",
+      );
 
-      return this.onFailure({ guardrail, reason: "guardrail evaluator failed to run" });
+      return guardrailFailureVerdict({ guardrail, reason: "guardrail evaluator failed to run" });
     }
 
     if (outcome.status === "stopped") {
@@ -389,7 +389,7 @@ export class GatewayGuardrailEvaluationService {
       return guardrail.failureMode === "FAIL_OPEN" ? ALLOW : "deadline_exceeded";
     }
 
-    return this.onFailure({ guardrail, reason: "guardrail check was cancelled" });
+    return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
   }
 
   private verdictFor({
@@ -400,52 +400,11 @@ export class GatewayGuardrailEvaluationService {
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
-      return this.onFailure({
-        guardrail,
-        reason: result.details || "guardrail evaluator returned an error",
-      });
+      const { kind } = evaluatorResultFailureOf(result);
+      logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
     }
 
-    if (result.status === "skipped") {
-      return ALLOW;
-    }
-
-    if (result.passed === false) {
-      return {
-        decision: "block",
-        reason: result.details ?? `${guardrail.name} did not pass`,
-        modified_content: null,
-        policies_triggered: [guardrail.id],
-      };
-    }
-
-    return ALLOW;
-  }
-
-  /**
-   * An evaluator that cannot produce a verdict is not the same as one that
-   * passed. FAIL_CLOSED is the default precisely so that a broken evaluator
-   * cannot quietly disable the protection an operator switched on.
-   */
-  private onFailure({
-    guardrail,
-    reason,
-  }: {
-    guardrail: { id: string; failureMode: string };
-    reason: string;
-  }): GuardrailCheckVerdict {
-    if (guardrail.failureMode === "FAIL_OPEN") {
-      return ALLOW;
-    }
-
-    return {
-      decision: "block",
-      reason,
-      modified_content: null,
-      // The id, not the name: names are user-editable and not unique, while
-      // the data plane and the audit trail treat the id as the policy handle.
-      policies_triggered: [guardrail.id],
-    };
+    return guardrailVerdictOf({ guardrail, result });
   }
 }
 

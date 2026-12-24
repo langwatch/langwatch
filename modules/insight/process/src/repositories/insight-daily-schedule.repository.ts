@@ -24,4 +24,13 @@ export interface InsightDailyScheduleRepository {
   findOnInProject(input: { projectId: string; userId?: string }): Promise<InsightOnSchedule[]>;
   /** The schedules that are on or off, in every project: the ones that are on first, then by id. */
   findDecided(input: { take: number }): Promise<InsightDecidedSchedule[]>;
+  /**
+   * The conversation the person's schedule for the board an insight points at posts into, by
+   * the insight's board pointer id; null when no schedule of theirs has one.
+   */
+  findConversation(input: {
+    projectId: string;
+    userId: string;
+    boardPointerId: string;
+  }): Promise<string | null>;
 }

@@ -314,6 +314,14 @@ describe("parameterFieldState", () => {
   });
 
   describe("when the field edits a row's value", () => {
+    it("offers nothing while the value is JSON, so Enter and the arrows edit it", () => {
+      for (const text of ['{"a":1}', " [1, 2]"]) {
+        expect(
+          parameterFieldState({ mode: { kind: "value", name: "account" }, text, cursor: 2 }),
+        ).toEqual({ open: false });
+      }
+    });
+
     it("is in value mode for the row's name", () => {
       expect(
         parameterFieldState({

@@ -72,6 +72,8 @@ type BillingCheckoutCompletionOptions = {
   >;
   /** Ops hear about a second paid seat checkout; absent, nobody does. */
   duplicates?: DuplicateSubscriptionAlerts;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
 };
 
 export class BillingCheckoutCompletionService {
@@ -115,6 +117,9 @@ export class BillingCheckoutCompletionService {
       itemCalculator: options.itemCalculator,
       host: options.host,
       ...(options.announcer ? { announcer: options.announcer } : {}),
+      ...(options.stripeConsistencyDelayMs === undefined
+        ? {}
+        : { stripeConsistencyDelayMs: options.stripeConsistencyDelayMs }),
     });
   }
 

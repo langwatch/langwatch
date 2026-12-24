@@ -6,6 +6,8 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { decisionAsksSchema, judgeFailOnSchema } from "./evaluator-engine.ts";
+import { evaluatorTemplateRefSchema } from "./evaluator-template.ts";
 import {
   evaluatorFieldSchema,
   evaluatorSchema,
@@ -33,6 +35,18 @@ export interface EvaluatorApiEvaluatorIdInputSchema extends Named<
 > {}
 export const evaluatorApiEvaluatorIdInputSchema: EvaluatorApiEvaluatorIdInputSchema =
   evaluatorApiEvaluatorIdInputSchemaDefinition;
+
+/** A workflow evaluator to move to a workflow version; the published one when none is named. */
+const evaluatorApiUseWorkflowVersionInputSchemaDefinition = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  workflowVersionId: z.string().optional(),
+});
+export interface EvaluatorApiUseWorkflowVersionInputSchema extends Named<
+  typeof evaluatorApiUseWorkflowVersionInputSchemaDefinition
+> {}
+export const evaluatorApiUseWorkflowVersionInputSchema: EvaluatorApiUseWorkflowVersionInputSchema =
+  evaluatorApiUseWorkflowVersionInputSchemaDefinition;
 
 /**
  * One evaluator inside one project, addressed by `evaluatorId`. The same pair
@@ -69,6 +83,10 @@ const evaluatorApiUpdateInputSchemaDefinition = z.object({
   workflowId: z.string().nullable().optional(),
   /** Kept on the version this update appends. */
   commitMessage: z.string().max(500).optional(),
+  /** The judge answers that fail a run (ADR-238); absent keeps them, null clears them. */
+  failOn: judgeFailOnSchema.nullable().optional(),
+  /** A decision model judge's questions and reason codes (ADR-240); absent keeps, null clears. */
+  decisionAsks: decisionAsksSchema.nullable().optional(),
 });
 export interface EvaluatorApiUpdateInputSchema extends Named<
   typeof evaluatorApiUpdateInputSchemaDefinition
@@ -88,29 +106,39 @@ export const evaluatorApiPushToCopiesInputSchema: EvaluatorApiPushToCopiesInputS
   evaluatorApiPushToCopiesInputSchemaDefinition;
 
 /** Creating an evaluator. An omitted id is minted before the handler runs. */
-const evaluatorApiCreateInputSchemaDefinition = z.object({
-  // Generated server-side so it's present in audit log args for history lookup
-  id: z.string().default(newEvaluatorId),
-  projectId: z.string(),
-  name: z.string().min(1).max(255),
-  type: evaluatorTypeSchema,
-  config: z.record(z.string(), z.unknown()),
-  workflowId: z.string().optional(),
-});
+/**
+ * A sent `id` is dropped and one generated here: it reaches the audit log args for history
+ * lookup, and no caller can take an id another project needs (ADR-266).
+ */
+const evaluatorApiCreateInputSchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    name: z.string().min(1).max(255),
+    type: evaluatorTypeSchema,
+    config: z.record(z.string(), z.unknown()),
+    workflowId: z.string().optional(),
+    /** The judge answers that fail a run (ADR-238). */
+    failOn: judgeFailOnSchema.optional(),
+    /** A decision model judge's extra questions and reason codes (ADR-240). */
+    decisionAsks: decisionAsksSchema.optional(),
+    /** The shipped template this evaluator is made from (ADR-265). */
+    template: evaluatorTemplateRefSchema.optional(),
+  })
+  .transform((input) => ({ ...input, id: newEvaluatorId() }));
 export interface EvaluatorApiCreateInputSchema extends Named<
   typeof evaluatorApiCreateInputSchemaDefinition
 > {}
 export const evaluatorApiCreateInputSchema: EvaluatorApiCreateInputSchema =
   evaluatorApiCreateInputSchemaDefinition;
 
-/** Copying an evaluator between projects. An omitted id names the copy. */
-const evaluatorApiCopyInputSchemaDefinition = z.object({
-  evaluatorId: z.string(),
-  projectId: z.string(),
-  sourceProjectId: z.string(),
-  // Generated server-side so it's present in audit log args for history lookup
-  newEvaluatorId: z.string().default(newEvaluatorId),
-});
+/** Copying an evaluator between projects; the copy's id is generated here, as on create. */
+const evaluatorApiCopyInputSchemaDefinition = z
+  .object({
+    evaluatorId: z.string(),
+    projectId: z.string(),
+    sourceProjectId: z.string(),
+  })
+  .transform((input) => ({ ...input, newEvaluatorId: newEvaluatorId() }));
 export interface EvaluatorApiCopyInputSchema extends Named<
   typeof evaluatorApiCopyInputSchemaDefinition
 > {}
@@ -124,11 +152,7 @@ export type EvaluatorApiSlugInput = z.infer<typeof evaluatorApiSlugInputSchema>;
 export type EvaluatorApiUpdateInput = z.infer<typeof evaluatorApiUpdateInputSchema>;
 export type EvaluatorApiPushToCopiesInput = z.infer<typeof evaluatorApiPushToCopiesInputSchema>;
 
-/**
- * The create payload a browser SENDS. `z.input` rather than `z.infer` is load
- * bearing: `id` carries `.default(newEvaluatorId)`, so the parsed shape has it
- * and the payload does not.
- */
+/** The create payload a browser sends: the parsed shape adds the generated `id`. */
 export type EvaluatorApiCreateInput = z.input<typeof evaluatorApiCreateInputSchema>;
 export type EvaluatorApiCopyInput = z.infer<typeof evaluatorApiCopyInputSchema>;
 
@@ -200,7 +224,10 @@ export const evaluatorRelatedEntitiesSchema: EvaluatorRelatedEntitiesSchema =
   evaluatorRelatedEntitiesSchemaDefinition;
 
 /** One evaluator a workflow backs, as a workflow's archive preview names it. */
-const evaluatorByWorkflowSchemaDefinition = z.object({ id: z.string(), name: z.string() });
+const evaluatorByWorkflowSchemaDefinition = z.object({
+  id: z.string(),
+  name: z.string(),
+});
 export interface EvaluatorByWorkflowSchema extends Named<
   typeof evaluatorByWorkflowSchemaDefinition
 > {}

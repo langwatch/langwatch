@@ -7,7 +7,7 @@ import {
   agentVersionSelectorSchema,
 } from "./agent-version.ts";
 import { connectedParameterDefinitionSchema } from "./config/connected.ts";
-import { agentTypeSchema, connectorFixtureTypeSchema } from "./config/index.ts";
+import { agentTypeSchema } from "./config/index.ts";
 import { CONNECTED_AGENT_NOT_SELECTABLE_REASONS } from "./connected-agent.selectable.ts";
 import { connectedAgentInstanceSchema } from "./connected-agent.view.ts";
 
@@ -69,12 +69,6 @@ const agentResponseSchemaDefinition = z.object({
     .array(connectedParameterDefinitionSchema)
     .describe(
       "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.",
-    ),
-  fixtureTypes: z
-    .array(connectorFixtureTypeSchema)
-    .optional()
-    .describe(
-      "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
     ),
   owner: z
     .object({ userId: z.string(), name: z.string().nullable() })

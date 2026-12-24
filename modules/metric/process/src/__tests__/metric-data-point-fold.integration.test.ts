@@ -407,27 +407,30 @@ describe("given a series whose chunk points have stored points between them", ()
     });
   }
 
-  beforeAll(async () => {
+  async function foldChunks(): Promise<void> {
     await repo.recomputeAffectedRollupsMany({
       points: preStored.map((index) => sample({ seriesId: foldedSeriesId, index })),
     });
     await repo.recomputeAffectedRollupsMany({
       points: folded.map((index) => sample({ seriesId: foldedSeriesId, index })),
     });
-    // The reference series never touches the folded entry point, for either
-    // half — seeding its pre-stored half with a chunk would let a folded-read
-    // defect cancel out of the comparison. Reverse order is deliberate: every
-    // sample is late relative to the one before it, the pattern a chunk collapses.
-    for (const index of [...preStored].reverse()) {
+  }
+
+  // The reference series never touches the folded entry point, for either
+  // half: seeding its pre-stored half with a chunk would let a folded-read
+  // defect cancel out of the comparison. Reverse order is deliberate: every
+  // sample is late relative to the one before it, the pattern a chunk collapses.
+  async function rebuildReference(): Promise<void> {
+    for (const index of [...[...preStored].reverse(), ...[...folded].reverse()]) {
       await repo.recomputeAffectedRollups({
         point: sample({ seriesId: perPointSeriesId, index }),
       });
     }
-    for (const index of [...folded].reverse()) {
-      await repo.recomputeAffectedRollups({
-        point: sample({ seriesId: perPointSeriesId, index }),
-      });
-    }
+  }
+
+  // The two series share no rows, so each is built while the other is.
+  beforeAll(async () => {
+    await Promise.all([foldChunks(), rebuildReference()]);
   }, 300_000);
 
   /** @scenario "A batch folds to the summaries a point-at-a-time rebuild produces" */
@@ -492,7 +495,7 @@ describe("given one chunk carrying two series staggered in time", () => {
   const preStored = indices.filter((index) => index % 2 === 1);
   const arriving = indices.filter((index) => index % 2 === 0);
 
-  beforeAll(async () => {
+  async function foldChunks(): Promise<void> {
     // Each series already holds points between the chunk's own points, so the
     // within-span branch has interior successors to supply, and the chunk's
     // newest point in each series needs the look past its own span end.
@@ -518,18 +521,23 @@ describe("given one chunk carrying two series staggered in time", () => {
         ),
       ],
     });
-    // References rebuilt one point at a time, never through the folded entry
-    // point, in the same late-arrival order.
-    for (const [referenceId, offsetMs] of [
-      [earlyReferenceId, offsets.early],
-      [lateReferenceId, offsets.late],
-    ] as const) {
-      for (const index of [...preStored, ...arriving].reverse()) {
-        await repo.recomputeAffectedRollups({
-          point: sample({ seriesId: referenceId, index, offsetMs }),
-        });
-      }
+  }
+
+  // References rebuilt one point at a time, never through the folded entry
+  // point, in the same late-arrival order.
+  async function rebuildReference({ seriesId, offsetMs }: { seriesId: string; offsetMs: number }) {
+    for (const index of [...preStored, ...arriving].reverse()) {
+      await repo.recomputeAffectedRollups({ point: sample({ seriesId, index, offsetMs }) });
     }
+  }
+
+  // The four series share no rows, so the chunks and both references build at once.
+  beforeAll(async () => {
+    await Promise.all([
+      foldChunks(),
+      rebuildReference({ seriesId: earlyReferenceId, offsetMs: offsets.early }),
+      rebuildReference({ seriesId: lateReferenceId, offsetMs: offsets.late }),
+    ]);
   }, 600_000);
 
   /** @scenario "A batch carrying several series folds each of them correctly" */

@@ -28,6 +28,8 @@ export type MonitorCopyTarget = {
 export type MonitorFailureNotice = {
   error: unknown;
   fallbackTitle: string;
+  /** A headline that wins over the registry's, for a failure whose part matters more. */
+  title?: string;
   description?: string;
   id?: string;
 };
@@ -67,6 +69,9 @@ export abstract class MonitorHostApi {
   abstract route(): MonitorRouteReading;
 
   abstract navigate(to: string): void;
+
+  /** Whether the project has the online evaluation editor; undefined while not yet answered. */
+  abstract isEditorEnabled(): boolean | undefined;
 
   abstract openOverlay(request: MonitorOverlayRequest): void;
 

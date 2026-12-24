@@ -301,10 +301,20 @@ describe("ProjectLangyLayout", () => {
 
   describe("given Langy is open in one project", () => {
     /** @scenario "Switching projects resets Langy" */
-    it("remounts the Langy tree when the ambient project changes", async () => {
+    it("remounts the Langy tree and opens afresh when the ambient project changes", async () => {
       const router = renderAt("/demo/traces");
       await openLangy();
       expect(drawer()?.getAttribute("data-open")).toBe("true");
+      // A chat in "demo" with an answer still on its way; sending settles the opening rule.
+      act(() => {
+        useLangyStore.getState().selectConversation("demo-chat");
+        useLangyStore.getState().beginSend();
+      });
+      expect(useLangyStore.getState()).toMatchObject({
+        activeConversationId: "demo-chat",
+        turnPhase: "active",
+        awaitingOpeningChoice: false,
+      });
       const mountsBefore = sidecarMounts.count;
 
       // The reset boundary is the AMBIENT project (what the host resolves),
@@ -318,6 +328,12 @@ describe("ProjectLangyLayout", () => {
       // remounted — the trigger for the panel's per-project reset, which
       // clears the conversation so nothing from "demo" carries into "acme".
       expect(sidecarMounts.count).toBeGreaterThan(mountsBefore);
+      const state = useLangyStore.getState();
+      // Opens as any arrival does: the opening rule may choose again.
+      expect(state.awaitingOpeningChoice).toBe(true);
+      expect(state.activeConversationId).toBeNull();
+      expect(state.historyLoadConversationId).toBeNull();
+      expect(state.turnPhase).toBe("idle");
     });
 
     /** @scenario "Langy travels into settings and back" */
@@ -339,6 +355,15 @@ describe("ProjectLangyLayout", () => {
   });
 
   describe("given the peek dock is off and Langy is closed", () => {
+    /** @scenario 'The corner launcher reads "Ask Langy"' */
+    it("labels the launcher Ask Langy, in text and for screen readers", () => {
+      gate.peekDock = false;
+      renderAt("/demo/traces");
+
+      const launcher = screen.getByRole("button", { name: "Ask Langy" });
+      expect(launcher.textContent).toContain("Ask Langy");
+    });
+
     /** @scenario "A page loads the Langy panel only when Langy opens" */
     it("shows the launcher without the panel, and loads the panel when it opens", async () => {
       gate.peekDock = false;
@@ -348,7 +373,7 @@ describe("ProjectLangyLayout", () => {
       expect(drawer()).toBeNull();
       expect(sidecarMounts.count).toBe(0);
 
-      await userEvent.click(screen.getByRole("button", { name: "Open Langy assistant" }));
+      await userEvent.click(screen.getByRole("button", { name: "Ask Langy" }));
 
       expect((await screen.findByTestId("langy-drawer")).getAttribute("data-open")).toBe("true");
     });

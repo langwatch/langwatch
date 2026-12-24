@@ -1,7 +1,6 @@
 import type {
   AgentTestRunResult,
   AgentTestTurnResult,
-  ConnectorFixtureType,
   HttpAgentTestInput,
   HttpProxyResult,
 } from "@langwatch/agent-contract";
@@ -13,7 +12,7 @@ import type {
   ScenarioExecutionPrefetchInput,
   ScenarioExecutionPrefetchResult,
 } from "./features/execution/scenario-execution.service.ts";
-import type { RunActor } from "./features/run/run-actor.ts";
+import type { RunActor, RunReporter } from "./features/run/run-actor.ts";
 import type { ResolvedRunModels } from "./features/run/run-models.ts";
 import type { RunSecretCiphertext } from "./features/run/run-parameters.ts";
 import type { ScenarioEvent } from "./features/run/scenario-run-data.ts";
@@ -142,8 +141,6 @@ export interface CancelScenarioBatchInput {
 /** What the run's target agent declares on its own, read after the scenario's declarations. */
 export type RunTargetDeclarations = {
   targetDefinitions?: readonly ScenarioParameterDefinition[];
-  /** The fixture types a connector target declares; each fills its fixture's defaults. */
-  targetFixtureTypes?: readonly ConnectorFixtureType[];
   /** What the target is called, for a refusal that names it. */
   targetLabel?: string;
 };
@@ -172,6 +169,8 @@ export type ScenarioEventProject = {
 
 export type ScenarioEventReportInput = ScenarioEventProject & {
   event: ScenarioEvent;
+  /** The credential the door resolved, never the payload: grading reads as it sees. */
+  reporter: RunReporter;
 };
 
 export type ScenarioEventReportResult = {
@@ -258,9 +257,19 @@ export interface ScenarioUsageCount {
   readonly runs: number;
 }
 
-/** One run of one scenario, as the tRPC `run` input names it, started by `actor` (none: nobody). */
+/**
+ * Models an in-process caller pins for one run. They count as the plan's picks: they beat the
+ * scenario's and the project's, and the queued run records them. No wire input carries them.
+ * A prompt target keeps its own stored model.
+ */
+export type ScenarioLaunchModels = Readonly<ResolvedRunModels>;
+
+/**
+ * One run of one scenario, as the tRPC `run` input names it, started by `actor` (none: nobody);
+ * `models` is set only by in-process callers, never on the wire.
+ */
 export type ScenarioLaunchRunInput = z.infer<typeof scenarioTrpcRunSchema> &
-  Readonly<{ actor: RunActor | undefined }>;
+  Readonly<{ actor: RunActor | undefined; models?: ScenarioLaunchModels | undefined }>;
 
 /** The scenario application: what every scenario door calls, and what peer
  * features such as Suite reach it by. */

@@ -332,10 +332,11 @@ describe("parseRunParametersJson", () => {
       expect(parseRunParametersJson("")).toEqual({});
     });
 
-    it("drops a value the current shape cannot carry", () => {
-      expect(parseRunParametersJson(JSON.stringify({ region: "eu", extra: [1, 2] }))).toEqual({
-        region: "eu",
-      });
+    it("keeps a list and drops a value nested past the depth cap", () => {
+      const tooDeep = Array.from({ length: 40 }).reduce<unknown>((inner) => ({ inner }), 1);
+      expect(
+        parseRunParametersJson(JSON.stringify({ region: "eu", ids: [1, 2], tooDeep, gone: null })),
+      ).toEqual({ region: "eu", ids: [1, 2] });
     });
 
     it("reads anything that is not an object as no parameters", () => {

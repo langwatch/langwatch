@@ -3,68 +3,93 @@
  * @see specs/features/agent-testing/cases-table.feature
  */
 
-import type { ConnectorFixtureType } from "@langwatch/agent-contract";
 import type { ScenarioParameterDefinition } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   definitionsFromDraft,
   draftFromDefinitions,
-  fixtureFieldSources,
+  draftProblems,
 } from "../scenario-parameter-draft.ts";
 
-describe("given a typed scalar, a fixture and a secret", () => {
+describe("given a typed scalar, an object, a list and a secret", () => {
   const definitions: ScenarioParameterDefinition[] = [
     { name: "order_id", type: "string", description: "The order", defaultValue: "007" },
+    { name: "account", defaultValue: { this: 12 } },
     { name: "users", defaultValue: [{ role: "ADMIN" }, { role: "MEMBER", name: "Bo" }] },
     { name: "api_token", secret: true },
   ];
 
   describe("when they are read as rows and turned back into declarations", () => {
     /** @scenario "The parameter rows turn into declarations and back" */
-    it("keeps the scalar's type, the fixture's value and the secret", () => {
+    it("keeps the scalar's type, the object and list values, and the secret", () => {
       const draft = draftFromDefinitions(definitions);
 
       expect(draft).toEqual([
-        { kind: "scalar", name: "order_id", raw: "007" },
-        {
-          kind: "fixture",
-          name: "users",
-          json: JSON.stringify([{ role: "ADMIN" }, { role: "MEMBER", name: "Bo" }], null, 2),
-        },
+        { name: "order_id", raw: "007" },
+        { name: "account", raw: '{"this":12}' },
+        { name: "users", raw: '[{"role":"ADMIN"},{"role":"MEMBER","name":"Bo"}]' },
       ]);
       expect(definitionsFromDraft({ draft, existing: definitions })).toEqual(definitions);
     });
   });
 });
 
-describe("given a fixture type with set, defaulted, required and optional fields", () => {
-  const users: ConnectorFixtureType = {
-    name: "users",
-    list: true,
-    schema: {
-      type: "object",
-      properties: {
-        email: { type: "string" },
-        role: { type: "string", enum: ["ADMIN", "MEMBER"], default: "MEMBER" },
-        name: { type: "string" },
-        nickname: { type: "string" },
-      },
-      required: ["name"],
-    },
-  };
+describe("given an untyped row", () => {
+  const read = (raw: string) =>
+    definitionsFromDraft({ draft: [{ name: "account", raw }], existing: [] })[0]?.defaultValue;
+  const problems = (raw: string) =>
+    draftProblems({ draft: [{ name: "account", raw }], existing: [] });
 
-  describe("when the sources of a user's fields are read", () => {
-    /** @scenario "Each field of a fixture is sorted by where its value comes from" */
-    it("reads scenario, default, missing and setup, one list per user", () => {
-      expect(fixtureFieldSources({ value: [{ email: "ann@example.com" }], type: users })).toEqual([
-        [
-          { field: "email", source: "scenario" },
-          { field: "role", source: "default", value: "MEMBER" },
-          { field: "name", source: "missing", value: "" },
-          { field: "nickname", source: "setup", value: "" },
-        ],
-      ]);
+  it("reads text starting with { as an object", () => {
+    expect(read('{ "this": 12 }')).toEqual({ this: 12 });
+    expect(problems('{ "this": 12 }')).toEqual([]);
+  });
+
+  it("reads text starting with [ as a list", () => {
+    expect(read("[1,2]")).toEqual([1, 2]);
+  });
+
+  it("refuses JSON that does not parse on its row", () => {
+    expect(problems("{ broken")).toEqual([{ row: 0, message: "Not valid JSON" }]);
+  });
+
+  it("reads quoted text as text, and shows it quoted again", () => {
+    expect(read('"{ broken"')).toBe("{ broken");
+    expect(draftFromDefinitions([{ name: "account", defaultValue: "{ broken" }])).toEqual([
+      { name: "account", raw: '"{ broken"' },
+    ]);
+  });
+});
+
+describe("given a row typed as text", () => {
+  it("keeps JSON-looking text as text", () => {
+    const existing: ScenarioParameterDefinition[] = [{ name: "note", type: "string" }];
+    const [declared] = definitionsFromDraft({
+      draft: [{ name: "note", raw: '{ "this": 12 }' }],
+      existing,
     });
+    expect(declared?.defaultValue).toBe('{ "this": 12 }');
+    expect(draftProblems({ draft: [{ name: "note", raw: "{ broken" }], existing })).toEqual([]);
+  });
+});
+
+describe("given a declaration typed as text that stores an object default", () => {
+  const existing: ScenarioParameterDefinition[] = [
+    { name: "account", type: "string", defaultValue: { id: 12 } },
+  ];
+
+  it("saves the object back unchanged when its row is untouched", () => {
+    const draft = draftFromDefinitions(existing);
+
+    expect(definitionsFromDraft({ draft, existing })).toEqual(existing);
+  });
+
+  it("reads an edited row as text", () => {
+    const [declared] = definitionsFromDraft({
+      draft: [{ name: "account", raw: '{"id":13}' }],
+      existing,
+    });
+    expect(declared?.defaultValue).toBe('{"id":13}');
   });
 });

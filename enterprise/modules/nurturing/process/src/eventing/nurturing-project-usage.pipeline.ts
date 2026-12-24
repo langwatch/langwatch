@@ -25,7 +25,9 @@ import {
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import {
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
+  EVALUATION_REPORTED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
+  evaluationReportedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
   EVALUATOR_CREATED_EVENT_TYPE,
@@ -211,6 +213,12 @@ const KEYED_FOLD_OPTIONS = { refoldOnOutOfOrder: false } as const;
  * lane that missed a fact gets the one fact re-sent, not a rebuild".
  */
 const RESEND_ON_REDELIVERY = { resendOnRedelivery: true } as const;
+
+/**
+ * The trace-day folds only sum and take maxima, so a spent job is dead-lettered, as trace's own
+ * order-insensitive folds are (§9): one poison fact must not stall its project's day.
+ */
+const DEAD_LETTER_WHEN_SPENT = { onExhausted: "dead-letter" } as const;
 
 /**
  * The owners whose usage comes out the same however often and in whatever order a fact lands: a
@@ -460,7 +468,11 @@ export function nurturingTraceDaySpansFold(
         traceDayKeyOf({ projectId: String(tenantId), day: utcDayOf(createdAt) }),
       store,
       LastEventOccurredAtKey: NO_LAST_EVENT_OCCURRED_AT,
-      options: { ...KEYED_FOLD_OPTIONS, enqueue: { filter: ({ data }) => isCountedTrace(data) } },
+      options: {
+        ...KEYED_FOLD_OPTIONS,
+        ...DEAD_LETTER_WHEN_SPENT,
+        enqueue: { filter: ({ data }) => isCountedTrace(data) },
+      },
     },
   };
 }
@@ -494,6 +506,7 @@ export function nurturingTraceDayFailuresFold(
       options: {
         ...KEYED_FOLD_OPTIONS,
         ...RESEND_ON_REDELIVERY,
+        ...DEAD_LETTER_WHEN_SPENT,
         enqueue: { filter: ({ data }) => isCustomerOrigin(data.origin) },
       },
     },
@@ -673,6 +686,9 @@ function nurturingProjectUsageHost({
     .withPeerMapProjection(nurturingLastTracesMap(lastTraces))
     .withPeerMapProjection(
       nurturingEvaluationDaysMap(sync ? evaluationDays : KEEP_NO_EVALUATION_DAYS),
+    )
+    .withPeerMapProjection(
+      nurturingEvaluationReportedDaysMap(sync ? evaluationDays : KEEP_NO_EVALUATION_DAYS),
     )
     .withPeerFoldProjection(
       nurturingTraceDaySpansFold(sync ? traceDays.forSource("spans") : KEEP_NO_TRACE_DAYS),
@@ -1345,6 +1361,17 @@ const EVALUATION_DAY_EVENTS = [
   },
 ] as const;
 
+/** Lane of the evaluation days read off evaluation's own reported fact. */
+export const NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME = "evaluationReportedDays" as const;
+
+/** Evaluation's reported fact names its project only as the event's tenant. */
+const EVALUATION_REPORTED_DAY_EVENTS = [
+  {
+    type: EVALUATION_REPORTED_EVENT_TYPE,
+    data: evaluationReportedEventDataSchema.pick({ evaluationId: true, origin: true }),
+  },
+] as const;
+
 /**
  * Where the evaluation-day replay starts: 31 days before 2026-11-19, the earliest this release can
  * ship. The usage read reaches 30 days back, so a later release only replays days it never reads.
@@ -1376,6 +1403,35 @@ export function nurturingEvaluationDaysMap(
       name: NURTURING_EVALUATION_DAYS_PROJECTION_NAME,
       eventTypes: [EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE],
       map: ({ data: { projectId, occurredAt } }) => ({ projectId, day: utcDayOf(occurredAt) }),
+      store: {
+        append: (day) => evaluationDays.recordDays([day]),
+        bulkAppend: (days) => evaluationDays.recordDays(days),
+      },
+      options: {
+        groupKeyFn: evaluationDayGroupOf,
+        coalesceMaxBatch: EVALUATION_DAY_COALESCE_MAX_BATCH,
+      },
+    },
+  };
+}
+
+/**
+ * The same evaluation days off evaluation's reported fact: its tenant and instant are the project
+ * and day the settled fact stated, so both maps write the same row, insert-ignore. The settled
+ * fact's map stays so facts already queued still land; its deploy replay reads only that log.
+ */
+export function nurturingEvaluationReportedDaysMap(
+  evaluationDays: Pick<NurturingEvaluationDayRepository, "recordDays">,
+): PeerMapProjectionDeclaration<NurturingEvaluationDay, typeof EVALUATION_REPORTED_DAY_EVENTS> {
+  return {
+    events: EVALUATION_REPORTED_DAY_EVENTS,
+    map: {
+      name: NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME,
+      eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
+      map: ({ tenantId, occurredAt, data }) =>
+        data.origin === "backfill"
+          ? null
+          : { projectId: String(tenantId), day: utcDayOf(occurredAt) },
       store: {
         append: (day) => evaluationDays.recordDays([day]),
         bulkAppend: (days) => evaluationDays.recordDays(days),

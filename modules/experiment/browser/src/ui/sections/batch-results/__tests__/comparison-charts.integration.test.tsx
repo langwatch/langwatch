@@ -675,6 +675,50 @@ describe("ComparisonCharts", () => {
       },
     ];
 
+    describe("given an evaluator that passed on one row and failed with an error on another", () => {
+      const rowsWithAnError = (): BatchEvaluationData["rows"] =>
+        [
+          { status: "processed" as const, score: 0.8, passed: true },
+          { status: "error" as const, score: 0, passed: false },
+        ].map((result, index) => ({
+          index,
+          datasetEntry: { question: `Q${index}` },
+          targets: {
+            "gpt-4": {
+              targetId: "gpt-4",
+              output: { output: "answer" },
+              cost: null,
+              duration: null,
+              error: null,
+              traceId: null,
+              evaluatorResults: [{ evaluatorId: "quality", evaluatorName: "Quality", ...result }],
+            },
+          },
+        }));
+
+      /** @scenario "An errored evaluation is left out of the comparison chart averages and pass rates" */
+      it("leaves the error out of the average score and the pass rate", () => {
+        const rows = rowsWithAnError();
+        const target = computeTargetMetrics(rows, "gpt-4");
+        const run = computeRunMetrics({
+          runId: "run-1",
+          experimentId: "exp-1",
+          projectId: "p-1",
+          createdAt: 0,
+          datasetColumns: [],
+          targetColumns: [],
+          evaluatorIds: ["quality"],
+          evaluatorNames: { quality: "Quality" },
+          rows,
+        });
+
+        for (const metrics of [target, run]) {
+          expect(metrics.avgScores.quality).toBeCloseTo(0.8, 3);
+          expect(metrics.passRates.quality).toBe(1);
+        }
+      });
+    });
+
     describe("computeTargetMetrics()", () => {
       it("computes correct average score for GPT-4 target", () => {
         const rows = createMultiTargetRows();

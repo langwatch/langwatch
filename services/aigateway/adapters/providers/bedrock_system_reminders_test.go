@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bfbedrock "github.com/maximhq/bifrost/core/providers/bedrock"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
@@ -195,8 +196,12 @@ func TestBedrockPrivateEndpoint_SystemMessagesStayOutOfTheSystemPrompt(t *testin
 	require.NoError(t, err)
 	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, bedrockSonnet, cred)
 	require.NoError(t, err)
-	assert.Len(t, input.System, 1)
-	assert.Len(t, input.Messages, 5)
+	require.Len(t, input.System, 2, "the system text and its cache point")
+	assert.IsType(t, &brtypes.SystemContentBlockMemberCachePoint{}, input.System[1])
+	require.Len(t, input.Messages, 5)
+	last := input.Messages[4].Content
+	assert.IsType(t, &brtypes.ContentBlockMemberCachePoint{}, last[len(last)-1],
+		"the breakpoint on the last system message stays on the conversation")
 }
 
 // @scenario "System messages between turns reach other translated providers unchanged"

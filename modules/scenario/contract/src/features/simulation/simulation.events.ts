@@ -2,9 +2,10 @@ import type { Named } from "@langwatch/module";
 import { onboardingVariantSchema } from "@langwatch/onboarding-contract";
 import { z } from "zod";
 
+import { recordedScenarioEvaluationSchema } from "../../scenario-evaluation-result.ts";
 import { redTeamRunReportSchema } from "../../scenario.ts";
-import { scenarioEvaluationResultSchema } from "../../schemas/event-schemas.ts";
 import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
+import { runReporterSchema } from "../run/run-actor.ts";
 import { runEvaluatorsSchema } from "../run/scenario-run-evaluators.ts";
 import {
   SIMULATION_EVENT_VERSIONS,
@@ -123,6 +124,8 @@ const simulationMessageSnapshotEventDataSchemaDefinition = z.object({
   messages: z.array(simulationEventMessageSchema),
   traceIds: z.array(z.string()).default([]),
   status: z.string().optional(),
+  /** Absent on events recorded before reporters were: grading then reads as the public. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationMessageSnapshotEventDataSchema extends Named<
   typeof simulationMessageSnapshotEventDataSchemaDefinition
@@ -207,7 +210,7 @@ export type SimulationRunFinishedEvent = z.infer<typeof SimulationRunFinishedEve
  */
 const simulationRunEvaluatedEventDataSchemaDefinition = z.object({
   scenarioRunId: z.string(),
-  evaluations: z.array(scenarioEvaluationResultSchema),
+  evaluations: z.array(recordedScenarioEvaluationSchema),
   /** The verdict the run holds now. Absent when the judge never graded it. */
   verdict: z.enum(SIMULATION_EVENT_VERDICTS).optional(),
   /** The status the run reads with now. */
@@ -280,6 +283,8 @@ const simulationTextMessageEndEventDataSchemaDefinition = z.object({
   message: z.record(z.string(), z.unknown()).optional(),
   traceId: z.string().optional(),
   messageIndex: z.number().optional(),
+  /** Absent on events recorded before reporters were: grading then reads as the public. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationTextMessageEndEventDataSchema extends Named<
   typeof simulationTextMessageEndEventDataSchemaDefinition

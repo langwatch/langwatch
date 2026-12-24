@@ -58,7 +58,6 @@ function response(
   | "hostLabel"
   | "lastSeenAt"
   | "parameters"
-  | "fixtureTypes"
   | "owner"
   | "status"
   | "instances"
@@ -83,7 +82,6 @@ function response(
     hostLabel: agent.hostLabel,
     lastSeenAt: agent.lastSeenAt,
     parameters: agent.parameters,
-    fixtureTypes: agent.fixtureTypes ?? [],
     owner: agent.owner,
     status: agent.status,
     instances: agent.instances,
@@ -154,6 +152,7 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withDocs({ summary: "Create an authored agent; connected agents register through the SDK" })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor, key }, context) => {
+        await app.authorizeContentWrite({ projectId: scope.id, key });
         const created = await app.create({
           ...input,
           projectId: scope.id,
@@ -200,6 +199,7 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withDocs({ summary: "Update an authored agent" })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor, key }, context) => {
+        await app.authorizeContentWrite({ projectId: scope.id, key });
         await app.update({ ...input, projectId: scope.id, caller: agentCallerOf({ actor, key }) });
         const agent = await app.getById({
           id: input.id,
@@ -221,6 +221,7 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withDocs({ summary: "Update an authored agent; PUT retains partial update semantics" })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor, key }, context) => {
+        await app.authorizeContentWrite({ projectId: scope.id, key });
         await app.update({ ...input, projectId: scope.id, caller: agentCallerOf({ actor, key }) });
         const agent = await app.getById({
           id: input.id,

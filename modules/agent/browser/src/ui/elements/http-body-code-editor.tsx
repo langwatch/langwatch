@@ -29,7 +29,7 @@ function registerUrlencoded(monaco: Monaco) {
   });
 }
 
-/** Monaco for a request body template or a JSON fixture schema; `language` picks the highlight. */
+/** Monaco for a request body template; `language` picks the highlight. */
 export function HttpBodyCodeEditor({
   value,
   onChange,

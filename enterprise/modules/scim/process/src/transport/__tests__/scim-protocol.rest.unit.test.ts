@@ -142,6 +142,7 @@ function mount(
       bindRestCredential("scim_token", () => scimTokenDoor.open(app)),
       bindMiddlewareContext(scimRestCredential, (request) => ({
         connectionId: scimCredentialOfRequest(request).connectionId,
+        tokenId: scimCredentialOfRequest(request).id,
       })),
     ],
   });

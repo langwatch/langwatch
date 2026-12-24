@@ -4,6 +4,7 @@ import { agentSchema, type Agent } from "@langwatch/agent-contract";
  * the real Hono apps `createAgentRest` and `agentLegacyRest` build - mounted
  * @see specs/agents/agents-rest-api.feature
  */
+import { PermissionDeniedError } from "@langwatch/authorization";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { agentFixture } from "../../app/__tests__/agent.fixture.ts";
@@ -63,7 +64,6 @@ describe("given a project with a valid API key", () => {
         "createdAt",
         "createdBy",
         "environment",
-        "fixtureTypes",
         "hostLabel",
         "id",
         "instances",
@@ -277,6 +277,75 @@ describe("given a project with a valid API key", () => {
       expect(response.status).toBe(404);
     });
   });
+});
+
+describe("given a key that may run the project but not see inside it", () => {
+  const json = (method: string) => ({
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Changed", type: "signature", config: {} }),
+  });
+
+  /** @scenario "PP40 A route that touches what is inside asks for a view permission too" */
+  it("is asked project:update alone to update or replace an agent", async () => {
+    const api = await buildAgentApps({ denyPermission: "project:view" });
+    const changes = createAgentRest()
+      .router()
+      .routes.filter(({ operation }) => ["updateAgent", "replaceAgent"].includes(operation));
+    const { id } = await api.createAgent({ name: "Olive's agent" });
+    const answers = [
+      await api.v1(`/api/v1/agents/${id}`, json("PATCH")),
+      await api.v1(`/api/v1/agents/${id}`, json("PUT")),
+    ];
+
+    expect(changes.map(({ permission, permissions }) => [permission, permissions])).toEqual([
+      ["project:update", undefined],
+      ["project:update", undefined],
+    ]);
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+  });
+
+  /** @scenario "PP56 Running a closed personal project never touches what is inside" */
+  it.each(["/api/v1/agents", "/api/agents"])(
+    "refuses creating, updating and replacing through %s, and changes nothing",
+    async (family) => {
+      const asked: unknown[] = [];
+      let isRefusing = false;
+      const api = await buildAgentApps({
+        authorizeContentPermission: async (question) => {
+          asked.push(question);
+          if (!isRefusing) return;
+          throw new PermissionDeniedError({
+            permission: question.permission,
+            scope: { type: "project", id: question.projectId },
+            denialReason: "personal-project-private",
+          });
+        },
+      });
+      const { id } = await api.createAgent({ name: "Olive's agent" });
+      asked.length = 0;
+      isRefusing = true;
+
+      const refused = [
+        await api.v1(family, json("POST")),
+        await api.v1(`${family}/${id}`, json("PATCH")),
+        await api.v1(`${family}/${id}`, json("PUT")),
+      ];
+
+      expect(refused.map((response) => response.status)).toEqual([403, 403, 403]);
+      expect(asked).toEqual(
+        Array.from({ length: 3 }, () => ({
+          principal: { type: "apiKey", id: "key_test" },
+          projectId: PROJECT_ID,
+          permission: "project:view",
+        })),
+      );
+      const listed = (await (await api.v1("/api/v1/agents")).json()) as {
+        data: { name: string }[];
+      };
+      expect(listed.data.map(({ name }) => name)).toEqual(["Olive's agent"]);
+    },
+  );
 });
 
 describe("given the deprecated /api/agents alias", () => {

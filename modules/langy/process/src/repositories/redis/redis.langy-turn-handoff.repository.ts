@@ -2,6 +2,7 @@ import type { Redis } from "ioredis";
 
 import {
   LANGY_HANDOFF_TTL_SECONDS,
+  LANGY_PARKED_HANDOFF_TTL_SECONDS,
   type LangyTurnHandoff,
   type LangyTurnHandoffLookup,
   LangyTurnHandoffRepository,
@@ -26,7 +27,7 @@ export class LangyTurnHandoffRedisRepository extends LangyTurnHandoffRepository 
       `langy:handoff:{${parsed.conversationId}}:${parsed.turnId}`,
       JSON.stringify(parsed),
       "EX",
-      LANGY_HANDOFF_TTL_SECONDS,
+      parsed.resumeToken ? LANGY_PARKED_HANDOFF_TTL_SECONDS : LANGY_HANDOFF_TTL_SECONDS,
     );
   }
 
@@ -42,11 +43,13 @@ export class LangyTurnHandoffRedisRepository extends LangyTurnHandoffRepository 
   }
 
   async markStopped(input: { conversationId: string; turnId: string }): Promise<void> {
+    // The longer TTL: a finished turn's worker keeps refreshing the handoff while it delivers
+    // the answer (12 minutes at most), and a parked handoff lives this long to begin with.
     await this.redis.set(
       `langy:stopped:{${input.conversationId}}:${input.turnId}`,
       "1",
       "EX",
-      LANGY_HANDOFF_TTL_SECONDS,
+      LANGY_PARKED_HANDOFF_TTL_SECONDS,
     );
   }
 
@@ -57,10 +60,15 @@ export class LangyTurnHandoffRedisRepository extends LangyTurnHandoffRepository 
   }
 
   async refresh(input: { conversationId: string; turnId: string }): Promise<boolean> {
-    const refreshed = await this.redis.expire(
+    const lookup = await this.read(input);
+    if (lookup.kind === "miss") return false;
+    // A checkpoint gets its full parked lifetime back on every heartbeat; GT
+    // only lengthens, so a refresh never cuts what a stash gave it.
+    await this.redis.expire(
       `langy:handoff:{${input.conversationId}}:${input.turnId}`,
-      LANGY_HANDOFF_TTL_SECONDS,
+      lookup.handoff.resumeToken ? LANGY_PARKED_HANDOFF_TTL_SECONDS : LANGY_HANDOFF_TTL_SECONDS,
+      "GT",
     );
-    return refreshed === 1;
+    return true;
   }
 }

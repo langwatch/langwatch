@@ -4,14 +4,18 @@
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import type { OpsApi } from "@langwatch/ops-contract";
-import {
-  type StaffAccessFunctionInput,
-  type StaffAccessFunctionOutput,
-  StaffFunctionBadCursorError,
+import type {
+  StaffAccessFunctionInput,
+  StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
-import { type Instant, Temporal } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 
-import { keyOfCursor, pageInputOf, pageOf, rangeOf } from "../rules/staff-access-function.rules.ts";
+import {
+  getWindowEndByCursor,
+  pageInputOf,
+  pageOf,
+  rangeOf,
+} from "../rules/staff-access-function.rules.ts";
 import { mostFirstKey } from "../rules/staff-access-platform-function.rules.ts";
 
 const CALLERS_PAGE = "platform.bug_reports.callers";
@@ -42,7 +46,7 @@ export class StaffAccessBugReportReadsService {
     const until =
       input.cursor === undefined
         ? input.until
-        : getWindowEndByCursor({ cursor: input.cursor, until: input.until });
+        : getWindowEndByCursor({ cursor: input.cursor, until: input.until, name: CALLERS_PAGE });
     const range = rangeOf({ since: input.since, ...(until ? { until } : {}), at });
     const windowEnd = range.until.toString({ smallestUnit: "millisecond" });
     const summary = await this.deps.ops.summarizeBugReportScreening({
@@ -73,26 +77,4 @@ export class StaffAccessBugReportReadsService {
       },
     };
   }
-}
-
-/**
- * The window end a callers cursor was handed out for, which a later page reads again.
- * @throws {StaffFunctionBadCursorError} for a cursor this page did not hand out, or one sent with
- *   a different range end
- */
-function getWindowEndByCursor({ cursor, until }: { cursor: string; until?: string }): string {
-  const [windowEnd = "", rest] = keyOfCursor({ cursor, name: CALLERS_PAGE }).split("|");
-  let sameWindow = false;
-  try {
-    const pinned = Temporal.Instant.from(windowEnd);
-    const asked =
-      until === undefined
-        ? pinned
-        : Temporal.Instant.fromEpochMilliseconds(Temporal.Instant.from(until).epochMilliseconds);
-    sameWindow = rest !== undefined && Temporal.Instant.compare(pinned, asked) === 0;
-  } catch {
-    // An unreadable window end is refused below like a foreign cursor.
-  }
-  if (!sameWindow) throw new StaffFunctionBadCursorError();
-  return windowEnd;
 }

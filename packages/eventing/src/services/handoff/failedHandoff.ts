@@ -32,6 +32,9 @@ export const handoffPayloadSchema = z.object({
 });
 export type HandoffPayload = z.infer<typeof handoffPayloadSchema>;
 
+/** What every hand-off row names, lane or command: the pipeline that re-drives it. */
+export const handoffPipelineSchema = z.object({ pipeline: z.string() });
+
 /** The outbox process every pipeline's failed hand-offs are recorded under. */
 export const HANDOFF_PROCESS_NAME = "eventing-handoff";
 

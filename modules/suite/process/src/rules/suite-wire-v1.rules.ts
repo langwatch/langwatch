@@ -22,6 +22,7 @@ import {
   maxParallelSchema,
   parseSuiteScope,
   runPlanScopeSchema,
+  shadowedEvaluatorSchema,
   suiteTargetSchema,
   type RunPlanWire,
   type Suite,
@@ -119,7 +120,7 @@ const runValuesShape = {
   parameters: runParameterValuesSchema
     .optional()
     .describe(
-      "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+      "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
     ),
   note: runNoteSchema.describe(
     "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
@@ -220,6 +221,12 @@ export const runPlanRunResultSchema = z.object({
     .boolean()
     .describe("True when this run created the plan, false when it joined a plan already there."),
   platformUrl: z.string().url().describe("Where to watch this run in the LangWatch platform."),
+  shadowedEvaluators: z
+    .array(shadowedEvaluatorSchema)
+    .optional()
+    .describe(
+      "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+    ),
 });
 
 /** One test suite, as the API publishes it. */

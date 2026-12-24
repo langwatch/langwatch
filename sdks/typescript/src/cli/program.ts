@@ -20,6 +20,7 @@ import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
+import type { TryModelOptions } from "./commands/models/models";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -409,6 +410,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerAnalyticsReportCommands(program);
   registerDashboardCommands(program);
   registerModelProviderCommands(program);
+  registerModelsCommands(program);
   registerModelDefaultCommands(program);
   registerVirtualKeysCommands(program);
   registerGatewayBudgetsCommands(program);
@@ -1587,6 +1589,11 @@ function registerScenarioDocsCommands(program: Command): void {
     });
 }
 
+const EVALUATOR_SETTINGS_HELP =
+  'Settings of a built-in evaluator, as JSON, e.g. {"model":"openai/gpt-6-luna","prompt":"Did the agent help in {{conversation}}?"}. A prompt reads the query\'s AS names';
+const EVALUATOR_FAIL_ON_HELP =
+  "The answers of an LLM judge that count as a fail, comma-separated: true or false for langevals/llm_boolean, category names for langevals/llm_category";
+
 function registerEvaluatorCommands(program: Command): void {
   // Add evaluator command group
   const evaluatorCmd = program.command("evaluator").description("Manage evaluator definitions");
@@ -1686,8 +1693,10 @@ function registerEvaluatorCommands(program: Command): void {
       .description("Create a new evaluator: a built-in one (--type) or a custom code one (--code)")
       .option(
         "--type <evaluatorType>",
-        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`)",
+        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`). langwatch/query judges by a column of the online evaluation's own query, with no model",
       )
+      .option("--settings <json>", EVALUATOR_SETTINGS_HELP)
+      .option("--fail-on <answers>", EVALUATOR_FAIL_ON_HELP)
       .option(
         "--code <file>",
         "Python file for a custom code evaluator (a class Code with __call__)",
@@ -1698,7 +1707,16 @@ function registerEvaluatorCommands(program: Command): void {
         collectParam,
       )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (name: string, options: { type?: string; code?: string; input?: string[] }) => {
+    async (
+      name: string,
+      options: {
+        type?: string;
+        code?: string;
+        input?: string[];
+        settings?: string;
+        failOn?: string;
+      },
+    ) => {
       try {
         const { createEvaluatorCommand: impl } = await import("./commands/evaluators/create.js");
         return await impl(name, options);
@@ -1716,11 +1734,12 @@ function registerEvaluatorCommands(program: Command): void {
       .description("Update an evaluator by id or slug (find the id with `evaluator get <name>`)")
       .option("--name <name>", "New evaluator name")
       .option("--settings <json>", "Evaluator config settings as JSON")
+      .option("--fail-on <answers>", `${EVALUATOR_FAIL_ON_HELP}. none clears them`)
       .option("--commit-message <message>", "What changed, kept on the version this update creates")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (
       idOrSlug: string,
-      options: { name?: string; settings?: string; commitMessage?: string },
+      options: { name?: string; settings?: string; failOn?: string; commitMessage?: string },
     ) => {
       try {
         const { updateEvaluatorCommand: impl } = await import("./commands/evaluators/update.js");
@@ -2505,6 +2524,45 @@ function registerDashboardCommands(program: Command): void {
   );
 }
 
+function registerModelsCommands(program: Command): void {
+  const modelsCmd = program
+    .command("models")
+    .description("LangWatch's own models: list them with prices, read your credits, try one");
+
+  emitsResult(
+    modelsCmd
+      .command("list")
+      .description("List the LangWatch models this key can call, with their prices")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { listModelsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("credits")
+      .description("Show the organization's credits, auto top-up and monthly limit")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { modelsCreditsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("try <model> <question>")
+      .description("Ask a LangWatch model one yes or no question (the PII model redacts the text)")
+      .option("--input <text>", "The text the question is about (default: the question itself)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (model: string, question: string, options: TryModelOptions) => {
+      const { tryModelCommand: impl } = await import("./commands/models/models.js");
+      return impl(model, question, options);
+    },
+  );
+}
 function registerModelProviderCommands(program: Command): void {
   // Add model-provider command group
   const modelProviderCmd = program
@@ -4609,13 +4667,24 @@ function registerTriggerCommands(program: Command): void {
       .description("Create a new trigger (automation)")
       .requiredOption(
         "--action <action>",
-        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK",
+        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK, ADD_LABEL",
       )
-      .option("--action-params <json>", "Delivery configuration for the chosen action, as JSON")
+      .option(
+        "--action-params <json>",
+        'Delivery configuration for the chosen action, as JSON. SEND_EMAIL takes {"members":["you@example.com"]}; ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
+      )
       .option("--filters <json>", TRIGGER_FILTERS_HELP)
       .option(
         "--filter-query <query>",
         "Trace query in the syntax the traces view uses, e.g. status:error. Supersedes --filters",
+      )
+      .option(
+        "--query <sql>",
+        "One LangWatchQL statement the trigger matches by, e.g. \"SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0\". The whole condition: send no --filters or --filter-query with it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation this trigger follows up on; its --query must read that evaluation's results",
       )
       .option(
         "--custom-graph-id <id>",
@@ -4624,6 +4693,10 @@ function registerTriggerCommands(program: Command): void {
       .option(
         "--graph-alert <json>",
         'The rule an alert fires by, as JSON: {"seriesName":"...","operator":"gt|gte|lt|lte|eq","threshold":0.5,"timePeriod":5} (minutes: 1, 5, 15, 30, 60, 1440)',
+      )
+      .option(
+        "--value-alert <json>",
+        'The rule an alert on the --query value fires by, as JSON: {"operator":"gt|gte|lt|lte|eq","threshold":0.2,"timePeriod":60,"minResults":20,"cooldownMinutes":60}. The query selects a number AS value and reads the dashboard period parameters',
       )
       .option(
         "--report <json>",
@@ -4651,6 +4724,8 @@ function registerTriggerCommands(program: Command): void {
         actionParams?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         message?: string;
         alertType?: string;
         slackWebhook?: string;
@@ -4658,6 +4733,7 @@ function registerTriggerCommands(program: Command): void {
         slackChannel?: string;
         customGraphId?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4680,8 +4756,20 @@ function registerTriggerCommands(program: Command): void {
         "Trace query in the syntax the traces view uses. An empty value clears it",
       )
       .option(
+        "--query <sql>",
+        "A new LangWatchQL statement the trigger matches by. An empty value clears it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation it follows up on. An empty value clears it",
+      )
+      .option(
         "--graph-alert <json>",
         "The rule an alert fires by, as JSON (only for an automation that is already an alert)",
+      )
+      .option(
+        "--value-alert <json>",
+        "The rule an alert on the query's value fires by, as JSON (only with a query that selects AS value)",
       )
       .option(
         "--report <json>",
@@ -4709,10 +4797,13 @@ function registerTriggerCommands(program: Command): void {
         alertType?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         actionParams?: string;
         slackConnection?: string;
         slackChannel?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4860,6 +4951,41 @@ function registerSecretCommands(program: Command): void {
   );
 }
 
+interface MonitorFlags {
+  checkType?: string;
+  executionMode?: string;
+  sample?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  level?: string;
+  query?: string;
+  queryFile?: string;
+  schedule?: string;
+  timezone?: string;
+  windowDays?: string;
+  quietMinutes?: string;
+  endsWhen?: string;
+  endedAttribute?: boolean;
+  dailyCap?: string;
+  parameters?: string;
+}
+
+const MONITOR_LEVEL_HELP =
+  "What one judged item is: trace (default), conversation (also accepted as thread) or batch, which runs on --schedule";
+const MONITOR_QUERY_HELP =
+  "One LangWatchQL statement choosing what to judge, with no LIMIT. Its AS names are the evaluator's {{variables}}. Trace: \"SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE Attributes['langwatch.origin'] IN ('', 'application')\". Conversation: \"SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations WHERE Origin IN ('', 'application')\". Run `langwatch monitor check-query --level batch` for a batch one";
+const MONITOR_SCHEDULE_HELP =
+  'When a batch runs, as a five-field cron, e.g. "0 9 * * 1". Only with --level batch';
+const MONITOR_QUIET_MINUTES_HELP =
+  "Minutes with no new trace after which a conversation counts as ended (default: 30)";
+const MONITOR_ENDS_WHEN_HELP =
+  "A condition over traces that ends a conversation, e.g. \"Attributes['metadata.status'] = 'resolved'\"";
+const MONITOR_ENDED_ATTRIBUTE_HELP =
+  "Do not end a conversation on the langwatch.conversation.ended span attribute";
+const MONITOR_DAILY_CAP_HELP = "The most to spend judging in a UTC day, in USD";
+const MONITOR_EVALUATOR_LABEL_HELP =
+  "Run the evaluator version this deploy label points at, e.g. production; latest runs the newest";
+
 function registerMonitorCommands(program: Command): void {
   // Add monitor (online evaluation) command group
   const monitorCmd = program
@@ -4891,11 +5017,10 @@ function registerMonitorCommands(program: Command): void {
   emitsResult(
     monitorCmd
       .command("create <name>")
-      .description("Create a new online evaluation monitor")
-      .requiredOption(
-        "--check-type <type>",
-        "Evaluator check type (e.g. ragas/toxicity, custom/my-eval)",
+      .description(
+        "Create an online evaluation: an evaluator judging live traffic. Without --query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges",
       )
+      .option("--check-type <type>", "Evaluator check type; read from the evaluator when left out")
       .option(
         "--execution-mode <mode>",
         "Execution mode: ON_MESSAGE (default), AS_GUARDRAIL, MANUALLY",
@@ -4906,22 +5031,49 @@ function registerMonitorCommands(program: Command): void {
         "--evaluator-id <id>",
         "Saved evaluator to run (required; see `langwatch evaluator list`)",
       )
-      .option("--level <level>", "Evaluation level: trace (default) or thread")
+      .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", MONITOR_QUIET_MINUTES_HELP)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("--daily-cap <usd>", MONITOR_DAILY_CAP_HELP)
       .option("--parameters <json>", "Evaluator settings as JSON")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      name: string,
-      options: {
-        checkType: string;
-        executionMode?: string;
-        sample?: string;
-        evaluatorId?: string;
-        level?: string;
-        parameters?: string;
-      },
-    ) => {
+    async (name: string, options: MonitorFlags) => {
       const { createMonitorCommand: impl } = await import("./commands/monitors/create.js");
       return impl(name, options);
+    },
+  );
+
+  emitsResult(
+    monitorCmd
+      .command("check-query")
+      .description(
+        "Check a query before saving it: whether it can run at the level, the variables it gives the evaluator and about how many traces it matched. Without --query it prints and checks the default one. Saves nothing",
+      )
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option(
+        "--evaluator-id <id>",
+        "Also check that the query selects what this evaluator reads, and what judging costs",
+      )
+      .option("--sample <rate>", "Sampling rate the cost is counted at, 0.0-1.0 (default: 1.0)")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", MONITOR_QUIET_MINUTES_HELP)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: MonitorFlags) => {
+      const { checkMonitorQueryCommand: impl } = await import("./commands/monitors/checkQuery.js");
+      return impl(options);
     },
   );
 
@@ -4933,18 +5085,25 @@ function registerMonitorCommands(program: Command): void {
       .option("--enabled <boolean>", "Enable or disable the monitor (true/false)")
       .option("--execution-mode <mode>", "Execution mode: ON_MESSAGE, AS_GUARDRAIL, MANUALLY")
       .option("--sample <rate>", "Sampling rate 0.0-1.0")
+      .option("--evaluator-id <id>", "Run another saved evaluator")
+      .option(
+        "--check-type <type>",
+        "Check type of the new evaluator; read from the evaluator when left out",
+      )
+      .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", `${MONITOR_QUIET_MINUTES_HELP}; none removes it`)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("--daily-cap <usd>", `${MONITOR_DAILY_CAP_HELP}; none removes it`)
       .option("--parameters <json>", "Updated evaluator settings as JSON")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      id: string,
-      options: {
-        name?: string;
-        enabled?: string;
-        executionMode?: string;
-        sample?: string;
-        parameters?: string;
-      },
-    ) => {
+    async (id: string, options: MonitorFlags & { name?: string; enabled?: string }) => {
       const { updateMonitorCommand: impl } = await import("./commands/monitors/update.js");
       return impl(id, options);
     },
@@ -6791,6 +6950,32 @@ async function runIngestAttributes(
   }
 }
 
+async function runIngestContext(options: {
+  sessionId?: string;
+  agent?: string;
+  settle?: string;
+  callPid?: string;
+}): Promise<void> {
+  try {
+    const { runContextProcess, settleContextDeclaration } =
+      await import("./commands/ingestion/context.js");
+    const { settle, sessionId, callPid } = options;
+    if (settle && sessionId) {
+      const pid = Number(callPid);
+      await settleContextDeclaration({
+        ref: settle,
+        sessionId,
+        callPid: Number.isInteger(pid) && pid > 1 ? pid : undefined,
+      });
+      return;
+    }
+    await runContextProcess(options);
+  } catch {
+    // Never break the session the agent runs this from.
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6895,16 +7080,10 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       .option(
         "--agent <tool>",
         `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
-      ),
-  ).action(async (options: { sessionId?: string; agent?: string }) => {
-    try {
-      const { runContextProcess } = await import("./commands/ingestion/context.js");
-      await runContextProcess(options);
-    } catch {
-      // Never break the session the agent runs this from.
-      void 0;
-    }
-  });
+      )
+      .addOption(new Option("--settle <ref>").hideHelp())
+      .addOption(new Option("--call-pid <pid>").hideHelp()),
+  ).action(runIngestContext);
 
   // `langwatch ingest attributes`: a tool declares the custom attributes of the
   // turns that follow (the conversation or channel a message came from), for a

@@ -124,6 +124,7 @@ import {
   type SimulationSetData,
   withActor,
   withNote,
+  withPlanModels,
   withResolvedModels,
   type SimulationStreamFrame,
   type ChildProcessJobData,
@@ -341,7 +342,6 @@ export class ScenarioModule implements ScenarioApi {
       ids,
       testSuiteIds,
       clock,
-      agents: setup.dependencies.agents,
     });
     const creationCaps = ScenarioCreationCapService.create({
       plans: setup.dependencies.plans,
@@ -1034,8 +1034,7 @@ export class ScenarioModule implements ScenarioApi {
           : {}),
         ...(input.scenarioVersion !== undefined ? { scenarioVersion: input.scenarioVersion } : {}),
         ...withActor(input.actor),
-        ...(input.simulatorModel ? { simulatorModel: input.simulatorModel } : {}),
-        ...(input.judgeModel ? { judgeModel: input.judgeModel } : {}),
+        ...withPlanModels(input),
         ...(input.traceQuietPeriodMs != null
           ? { traceQuietPeriodMs: input.traceQuietPeriodMs }
           : {}),

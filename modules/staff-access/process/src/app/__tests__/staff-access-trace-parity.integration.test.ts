@@ -283,7 +283,7 @@ describe.skipIf(!queryUrl || !otlpUrl)("a real Tempo and the fake of it", () => 
   const spans = storedSpans(at);
   const window = { start: Math.floor(at.epochMilliseconds / 60_000) * 60 - 600, end: 0 };
   window.end = window.start + 900;
-  const call = { requestId: "staffreq_1", eventId: "staffevent_1" };
+  const call = { requestId: "staffreq_1", approverUserId: "user_olivia", eventId: "staffevent_1" };
   const run = { organizationId: ACME.id, at, call };
   let fake: FakeTempo;
   let stores: ReturnType<typeof storeOver>[];

@@ -24,7 +24,7 @@ export const slackAutomationRest = defineRestRouter(AutomationApi)
   .keepsRecords()
   .withAudit("automation.create")
   .withInput(slackAutomationRestInputSchema)
-  .withPermission("triggers:manage")
+  .withPermission("triggers:create")
   .withOutput(slackAutomationRestCreatedSchema)
   .withDocs({
     summary: "Create a Slack alert trigger",
@@ -39,7 +39,7 @@ export const slackAutomationRest = defineRestRouter(AutomationApi)
     errors: [
       { status: 400, description: "The body was not valid JSON" },
       { status: 401, description: "Missing or invalid API key" },
-      { status: 403, description: "The API key lacks triggers:manage" },
+      { status: 403, description: "The API key lacks triggers:create" },
       {
         status: 422,
         description:
