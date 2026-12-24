@@ -1132,6 +1132,28 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the plain text reads as it is, an empty one as "empty"
 
   @integration
+  Scenario: Leaving the editor with unsaved changes asks first
+    Given an open online evaluation whose name the member changed
+    When they follow a link to another page or press the browser's back button
+    Then the editor asks "Discard unsaved changes?"
+    And Keep editing stays with the change kept
+    And Discard goes on to the other page
+    And reloading the page asks too
+
+  @integration
+  Scenario: Leaving the editor with nothing changed asks nothing
+    Given an open online evaluation
+    When the member clicks around without changing it, or changes a name and puts it back
+    Then a link to another page opens at once
+    And so does the list after a save
+
+  @integration
+  Scenario: A ticked follow-up action that is not saved counts as an unsaved change
+    Given an open online evaluation
+    When the member ticks a follow-up action
+    Then leaving the editor asks first
+
+  @integration
   Scenario: Test it says the judge reads text only when a listed trace holds an image
     Given Test it lists traces and one of them holds an image
     When the member picks a judge that reads a prompt

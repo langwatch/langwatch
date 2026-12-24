@@ -117,10 +117,11 @@ function renderBlock(
     monitorId: MONITOR,
   },
 ) {
-  const registered: { save: OnlineEvaluationSavedHandler | undefined; blocked: boolean } = {
-    save: undefined,
-    blocked: false,
-  };
+  const registered: {
+    save: OnlineEvaluationSavedHandler | undefined;
+    blocked: boolean;
+    changed: boolean;
+  } = { save: undefined, blocked: false, changed: false };
   const host = fakeAutomationHost({ permissions });
   const block = (range = scoreRange) =>
     withPeerReads({
@@ -138,6 +139,9 @@ function renderBlock(
           answers={answers}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
+          }}
+          onChangedChange={(changed: boolean) => {
+            registered.changed = changed;
           }}
         />
       ),
@@ -165,6 +169,16 @@ describe("FollowUpActionsBlock", () => {
   afterEach(cleanup);
 
   describe("given an evaluation with no follow-up actions", () => {
+    /** @scenario "A ticked follow-up action that is not saved counts as an unsaved change" */
+    it("counts a ticked action as changed, and an unticked one as not", async () => {
+      const { registered } = renderBlock();
+      expect(registered.changed).toBe(false);
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      expect(registered.changed).toBe(true);
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      expect(registered.changed).toBe(false);
+    });
+
     /** @scenario "Ticking Send alert opens its settings with defaults" */
     it("opens one line with Send to, every fail grouped every 15 minutes and Send a test", async () => {
       renderBlock();

@@ -21,6 +21,8 @@ export type OnlineEvaluationFollowUpActionsProps = {
   showIssues: boolean;
   /** Tells the editor a ticked action misses something, which blocks the evaluation's save. */
   onBlockedChange: (blocked: boolean) => void;
+  /** Tells the editor whether the row differs from what is saved, so leaving asks first. */
+  onChangedChange?: (changed: boolean) => void;
   /** At batch level only the alert is offered; a dataset or label already ticked stays shown. */
   isBatch?: boolean;
   /** The scores a score judge answers with, so an average score alert starts inside them. */

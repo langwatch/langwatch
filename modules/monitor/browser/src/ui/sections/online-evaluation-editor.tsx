@@ -4,6 +4,7 @@
  * the daily cap at the foot.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import {
   Box,
@@ -41,6 +42,7 @@ import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
 import { useTestReads } from "../../behavior/use-test-reads.ts";
+import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
   UpstreamEvaluationsProvider,
   useUpstreamEvaluationChoices,
@@ -572,6 +574,11 @@ export function OnlineEvaluationEditor({
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
+  const isLeavingSaved = useRef(false);
+  const leaveTo = (href: string) => {
+    isLeavingSaved.current = true;
+    host.navigate(href);
+  };
   const form = useOnlineEvaluationForm({
     projectId,
     what,
@@ -584,12 +591,12 @@ export function OnlineEvaluationEditor({
       const error = await followUps.run({ monitorId, name: form.name });
       host.succeeded({ title: savedTitleOf({ version }) });
       if (error === undefined) {
-        host.navigate(listHref);
+        leaveTo(listHref);
         return;
       }
       const title = "Couldn't save the follow-up actions";
       host.failed({ error, fallbackTitle: title, title });
-      if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
+      if (isNew) leaveTo(`${listHref}/${monitorId}/edit`);
     },
     onFailed: (...failure) => host.failed(failureNoticeOf(...failure)),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
@@ -611,6 +618,11 @@ export function OnlineEvaluationEditor({
   const formPane = useRef<HTMLDivElement>(null);
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
+  const unsaved = useUnsavedChanges({
+    written: form.written,
+    isFollowUpChanged: hasFollowUps && followUps.isChanged,
+  });
+
   const onSave = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
     if (origin && form.isJudgeChanged && form.canSave) {
@@ -623,173 +635,177 @@ export function OnlineEvaluationEditor({
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>
-      <EditorHeader
-        listHref={listHref}
-        form={form}
-        isEdit={!!origin}
-        evaluatorsLeft={evaluatorsLeft}
-        nameError={issues.name}
-        onHistory={() => setIsHistoryOpen(true)}
-        onSave={onSave}
-      />
-
-      <Flex direction="column" flex={1} minHeight={0} width="full">
-        <Grid
-          flex={1}
-          minHeight={0}
-          templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
-        >
-          <Box
-            ref={formPane}
-            overflowY="auto"
-            minHeight={0}
-            borderRightWidth={{ base: 0, lg: "1px" }}
-            borderBottomWidth={{ base: "1px", lg: 0 }}
-            borderColor="border"
-            paddingX={4}
-            paddingTop={3}
-            paddingBottom={24}
-          >
-            <SaveIssues form={form} />
-            <VStack align="stretch" gap={1.5} maxWidth="760px">
-              {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
-              <WhatToEvaluateSection
-                what={what}
-                reading={sentenceReadingOf(form.judge)}
-                endRuleIssues={form.issues.endRule}
-                unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
-              />
-              {hasKeptConditions(form.conditions) && (
-                <OnlyWhenConditions
-                  conditions={form.conditions.conditions}
-                  onChange={form.setConditions}
-                  issue={issues.conditions}
-                  apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}
-                />
-              )}
-              <SectionRule />
-              <HowToJudgeSection
-                projectId={projectId}
-                judge={form.judge}
-                onChange={form.setJudge}
-                defaultModel={form.defaultModel}
-                variables={form.variables}
-                ownInputs={form.ownInputs}
-                issues={issues.judge}
-                readOnlyReason={edit?.judgeReadOnlyReason}
-                isBatch={what.isBatch}
-                modelPrice={
-                  estimate.status === "estimated" &&
-                  estimate.engine === form.judge.engine &&
-                  estimate.engine !== "code"
-                    ? pricePerThousand(estimate.estimate.costPerCallUsd)
-                    : undefined
-                }
-              />
-              <SectionRule />
-              <WhenItRunsSection
-                sample={form.sample}
-                onSampleChange={form.setSample}
-                sampleError={issues.sample}
-                batchItems={batchItemsOf(what)}
-                batchLimitNote={batchLimitNoteFor({ what, estimate })}
-                batchOverlapNote={
-                  what.isBatch
-                    ? batchOverlapNoteOf({ schedule: what.schedule, item: what.level })
-                    : undefined
-                }
-                followUps={
-                  hasFollowUps ? (
-                    <LentFollowUpActions
-                      projectId={projectId}
-                      monitorId={origin?.monitor.id}
-                      registerSave={followUps.register}
-                      showIssues={form.hasAttempted}
-                      onBlockedChange={followUps.setBlocked}
-                      isBatch={what.isBatch}
-                      scoreRange={scoreRangeOf(form.judge)}
-                      answers={answersOf(form.judge)}
-                    />
-                  ) : undefined
-                }
-              />
-            </VStack>
-          </Box>
-          <Box overflowY="auto" minHeight={0} bg="bg.subtle" paddingX={5} paddingY={3}>
-            <TestItPanel
-              run={test.run}
-              rows={test.rows}
-              preview={test.preview}
-              hasNoConversationIds={test.hasNoConversationIds}
-              hasUnreadImages={test.hasUnreadImages}
-              reads={test.reads}
-              canViewCost={canViewCost}
-              blockedReason={test.runBlockedReason}
-              reading={readingOf(form.judge)}
-              judgedOn={judgedOnOf({ judge: form.judge, statement: what.statement })}
-              statement={what.statement}
-              onRun={test.onRun}
-              onRunOne={test.onRunOne}
-              backtest={{
-                projectId,
-                draft: test.draft,
-                variables: form.variables,
-                optionalVariables: optionalInputsOf({
-                  ownInputs: form.ownInputs,
-                  judge: form.judge,
-                }),
-                blockedReason: test.blockedReason,
-                canViewCost,
-                monitorId: origin?.monitor.id,
-                estimate: testEstimate,
-                noun: test.noun,
-              }}
-            />
-            <KeptConditionsTestNote conditions={form.conditions} />
-          </Box>
-        </Grid>
-        <CostStrip
-          estimate={estimate}
-          promptCacheShare={promptCacheShare}
-          dailyCap={
-            // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
-            form.judge.engine === "query"
-              ? undefined
-              : {
-                  value: form.dailyCap,
-                  onChange: form.setDailyCap,
-                  error: issues.dailyCap,
-                  isWorkflow: origin?.monitor.evaluator?.type === "workflow",
-                  // A sized judge call no cost rule or catalogue entry prices.
-                  isUnpriced:
-                    estimate.status === "estimated" &&
-                    estimate.engine === "llm_judge" &&
-                    form.judge.engine === "llm_judge" &&
-                    estimate.estimate.pricing.basis === "unpriced" &&
-                    estimate.estimate.pricing.tokensPerCall !== null,
-                }
-          }
-        />
-      </Flex>
-
-      {origin && (
-        <VersionDialogs
-          projectId={projectId}
-          origin={origin}
+      <UnsavedChangesGuard hasUnsavedChanges={() => unsaved.isChanged && !isLeavingSaved.current} />
+      <Box display="contents" {...unsaved.watch}>
+        <EditorHeader
+          listHref={listHref}
           form={form}
-          nextVersion={versions.latest === null ? null : versions.latest + 1}
-          isVersionOpen={isVersionOpen}
-          onVersionClose={() => setIsVersionOpen(false)}
-          isHistoryOpen={isHistoryOpen}
-          onHistoryClose={() => setIsHistoryOpen(false)}
-          uses={{
-            value: form.label,
-            onChange: form.setLabel,
-            labels: versions.labels,
-            latestVersion: versions.latest,
-          }}
+          isEdit={!!origin}
+          evaluatorsLeft={evaluatorsLeft}
+          nameError={issues.name}
+          onHistory={() => setIsHistoryOpen(true)}
+          onSave={onSave}
         />
-      )}
+
+        <Flex direction="column" flex={1} minHeight={0} width="full">
+          <Grid
+            flex={1}
+            minHeight={0}
+            templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
+          >
+            <Box
+              ref={formPane}
+              overflowY="auto"
+              minHeight={0}
+              borderRightWidth={{ base: 0, lg: "1px" }}
+              borderBottomWidth={{ base: "1px", lg: 0 }}
+              borderColor="border"
+              paddingX={4}
+              paddingTop={3}
+              paddingBottom={24}
+            >
+              <SaveIssues form={form} />
+              <VStack align="stretch" gap={1.5} maxWidth="760px">
+                {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
+                <WhatToEvaluateSection
+                  what={what}
+                  reading={sentenceReadingOf(form.judge)}
+                  endRuleIssues={form.issues.endRule}
+                  unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
+                />
+                {hasKeptConditions(form.conditions) && (
+                  <OnlyWhenConditions
+                    conditions={form.conditions.conditions}
+                    onChange={form.setConditions}
+                    issue={issues.conditions}
+                    apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}
+                  />
+                )}
+                <SectionRule />
+                <HowToJudgeSection
+                  projectId={projectId}
+                  judge={form.judge}
+                  onChange={form.setJudge}
+                  defaultModel={form.defaultModel}
+                  variables={form.variables}
+                  ownInputs={form.ownInputs}
+                  issues={issues.judge}
+                  readOnlyReason={edit?.judgeReadOnlyReason}
+                  isBatch={what.isBatch}
+                  modelPrice={
+                    estimate.status === "estimated" &&
+                    estimate.engine === form.judge.engine &&
+                    estimate.engine !== "code"
+                      ? pricePerThousand(estimate.estimate.costPerCallUsd)
+                      : undefined
+                  }
+                />
+                <SectionRule />
+                <WhenItRunsSection
+                  sample={form.sample}
+                  onSampleChange={form.setSample}
+                  sampleError={issues.sample}
+                  batchItems={batchItemsOf(what)}
+                  batchLimitNote={batchLimitNoteFor({ what, estimate })}
+                  batchOverlapNote={
+                    what.isBatch
+                      ? batchOverlapNoteOf({ schedule: what.schedule, item: what.level })
+                      : undefined
+                  }
+                  followUps={
+                    hasFollowUps ? (
+                      <LentFollowUpActions
+                        projectId={projectId}
+                        monitorId={origin?.monitor.id}
+                        registerSave={followUps.register}
+                        showIssues={form.hasAttempted}
+                        onBlockedChange={followUps.setBlocked}
+                        onChangedChange={followUps.setChanged}
+                        isBatch={what.isBatch}
+                        scoreRange={scoreRangeOf(form.judge)}
+                        answers={answersOf(form.judge)}
+                      />
+                    ) : undefined
+                  }
+                />
+              </VStack>
+            </Box>
+            <Box overflowY="auto" minHeight={0} bg="bg.subtle" paddingX={5} paddingY={3}>
+              <TestItPanel
+                run={test.run}
+                rows={test.rows}
+                preview={test.preview}
+                hasNoConversationIds={test.hasNoConversationIds}
+                hasUnreadImages={test.hasUnreadImages}
+                reads={test.reads}
+                canViewCost={canViewCost}
+                blockedReason={test.runBlockedReason}
+                reading={readingOf(form.judge)}
+                judgedOn={judgedOnOf({ judge: form.judge, statement: what.statement })}
+                statement={what.statement}
+                onRun={test.onRun}
+                onRunOne={test.onRunOne}
+                backtest={{
+                  projectId,
+                  draft: test.draft,
+                  variables: form.variables,
+                  optionalVariables: optionalInputsOf({
+                    ownInputs: form.ownInputs,
+                    judge: form.judge,
+                  }),
+                  blockedReason: test.blockedReason,
+                  canViewCost,
+                  monitorId: origin?.monitor.id,
+                  estimate: testEstimate,
+                  noun: test.noun,
+                }}
+              />
+              <KeptConditionsTestNote conditions={form.conditions} />
+            </Box>
+          </Grid>
+          <CostStrip
+            estimate={estimate}
+            promptCacheShare={promptCacheShare}
+            dailyCap={
+              // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
+              form.judge.engine === "query"
+                ? undefined
+                : {
+                    value: form.dailyCap,
+                    onChange: form.setDailyCap,
+                    error: issues.dailyCap,
+                    isWorkflow: origin?.monitor.evaluator?.type === "workflow",
+                    // A sized judge call no cost rule or catalogue entry prices.
+                    isUnpriced:
+                      estimate.status === "estimated" &&
+                      estimate.engine === "llm_judge" &&
+                      form.judge.engine === "llm_judge" &&
+                      estimate.estimate.pricing.basis === "unpriced" &&
+                      estimate.estimate.pricing.tokensPerCall !== null,
+                  }
+            }
+          />
+        </Flex>
+
+        {origin && (
+          <VersionDialogs
+            projectId={projectId}
+            origin={origin}
+            form={form}
+            nextVersion={versions.latest === null ? null : versions.latest + 1}
+            isVersionOpen={isVersionOpen}
+            onVersionClose={() => setIsVersionOpen(false)}
+            isHistoryOpen={isHistoryOpen}
+            onHistoryClose={() => setIsHistoryOpen(false)}
+            uses={{
+              value: form.label,
+              onChange: form.setLabel,
+              labels: versions.labels,
+              latestVersion: versions.latest,
+            }}
+          />
+        )}
+      </Box>
     </UpstreamEvaluationsProvider>
   );
 }

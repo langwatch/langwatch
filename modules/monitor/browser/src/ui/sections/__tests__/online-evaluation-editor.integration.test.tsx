@@ -141,6 +141,7 @@ const store = vi.hoisted(() => ({
   previewFails: false,
   hasImages: false,
   allowance: undefined as unknown,
+  hasUnsavedChanges: (): boolean => false,
   previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
@@ -593,6 +594,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     ),
   };
 });
+
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    store.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
 
 const TEST_RESULT = {
   window: { from: "2026-12-06T00:00:00Z", to: "2026-12-13T00:00:00Z" },
@@ -1622,6 +1630,30 @@ describe("given Test it", () => {
     renderEdit();
     expect(await screen.findByTestId("save-evaluation")).toHaveTextContent("Save changes");
     expect(screen.queryByTestId("evaluators-left")).toBeNull();
+  });
+
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts as unsaved only what the member changed, and nothing once saved", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    await user().click(screen.getByTestId("backtest-tab"));
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    await name("Tone");
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("goes to the list after a save without counting anything as unsaved", async () => {
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(store.hasUnsavedChanges()).toBe(false);
   });
 
   /** @scenario "Test it reads the range the member picks" */

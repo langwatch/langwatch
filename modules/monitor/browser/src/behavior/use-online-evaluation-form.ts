@@ -109,6 +109,8 @@ export type OnlineEvaluationForm = Readonly<{
   /** Whether a save is writing, or waiting on the query check to write. */
   isSaving: boolean;
   write: JudgeWrite;
+  /** Everything Save would write, as text, so the editor knows whether anything changed. */
+  written: string;
 }>;
 
 /** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
@@ -501,6 +503,7 @@ export function useOnlineEvaluationForm({
     save,
     saveState,
     write,
+    written: JSON.stringify({ write, fields: writer.fields, conditions }),
   };
 }
 

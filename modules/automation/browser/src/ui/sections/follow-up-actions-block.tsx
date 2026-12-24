@@ -549,12 +549,28 @@ function isUnchanged({
   return JSON.stringify(actions) === JSON.stringify(before);
 }
 
+/** Whether the member's row would write something other than what is stored. */
+function isChangedFrom({
+  state,
+  stored,
+  monitorId = "new",
+}: {
+  state: FollowUpBlockState | undefined;
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string | undefined;
+}): boolean {
+  if (!state) return false;
+  const actions = buildFollowUpActions({ state, monitorId, evaluationName: "" });
+  return !isUnchanged({ actions, stored, monitorId, name: "" });
+}
+
 export function FollowUpActionsBlock({
   projectId,
   monitorId,
   registerSave,
   showIssues,
   onBlockedChange,
+  onChangedChange,
   isBatch = false,
   scoreRange,
   answers,
@@ -607,6 +623,16 @@ export function FollowUpActionsBlock({
   }, [isBlocked, onBlockedChange]);
 
   const editable = canEdit ? state : undefined;
+  const isChanged = isChangedFrom({
+    // As the member set it: what the row fits to the level or the score is not their change.
+    state: canEdit ? stateAsSet : undefined,
+    stored: stored.data,
+    monitorId,
+  });
+  useEffect(() => {
+    onChangedChange?.(isChanged);
+    return () => onChangedChange?.(false);
+  }, [isChanged, onChangedChange]);
   useEffect(() => {
     registerSave(
       editable &&
