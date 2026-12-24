@@ -1,4 +1,5 @@
 import type {
+  StoredErrorPage,
   StoredErrorRewrite,
   StoredErrorRows,
   StoredErrorRow,
@@ -6,7 +7,7 @@ import type {
 
 /** The latest version of one experiment result row, with the texts an error is stored in. */
 export interface ExperimentStoredErrorRow {
-  /** The run id and the row's projection id, joined by a NUL character. */
+  /** The run id and the row's projection id, joined by a newline. */
   key: string;
   runId: string;
   projectionId: string;
@@ -26,14 +27,18 @@ export abstract class ExperimentStoredErrorRepository implements StoredErrorRows
     limit: number;
   }): Promise<string[]>;
 
+  abstract findWeeks(params: { tenantId: string; afterWeek: number }): Promise<number[]>;
+
   abstract findRowsWithSecretShapedErrors(params: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<ExperimentStoredErrorRow[]>;
+  }): Promise<StoredErrorPage<ExperimentStoredErrorRow>>;
 
   abstract rewriteErrorTexts(params: {
     tenantId: string;
+    week: number;
     row: ExperimentStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;

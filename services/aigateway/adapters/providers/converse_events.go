@@ -89,10 +89,9 @@ func (c *converseEvents) finish() []*bfschemas.BifrostStreamChunk {
 		return nil
 	}
 	responses := bfbedrock.FinalizeBedrockStream(c.state, 0, &bfschemas.ResponsesResponseUsage{}, nil)
-	for _, response := range responses {
-		if response.Type == bfschemas.ResponsesStreamResponseTypeCompleted {
-			response.Response.Usage = c.usage
-		}
+	// The last event ends the answer, whether it is complete or cut off.
+	if len(responses) > 0 && responses[len(responses)-1].Response != nil {
+		responses[len(responses)-1].Response.Usage = c.usage
 	}
 	return responsesChunks(responses)
 }

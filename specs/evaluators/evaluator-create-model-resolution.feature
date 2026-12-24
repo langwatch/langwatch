@@ -56,6 +56,12 @@ Feature: Creating an evaluator asks only for the models its type needs
     Then the request fails with code "model_not_configured"
 
   @unit
+  Scenario: A type that names both of its models is created in a project with no defaults
+    Given a project with no default model and no embeddings model configured
+    When I create a "ragas/response_relevancy" evaluator naming its model and its embeddings model
+    Then the evaluator is created with the models it names
+
+  @unit
   Scenario: A type that calls no model is created in a project with no default model
     Given a project with no default model and no embeddings model configured
     When I create an evaluator of type "presidio/pii_detection", "lingua/language_detection" or "openai/moderation"

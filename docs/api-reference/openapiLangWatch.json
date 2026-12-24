@@ -57333,15 +57333,10 @@
                           "type": "object",
                           "properties": {
                             "days": {
-                              "anyOf": [
-                                {
-                                  "type": "number",
-                                  "const": 1
-                                },
-                                {
-                                  "type": "number",
-                                  "const": 7
-                                }
+                              "type": "number",
+                              "enum": [
+                                1,
+                                7
                               ]
                             },
                             "start": {
@@ -57391,6 +57386,14 @@
                             "isAtLeast"
                           ],
                           "additionalProperties": false
+                        },
+                        "matchedUnit": {
+                          "description": "What matched counts: traces, or conversations.",
+                          "type": "string",
+                          "enum": [
+                            "trace",
+                            "conversation"
+                          ]
                         },
                         "calls": {
                           "type": "object",
@@ -58578,6 +58581,7 @@
                   },
                   "failOn": {
                     "description": "The answers of an LLM judge that count as a fail: \"true\" or \"false\" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set.",
+                    "minItems": 1,
                     "maxItems": 50,
                     "type": "array",
                     "items": {
@@ -60050,6 +60054,7 @@
                     "description": "The answers of an LLM judge that count as a fail: \"true\" or \"false\" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them.",
                     "anyOf": [
                       {
+                        "minItems": 1,
                         "maxItems": 50,
                         "type": "array",
                         "items": {
@@ -116861,6 +116866,635 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "postApiModelProvidersOrganizationByProvider",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "customKeys": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "deploymentMapping": {
+                      "anyOf": [
+                        {},
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "models": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "embeddingsModels": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "customModels": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "modelId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "displayName": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "chat",
+                                  "embedding"
+                                ]
+                              },
+                              "maxTokens": {
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "supportedParameters": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "temperature",
+                                    "max_tokens",
+                                    "top_p",
+                                    "frequency_penalty",
+                                    "presence_penalty",
+                                    "top_k",
+                                    "min_p",
+                                    "repetition_penalty",
+                                    "seed",
+                                    "reasoning",
+                                    "verbosity"
+                                  ]
+                                }
+                              },
+                              "multimodalInputs": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "image",
+                                    "file",
+                                    "audio"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "modelId",
+                              "displayName",
+                              "mode"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "customEmbeddingsModels": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "modelId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "displayName": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "chat",
+                                  "embedding"
+                                ]
+                              },
+                              "maxTokens": {
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "supportedParameters": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "temperature",
+                                    "max_tokens",
+                                    "top_p",
+                                    "frequency_penalty",
+                                    "presence_penalty",
+                                    "top_k",
+                                    "min_p",
+                                    "repetition_penalty",
+                                    "seed",
+                                    "reasoning",
+                                    "verbosity"
+                                  ]
+                                }
+                              },
+                              "multimodalInputs": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "image",
+                                    "file",
+                                    "audio"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "modelId",
+                              "displayName",
+                              "mode"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "disabledByDefault": {
+                      "type": "boolean"
+                    },
+                    "extraHeaders": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "provider",
+                    "enabled",
+                    "customKeys",
+                    "deploymentMapping",
+                    "updatedAt",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named.",
+        "tags": [
+          "Model Providers"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "organization:manage"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "customKeys": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "customModels": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "modelId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "displayName": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "chat",
+                                "embedding"
+                              ]
+                            },
+                            "maxTokens": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "supportedParameters": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "temperature",
+                                  "max_tokens",
+                                  "top_p",
+                                  "frequency_penalty",
+                                  "presence_penalty",
+                                  "top_k",
+                                  "min_p",
+                                  "repetition_penalty",
+                                  "seed",
+                                  "reasoning",
+                                  "verbosity"
+                                ]
+                              }
+                            },
+                            "multimodalInputs": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "image",
+                                  "file",
+                                  "audio"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "modelId",
+                            "displayName",
+                            "mode"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "customEmbeddingsModels": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "modelId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "displayName": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "chat",
+                                "embedding"
+                              ]
+                            },
+                            "maxTokens": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "supportedParameters": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "temperature",
+                                  "max_tokens",
+                                  "top_p",
+                                  "frequency_penalty",
+                                  "presence_penalty",
+                                  "top_k",
+                                  "min_p",
+                                  "repetition_penalty",
+                                  "seed",
+                                  "reasoning",
+                                  "verbosity"
+                                ]
+                              }
+                            },
+                            "multimodalInputs": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "image",
+                                  "file",
+                                  "audio"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "modelId",
+                            "displayName",
+                            "mode"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "clearedSecrets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "extraHeaders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        },
+                        "storedKey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ]
+                    }
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "scopes": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "scopeType": {
+                          "type": "string",
+                          "enum": [
+                            "ORGANIZATION",
+                            "TEAM",
+                            "PROJECT"
+                          ]
+                        },
+                        "scopeId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "scopeType",
+                        "scopeId"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/model-defaults": {
@@ -117320,7 +117954,7 @@
             }
           }
         },
-        "description": "Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST, LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher scope.",
+        "description": "Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST, LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config, the new one replaces it but keeps each key the old one set and this one leaves out (with several scopes, only a key every scope sets to the same model); any other missing key inherits from a higher scope. A kept key whose model that role or feature no longer allows is dropped.",
         "security": [
           {
             "project_api_key": []
@@ -118871,7 +119505,7 @@
                     ]
                   },
                   "endRule": {
-                    "description": "When a conversation ends, at level conversation.",
+                    "description": "When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults?level=conversation answers.",
                     "anyOf": [
                       {
                         "type": "object",
@@ -121034,6 +121668,7 @@
                     "type": "boolean"
                   },
                   "checkType": {
+                    "description": "The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; GET /api/v1/monitors/defaults?evaluatorId= answers it.",
                     "type": "string"
                   },
                   "executionMode": {
@@ -121150,7 +121785,7 @@
                     ]
                   },
                   "endRule": {
-                    "description": "When a conversation ends, at level conversation.",
+                    "description": "When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults?level=conversation answers.",
                     "anyOf": [
                       {
                         "type": "object",

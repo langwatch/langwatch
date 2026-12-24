@@ -222,6 +222,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
     // How to judge and Save sit on the same screen; nothing here picks an engine or saves.
     useUtils: () => ({}),
+    modelProvider: {
+      getResolvedDefault: { useQuery: () => ({ data: null, isError: false }) },
+      listAllForProjectForFrontend: { useQuery: () => ({ data: [], isError: false }) },
+    },
     evaluators: {
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
@@ -295,6 +299,7 @@ const ESTIMATE = {
   window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
   traces: { perDay: 1200, isAtLeast: false },
   matched: { perDay: 212, isAtLeast: false },
+  matchedUnit: "trace",
   calls: { perDay: 212, isAtLeast: false },
   costPerCallUsd: 0.0001,
   costPerDayUsd: 0.02,

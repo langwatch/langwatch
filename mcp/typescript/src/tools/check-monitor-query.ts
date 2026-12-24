@@ -25,20 +25,23 @@ function issueLine(issue: MonitorQueryIssue): string {
   return `- ${issue.field}: ${issue.message}${place}`;
 }
 
+/** `traces` is counted over one day, whatever window the matches are counted over. */
+const TRAFFIC_DAYS = 1;
+
 /** A daily rate, or the count over the window when it comes to less than one a day. */
 function rate(figure: { perDay: number; isAtLeast: boolean }, days: number): string {
   if (figure.perDay < 1 && !figure.isAtLeast) {
     const count = Math.round(figure.perDay * days);
-    return `${count === 0 ? "none" : `about ${count}`} in ${days} days`;
+    return `${count === 0 ? "none" : `about ${count}`} in ${days === 1 ? "the last day" : `${days} days`}`;
   }
   const count = Math.round(figure.perDay).toLocaleString("en-GB");
   return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
 }
 
 function costLine(costPerDayUsd: number | null): string {
-  return costPerDayUsd === null
-    ? "- Cost: unknown, as the evaluator's model has no price in LangWatch"
-    : `- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`;
+  if (costPerDayUsd === null) return "- Cost: unknown";
+  if (costPerDayUsd > 0 && costPerDayUsd < 0.01) return "- Cost: under 0.01 USD a day";
+  return `- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`;
 }
 
 /** The names the evaluator reads that the query does not select. */
@@ -80,16 +83,24 @@ function issuesOf(
   return evaluator?.engine.kind === "query" ? (description.deterministicIssues ?? []) : [];
 }
 
+/** The engines that call no model: the platform counts their runs as calls all the same. */
+const MODEL_FREE_ENGINES = ["code", "query"];
+
 function estimateLines(
   estimate: MonitorEstimate,
-  { item, isPriced }: { item: string; isPriced: boolean },
+  evaluator: MonitorQueryDefaults["evaluator"],
 ): string[] {
   if (!estimate.valid) return ["- It could not be counted:", ...estimate.issues.map(issueLine)];
-  const { matched, traces, window, calls, costPerDayUsd } = estimate;
+  const { matched, matchedUnit, traces, window, calls, costPerDayUsd } = estimate;
+  // An older LangWatch does not say what it counted.
+  const unit = matchedUnit ? ` (${matchedUnit}s)` : "";
+  const callsModel = evaluator !== null && !MODEL_FREE_ENGINES.includes(evaluator.engine.kind);
+  const over = window.days === 1 ? "the last day" : `the last ${window.days} days`;
   return [
-    `- Matched: ${rate(matched, window.days)} (${item}), counted over the last ${window.days} days`,
-    `- Traces in the project: ${rate(traces, window.days)}`,
-    ...(isPriced ? [`- Judged: ${rate(calls, window.days)}`, costLine(costPerDayUsd)] : []),
+    `- Matched: ${rate(matched, window.days)}${unit}, counted over ${over}`,
+    `- Traces in the project: ${rate(traces, TRAFFIC_DAYS)}`,
+    ...(callsModel ? [`- Model calls: ${rate(calls, window.days)}`] : []),
+    ...(evaluator ? [costLine(costPerDayUsd)] : []),
   ];
 }
 
@@ -114,9 +125,8 @@ export async function handleCheckMonitorQuery(
 
   const selected = description.matchPlan.variables.map((variable) => variable.name);
   const missing = evaluator ? missingFor(evaluator, selected) : [];
-  const isConversation = isConversationLevel(draft.level);
   const estimate = await estimateMonitor({
-    level: isConversation ? "conversation" : draft.level,
+    level: isConversationLevel(draft.level) ? "conversation" : draft.level,
     query,
     ...(sample !== undefined && sample < 1 ? { sample } : {}),
     engine: evaluator?.engine ?? { kind: "query" },
@@ -127,10 +137,7 @@ export async function handleCheckMonitorQuery(
         ? `The query parses, but the evaluator reads ${variableNames(missing)}, which it does not select. Select each AS that name.`
         : "The query can be saved.",
       `- Variables: ${variableNames(selected) || "none"}`,
-      ...estimateLines(estimate, {
-        item: isConversation ? "conversations" : "traces",
-        isPriced: evaluator !== null,
-      }),
+      ...estimateLines(estimate, evaluator),
       "```sql",
       query,
       "```",

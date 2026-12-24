@@ -5,6 +5,11 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
+from ..models.post_api_monitors_estimate_response_200_type_0_matched_unit import (
+    PostApiMonitorsEstimateResponse200Type0MatchedUnit,
+)
+from ..types import UNSET, Unset
+
 if TYPE_CHECKING:
     from ..models.post_api_monitors_estimate_response_200_type_0_calls import (
         PostApiMonitorsEstimateResponse200Type0Calls,
@@ -40,6 +45,8 @@ class PostApiMonitorsEstimateResponse200Type0:
         pricing (PostApiMonitorsEstimateResponse200Type0Pricing):
         counted_at (str):
         is_cached (bool):
+        matched_unit (PostApiMonitorsEstimateResponse200Type0MatchedUnit | Unset): What matched counts: traces, or
+            conversations.
     """
 
     valid: bool
@@ -52,6 +59,7 @@ class PostApiMonitorsEstimateResponse200Type0:
     pricing: PostApiMonitorsEstimateResponse200Type0Pricing
     counted_at: str
     is_cached: bool
+    matched_unit: PostApiMonitorsEstimateResponse200Type0MatchedUnit | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         valid = self.valid
@@ -76,6 +84,10 @@ class PostApiMonitorsEstimateResponse200Type0:
 
         is_cached = self.is_cached
 
+        matched_unit: str | Unset = UNSET
+        if not isinstance(self.matched_unit, Unset):
+            matched_unit = self.matched_unit.value
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -92,6 +104,8 @@ class PostApiMonitorsEstimateResponse200Type0:
                 "isCached": is_cached,
             }
         )
+        if matched_unit is not UNSET:
+            field_dict["matchedUnit"] = matched_unit
 
         return field_dict
 
@@ -144,6 +158,13 @@ class PostApiMonitorsEstimateResponse200Type0:
 
         is_cached = d.pop("isCached")
 
+        _matched_unit = d.pop("matchedUnit", UNSET)
+        matched_unit: PostApiMonitorsEstimateResponse200Type0MatchedUnit | Unset
+        if isinstance(_matched_unit, Unset):
+            matched_unit = UNSET
+        else:
+            matched_unit = PostApiMonitorsEstimateResponse200Type0MatchedUnit(_matched_unit)
+
         post_api_monitors_estimate_response_200_type_0 = cls(
             valid=valid,
             window=window,
@@ -155,6 +176,7 @@ class PostApiMonitorsEstimateResponse200Type0:
             pricing=pricing,
             counted_at=counted_at,
             is_cached=is_cached,
+            matched_unit=matched_unit,
         )
 
         return post_api_monitors_estimate_response_200_type_0

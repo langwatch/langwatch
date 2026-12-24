@@ -38,14 +38,26 @@ type EvaluatorVersion = Pick<
   "id" | "type" | "config" | "workflowId" | "fields"
 > & { engine?: unknown };
 
+/** The required inputs, or any one of the optional ones where it requires none. */
+function declaredReadsOf(fields: EvaluatorVersion["fields"]): {
+  variables: string[];
+  needsAll: boolean;
+} {
+  const required = fields.filter((field) => !field.optional);
+  const read = required.length > 0 ? required : fields;
+  return {
+    variables: read.map((field) => field.identifier),
+    needsAll: required.length > 0 || fields.length === 0,
+  };
+}
+
 export function monitorEvaluatorReadsOf(
   evaluator: EvaluatorVersion,
 ): Omit<MonitorEvaluatorReads, "missingVariables"> {
   const alias = evaluatorTypeAliasOfVersion({ ...evaluator, evaluatorId: evaluator.id });
   const checkType = alias.kind === "alias" ? alias.evaluatorType : evaluator.type;
   const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
-  const required = evaluator.fields.flatMap((field) => (field.optional ? [] : field.identifier));
-  const declared = { checkType, variables: required, needsAll: true };
+  const declared = { checkType, ...declaredReadsOf(evaluator.fields) };
   if (reading.kind !== "engine") return { ...declared, engine: { kind: "specialised" } };
 
   const { engine } = reading;

@@ -4,6 +4,7 @@ import { initConfig } from "../config.ts";
 import { createApiKeyVerifier } from "../http-security.ts";
 import { makeRequest } from "../langwatch-api.ts";
 import { handleReportIssue } from "../tools/report-issue.ts";
+import { handleUpdateMonitor } from "../tools/update-monitor.ts";
 
 const ENDPOINT = "https://app.langwatch.example";
 const API_KEY = "sk-lw-redirect-test";
@@ -145,6 +146,29 @@ describe("makeRequest redirects", () => {
         message: expect.stringContaining("Set LANGWATCH_ENDPOINT to the final URL"),
       });
     });
+  });
+
+  describe("when an update cannot read the saved monitor behind a redirect", () => {
+    /** @scenario "Agent changes the query while the endpoint redirects to another origin" */
+    it.each(["Forbidden", JSON.stringify({ error: { code: "forbidden", message: "Forbidden" } })])(
+      "says to set LANGWATCH_ENDPOINT, not to add a permission: %s",
+      async (body) => {
+        mockFetch
+          .mockResolvedValueOnce(redirectTo("https://other.example/api/v1/monitors/monitor_1"))
+          .mockResolvedValueOnce(new Response(body, { status: 403 }));
+
+        const refusal = await handleUpdateMonitor({ id: "monitor_1", query: "SELECT 1" }).catch(
+          (error: unknown) => error,
+        );
+
+        expect(refusal).toMatchObject({
+          status: 403,
+          message: expect.stringContaining("Set LANGWATCH_ENDPOINT to the final URL"),
+        });
+        expect(String(refusal)).not.toContain("evaluations:view");
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      },
+    );
   });
 
   describe("when the HTTP server checks a key and the endpoint redirects to another origin", () => {

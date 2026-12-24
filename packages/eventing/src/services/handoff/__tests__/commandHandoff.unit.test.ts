@@ -186,6 +186,41 @@ describe("a command sent after the queue drain has finished", () => {
     });
   });
 
+  describe("when the refused send was exempt from its tenant's backlog bound", () => {
+    /** @scenario "A recorded command that was exempt from the backlog bound is staged again exempt" */
+    it("records the exemption and stages the command again with it", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const closed = sharedQueue();
+      closed.send.mockRejectedValue(drainFinished());
+      const refusedAt = Date.now();
+      const { sender } = processWith({ queue: closed, handoffStore });
+      await sender.send({ tenantId, aggregateId: "owed-1" }, { exemptFromBacklogBound: true });
+      await sender.send({ tenantId, aggregateId: "bounded-1" });
+
+      const recorded = await rows(handoffStore);
+      expect(recorded.map(({ payload }) => payload)).toMatchObject([
+        { payload: { aggregateId: "owed-1" }, exemptFromBacklogBound: true },
+        { payload: { aggregateId: "bounded-1" } },
+      ]);
+      expect(recorded[1]?.payload).not.toHaveProperty("exemptFromBacklogBound");
+
+      const open = sharedQueue();
+      await processWith({ queue: open, handoffStore }).drain(refusedAt + 10_000);
+
+      const exemptions = new Map(
+        (
+          open.send.mock.calls as [Record<string, unknown>, { exemptFromBacklogBound?: boolean }][]
+        ).map(([envelope, options]) => [envelope.aggregateId, options.exemptFromBacklogBound]),
+      );
+      expect(exemptions).toEqual(
+        new Map([
+          ["owed-1", true],
+          ["bounded-1", undefined],
+        ]),
+      );
+    });
+  });
+
   describe("when the tenant's queue backlog is full", () => {
     /** @scenario "A command refused over its tenant's backlog bound is kept in the outbox until it stages" */
     it("records the command, keeps the row however long the backlog stays full, then stages it once", async () => {

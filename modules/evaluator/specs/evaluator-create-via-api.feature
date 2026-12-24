@@ -145,3 +145,19 @@ Feature: The public API creates every kind of evaluator the editor can
     When I POST an evaluator with evaluatorType "langwatch/query" and a misspelt setting
     Then the request fails as a validation error on config.settings
     And nothing is created
+
+  @integration
+  Scenario: The REST update refuses a deterministic setting it does not know
+    When I PUT a "langwatch/query" evaluator with a misspelt setting
+    Then the request fails as a validation error on config.settings, as the create does
+    And nothing is saved
+
+  @integration
+  Scenario: The REST API refuses an empty list of failing answers
+    When I POST or PUT an evaluator with failOn as an empty list
+    Then the request fails as a validation error on failOn
+
+  @unit
+  Scenario: A judge created with default models keeps its failing answers and extra questions
+    When a judge is created through the API's create with failOn or a decision model's questions
+    Then both are recorded on its engine

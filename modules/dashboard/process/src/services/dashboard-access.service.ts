@@ -11,7 +11,7 @@ import {
   type DashboardStanding,
   type DashboardViewer,
 } from "@langwatch/dashboard-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { isAggregateProjectKind, type ProjectApi } from "@langwatch/project-contract";
 
 import type {
   BoardReach,
@@ -170,6 +170,25 @@ export class DashboardAccessService {
     return projects
       .filter(({ id }) => decision.projects.get(id) === true)
       .map(({ id, name, slug }) => ({ id, name, slug }));
+  }
+
+  /** The aggregates among one organization's projects that the viewer reads: names, by id. */
+  async findAggregateNames({
+    projectIds,
+    viewer,
+  }: {
+    projectIds: string[];
+    viewer?: DashboardViewer;
+  }): Promise<ReadonlyMap<string, string>> {
+    if (projectIds.length === 0 || !viewer) return new Map();
+    const named = await this.#projects.listNamesByIds({ projectIds });
+    const aggregates = named.filter(({ kind }) => isAggregateProjectKind(kind));
+    const readable = await this.findProjects({
+      organizationId: aggregates[0]?.organizationId ?? null,
+      projectIds: aggregates.map(({ id }) => id),
+      viewer,
+    });
+    return new Map(readable.map(({ id, name }) => [id, name]));
   }
 
   /**

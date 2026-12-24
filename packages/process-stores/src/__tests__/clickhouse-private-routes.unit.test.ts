@@ -14,6 +14,7 @@ const storesConfig: StoresConfig = {
   queueTenantBacklogBound: undefined,
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
+  clickhouseShadowSampleRate: 0,
   clickhousePool: {
     override: undefined,
     replicas: undefined,
