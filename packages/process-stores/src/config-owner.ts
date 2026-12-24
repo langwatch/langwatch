@@ -1,6 +1,11 @@
 import { PRIVATE_ROUTE_ENV_PREFIX, RETIRED_ROUTE_ENV_PREFIX } from "@langwatch/clickhouse-client";
 import { Config, type ProcessConfigOf } from "@langwatch/config";
 import {
+  DATABASE_PRESSURE_MODES,
+  DEFAULT_DATABASE_PRESSURE_FLOOR_MS,
+  DEFAULT_DATABASE_PRESSURE_MODE,
+} from "@langwatch/eventing";
+import {
   credentialsSecret,
   credentialsSecretPrevious,
   Secret,
@@ -37,11 +42,11 @@ function readLaneReserveShare(value: unknown): number | undefined {
   return undefined;
 }
 
+const blankAsUnset = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
 /** Blank means unset, so an empty chart value keeps the default instead of reading as 0. */
-const unsetWhenBlank = z.preprocess(
-  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
-  z.string().optional(),
-);
+const unsetWhenBlank = z.preprocess(blankAsUnset, z.string().optional());
 
 export const storesOwner = {
   name: "stores",
@@ -68,6 +73,23 @@ export const storesOwner = {
     queueGlobalBudget: c.env("LANGWATCH_DISPATCH_GLOBAL_BUDGET", unsetWhenBlank),
     /** Parked groups per tenant before a new group is refused (default 20000); "0" is off. */
     queueTenantBacklogBound: c.env("LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND", unsetWhenBlank),
+    /** How outbox work gives way to a busy Postgres; the floor is in milliseconds (ADR-279). */
+    outboxDatabasePressure: {
+      mode: c.env(
+        "OUTBOX_DATABASE_PRESSURE_GATE",
+        z.preprocess(
+          blankAsUnset,
+          z.enum(DATABASE_PRESSURE_MODES).default(DEFAULT_DATABASE_PRESSURE_MODE),
+        ),
+      ),
+      floorMs: c.env(
+        "OUTBOX_DATABASE_PRESSURE_FLOOR_MS",
+        z.preprocess(
+          blankAsUnset,
+          z.coerce.number().positive().default(DEFAULT_DATABASE_PRESSURE_FLOOR_MS),
+        ),
+      ),
+    },
     /** A file holding the shared ClickHouse password, re-read while running (ADR-198). */
     clickhousePasswordFile: c.env("CLICKHOUSE_PASSWORD_FILE", unsetWhenBlank),
     clickhousePool: {

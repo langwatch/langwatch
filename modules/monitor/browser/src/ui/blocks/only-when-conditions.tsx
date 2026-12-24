@@ -20,6 +20,7 @@ import {
   conditionFieldOptions,
   conditionKeyLabel,
   conditionRuleOptions,
+  isRetiredConditionField,
   withConditionField,
   type ConditionsApply,
   type KeptCondition,
@@ -31,17 +32,22 @@ function ConditionSelect({
   options,
   onChange,
   width,
+  describedBy,
 }: {
   label: string;
   value: string;
   options: readonly { value: string; label: string }[];
   onChange: (value: string) => void;
   width: string;
+  /** The issue that names this select, which also marks it invalid; none when it is fine. */
+  describedBy?: string;
 }) {
   return (
     <NativeSelect.Root size="sm" width={width} flexShrink={0}>
       <NativeSelect.Field
         aria-label={label}
+        aria-invalid={describedBy === undefined ? undefined : true}
+        aria-describedby={describedBy}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -73,6 +79,7 @@ function ConditionRow({
   const keyLabel = conditionKeyLabel(condition.field);
   const keyInvalid = errorId !== undefined && !condition.key;
   const valueInvalid = errorId !== undefined && condition.value === "";
+  const fieldInvalid = errorId !== undefined && isRetiredConditionField(condition.field);
   return (
     <HStack gap={2} align="start" flexWrap="wrap" data-testid={`kept-condition-${position}`}>
       <ConditionSelect
@@ -81,6 +88,7 @@ function ConditionRow({
         options={conditionFieldOptions(condition.field)}
         onChange={(field) => onChange(withConditionField({ condition, field }))}
         width="170px"
+        describedBy={fieldInvalid ? errorId : undefined}
       />
       {keyLabel !== undefined && (
         <Input
