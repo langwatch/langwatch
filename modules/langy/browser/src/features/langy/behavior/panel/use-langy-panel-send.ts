@@ -1,6 +1,11 @@
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { generate } from "@langwatch/ksuid";
-import { type LangyAskSurface, langyQuestionAsked } from "@langwatch/langy-contract";
+import {
+  LANGY_CHOICE_SELECTION_PART_TYPE,
+  type LangyAskSurface,
+  type LangyChoiceSelection,
+  langyQuestionAsked,
+} from "@langwatch/langy-contract";
 import type { UIMessage } from "ai";
 import { type RefObject, useCallback, useRef } from "react";
 
@@ -11,9 +16,13 @@ import {
   type LangyDraftImage,
   useLangyComposerImages,
 } from "../../../composer/behavior/langy-composer-images.store.ts";
-import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
+import {
+  type LangyQueuedMessage,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import { langyDraftToRestore } from "../../../composer/model/langy-draft-recovery.ts";
 import { langyFollowUpOf } from "../../../composer/model/langy-follow-up.ts";
+import { toEngineParts } from "../../model/langy-engine-parts.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 /** How one send behaves beyond its text. */
@@ -27,6 +36,8 @@ export interface LangySendOptions {
   askedFrom?: LangyAskSurface;
   /** The images this send carries, given by a queued follow-up instead of the composer's. */
   images?: readonly LangyDraftImage[];
+  /** The cards a queued follow-up answers, sent beside its text. */
+  selections?: readonly LangyChoiceSelection[];
   /** Leave the composer's draft alone: a queued follow-up is not what the person is typing. */
   keepDraft?: boolean;
 }
@@ -58,6 +69,11 @@ export function useLangyDraftRestore({
   }, [setDraft, lastSentTextRef]);
 }
 
+/** The cards the queued messages answer, in the order they were clicked. */
+export function selectionsOf(queued: readonly LangyQueuedMessage[]): LangyChoiceSelection[] {
+  return queued.flatMap(({ selection }) => selection ?? []);
+}
+
 /** The outbound lane's label for a send: its first 60 characters. */
 function sendLabel(text: string): string {
   return text.length > 60 ? `${text.slice(0, 60)}…` : text;
@@ -77,21 +93,22 @@ function sendPartsFor({
   text,
   askedFrom,
   images,
-}: Pick<LangySendOptions, "askedFrom" | "images"> & { text: string }) {
+  selections = [],
+}: Pick<LangySendOptions, "askedFrom" | "images" | "selections"> & { text: string }) {
   if (images) {
     useLangyComposerImages.getState().holdAsLastSent(images);
-    return { text, images };
+    return { text, images, selections };
   }
-  if (askedFrom !== "composer") return { text, images: [] };
+  if (askedFrom !== "composer") return { text, images: [], selections };
   const conversationId = useLangyStore.getState().activeConversationId;
   const queue = useLangyMessageQueue.getState();
   const queued = queue.takeAll(conversationId);
   queue.release(conversationId);
   const own = { text, images: useLangyComposerImages.getState().takeForSend() };
-  if (queued.length === 0) return own;
+  if (queued.length === 0) return { ...own, selections };
   const followUp = langyFollowUpOf([...queued, own]);
   useLangyComposerImages.getState().holdAsLastSent(followUp.images);
-  return followUp;
+  return { ...followUp, selections: selectionsOf(queued) };
 }
 
 /** A failed send whose words can't go back in the composer waits in the queue for Send now. */
@@ -188,14 +205,20 @@ export function useLangyPanelSend({
   const implementationRef = useRef<LangyPanelSend>(async () => undefined);
   implementationRef.current = async (
     text: string,
-    { keepOnFailure = true, askedFrom, images: given, keepDraft }: LangySendOptions = {},
+    {
+      keepOnFailure = true,
+      askedFrom,
+      images: given,
+      selections,
+      keepDraft,
+    }: LangySendOptions = {},
   ) => {
     const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy, holdsFirstMessage });
     if (route === "ignore") return;
     if (route === "queue") return queueWhileBusy({ text });
     if (!keepDraft) setDraft("");
     if (route === "feedback") return pinFeedbackOn(latestAssistantMessageId);
-    const parts = sendPartsFor({ text, askedFrom, images: given });
+    const parts = sendPartsFor({ text, askedFrom, images: given, selections });
     if (askedFrom) analytics.track(langyQuestionAsked({ surface: askedFrom }));
     // A new question opens a new recovery chain: the attempt budget is per question.
     resetRecovery();
@@ -211,7 +234,14 @@ export function useLangyPanelSend({
       });
       await sendMessage({
         role: "user",
-        parts: [{ type: "text", text: parts.text }, ...imageFileParts(parts.images)],
+        parts: toEngineParts([
+          ...parts.selections.map((selection) => ({
+            type: LANGY_CHOICE_SELECTION_PART_TYPE,
+            ...selection,
+          })),
+          { type: "text", text: parts.text },
+          ...imageFileParts(parts.images),
+        ]),
       });
     } catch {
       restoreDraftOnFailure();

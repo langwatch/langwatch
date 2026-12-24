@@ -89,6 +89,28 @@ describe("given a message is queued while Langy works", () => {
     });
   });
 
+  describe("when the queued message is a click on a card", () => {
+    /** @scenario "A click while the turn still runs starts the next turn once it ends" */
+    it("can be removed but holds no words to edit", () => {
+      useLangyMessageQueue.setState({
+        messages: [
+          {
+            id: "q3",
+            conversationId: "conv-1",
+            text: "Chose: Yes, delete",
+            images: [],
+            selection: { blockId: "question:wait_1:0", optionIds: ["opt-1"] },
+          },
+        ],
+      });
+      renderQueue();
+
+      expect(screen.getByText("Chose: Yes, delete")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Remove queued message" })).toBeTruthy();
+    });
+  });
+
   describe("when the last turn failed or was stopped", () => {
     /** @scenario A turn that fails keeps the queued messages */
     it("offers Send now", () => {

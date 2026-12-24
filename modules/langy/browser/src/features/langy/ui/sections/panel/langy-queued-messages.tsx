@@ -40,15 +40,18 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
         <Text textStyle="2xs" color="fg.subtle" fontWeight="medium" marginRight={1}>
           Queued
         </Text>
-        <IconButton
-          aria-label="Edit queued message"
-          size="2xs"
-          variant="ghost"
-          color="fg.muted"
-          onClick={() => editQueued(message.id)}
-        >
-          <Pencil size={12} />
-        </IconButton>
+        {/* A click on a card holds no words to edit. */}
+        {message.selection ? null : (
+          <IconButton
+            aria-label="Edit queued message"
+            size="2xs"
+            variant="ghost"
+            color="fg.muted"
+            onClick={() => editQueued(message.id)}
+          >
+            <Pencil size={12} />
+          </IconButton>
+        )}
         <IconButton
           aria-label="Remove queued message"
           size="2xs"

@@ -156,6 +156,28 @@ Feature: Removing something with Langy needs a confirmation click
     Then the card is still answerable
     And Langy's next turn, with a new key in the same conversation, deletes the evaluator
 
+  @integration
+  Scenario: A click while the turn still runs starts the next turn once it ends
+    Given the turn that showed the card is still running
+    When the person clicks Yes on the card
+    Then the click is recorded at once, for that card only
+    And it waits at the end of the thread as queued, starting no second turn, where it can be removed
+    And when the turn ends, one follow-up turn carries the click
+    And a second click on the card adds nothing
+
+  @integration
+  Scenario: A click made before Stop waits for Send now
+    Given the person clicked Yes while the turn runs
+    When they press Stop
+    Then the follow-up is not sent on its own
+
+  @integration
+  Scenario: A click the running turn is waiting on starts no turn
+    Given Langy asked with its question tool and the turn waits for the answer
+    When the person picks an option
+    Then the answer goes back to the tool
+    And no follow-up turn is queued
+
   @unit
   Scenario: A click on a card that stopped waiting is sent as a message and still counts
     Given the card is no longer waiting

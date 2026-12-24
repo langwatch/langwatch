@@ -443,9 +443,8 @@ describe("langyAnswerStartsNextTurn", () => {
     const card = { blockId: "question:wait_1:0", waitId: "wait_1" };
 
     /** @scenario "A click after the turn ended still counts in the next turn" */
-    it("starts the next turn when no turn runs, and not while one does", () => {
-      expect(langyAnswerStartsNextTurn({ ...card, turnRunning: false })).toBe(true);
-      expect(langyAnswerStartsNextTurn({ ...card, turnRunning: true })).toBe(false);
+    it("starts the next turn", () => {
+      expect(langyAnswerStartsNextTurn(card)).toBe(true);
     });
   });
 
@@ -455,7 +454,6 @@ describe("langyAnswerStartsNextTurn", () => {
         langyAnswerStartsNextTurn({
           blockId: "question:call_1:0",
           waitId: "wait_1",
-          turnRunning: false,
         }),
       ).toBe(false);
     });

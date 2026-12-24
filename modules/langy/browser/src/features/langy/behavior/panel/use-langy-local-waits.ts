@@ -1,5 +1,6 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import { generate } from "@langwatch/ksuid";
 import {
   LANGY_CHOICE_SELECTION_PART_TYPE,
   type LangyChoiceSelection,
@@ -22,6 +23,7 @@ import {
   routeLangyQuestionRefusal,
 } from "../../../../model/langy-local-waits.ts";
 import { parseLangyLocalWorkspace } from "../../../../model/langy-local-workspace.ts";
+import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
 import { toEngineParts } from "../../model/langy-engine-parts.ts";
 import { useLangyLocalRecord } from "../data/use-langy-local-record.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
@@ -129,7 +131,37 @@ function selectedLabels({ selection, card }: ChoiceAnswer): string[] {
   });
 }
 
-/** An answer the wait took; one that has nobody waiting on it also starts the next turn. */
+/**
+ * A click made while a turn runs waits in the conversation's queue, with the card it was on, and
+ * goes as the follow-up turn. A card is queued once, and Stop holds it like anything queued.
+ */
+function queueSelection({
+  conversationId,
+  text,
+  selection,
+}: {
+  conversationId: string | null;
+  text: string;
+  selection: LangyChoiceSelection;
+}) {
+  const { turnPhase } = useLangyStore.getState();
+  const queue = useLangyMessageQueue.getState();
+  const isQueued = queue.messages.some(
+    (queued) =>
+      queued.conversationId === conversationId && queued.selection?.blockId === selection.blockId,
+  );
+  if (isQueued) return;
+  queue.enqueue({
+    id: generate("langy").toString(),
+    conversationId,
+    text,
+    images: [],
+    selection,
+  });
+  if (turnPhase === "stopping") queue.hold(conversationId);
+}
+
+/** An answer the wait took; one no tool call is waiting on also starts the next turn. */
 function settleAnswered({
   settle,
   startsNextTurn,
@@ -191,16 +223,27 @@ export function useLangyChoiceAnswer({
   const implementationRef = useRef<(answer: ChoiceAnswer) => void>(() => undefined);
   const answeringWaits = useRef(new Set<string>());
 
-  const sendAsMessage = ({ selection, card }: ChoiceAnswer) => {
-    if (isBusy) return;
+  const sendAsMessage = ({
+    conversationId,
+    answer: { selection, card },
+  }: {
+    conversationId: string | null;
+    answer: ChoiceAnswer;
+  }) => {
     const text = renderLangyChoiceSelectionText({
       selection,
       optionLabelById: new Map(card.options.map((option) => [option.id, option.label])),
     });
+    // Read now: since the click the turn may have ended, or another conversation been opened.
+    const { turnPhase, activeConversationId } = useLangyStore.getState();
+    if (isBusy || turnPhase !== "idle" || activeConversationId !== conversationId) {
+      queueSelection({ conversationId, text, selection });
+      return;
+    }
     resetRecovery();
     useLangyDevLog.getState().recordOutbound("send", `choice: ${text}`, {
       text,
-      conversationId: useLangyStore.getState().activeConversationId,
+      conversationId,
     });
     void sendMessage({
       role: "user",
@@ -225,7 +268,6 @@ export function useLangyChoiceAnswer({
     // The card stays open until the answer lands, so a second click must not answer twice.
     if (answeringWaits.current.has(waitId)) return;
     const followUp = langyAnswerStartsNextTurn({
-      turnRunning: isBusy,
       blockId: answer.selection.blockId,
       waitId,
     });
@@ -243,13 +285,17 @@ export function useLangyChoiceAnswer({
       },
       {
         onSuccess: () =>
-          settleAnswered({ settle, startsNextTurn: followUp, send: () => sendAsMessage(answer) }),
+          settleAnswered({
+            settle,
+            startsNextTurn: followUp,
+            send: () => sendAsMessage({ conversationId, answer }),
+          }),
         onError: (error) =>
           settleRefusedAnswer({
             error,
             settle,
             retry: () => answeringWaits.current.delete(waitId),
-            sendAsMessage: () => implementationRef.current(answer),
+            sendAsMessage: () => sendAsMessage({ conversationId, answer }),
           }),
       },
     );
@@ -266,7 +312,7 @@ export function useLangyChoiceAnswer({
       answerWait({ conversationId, waitId: route.waitId, answer });
       return;
     }
-    sendAsMessage(answer);
+    sendAsMessage({ conversationId, answer });
   };
 
   return useCallback((answer: ChoiceAnswer) => implementationRef.current(answer), []);
