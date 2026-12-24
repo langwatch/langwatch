@@ -45,8 +45,15 @@ the key's Bedrock provider answers. A key serves one of them at a time.
    "Sign-up screening keys" row: it reads the key's model list, which looks the
    same before and after the provider changes.
 
-To roll back, keep `SIGN_UP_SCREENING_MODEL=watch`, restore the old secrets
-and the previous image, deploy, and only then set `enforce` again.
+5. When every pod runs the new image, move the `production` tag of
+   `screening/account-question` to the version holding `googleSignIn` (ADR-223
+   v24). Not before: an older image refuses that prompt and gets no model answer
+   (`prompt_unavailable`).
+
+To roll back, set `SIGN_UP_SCREENING_MODEL=watch` and move the `production` tag
+back to the version without `googleSignIn`. Then restore the old secrets and the
+previous image and deploy. That image has no results counter, so set `enforce`
+again only once new sign-ups' screening facts carry a model answer.
 
 ## What you set up
 
@@ -137,6 +144,7 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    `https://gateway.langwatch.ai`:
 
    ```bash
+   GATEWAY_URL=https://gateway.langwatch.ai
    curl -sS "$GATEWAY_URL/v1/models" \
      -H "Authorization: Bearer $SIGN_UP_SCREENING_GATEWAY_KEY" | jq -r '.data[].id'
    ```
@@ -166,10 +174,10 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
          }
        }],
        "tool_choice": { "type": "tool", "name": "answer" }
-     }' | jq '{model, answer: (.content[0].input // .error)}'
+     }' | jq '{model, error, answer: ([.content[]? | select(.type == "tool_use" and .name == "answer") | .input][0])}'
    ```
 
-   It prints a `label` and a `refuse_probability`, a percentage from 0 to 100 that
+   Its `answer` holds a `label` and a `refuse_probability`, a percentage from 0 to 100 that
    agrees with the label: `allow` below 75, `refuse` at 40 or above. Anything else,
    such as `refuse` with 0.92, means the key is not ready: do not ship its secret. Then watch a sign-up's screening fact carry a
    model answer rather than `model_unavailable`, and the key's spend move on
