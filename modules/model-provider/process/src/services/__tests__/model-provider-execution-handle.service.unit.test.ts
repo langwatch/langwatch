@@ -182,7 +182,7 @@ async function pricingRates(isManaged: boolean) {
       },
     },
   });
-  return { returned: resolved.projectRates, carried: carried[0], managedAsked };
+  return { returned: resolved.projectRates, carried, managedAsked };
 }
 
 /** The rules an embeddings handle prices by on an own or a managed provider (10986). */
@@ -217,8 +217,8 @@ describe("ModelProviderExecutionHandleService", () => {
     const managed = await pricingRates(true);
 
     expect(own.managedAsked).toEqual([{ organizationId: "organization-1", provider: "openai" }]);
-    expect(own).toMatchObject({ returned: [OWN_RULE], carried: [OWN_RULE] });
-    expect(managed).toMatchObject({ returned: [], carried: undefined });
+    expect(own).toMatchObject({ returned: [OWN_RULE], carried: [[OWN_RULE]] });
+    expect(managed).toMatchObject({ returned: [], carried: [undefined] });
   });
 
   /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */

@@ -1098,6 +1098,7 @@ describe("given the project's own cost rule for a judge model the catalogue does
     const answer = await judge({ ...request, model: OWN_MODEL });
 
     expect(answer.costUsd).toBeNull();
+    expect(ledger.recorded).toHaveLength(1);
     expect(ledger.recorded[0]?.projectPrice).toBeUndefined();
   });
 });
