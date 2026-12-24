@@ -447,6 +447,7 @@
 /api-reference/members/remove-member
 /api-reference/members/update-member
 /api-reference/model-providers
+/api-reference/model-providers/create-organization
 /api-reference/model-providers/list-model-providers
 /api-reference/model-providers/list-organization
 /api-reference/model-providers/overview
@@ -454,9 +455,12 @@
 /api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
+/api-reference/monitors/check-a-query
+/api-reference/monitors/count-what-a-query-matches
 /api-reference/monitors/create-monitors
 /api-reference/monitors/delete-monitors
 /api-reference/monitors/get-monitors
+/api-reference/monitors/get-the-default-query
 /api-reference/monitors/list-monitors
 /api-reference/monitors/list-template-span-names
 /api-reference/monitors/overview
@@ -741,6 +745,7 @@
 /evaluations/guardrails/code-integration
 /evaluations/guardrails/overview
 /evaluations/online-evaluation
+/evaluations/online-evaluation/cli-and-mcp
 /evaluations/online-evaluation/overview
 /evaluations/online-evaluation/setup-monitors
 /evaluations/overview

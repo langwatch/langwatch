@@ -1,4 +1,4 @@
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, ProcessStore } from "@langwatch/eventing";
 import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
@@ -53,6 +53,7 @@ import {
   buildInstantEvalJudgeOwnModelSpendPipeline,
   type InstantEvalJudgeOwnModelSpendPipeline,
 } from "../eventing/instant-eval-judge-own-model-spend.pipeline.ts";
+import { OutboxInstantEvalJudgeSpend } from "../eventing/instant-eval-judge-spend.intent.ts";
 import {
   buildInstantEvalJudgeSpendPipeline,
   type InstantEvalJudgeSpendPipeline,
@@ -153,6 +154,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   /** A configured table can answer a routed search call on this install. */
   readonly #isRouterAnswering: boolean;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
+  #spendOutbox: OutboxInstantEvalJudgeSpend | undefined;
   readonly #ownModelSpend: InstantEvalJudgeOwnModelSpendPipeline;
   readonly #ownModelSpendHandOff = InstantEvalJudgeOwnModelSpendHandOffService.create();
 
@@ -210,7 +212,18 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
             "the Instant Evals judge spend pipeline is not connected",
           );
         }
-        await this.#spendCommands.recordSpendPriced.send(fact);
+        // A charge already owed, one group per organization: the backlog bound never refuses it.
+        await this.#spendCommands.recordSpendPriced.send(fact, { exemptFromBacklogBound: true });
+      },
+      spendOutbox: {
+        keep: async (input) => {
+          if (!this.#spendOutbox) {
+            throw new InstantEvalJudgeSpendNotConnectedError(
+              "the Instant Evals judge spend outbox is not connected",
+            );
+          }
+          await this.#spendOutbox.keep(input);
+        },
       },
       mintRequestId: () => generate(INSTANT_EVAL_JUDGE_KSUID_RESOURCE).toString(),
       now: nowInstant,
@@ -387,7 +400,13 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 
   spendPipeline(): InstantEvalJudgeSpendPipeline {
-    return buildInstantEvalJudgeSpendPipeline({ facts: this.#facts });
+    return buildInstantEvalJudgeSpendPipeline({
+      facts: this.#facts,
+      judge: this.#judge,
+      pruneRecorded: async () => {
+        await this.#spendOutbox?.pruneRecorded();
+      },
+    });
   }
 
   /** The pipeline `instant_eval_judge_own_model_spend` registers: usage the ledger threw on. */
@@ -405,6 +424,15 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   /** Binds the spend pipeline's own senders; every priced fact goes through them. */
   connectSpendCommands(commands: EventingCommands<InstantEvalJudgeSpendPipeline>): void {
     this.#spendCommands = commands;
+  }
+
+  /** Binds the outbox that keeps a priced fact the queue did not take (ADR-250 decision 10). */
+  connectSpendOutbox({
+    processStore,
+  }: {
+    processStore: Pick<ProcessStore, "appendIntents" | "deleteDispatchedBefore">;
+  }): void {
+    this.#spendOutbox = OutboxInstantEvalJudgeSpend.create(processStore);
   }
 }
 

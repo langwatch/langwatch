@@ -30,6 +30,9 @@ const { state, calls } = vi.hoisted(() => ({
     toggleError: null as unknown,
     latest: null as { results: Record<string, unknown>[] } | null,
     latestError: null as unknown,
+    /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
+    planFree: null as boolean | null,
+    planFailed: false,
   },
   calls: {
     latestRefetch: vi.fn(),
@@ -57,6 +60,7 @@ type DetailsClient = {
     };
   };
   experiments: { getAllByProjectId: Query };
+  plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
     listOnlineEvaluationTopics: Query;
@@ -105,6 +109,18 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           },
         },
         "monitorApi.monitors",
+      ),
+      plan: createApiFixture<DetailsClient["plan"]>(
+        {
+          getActivePlan: {
+            useQuery: (_input, options) => ({
+              data:
+                options.enabled && state.planFree !== null ? { free: state.planFree } : undefined,
+              isError: options.enabled && state.planFailed,
+            }),
+          },
+        },
+        "monitorApi.plan",
       ),
       experiments: createApiFixture<DetailsClient["experiments"]>(
         {
@@ -256,6 +272,8 @@ beforeEach(() => {
   state.resultsError = null;
   state.experiments = [];
   state.experimentsPending = false;
+  state.planFree = null;
+  state.planFailed = false;
   state.experimentsError = null;
   state.toggleError = null;
   state.latest = { results: [] };
@@ -842,6 +860,7 @@ describe("given an online evaluation that paused itself", () => {
 
   /** @scenario "The online evaluation page offers to upgrade when the free evals are used up" */
   it("names the used-up free evals and opens Plan & billing from Upgrade plan", async () => {
+    state.planFree = true;
     state.monitor = monitor({
       enabled: false,
       autoPausedAt: new Date(DAY_ONE),
@@ -849,7 +868,10 @@ describe("given an online evaluation that paused itself", () => {
         "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
     });
     const user = userEvent.setup();
-    const fake = host();
+    const fake = host({
+      scope: { organizationId: "org-1" },
+      grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+    });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
     const notice = screen.getByTestId("monitor-auto-paused-notice");
@@ -858,6 +880,62 @@ describe("given an online evaluation that paused itself", () => {
     await user.click(within(notice).getByRole("button", { name: "Upgrade plan" }));
 
     expect(fake.navigations).toEqual(["/settings/subscription"]);
+  });
+
+  /** @scenario "A pause reads the generic words while the organization's plan is unread" */
+  it.each([
+    ["is still loading", false],
+    ["could not be read", true],
+  ])(
+    "shows a free-words pause as paused, with no limit and no upgrade, while the plan %s",
+    (_name, failed) => {
+      state.planFailed = failed;
+      state.monitor = monitor({
+        enabled: false,
+        autoPausedAt: new Date(DAY_ONE),
+        autoPausedReason:
+          "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+      });
+      renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({
+          scope: { organizationId: "org-1" },
+          grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+        }),
+      );
+
+      const notice = screen.getByTestId("monitor-auto-paused-notice");
+      expect(notice).toHaveTextContent(
+        "This online evaluation paused itself100% of evaluations failed in the last hour (10 of 10). Most common error: Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.",
+      );
+      expect(notice).not.toHaveTextContent(/upgrade|free|Instant Evals limit/i);
+      expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+    },
+  );
+
+  /** @scenario "A pause stored with the free words reads right for an organization that now pays" */
+  it("gives a paying organization's older pause the limit words and no Upgrade plan", () => {
+    state.planFree = false;
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedReason:
+        "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+    });
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+      }),
+    );
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(notice).toHaveTextContent("Paused: your organization reached its Instant Evals limit");
+    expect(notice).toHaveTextContent(/Pick another model .* or contact LangWatch/);
+    expect(notice).not.toHaveTextContent(/upgrade|free/i);
+    expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+    expect(within(notice).getByRole("button", { name: "Turn back on" })).toBeInTheDocument();
   });
 
   it("offers no upgrade when the evaluation paused for another reason", () => {
@@ -932,6 +1010,47 @@ describe("given an evaluation's latest results", () => {
     expect(fake.overlays).toEqual([
       { drawer: "traceV2Details", params: { traceId: "trace_fail" } },
     ]);
+  });
+
+  /** @scenario "A pause stored with the free words reads right for an organization that now pays" */
+  it("rewords a paying organization's stored free-evals run error to the limit words", () => {
+    state.planFree = false;
+    state.latest = {
+      results: [
+        latestResult({
+          status: "error",
+          details:
+            "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+        }),
+      ],
+    };
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+      }),
+    );
+
+    const detail = screen.getByTestId("results-latest-detail");
+    expect(detail).toHaveTextContent("Your organization reached its Instant Evals limit");
+    expect(detail).not.toHaveTextContent(/upgrade|free/i);
+  });
+
+  it("leaves a judged result's explanation alone, even when it names the free budget", () => {
+    state.planFree = false;
+    const explanation =
+      "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.";
+    state.latest = { results: [latestResult({ passed: true, details: explanation })] };
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+      }),
+    );
+
+    expect(screen.getByTestId("results-latest-detail")).toHaveTextContent(explanation);
   });
 
   /** @scenario "A category, scored or skipped result reads as its label, score or reason" */

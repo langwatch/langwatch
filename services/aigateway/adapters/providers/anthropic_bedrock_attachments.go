@@ -142,6 +142,9 @@ func holdToolDocuments(messages []bfanthropic.AnthropicMessage) heldDocuments {
 			CacheControl:                          block.CacheControl,
 			ResponsesInputMessageContentBlockFile: anthropicDocumentFile(block),
 		}
+		if source := documentSource(block); source != nil {
+			document.FileID = source.FileID
+		}
 		*block = anthropicText("document", block.CacheControl)
 		held[block.Text] = document
 	})

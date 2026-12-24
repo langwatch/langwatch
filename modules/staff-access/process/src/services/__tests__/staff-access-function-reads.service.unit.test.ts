@@ -116,6 +116,7 @@ function evaluatorErrorsOver({
       gateway: createApiFixture({}),
       billing: createApiFixture({}),
       automations: createApiFixture({}),
+      modelShutdowns: createApiFixture({}),
       lease: createApiFixture({}),
     }),
     billing: StaffAccessBillingFunctionReadsService.create({ billing: createApiFixture({}) }),
