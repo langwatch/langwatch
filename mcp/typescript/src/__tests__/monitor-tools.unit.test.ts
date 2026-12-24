@@ -68,6 +68,7 @@ beforeEach(async () => {
       window: { days: 7 },
       traces: { perDay: 700, isAtLeast: false },
       matched: { perDay: 200, isAtLeast: true },
+      matchedUnit: "conversation",
       calls: { perDay: 100, isAtLeast: false },
       costPerDayUsd: 0.1,
     }),
@@ -255,6 +256,36 @@ describe("platform_update_monitor", () => {
     expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ query: OWN_QUERY, ...added });
   });
 
+  /** @scenario Agent changes the query with a key that may not view evaluations */
+  it.each([{ code: "permission_denied" }, {}])(
+    "names evaluations:view when the monitor cannot be read: %j",
+    async (options) => {
+      answers["GET /api/v1/monitors/monitor_1"] = () => {
+        throw new LangWatchApiError("Forbidden", 403, "", options);
+      };
+
+      const { isError, text } = await call("platform_update_monitor", {
+        id: "monitor_1",
+        query: OWN_QUERY,
+      });
+
+      expect(isError).toBe(true);
+      expect(text).toContain("evaluations:view");
+      expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toBeUndefined();
+    },
+  );
+
+  /** @scenario Agent sends a whole end rule with a query */
+  it("reads no defaults when the end rule is sent", async () => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ level: "conversation" });
+    const change = { query: OWN_QUERY, endRule: DEFAULT_END };
+
+    await call("platform_update_monitor", { id: "monitor_1", ...change });
+
+    expect(bodyOf("GET /api/v1/monitors/defaults")).toBeUndefined();
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual(change);
+  });
+
   /** @scenario Agent moves to an evaluator whose check type cannot be read */
   it("refuses another evaluator without a check type, and takes checkType", async () => {
     answers["GET /api/v1/monitors/defaults"] = () => {
@@ -362,7 +393,7 @@ describe("platform_check_monitor_query", () => {
 
     const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
 
-    expect(text).toContain("- Matched: about 3 in 7 days (traces)");
+    expect(text).toContain("- Matched: about 3 in 7 days, counted over");
     expect(text).toContain("- Traces in the project: about 50 a day");
     expect(text).toContain("- Model calls: none in 7 days");
     expect(text).toMatch(/^- Cost: unknown$/m);
@@ -382,6 +413,7 @@ describe("platform_check_monitor_query", () => {
     answers["POST /api/v1/monitors/estimate"] = () => ({
       ...counted,
       window: { days: 1 },
+      matchedUnit: "trace",
       costPerDayUsd: 0,
     });
     const busy = await check({ evaluatorId: "evaluator_1" });
@@ -404,6 +436,16 @@ describe("platform_check_monitor_query", () => {
       schedule: { timezone: "UTC" },
     });
     expect(text).toContain(DEFAULT_QUERY);
+  });
+
+  /** @scenario Agent checks a query with an evaluator that calls no model */
+  it.each(["code", "query"])("names no model calls for a %s evaluator", async (kind) => {
+    answers["GET /api/v1/monitors/defaults"] = () => defaults({}, { engine: { kind } });
+
+    const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
+
+    expect(text).not.toContain("Model calls");
+    expect(text).toContain("- Cost: about 0.10 USD a day");
   });
 
   /** @scenario Agent checks a query that cannot be saved */
