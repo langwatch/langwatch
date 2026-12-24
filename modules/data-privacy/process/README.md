@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:89`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:93`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -263,7 +263,7 @@ turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactio
 Strips the content the project's policy never stores; fail-open, never throws.
 
 ```typescript
-dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
+dropSpanContent(input: { span: OtlpSpan; instrumentationScope: OtlpInstrumentationScope | null; projectId: string; }): Promise<SpanContentDropResult>;
 ```
 
 ## REST transport
@@ -444,10 +444,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:58`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:190`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:192`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:193`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:194`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:194`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:196`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:197`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:198`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |
