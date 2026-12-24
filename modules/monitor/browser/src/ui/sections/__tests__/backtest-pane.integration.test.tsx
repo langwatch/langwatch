@@ -324,7 +324,7 @@ describe("given the Backtest tab on past traces", () => {
       draft: { evaluatorType: "langevals/llm_boolean", query: DRAFT.statement },
     });
     const row = await screen.findByTestId("backtest-row-trace_2");
-    expect(within(row).getByTestId("backtest-verdict")).toHaveTextContent("fail");
+    expect(await within(row).findByTestId("backtest-verdict")).toHaveTextContent("fail");
     await waitFor(() =>
       expect(screen.getByTestId("backtest-waiting")).toHaveTextContent("pass 2, fail 1"),
     );
@@ -348,16 +348,20 @@ describe("given the Backtest tab on past traces", () => {
   });
 
   /** @scenario "Backtest on past traces shows each verdict as it comes and counts what did not run" */
-  it("shows the verdicts so far, then counts the traces whose request failed", async () => {
+  it("lists every trace before its verdict, then says which one did not run", async () => {
     store.failing = ["trace_3"];
     store.held = new Map();
     renderPane();
     await user().click(screen.getByTestId("run-backtest"));
     await waitFor(() => expect(store.held?.size).toBe(3));
 
+    const rowOfTrace = (traceId: string) => within(screen.getByTestId(`backtest-row-${traceId}`));
+    for (const { traceId } of store.traceRows) {
+      expect(rowOfTrace(traceId).getByTestId(`backtest-judging-${traceId}`)).toBeInTheDocument();
+    }
     store.held.get("trace_2")?.();
-    expect(await screen.findByTestId("backtest-row-trace_2")).toBeInTheDocument();
-    expect(screen.queryByTestId("backtest-row-trace_1")).not.toBeInTheDocument();
+    expect(await rowOfTrace("trace_2").findByTestId("backtest-verdict")).toHaveTextContent("fail");
+    expect(rowOfTrace("trace_1").queryByTestId("backtest-verdict")).not.toBeInTheDocument();
     expect(screen.getByTestId("backtest-notes")).toHaveTextContent("1 of 3 traces judged so far.");
 
     store.held.get("trace_1")?.();
@@ -365,7 +369,8 @@ describe("given the Backtest tab on past traces", () => {
     await waitFor(() =>
       expect(screen.getByTestId("backtest-notes")).toHaveTextContent("1 of them did not run."),
     );
-    expect(screen.getByTestId("backtest-row-trace_1")).toBeInTheDocument();
+    expect(rowOfTrace("trace_1").getByTestId("backtest-verdict")).toHaveTextContent("pass");
+    expect(rowOfTrace("trace_3").getByTestId("backtest-not-run-trace_3")).toBeInTheDocument();
   });
 
   /** @scenario "Backtest on a saved evaluation counts how many verdicts agree with the current version" */

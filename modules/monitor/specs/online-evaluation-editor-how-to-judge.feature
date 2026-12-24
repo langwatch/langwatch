@@ -706,8 +706,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Backtest on past traces shows each verdict as it comes and counts what did not run
     When a backtest's requests answer one after another and one fails
-    Then each verdict shows as its request answers, with how many are judged so far
-    And at the end the pane says how many traces did not run
+    Then every listed trace shows before it is judged, with a spinner in place of its verdict
+    And each verdict shows as its request answers, with how many are judged so far
+    And at the end the pane says how many traces did not run, and so does each of their rows
 
   @integration
   Scenario: Backtest on a saved evaluation counts how many verdicts agree with the current version

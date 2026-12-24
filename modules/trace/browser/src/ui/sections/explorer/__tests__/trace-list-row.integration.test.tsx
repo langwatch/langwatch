@@ -121,9 +121,17 @@ describe("TraceListRow", () => {
     expect(screen.getByTestId("trace-row-trace_9")).not.toHaveTextContent("A receipt.");
   });
 
-  it("stays a placeholder while the trace is being read", () => {
-    renderWithDesignSystem(<TraceListRow traceId="trace_9" />);
+  /** @scenario "A lent trace row shows what the screen puts at its end once its text is there" */
+  it("stays a placeholder with nothing at its end while the trace is being read", () => {
+    const row = <TraceListRow traceId="trace_9" trailing={<span>pass</span>} />;
+    const { rerender } = renderWithDesignSystem(row);
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(screen.getByTestId("trace-row-trace_9")).not.toHaveTextContent("trace_9");
+    expect(screen.queryByText("pass")).toBeNull();
+
+    query.data = HEADER;
+    rerender(<TraceListRow traceId="trace_9" trailing={<span>pass</span>} key="read" />);
+    expect(screen.getByTestId("trace-row-trace_9")).toHaveTextContent("A receipt.");
+    expect(screen.getByText("pass")).toBeInTheDocument();
   });
 });

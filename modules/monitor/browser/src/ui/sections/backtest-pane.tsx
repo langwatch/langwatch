@@ -13,6 +13,7 @@ import {
   HStack,
   NativeSelect,
   Skeleton,
+  Spinner,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
@@ -47,6 +48,7 @@ import {
   columnOf,
   columnsForDataset,
   traceAgreementLineOf,
+  type TraceBacktestProgress,
   verdictTallyLineOf,
 } from "../../model/online-evaluation-backtest.ts";
 import {
@@ -480,14 +482,46 @@ function TraceVerdict({ row }: { row: OnlineEvaluationTraceBacktestRow }) {
   );
 }
 
-/** Each past trace as the trace's own row, the verdict at its end; the variables without it. */
+/** What a listed trace shows at its end: its verdict, that it is being judged, or neither. */
+function TraceRowEnd({
+  traceId,
+  row,
+  isRunning,
+}: {
+  traceId: string;
+  row: OnlineEvaluationTraceBacktestRow | undefined;
+  isRunning: boolean;
+}) {
+  if (row) return <TraceVerdict row={row} />;
+  if (isRunning) {
+    return <Spinner size="xs" color="fg.muted" data-testid={`backtest-judging-${traceId}`} />;
+  }
+  return (
+    <Text
+      textStyle="2xs"
+      color="fg.muted"
+      flexShrink={0}
+      data-testid={`backtest-not-run-${traceId}`}
+    >
+      Did not run
+    </Text>
+  );
+}
+
+/**
+ * Every listed trace as the trace's own row, from before it is judged, so its text is there when
+ * its verdict comes. Without trace's row, the variables.
+ */
 function TraceBacktestRows({
-  rows,
+  result,
+  isRunning,
   filterTexts,
 }: {
-  rows: readonly OnlineEvaluationTraceBacktestRow[];
+  result: TraceBacktestProgress;
+  isRunning: boolean;
   filterTexts: readonly string[];
 }) {
+  const judged = new Map(result.rows.map((row) => [row.traceId, row]));
   return (
     <VStack
       align="stretch"
@@ -498,9 +532,11 @@ function TraceBacktestRows({
       overflow="hidden"
       data-testid="backtest-rows"
     >
-      {rows.map((row) => {
+      {result.traces.map((trace) => {
+        const verdict = judged.get(trace.traceId);
+        const row = verdict ?? trace;
         const lines = testRowLinesOf(row);
-        const end = <TraceVerdict row={row} />;
+        const end = <TraceRowEnd traceId={trace.traceId} row={verdict} isRunning={isRunning} />;
         return (
           <Box
             key={row.traceId}
@@ -571,7 +607,7 @@ function TraceRunResult({
   if (run.status === "idle") return null;
   const { result } = run;
   const isRunning = run.status === "running";
-  if (result === undefined || (isRunning && result.rows.length === 0)) {
+  if (result === undefined) {
     return (
       <VStack align="stretch" gap={1.5} data-testid="backtest-running">
         {Array.from({ length: 3 }, (_unused, index) => (
@@ -581,14 +617,14 @@ function TraceRunResult({
     );
   }
   const cutNote = testCutNoteOf(result.cutToDays) ?? "";
-  if (result.traceIds.length === 0) {
+  if (result.traces.length === 0) {
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
         {["No trace in this range matches the query.", cutNote].filter(Boolean).join(" ")}
       </Text>
     );
   }
-  const listed = result.traceIds.length;
+  const listed = result.traces.length;
   const notRun = listed - result.rows.length;
   const notes = [
     isRunning ? `${result.rows.length} of ${listed} ${noun} judged so far.` : "",
@@ -600,7 +636,7 @@ function TraceRunResult({
   ].filter((note) => note !== "");
   return (
     <VStack align="stretch" gap={2}>
-      <TraceBacktestRows rows={result.rows} filterTexts={filterTexts} />
+      <TraceBacktestRows result={result} isRunning={isRunning} filterTexts={filterTexts} />
       {notes.length > 0 && (
         <Text textStyle="xs" color="fg.muted" data-testid="backtest-notes">
           {notes.join(" ")}

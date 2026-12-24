@@ -134,9 +134,15 @@ export function backtestRowTitleOf(
   return text.replace(/\s+/g, " ").trim() || `Row ${row.rowId}`;
 }
 
+/** A trace a backtest lists, with the variables the judge reads and, if any, its conversation. */
+export type TraceBacktestListed = Pick<
+  OnlineEvaluationTraceBacktestRow,
+  "traceId" | "conversationId" | "variables"
+>;
+
 /** The traces a backtest lists before it judges them. */
 export type TraceBacktestListing = Readonly<{
-  traceIds: readonly string[];
+  traces: readonly TraceBacktestListed[];
   hasMore: boolean;
   /** The project's retention in days when it cut the range short. */
   cutToDays: number | null;
@@ -158,7 +164,7 @@ export function traceBacktestProgressOf({
   const costs = answers.flatMap(({ totalCostUsd }) => totalCostUsd ?? []);
   return {
     ...listing,
-    rows: listing.traceIds.flatMap((traceId) => byTrace.get(traceId) ?? []),
+    rows: listing.traces.flatMap(({ traceId }) => byTrace.get(traceId) ?? []),
     agreement: {
       matched: answers.reduce((sum, { agreement }) => sum + agreement.matched, 0),
       compared: answers.reduce((sum, { agreement }) => sum + agreement.compared, 0),

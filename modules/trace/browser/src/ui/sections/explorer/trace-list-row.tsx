@@ -155,9 +155,10 @@ export function TraceListRow({
     );
   }
 
+  // A verdict or a button waits for the text it is about.
   if (!header) {
     return (
-      <RowFrame traceId={traceId} trailing={trailing}>
+      <RowFrame traceId={traceId}>
         <Skeleton height="14px" width="45%" borderRadius="sm" />
         <Skeleton height="12px" width="80%" borderRadius="sm" />
         <Skeleton height="12px" width="70%" borderRadius="sm" />

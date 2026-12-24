@@ -28,6 +28,12 @@ Feature: The trace explorer says what its table and drawer are doing
     And pressing the name opens the trace, or its conversation where the screen asks for that
 
   @integration
+  Scenario: A lent trace row shows what the screen puts at its end once its text is there
+    Given a screen that hands the row a verdict while the trace is still being read
+    Then the row is a placeholder with no verdict
+    And the verdict shows together with the trace's text
+
+  @integration
   Scenario: A lent trace row shows what the screen matched instead of the input and output
     Given a screen that hands the row the part of the trace it matched
     Then the row shows that part under its label, and no Input or Output
