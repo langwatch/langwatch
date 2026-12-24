@@ -44362,9 +44362,11 @@ A precondition reads one of these fields. The API refuses any other field, on cr
 | **Event**                  | `events.event_type`         | The types of the trace's events                                       |
 | **Metric**                 | `events.metrics.key`        | A metric of an event; `key` names the event type                      |
 | **Event Detail**           | `events.event_details.key`  | A detail of an event; `key` names the event type                      |
-| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation                                   |
+| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so a monitor reads it as not annotated |
 
-A precondition cannot read earlier evaluations or the trace name. A monitor saved before these fields were checked keeps running: a **does not contain** rule on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the monitor, with the reason shown on each skipped trace. Edit the monitor's preconditions to change either.
+A precondition cannot read earlier evaluations or the trace name.
+
+A monitor saved before these fields were checked keeps running: a **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the monitor, with the reason shown on each skipped trace. Edit the monitor's preconditions to change either.
 
 ## Traces that arrive late
 
