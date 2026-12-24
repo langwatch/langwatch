@@ -126,8 +126,16 @@ function findMessagesWithText(value: unknown): LlmJudgeMessage[] {
   });
 }
 
-function numberOf(value: unknown): number | undefined {
-  return typeof value === "number" ? value : undefined;
+/** The settings that are numbers, each unset when the evaluator saved anything else. */
+function numberSettingsOf(
+  settings: Record<string, unknown> | undefined,
+): Pick<LlmJudgeSettings, "min" | "max" | "maxTokens" | "temperature"> {
+  return {
+    min: typeof settings?.min === "number" ? settings.min : void 0,
+    max: typeof settings?.max === "number" ? settings.max : void 0,
+    maxTokens: typeof settings?.max_tokens === "number" ? settings.max_tokens : void 0,
+    temperature: typeof settings?.temperature === "number" ? settings.temperature : void 0,
+  };
 }
 
 /** The judge settings of a run: the evaluator's own, else the catalogue default of each. */
@@ -156,10 +164,7 @@ export function llmJudgeSettingsOf({
       resultType !== "category" || Array.isArray(settings?.categories)
         ? saved
         : categoriesOf(defaultOf({ resultType, key: "categories" })),
-    min: numberOf(settings?.min),
-    max: numberOf(settings?.max),
-    maxTokens: numberOf(settings?.max_tokens),
-    temperature: numberOf(settings?.temperature),
+    ...numberSettingsOf(settings),
     reasoningEffort:
       typeof settings?.reasoning_effort === "string" ? settings.reasoning_effort : void 0,
   };
