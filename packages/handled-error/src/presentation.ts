@@ -3613,6 +3613,11 @@ const presentations = {
     describe: () =>
       "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },
+  online_evaluation_test_budget_spent: {
+    title: "A spending limit is reached",
+    describe: (error) =>
+      `The budget "${str(error, "budget", "over this project")}" is spent. Raise it under AI Gateway, Budgets, or try again once it resets.`,
+  },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
     describe: () =>

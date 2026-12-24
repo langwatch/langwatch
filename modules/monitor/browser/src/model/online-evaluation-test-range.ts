@@ -16,9 +16,10 @@ import {
   toZonedDateTime,
 } from "@langwatch/time";
 
-/** How many examples one run may take. */
+/** How many examples one test may take, and one backtest, which judges them over more requests. */
 export const TEST_COUNTS = [5, 10, 20, 50] as const;
-export type TestCount = (typeof TEST_COUNTS)[number];
+export const BACKTEST_COUNTS = [...TEST_COUNTS, 100] as const;
+export type TestCount = (typeof BACKTEST_COUNTS)[number];
 
 /** A count picked by its value, or `fallback` for anything else. */
 export function testCountOf({
@@ -28,7 +29,7 @@ export function testCountOf({
   value: string;
   fallback: TestCount;
 }): TestCount {
-  return TEST_COUNTS.find((count) => String(count) === value) ?? fallback;
+  return BACKTEST_COUNTS.find((count) => String(count) === value) ?? fallback;
 }
 
 const DAY_RANGES = [

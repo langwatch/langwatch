@@ -81,8 +81,9 @@
    through the statement with the page pass, so only the ones the query still matches in the
    window are judged.
 10. **Backtest, and topics.** Two more mutations judge a draft with nothing reported, both under
-    `evaluations:manage`, the 60 second deadline and 10 calls at once. Each runs on 20 items by
-    default and at most 50.
+    `evaluations:manage`, the 60 second deadline and 10 calls at once. Each request runs on 20
+    items by default and at most 50. The editor offers up to 100: a preview lists up to 100 traces,
+    a dataset is read by `page`, and either is judged 10 at a time over several requests.
     - `evaluations.backtestOnlineEvaluationOnTraces` also asks `traces:view`. It reads the newest
       matches of a window of up to 90 days. For a saved evaluation it sets each verdict beside the
       one its current evaluator version stored since the evaluation runs that evaluator
@@ -90,6 +91,10 @@
     - `evaluations.backtestOnlineEvaluation` also asks `datasets:view`. It reads each variable from
       a dataset column and compares the verdict with an optional expected column. Its `Cost` rows
       name the dataset and the row in place of a trace.
+    - Before the first call of a request, a test and both backtests ask the gateway for the
+      project's blocking budgets (ADR-275), as an online run does, and answer 402
+      `online_evaluation_test_budget_spent` naming the spent one. A draft has no daily cap, a draft
+      that calls no model asks nothing, and a gateway that cannot answer lets the calls through.
     - A test of a topic clustering draft groups up to 100 traces of the window at once and writes
       one `Cost` row. Such a draft cannot be backtested.
 

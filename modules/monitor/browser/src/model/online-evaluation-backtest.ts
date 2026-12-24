@@ -11,8 +11,13 @@ import type {
   OnlineEvaluationTraceBacktestRow,
 } from "@langwatch/evaluation-contract";
 
-/** How many dataset rows one backtest runs on, and past traces until another count is picked. */
+import { budgetSpentWordsOf } from "./online-evaluation-test-budget.ts";
+
+/** How many past traces or dataset rows a backtest runs on until another count is picked. */
 export const BACKTEST_ROW_LIMIT = 20;
+
+/** How many dataset rows one request judges, so their verdicts show page by page. */
+export const BACKTEST_PAGE_ROWS = 10;
 
 /** What a backtest reads: past traces the query matched, or a dataset's rows. */
 export type BacktestSource = "traces" | "dataset";
@@ -112,12 +117,80 @@ export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): stri
   return "no result";
 }
 
+type Answer = Pick<OnlineEvaluationBacktestResult, "agreement" | "totalCostUsd" | "hasLateCosts">;
+
+/** What several requests answered, summed. One hidden cost hides them all. */
+function summedOf(answers: readonly Answer[]): Answer {
+  const costs = answers.flatMap(({ totalCostUsd }) => totalCostUsd ?? []);
+  return {
+    agreement: {
+      matched: answers.reduce((sum, { agreement }) => sum + agreement.matched, 0),
+      compared: answers.reduce((sum, { agreement }) => sum + agreement.compared, 0),
+    },
+    totalCostUsd: costs.length < answers.length ? null : costs.reduce((sum, cost) => sum + cost, 0),
+    hasLateCosts: answers.some((answer) => answer.hasLateCosts),
+  };
+}
+
+/** A backtest on a dataset as far as it got: each request answers one page of its rows. */
+export type DatasetBacktestProgress = OnlineEvaluationBacktestResult &
+  Readonly<{
+    /** How many rows the run is over: the picked count, or every row of a smaller dataset. */
+    asked: number;
+    /** The spent budget that ended the run before its last page. */
+    stoppedBy?: unknown;
+  }>;
+
+export function datasetBacktestProgressOf({
+  answers,
+  limit,
+  stoppedBy,
+}: {
+  answers: readonly OnlineEvaluationBacktestResult[];
+  limit: number;
+  stoppedBy?: unknown;
+}): DatasetBacktestProgress {
+  const rowCount = answers.at(-1)?.rowCount ?? 0;
+  return {
+    rows: answers.flatMap(({ rows }) => rows),
+    rowCount,
+    asked: Math.min(limit, rowCount),
+    ...summedOf(answers),
+    ...(stoppedBy === undefined ? {} : { stoppedBy }),
+  };
+}
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+/** "Runs the judge on the first 20 of 60 rows. Costs about $0.04 to run." */
+export function datasetPlanLineOf({
+  limit,
+  rowCount,
+  costWordsOf,
+}: {
+  limit: number;
+  /** How many rows the dataset holds; undefined until it is known. */
+  rowCount: number | undefined;
+  /** What judging this many rows is expected to cost; "" when it has no price. */
+  costWordsOf: (count: number) => string;
+}): string {
+  if (rowCount === 0) return "This dataset has no rows.";
+  const count = Math.min(limit, rowCount ?? limit);
+  const isWhole = rowCount !== undefined && rowCount <= limit;
+  const of = rowCount === undefined ? "" : ` of ${COUNT.format(rowCount)}`;
+  const rows = isWhole
+    ? `all ${COUNT.format(rowCount)} rows`
+    : `the first ${COUNT.format(count)}${of} rows`;
+  const cost = costWordsOf(count);
+  return [`Runs the judge on ${rows}.`, cost && `Costs ${cost} to run.`].filter(Boolean).join(" ");
+}
+
 /** The agreement line over the run, or "" when no row could be compared. */
 export function agreementLineOf({
   result,
   expectedColumn,
 }: {
-  result: OnlineEvaluationBacktestResult;
+  result: Pick<OnlineEvaluationBacktestResult, "agreement">;
   expectedColumn: string;
 }): string {
   const { matched, compared } = result.agreement;
@@ -150,29 +223,37 @@ export type TraceBacktestListing = Readonly<{
 
 /** A backtest on past traces as far as it got: its requests answer a few traces each. */
 export type TraceBacktestProgress = TraceBacktestListing &
-  Pick<OnlineEvaluationTraceBacktestResult, "rows" | "agreement" | "totalCostUsd" | "hasLateCosts">;
+  Pick<
+    OnlineEvaluationTraceBacktestResult,
+    "rows" | "agreement" | "totalCostUsd" | "hasLateCosts"
+  > &
+  /** The spent budget that ended the run before its last trace. */
+  Readonly<{ stoppedBy?: unknown }>;
 
 /** The answers so far as one, its rows in the order they were listed. */
 export function traceBacktestProgressOf({
   listing,
   answers,
+  stoppedBy,
 }: {
   listing: TraceBacktestListing;
   answers: readonly OnlineEvaluationTraceBacktestResult[];
+  stoppedBy?: unknown;
 }): TraceBacktestProgress {
   const byTrace = new Map(answers.flatMap(({ rows }) => rows.map((row) => [row.traceId, row])));
-  const costs = answers.flatMap(({ totalCostUsd }) => totalCostUsd ?? []);
   return {
     ...listing,
     rows: listing.traces.flatMap(({ traceId }) => byTrace.get(traceId) ?? []),
-    agreement: {
-      matched: answers.reduce((sum, { agreement }) => sum + agreement.matched, 0),
-      compared: answers.reduce((sum, { agreement }) => sum + agreement.compared, 0),
-    },
-    // One hidden cost hides them all: the member may not see costs.
-    totalCostUsd: costs.length < answers.length ? null : costs.reduce((sum, cost) => sum + cost, 0),
-    hasLateCosts: answers.some((answer) => answer.hasLateCosts),
+    ...summedOf(answers),
+    ...(stoppedBy === undefined ? {} : { stoppedBy }),
   };
+}
+
+/** The run with only the traces whose verdict differs from the stored one. */
+export function disagreeingTracesOf(result: TraceBacktestProgress): TraceBacktestProgress {
+  const rows = result.rows.filter((row) => row.agrees === false);
+  const ids = new Set(rows.map((row) => row.traceId));
+  return { ...result, rows, traces: result.traces.filter(({ traceId }) => ids.has(traceId)) };
 }
 
 /** "12 of 15 agree with the current version", or "" when no verdict could be compared. */
@@ -215,6 +296,8 @@ export function verdictTallyLineOf(rows: readonly OnlineEvaluationStoredVerdict[
 
 /** A refused backtest's words: the wire message is the code slug, which the pane explains. */
 export function backtestFailureWordsOf(error: unknown): string {
+  const spent = budgetSpentWordsOf(error);
+  if (spent !== undefined) return spent;
   const message = error instanceof Error ? error.message : "";
   if (message === "online_evaluation_test_unavailable") {
     return "Backtest is not on for this project.";

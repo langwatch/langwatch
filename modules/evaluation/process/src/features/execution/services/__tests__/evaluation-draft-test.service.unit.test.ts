@@ -20,6 +20,7 @@ import {
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
@@ -31,8 +32,11 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { budgetSpent } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationDraftBudgetService } from "../evaluation-draft-budget.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -102,7 +106,10 @@ function harness({
   mapped = {},
   droppedCategories = [],
   keptDays = 0,
+  budget = async () => ({ decision: "allow" }),
 }: {
+  /** What the gateway answers for the project's budgets. */
+  budget?: () => Promise<OnlineEvaluationBudgetCheck>;
   /** How many days the project keeps traces; 0 keeps them for good. */
   keptDays?: number;
   /** What every trace lost at ingestion. */
@@ -198,7 +205,9 @@ function harness({
   });
   const costs: EvaluationCostRecord[] = [];
   const topics = MemoryEvaluationTopicsChannel.create();
+  const spend = MemoryProviderSpendChannel.create({ check: budget });
   const service = EvaluationDraftTestService.create({
+    budgets: EvaluationDraftBudgetService.create({ budgets: spend }),
     flag: { isOn: async () => flag },
     monitors,
     analytics,
@@ -241,6 +250,7 @@ function harness({
     described,
     describedSchedules,
     topics,
+    checked: spend.checked,
   };
 }
 
@@ -811,8 +821,8 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    it("refuses a preview asking for more than 50 traces before any read", () => {
-      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 51 })).toBe(
+    it("refuses a preview asking for more than 100 traces before any read", () => {
+      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 101 })).toBe(
         false,
       );
     });
@@ -1086,6 +1096,65 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         expect.objectContaining({ code: "no_variables" }),
       ]);
       expect(inputReads).toEqual([]);
+    });
+  });
+
+  describe("given a blocking budget over the project is spent", () => {
+    /** @scenario "A test is refused before any call once a budget of the project is spent" */
+    it("asks for the draft's model and refuses with the budget's name", async () => {
+      const { service, checked, runs, costs } = harness({ budget: async () => budgetSpent() });
+      const input = inputOf({ settings: { prompt: "Polite?", model: "openai/gpt-5-mini" } });
+
+      const error = await refusalOf(service.test({ input, by: USER }));
+
+      expect(error).toMatchObject({
+        code: "online_evaluation_test_budget_spent",
+        meta: { budget: "Company AI" },
+      });
+      expect(checked).toEqual([
+        expect.objectContaining({
+          projectId: PROJECT_ID,
+          dailyCapUsd: null,
+          model: "openai/gpt-5-mini",
+        }),
+      ]);
+      expect(runs).toEqual([]);
+      expect(costs).toEqual([]);
+    });
+
+    /** @scenario "A draft that calls no model asks no budget" */
+    it.each([
+      { evaluatorType: "langevals/exact_match", engine: null },
+      {
+        evaluatorType: "langevals/exact_match",
+        engine: {
+          kind: "query" as const,
+          resultType: "matched" as const,
+          column: "input",
+          failOnMatch: true,
+        },
+      },
+    ])("judges a draft that calls no model", async (draft) => {
+      const { service, checked } = harness({ budget: async () => budgetSpent() });
+
+      const result = await service.test({ input: inputOf(draft), by: USER });
+
+      expect(result.traces).toHaveLength(1);
+      expect(checked).toEqual([]);
+    });
+  });
+
+  describe("given the gateway cannot answer for the project's budgets", () => {
+    /** @scenario "A test goes ahead when the budgets cannot be read" */
+    it.each([
+      { budget: async () => ({ decision: "unreadable" }) as const },
+      { budget: () => Promise.reject(new Error("the gateway is down")) },
+    ])("judges the traces", async ({ budget }) => {
+      const { service, runs } = harness({ budget });
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(runs).toHaveLength(1);
     });
   });
 

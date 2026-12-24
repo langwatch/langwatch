@@ -107,6 +107,7 @@ import { EvaluationConfirmedOrganizationService } from "../features/execution/se
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDraftBacktestService } from "../features/execution/services/evaluation-draft-backtest.service.ts";
+import { EvaluationDraftBudgetService } from "../features/execution/services/evaluation-draft-budget.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -706,7 +707,9 @@ export class EvaluationModule implements EvaluationApiContract {
       editorFlag,
     });
     const runner = EvaluationVerdictRunService.create({ execution });
+    const draftBudgets = EvaluationDraftBudgetService.create({ budgets: channels.spend });
     const draftTests = EvaluationDraftTestService.create({
+      budgets: draftBudgets,
       flag: editorFlag,
       monitors: dependencies.monitors,
       analytics: dependencies.analytics,
@@ -782,6 +785,7 @@ export class EvaluationModule implements EvaluationApiContract {
         runner,
         draftTests: draftTestsOf({
           backtests: EvaluationDraftBacktestService.create({
+            budgets: draftBudgets,
             flag: editorFlag,
             datasets: dependencies.datasets,
             runner,

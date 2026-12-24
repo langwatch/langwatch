@@ -112,6 +112,8 @@ export type CustomEvaluator = z.infer<typeof customEvaluatorSchema>;
 
 /** The most traces one test of an unsaved online evaluation runs on (ADR-244). */
 export const ONLINE_EVALUATION_TEST_MAX_TRACES = 50;
+/** The most traces a preview lists; the editor judges them over several requests. */
+export const ONLINE_EVALUATION_PREVIEW_MAX_TRACES = 100;
 
 /** The longest window a test or a backtest reads, in days. */
 export const ONLINE_EVALUATION_TEST_MAX_DAYS = 90;
@@ -223,7 +225,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
       })
       .strict()
       .optional(),
-    limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_PREVIEW_MAX_TRACES).default(5),
     window: onlineEvaluationTestWindowSchemaDefinition.optional(),
   })
   .strict();
@@ -295,11 +297,11 @@ export const onlineEvaluationTestResultSchema: OnlineEvaluationTestResultSchema 
   onlineEvaluationTestResultSchemaDefinition;
 export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResultSchema>;
 
-/** The most dataset rows one backtest of an unsaved online evaluation runs on. */
+/** The most dataset rows one backtest request of an unsaved online evaluation runs on. */
 export const ONLINE_EVALUATION_BACKTEST_MAX_ROWS = 50;
 
 /**
- * An unsaved online evaluation run on a dataset's first rows: a row has no trace, so each of the
+ * An unsaved online evaluation run on a page of a dataset: a row has no trace, so each of the
  * draft's variables reads one column, and an optional column holds the expected answer.
  */
 const onlineEvaluationBacktestInputSchemaDefinition = z
@@ -311,7 +313,9 @@ const onlineEvaluationBacktestInputSchemaDefinition = z
     columns: z.record(z.string().min(1), z.string().min(1)),
     /** The column each verdict is compared with; absent, nothing is compared. */
     expectedColumn: z.string().min(1).nullable().default(null),
+    /** The rows a page holds, and which page of them to run on, from 1. */
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS).default(20),
+    page: z.number().int().min(1).default(1),
   })
   .strict();
 export interface OnlineEvaluationBacktestInputSchema extends Named<

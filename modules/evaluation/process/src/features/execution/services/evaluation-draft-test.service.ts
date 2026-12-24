@@ -22,6 +22,7 @@ import {
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import type { EvaluationDraftBudgetService } from "./evaluation-draft-budget.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
 import { judgeDraftTrace } from "./evaluation-draft-test-judge.service.ts";
 import { groupDraftTopics } from "./evaluation-draft-test-topics.service.ts";
@@ -37,6 +38,8 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
   Readonly<{
     runner: Pick<EvaluationVerdictRunService, "runDraft">;
     costs: Pick<EvaluationCostService, "recordEntry">;
+    /** Asked once the traces are read, before the first call. */
+    budgets: Pick<EvaluationDraftBudgetService, "assertNotSpent">;
     /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
     topics: EvaluationTopics;
   }>;
@@ -181,6 +184,11 @@ export class EvaluationDraftTestService {
     if (matched.traces.length === 0) {
       return { window, traces: [], hasMore, totalCostUsd: 0, hasLateCosts: false };
     }
+    await beforeDeadline({
+      read: this.deps.budgets.assertNotSpent({ projectId, draft }),
+      signal,
+      deadlineMs: this.deadlineMs(),
+    });
     const grouped = isTopics
       ? await groupDraftTopics({
           topics: this.deps.topics,

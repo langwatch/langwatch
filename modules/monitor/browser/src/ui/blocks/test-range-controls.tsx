@@ -21,17 +21,55 @@ export type TestRangeControlsProps = Readonly<{
   /** Absent where a run takes the whole range, as topic clustering does. */
   count?: TestCount | undefined;
   onCountChange: (count: TestCount) => void;
+  /** The counts the menu lists; a test's own unless a run may take more. */
+  counts?: readonly TestCount[];
   /** Whether the range can be the latest batch, as a batch evaluation's default is. */
   hasLatestBatch?: boolean;
   /** What one example is called: "traces" or "conversations". */
   noun: string;
 }>;
 
+/** How many examples a run takes. */
+export function TestCountSelect({
+  count,
+  counts = TEST_COUNTS,
+  onCountChange,
+  noun,
+}: Readonly<{
+  count: TestCount;
+  counts?: readonly TestCount[] | undefined;
+  onCountChange: (count: TestCount) => void;
+  noun: string;
+}>) {
+  return (
+    <NativeSelect.Root size="xs" width="auto">
+      <NativeSelect.Field
+        aria-label="How many to run on"
+        bg="bg.panel"
+        height={6}
+        value={String(count)}
+        onChange={(event) =>
+          onCountChange(testCountOf({ value: event.target.value, fallback: count }))
+        }
+        data-testid="test-count"
+      >
+        {counts.map((option) => (
+          <option key={option} value={option}>
+            {option} {noun}
+          </option>
+        ))}
+      </NativeSelect.Field>
+      <NativeSelect.Indicator />
+    </NativeSelect.Root>
+  );
+}
+
 export function TestRangeControls({
   range,
   onRangeChange,
   count,
   onCountChange,
+  counts,
   hasLatestBatch = false,
   noun,
 }: TestRangeControlsProps) {
@@ -52,25 +90,7 @@ export function TestRangeControls({
         triggerProps={{ bg: "bg.panel", "data-testid": "test-range" }}
       />
       {count !== undefined && (
-        <NativeSelect.Root size="xs" width="auto">
-          <NativeSelect.Field
-            aria-label="How many to run on"
-            bg="bg.panel"
-            height={6}
-            value={String(count)}
-            onChange={(event) =>
-              onCountChange(testCountOf({ value: event.target.value, fallback: count }))
-            }
-            data-testid="test-count"
-          >
-            {TEST_COUNTS.map((option) => (
-              <option key={option} value={option}>
-                {option} {noun}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
+        <TestCountSelect count={count} counts={counts} onCountChange={onCountChange} noun={noun} />
       )}
     </HStack>
   );

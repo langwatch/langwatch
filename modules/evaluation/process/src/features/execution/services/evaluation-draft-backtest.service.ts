@@ -31,6 +31,7 @@ import {
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import type { EvaluationDraftBudgetService } from "./evaluation-draft-budget.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
@@ -45,6 +46,8 @@ type EvaluationDraftBacktestDeps = Readonly<{
   datasets: Pick<DatasetApi, "findDatasetPage">;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
+  /** Asked before the first call of each request. */
+  budgets: Pick<EvaluationDraftBudgetService, "assertNotSpent">;
   /** Whether the member holds `cost:view`, through the same protections trace reads use. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
   deadlineMs?: number;
@@ -59,7 +62,7 @@ type BacktestRowInput = Readonly<{
 }>;
 
 /**
- * Runs an unsaved online evaluation on a dataset's first rows, each variable read from a column,
+ * Runs an unsaved online evaluation on a page of a dataset, each variable read from a column,
  * and compares each verdict with the expected column. Nothing is reported, no cap counts it, and
  * each priced call is an EVALUATION_TEST cost row, as a test's are (ADR-244).
  * @see modules/evaluation/specs/online-evaluation-backtest.feature
@@ -79,7 +82,7 @@ export class EvaluationDraftBacktestService {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult> {
     const input = onlineEvaluationBacktestInputSchema.parse(raw);
-    const { projectId, datasetId, columns, expectedColumn, limit, draft } = input;
+    const { projectId, datasetId, columns, expectedColumn, limit, page: pageNumber, draft } = input;
     const deadlineMs = this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
     const signal = AbortSignal.timeout(deadlineMs);
     const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
@@ -94,7 +97,12 @@ export class EvaluationDraftBacktestService {
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
     );
     const page = await bounded(
-      this.deps.datasets.findDatasetPage({ projectId, slugOrId: datasetId, page: 1, limit }),
+      this.deps.datasets.findDatasetPage({
+        projectId,
+        slugOrId: datasetId,
+        page: pageNumber,
+        limit,
+      }),
     );
     if (page === null) throw new OnlineEvaluationBacktestDatasetNotFoundError();
     const missing = backtestMissingColumnsOf({
@@ -109,6 +117,7 @@ export class EvaluationDraftBacktestService {
       variables: backtestVariablesOf({ entry: record.entry, columns }),
       expected: expectedColumn === null ? "" : expectedTextOf(record.entry[expectedColumn]),
     }));
+    if (inputs.length > 0) await bounded(this.deps.budgets.assertNotSpent({ projectId, draft }));
     const rows = await this.judgeAll({
       projectId,
       // The dataset's own id: the input may name it by its slug.

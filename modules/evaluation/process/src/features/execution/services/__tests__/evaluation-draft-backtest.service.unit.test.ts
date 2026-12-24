@@ -9,11 +9,15 @@ import {
   type OnlineEvaluationBacktestInput,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { budgetSpent } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import { backtestAgreementOf } from "../../../../rules/evaluation-backtest.rules.ts";
 import { EvaluationDraftBacktestService } from "../evaluation-draft-backtest.service.ts";
+import { EvaluationDraftBudgetService } from "../evaluation-draft-budget.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -50,6 +54,7 @@ function harness({
   exists = true,
   flag = true,
   canSeeCosts = true,
+  budget = async () => ({ decision: "allow" }),
   protections = async () => ({ canSeeCosts }),
   run = async (): Promise<SingleEvaluationResult> => ({
     status: "processed",
@@ -62,6 +67,8 @@ function harness({
   exists?: boolean;
   flag?: boolean;
   canSeeCosts?: boolean;
+  /** What the gateway answers for the project's budgets. */
+  budget?: () => Promise<OnlineEvaluationBudgetCheck>;
   protections?: () => Promise<{ canSeeCosts: boolean }>;
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
 } = {}) {
@@ -72,7 +79,8 @@ function harness({
     findDatasetPage: async (input) => {
       reads.push(input);
       if (!exists) return null;
-      const records = Object.entries(rows).slice(0, input.limit ?? 50);
+      const { page: pageNumber = 1, limit = 50 } = input;
+      const records = Object.entries(rows).slice((pageNumber - 1) * limit, pageNumber * limit);
       const page: DatasetPage = {
         id: DATASET_ID,
         name: "Refund QA",
@@ -94,6 +102,9 @@ function harness({
     },
   });
   const service = EvaluationDraftBacktestService.create({
+    budgets: EvaluationDraftBudgetService.create({
+      budgets: MemoryProviderSpendChannel.create({ check: budget }),
+    }),
     flag: { isOn: async () => flag },
     datasets,
     runner: {
@@ -228,6 +239,39 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     expect(runs).toHaveLength(5);
     expect(result.rowCount).toBe(80);
     expect(onlineEvaluationBacktestInputSchema.validate(inputOf({ limit: 51 }))).toBe(false);
+  });
+
+  /** @scenario "A backtest runs on the page of the dataset it asks for" */
+  it("runs on the rows of the page it asks for, and on none past the last row", async () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 80 }, (_unused, index) => [
+        `row-${index + 1}`,
+        { question: "q", answer: "a", label: "yes" },
+      ]),
+    );
+    const { service, runs } = harness({ rows: many });
+    const result = await service.backtest({ input: inputOf({ limit: 10, page: 3 }), by: USER });
+
+    expect(result.rows.map((row) => row.rowId)).toEqual(
+      Array.from({ length: 10 }, (_unused, index) => `row-${index + 21}`),
+    );
+    expect(result.rowCount).toBe(80);
+    const past = await service.backtest({ input: inputOf({ limit: 10, page: 9 }), by: USER });
+    expect(past.rows).toEqual([]);
+    expect(runs).toHaveLength(10);
+  });
+
+  /** @scenario "A backtest is refused before any call once a budget of the project is spent" */
+  it("refuses with the spent budget's name and judges no row", async () => {
+    const { service, runs, costs } = harness({ budget: async () => budgetSpent() });
+    const refused = service.backtest({ input: inputOf(), by: USER });
+
+    await expect(refused).rejects.toMatchObject({
+      code: "online_evaluation_test_budget_spent",
+      meta: { budget: "Company AI" },
+    });
+    expect(runs).toEqual([]);
+    expect(costs).toEqual([]);
   });
 
   /** @scenario "Each priced call writes a test cost row naming the dataset row" */

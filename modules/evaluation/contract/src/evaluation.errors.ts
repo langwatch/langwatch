@@ -115,6 +115,21 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
   }
 }
 
+/** A test or a backtest asked for while a blocking budget over the project is spent (ADR-275). */
+export class OnlineEvaluationTestBudgetSpentError extends HandledError {
+  declare readonly code: "online_evaluation_test_budget_spent";
+
+  /** `resumesAt` is when the budget resets, ISO 8601; null for one that never does by itself. */
+  constructor(meta: { budget: string; resumesAt: string | null }) {
+    super("online_evaluation_test_budget_spent", `The budget "${meta.budget}" is spent.`, {
+      httpStatus: 402,
+      fault: "customer",
+      meta,
+    });
+    this.name = "OnlineEvaluationTestBudgetSpentError";
+  }
+}
+
 /** A backtest names a dataset the project does not have, or one that was archived. */
 export class OnlineEvaluationBacktestDatasetNotFoundError extends HandledError {
   declare readonly code: "online_evaluation_backtest_dataset_not_found";

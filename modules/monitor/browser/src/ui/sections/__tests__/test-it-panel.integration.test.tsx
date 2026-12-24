@@ -82,6 +82,32 @@ describe("TestItPanel after a whole run at conversation level", () => {
   });
 });
 
+describe("TestItPanel when a budget of the project is spent", () => {
+  /** @scenario "Test it names the budget that stopped it" */
+  it("names the budget and says when it resets", () => {
+    const code = "online_evaluation_test_budget_spent";
+    const meta = { budget: "Company AI", resumesAt: "2027-01-01T00:00:00Z" };
+    const error = Object.assign(new Error(code), {
+      data: { error: { code, httpStatus: 402, meta } },
+    });
+    renderWithMonitorHost(
+      <TestItPanel
+        run={{ status: "failed", error }}
+        rows={{}}
+        preview={{ status: "ready", traces: [] }}
+        reads={READS}
+        blockedReason={undefined}
+        reading={{ failOn: [], isCategory: false }}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+    );
+    const failed = screen.getByTestId("test-failed");
+    expect(failed).toHaveTextContent('The budget "Company AI" is spent. It resets on');
+  });
+});
+
 describe("TestItPanel at trace level", () => {
   /** @scenario "An opened Test it row opens its trace or its conversation" */
   it("opens the trace a judged row answered", async () => {

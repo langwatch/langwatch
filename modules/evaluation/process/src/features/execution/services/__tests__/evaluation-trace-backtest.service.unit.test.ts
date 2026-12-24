@@ -13,8 +13,10 @@ import {
   onlineEvaluationTestInputSchema,
   type OnlineEvaluationTraceBacktestInput,
   type TraceEvaluationData,
+  onlineEvaluationTestPreviewInputSchema,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import type {
   MonitorApi,
   MonitorMatchPlan,
@@ -23,12 +25,15 @@ import type {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { budgetSpent } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import {
   storedAgreementOf,
   storedVerdictsOf,
 } from "../../../../rules/evaluation-backtest.rules.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationDraftBudgetService } from "../evaluation-draft-budget.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationTraceBacktestService } from "../evaluation-trace-backtest.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -131,7 +136,10 @@ function harness({
   evaluatorSince = null,
   lastDay = Number.POSITIVE_INFINITY,
   neverAnswers,
+  budget = async () => ({ decision: "allow" }),
 }: {
+  /** What the gateway answers for the project's budgets. */
+  budget?: () => Promise<OnlineEvaluationBudgetCheck>;
   traces?: Record<string, Record<string, unknown>>;
   stored?: TraceEvaluationData[];
   description?: MonitorQueryDescription;
@@ -202,6 +210,9 @@ function harness({
       neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
   const tests = EvaluationDraftTestService.create({
+    budgets: EvaluationDraftBudgetService.create({
+      budgets: MemoryProviderSpendChannel.create({ check: budget }),
+    }),
     flag: { isOn: async () => true },
     monitors,
     analytics,
@@ -389,6 +400,32 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
 
       expect(error).toBeDefined();
       expect(keyPasses).toEqual([]);
+    });
+
+    /** @scenario "A backtest on past traces runs on at most the number of traces it asks for, up to 50" */
+    it("lets a preview list up to 100", () => {
+      const preview = (limit: number) =>
+        onlineEvaluationTestPreviewInputSchema.validate({
+          projectId: "p",
+          query: "SELECT 1",
+          limit,
+        });
+      expect([preview(100), preview(101)]).toEqual([true, false]);
+    });
+  });
+
+  describe("given a blocking budget over the project is spent", () => {
+    /** @scenario "A backtest is refused before any call once a budget of the project is spent" */
+    it("refuses with the budget's name and judges no trace", async () => {
+      const { backtest, runs } = harness({ budget: async () => budgetSpent() });
+
+      const error = await refusalOf(backtest(inputOf()));
+
+      expect(error).toMatchObject({
+        code: "online_evaluation_test_budget_spent",
+        meta: { budget: "Company AI" },
+      });
+      expect(runs).toEqual([]);
     });
   });
 

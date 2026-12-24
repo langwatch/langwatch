@@ -31,6 +31,7 @@ import {
   type BacktestRun,
   type TraceBacktestRun,
   useBacktestDatasets,
+  useBacktestRowCount,
   useOnlineEvaluationBacktest,
   useOnlineEvaluationTraceBacktest,
 } from "../../behavior/use-online-evaluation-backtest.ts";
@@ -47,11 +48,14 @@ import {
   changedFromWordsOf,
   columnOf,
   columnsForDataset,
+  disagreeingTracesOf,
+  datasetPlanLineOf,
   traceAgreementLineOf,
   type TraceBacktestProgress,
   verdictTallyLineOf,
 } from "../../model/online-evaluation-backtest.ts";
 import {
+  BACKTEST_COUNTS,
   LAST_SEVEN_DAYS,
   testCostWordsOf,
   type TestCount,
@@ -66,7 +70,7 @@ import {
   testRowLinesOf,
   testRowReadingOf,
 } from "../../model/online-evaluation-test-row.ts";
-import { TestRangeControls } from "../blocks/test-range-controls.tsx";
+import { TestCountSelect, TestRangeControls } from "../blocks/test-range-controls.tsx";
 
 const SOURCES = [
   { value: "traces", label: "Past traces" },
@@ -217,6 +221,42 @@ function agreementTone(
   return row.passed ? "green" : "red";
 }
 
+/** Every row, or the ones that disagree: offered once a verdict does. */
+function useDisagreeing() {
+  const [isOnly, setIsOnly] = useState(false);
+  return ({ rows }: { rows: readonly Readonly<{ agrees: boolean | null }>[] }) => {
+    const count = rows.filter((row) => row.agrees === false).length;
+    const control = count > 0 && (
+      <SegmentedControl
+        size="xs"
+        alignSelf="flex-start"
+        aria-label="Which rows to show"
+        items={[
+          { value: "all", label: "All" },
+          { value: "disagrees", label: `Disagrees ${count}` },
+        ]}
+        value={isOnly ? "disagrees" : "all"}
+        onValueChange={({ value }) => setIsOnly(value === "disagrees")}
+        data-testid="backtest-show"
+      />
+    );
+    return { isOnly: isOnly && count > 0, control };
+  };
+}
+
+/** Why a run ended before its last row; nothing for one that ran to the end. */
+function StoppedByBudget({ error }: { error: unknown }) {
+  if (error === undefined) return null;
+  return (
+    <Alert.Root status="warning" size="sm" data-testid="backtest-stopped">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>{backtestFailureWordsOf(error)}</Alert.Title>
+      </Alert.Content>
+    </Alert.Root>
+  );
+}
+
 function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }) {
   return (
     <VStack
@@ -279,7 +319,8 @@ function RunResult({
   canViewCost: boolean;
   onRetry: () => void;
 }) {
-  if (run.status === "running") {
+  const disagreeing = useDisagreeing();
+  if (run.status === "running" && run.result === undefined) {
     return (
       <VStack align="stretch" gap={1.5} data-testid="backtest-running">
         {Array.from({ length: 3 }, (_unused, index) => (
@@ -301,27 +342,33 @@ function RunResult({
       </Alert.Root>
     );
   }
-  if (run.status !== "done") return null;
+  if (run.status === "idle" || run.result === undefined) return null;
   const { result } = run;
-  if (result.rows.length === 0) {
+  const isRunning = run.status === "running";
+  if (result.rowCount === 0) {
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
         This dataset has no rows.
       </Text>
     );
   }
+  const { asked, rowCount, rows } = result;
+  const notRun = asked - rows.length;
+  const show = disagreeing({ rows });
   const notes = [
-    result.rowCount > result.rows.length
-      ? `Ran on the first ${result.rows.length} of ${result.rowCount} rows.`
-      : "",
-    expectedColumn !== "" && result.agreement.compared === 0
+    isRunning ? `${rows.length} of ${asked} rows judged so far.` : "",
+    !isRunning && rowCount > asked ? `Ran on the first ${asked} of ${rowCount} rows.` : "",
+    !isRunning && notRun > 0 ? `${notRun} of them did not run.` : "",
+    !isRunning && expectedColumn !== "" && result.agreement.compared === 0
       ? `No verdict could be compared with ${expectedColumn}.`
       : "",
     canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
   ].filter((note) => note !== "");
   return (
     <VStack align="stretch" gap={2}>
-      <BacktestRows rows={result.rows} />
+      <StoppedByBudget error={result.stoppedBy} />
+      {show.control}
+      <BacktestRows rows={show.isOnly ? rows.filter((row) => row.agrees === false) : rows} />
       {notes.length > 0 && (
         <Text textStyle="xs" color="fg.muted" data-testid="backtest-notes">
           {notes.join(" ")}
@@ -337,6 +384,7 @@ function useDatasetSource({ projectId }: { projectId: string }) {
   const [datasetId, setDatasetId] = useState("");
   const [picked, setPicked] = useState<BacktestColumns>({});
   const [expectedColumn, setExpectedColumn] = useState("");
+  const [count, setCount] = useState<TestCount>(BACKTEST_ROW_LIMIT);
   /** Another dataset has other columns, so a cleared variable gets its suggestion again. */
   const pickDataset = (id: string) => {
     setDatasetId(id);
@@ -354,6 +402,8 @@ function useDatasetSource({ projectId }: { projectId: string }) {
     pickColumn,
     expectedColumn,
     setExpectedColumn,
+    count,
+    setCount,
   };
 }
 
@@ -364,19 +414,29 @@ function DatasetBacktest({
   optionalVariables: optional = [],
   blockedReason,
   canViewCost,
+  estimate,
   source,
 }: BacktestPaneProps & { source: ReturnType<typeof useDatasetSource> }) {
   const listed = useBacktestDatasets({ projectId });
-  const { backtest, datasetId, picked, expectedColumn } = source;
+  const { backtest, datasetId, picked, expectedColumn, count } = source;
+  const rowCount = useBacktestRowCount({ projectId, datasetId });
   const dataset = listed.datasets.find((one) => one.id === datasetId);
   const columns = dataset ? columnsForDataset({ variables, columns: dataset.columns, picked }) : {};
   const expected = dataset?.columns.includes(expectedColumn) ? expectedColumn : "";
-  const request = { draft, datasetId, columns, expectedColumn: expected };
+  const request = { draft, datasetId, columns, expectedColumn: expected, limit: count };
   const run = backtest.runFor(request);
   const waiting =
     blockedReason ?? backtestWaitingWordsOf({ datasetId, variables, optional, columns });
   const agreement =
-    run.status === "done" ? agreementLineOf({ result: run.result, expectedColumn: expected }) : "";
+    (run.status === "done" || run.status === "running") && run.result !== undefined
+      ? agreementLineOf({ result: run.result, expectedColumn: expected })
+      : "";
+  const plan = datasetPlanLineOf({
+    limit: count,
+    rowCount,
+    costWordsOf: (rows) =>
+      testCostWordsOf({ count: rows, costPerCallUsd: estimate?.costPerCallUsd }),
+  });
   const start = () => void backtest.start(request);
 
   if (listed.isLoading) return <Skeleton height="32px" borderRadius="md" />;
@@ -430,15 +490,13 @@ function DatasetBacktest({
           onPickExpected={source.setExpectedColumn}
         />
       )}
-      <HStack justify="space-between" gap={2} minHeight="32px">
-        <Text
-          textStyle="xs"
-          color={agreement === "" ? "fg.muted" : "fg"}
-          fontWeight={agreement === "" ? "normal" : "semibold"}
-          data-testid={agreement === "" ? "backtest-waiting" : "backtest-agreement"}
-        >
-          {agreement === "" ? waiting : agreement}
-        </Text>
+      <HStack justify="space-between" gap={2}>
+        <TestCountSelect
+          count={count}
+          counts={BACKTEST_COUNTS}
+          onCountChange={source.setCount}
+          noun="rows"
+        />
         <Button
           size="xs"
           variant="outline"
@@ -452,6 +510,14 @@ function DatasetBacktest({
           <Play size={12} /> Run backtest
         </Button>
       </HStack>
+      <Text
+        textStyle="xs"
+        color={agreement === "" ? "fg.muted" : "fg"}
+        fontWeight={agreement === "" ? "normal" : "semibold"}
+        data-testid={agreement === "" ? "backtest-waiting" : "backtest-agreement"}
+      >
+        {agreement || waiting || plan}
+      </Text>
       <RunResult run={run} expectedColumn={expected} canViewCost={canViewCost} onRetry={start} />
     </VStack>
   );
@@ -591,6 +657,7 @@ function TraceRunResult({
   canViewCost: boolean;
   onRetry: () => void;
 }) {
+  const disagreeing = useDisagreeing();
   if (run.status === "failed") {
     return (
       <Alert.Root status="error" size="sm" data-testid="backtest-failed">
@@ -626,17 +693,25 @@ function TraceRunResult({
   }
   const listed = result.traces.length;
   const notRun = listed - result.rows.length;
+  const again = result.stoppedBy === undefined ? " Run the backtest again." : "";
+  const show = disagreeing({ rows: result.rows });
   const notes = [
     isRunning ? `${result.rows.length} of ${listed} ${noun} judged so far.` : "",
     !isRunning && result.hasMore ? `Ran on the latest ${listed} ${noun} the query matched.` : "",
-    !isRunning && notRun > 0 ? `${notRun} of them did not run. Run the backtest again.` : "",
+    !isRunning && notRun > 0 ? `${notRun} of them did not run.${again}` : "",
     cutNote,
     result.hasLateCosts ? "Some calls ran out of time." : "",
     canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
   ].filter((note) => note !== "");
   return (
     <VStack align="stretch" gap={2}>
-      <TraceBacktestRows result={result} isRunning={isRunning} filterTexts={filterTexts} />
+      <StoppedByBudget error={result.stoppedBy} />
+      {show.control}
+      <TraceBacktestRows
+        result={show.isOnly ? disagreeingTracesOf(result) : result}
+        isRunning={isRunning}
+        filterTexts={filterTexts}
+      />
       {notes.length > 0 && (
         <Text textStyle="xs" color="fg.muted" data-testid="backtest-notes">
           {notes.join(" ")}
@@ -687,6 +762,7 @@ function TracesBacktest({
           range={range}
           onRangeChange={setRange}
           count={count}
+          counts={BACKTEST_COUNTS}
           onCountChange={setCount}
           noun={noun}
         />

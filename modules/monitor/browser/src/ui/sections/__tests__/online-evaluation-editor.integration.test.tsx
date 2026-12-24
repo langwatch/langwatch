@@ -370,6 +370,7 @@ vi.mock("@langwatch/dataset-client", () => ({
               refetch: () => Promise.resolve(),
             }),
           },
+          recordCounts: { useQuery: () => ({ data: undefined }) },
         } as never,
         "datasetClient.dataset",
       ),

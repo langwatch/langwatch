@@ -33,6 +33,7 @@ import { useState } from "react";
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { JudgedOn } from "../../model/online-evaluation-judged-on.ts";
+import { budgetSpentWordsOf } from "../../model/online-evaluation-test-budget.ts";
 import {
   filterTextsOf,
   langyFeedbackQuestionOf,
@@ -54,6 +55,8 @@ const USD = new Intl.NumberFormat("en-US", {
 
 /** A handled refusal's wire message is its code slug; the panel names the ones it can explain. */
 function failureWords(error: unknown): string {
+  const spent = budgetSpentWordsOf(error);
+  if (spent !== undefined) return spent;
   const message = error instanceof Error ? error.message : "";
   if (message === "online_evaluation_test_unavailable") {
     return "Test it is not on for this project.";
