@@ -104,3 +104,26 @@ Feature: Mistral model provider
     Given an enabled Mistral provider with no custom models
     When a user opens its list of available models
     Then the catalogue's Mistral chat and embedding models are shown
+  Scenario: A streamed Mistral reply keeps its first words on the Responses and Messages routes
+    Given Mistral streams a reply whose first chunks carry the content as a list of thinking and text parts
+    And the credential is the stock Mistral provider or has its own base URL
+    When the gateway streams the reply on /v1/responses or /v1/messages
+    Then the caller receives every word of the reply, the first ones included
+    And the usage and the finish reason are those Mistral reported
+    And a tool call still streams back as a tool call
+
+  @unit
+  Scenario: A Mistral base URL gets the same address checks on every stream route
+    Given a Mistral credential whose base URL names a customer host
+    When the gateway streams a call with it on /v1/chat/completions, /v1/responses or /v1/messages
+    Then a host that resolves to a refused address at connect time is not reached
+    And a plain HTTP base URL is refused when HTTPS is required
+    And a redirect is not followed, so the API key never reaches another host
+    And a host bound to a private endpoint is reached at its registered address and never looked up in DNS
+
+  @unit
+  Scenario: A Mistral stream on /v1/messages that cannot open says why in Anthropic's shape
+    Given a Mistral credential
+    When the caller hangs up while the stream opens, or the connection to Mistral fails
+    Then a caller who hung up keeps its own error and never counts against the credential
+    And a failed connection answers 502 with a readable sentence, never the dial error

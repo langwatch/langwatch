@@ -9018,12 +9018,12 @@ A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It do
 On a translated request:
 
 - `instructions` become the first system message, and a `developer` turn becomes `system`.
-- Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them.
+- Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them. On Vertex AI, `reasoning.effort` is dropped for Claude 5 models such as Opus 5.5.
 - On Mistral, a named `tool_choice` keeps only that tool.
 - An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`. Other models on Bedrock are refused, unless the request has a `json_schema` and the credential has no private endpoint.
 - On Bedrock, an image or file in a tool result goes to the models that take one. The others read in the tool result that it is missing.
 - On Bedrock without a private endpoint, a request with tools and a `json_schema` is answered in the schema unless `tool_choice` is `required` or names a tool.
-- Claude Opus 5.5, Sonnet 5.5 and later cannot be forced to call a tool. On Bedrock without a private endpoint and on Vertex AI, they are asked for the `json_schema` and usually follow it, so check that the answer parses.
+- Claude Opus 5.5, Sonnet 5.5 and later cannot be forced to call a tool, and no Claude model can while it thinks. On Bedrock without a private endpoint and on Vertex AI, they are then asked for the `json_schema` and usually follow it, so check that the answer parses.
 - An answer cut off by `max_output_tokens` has the status `incomplete` with the reason `max_output_tokens`. One stopped by the provider's filter has the reason `content_filter`. If the provider's stream breaks off, the stream ends with an error event.
 - To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
 
@@ -13750,8 +13750,8 @@ A dropped parameter is reported in three places:
 | `presence_penalty`       | dropped   | dropped | mapped          |                                                                                                                                                                                                                                                                                                                                                                      |
 | `prompt_cache_key`       | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `prompt_cache_retention` | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
-| `reasoning_effort`       | mapped    | mapped  | mapped          | bedrock: mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only                                                                                                                                                                                                                                           |
-| `response_format`        | mapped    | mapped  | mapped          | anthropic: json_schema enforced; json_object refused (no parseable-JSON guarantee); bedrock: json_schema enforced, but only asked for on Opus 5.5, Sonnet 5.5 and later without a customer VPC endpoint; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss; gemini: json_object and json_schema both enforced; on Vertex AI, json_schema is only asked for on Claude Opus 5.5, Sonnet 5.5 and later |
+| `reasoning_effort`       | mapped    | mapped  | mapped          | anthropic: none refused for Claude models that always think, such as Opus 5.5; bedrock: mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only; none refused for Claude models that always think, such as Opus 5.5; gemini: none refused for Claude models that always think, such as Opus 5.5; dropped with a signal on Vertex AI for Claude 5 models such as Opus 5.5, which then think at their default level |
+| `response_format`        | mapped    | mapped  | mapped          | anthropic: json_schema enforced; json_object refused (no parseable-JSON guarantee); bedrock: json_schema enforced, but only asked for while a Claude model thinks, and on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5, without a customer VPC endpoint; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss; gemini: json_object and json_schema both enforced; on Vertex AI, json_schema is only asked for while a Claude model thinks, and on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5 |
 | `safety_identifier`      | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `seed`                   | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `service_tier`           | dropped   | dropped | dropped         | anthropic: "auto" passes natively; other values dropped; bedrock: dropped (AWS validates a different enum); gemini: dropped                                                                                                                                                                                                                                          |
@@ -13817,7 +13817,7 @@ Dropped fields are reported on the `X-LangWatch-Params-Dropped` header and on th
 
 ## reasoning_effort budgets
 
-Claude models take a thinking budget in tokens. On the anthropic lane and on the bedrock lane, the gateway derives that budget from your output cap:
+Claude models before Opus and Sonnet 4.6, and Haiku 4.5, take a thinking budget in tokens. On the anthropic lane and on the bedrock lane, the gateway derives that budget from your output cap:
 
 ```text
 budget = 1024 + ratio x (max_tokens - 1024)
@@ -13834,7 +13834,17 @@ budget = 1024 + ratio x (max_tokens - 1024)
 
 `"reasoning_effort": "none"` sends no thinking budget at all.
 
-Claude Opus and Sonnet from 4.6 on take the effort itself, through the provider's adaptive thinking. `minimal` is sent as `low`, because Anthropic accepts `low`, `medium`, `high` and `max`.
+Claude 5 models think unless they are told not to, so there `"none"` turns thinking off:
+
+| Model | `"reasoning_effort": "none"` |
+|---|---|
+| Haiku 5.5, Opus 5, Sonnet 5 | does not think |
+| Sonnet 5.5 | does not think before it answers, but may think between tool calls |
+| Opus 5.5, Fable 5, Mythos 5 and later releases, Sonnet 5.6 | always thinks, so the request is refused with `unsupported_parameter`. `"low"` makes it think least. |
+
+Claude Opus and Sonnet from 4.6 on, and every Claude 5 model, take the effort itself, through the provider's [adaptive thinking](https://platform.claude.com/docs/en/build-with-claude/thinking/adaptive). `minimal` is sent as `low`, the lowest level Anthropic accepts. Claude 5 models take no budget: with `reasoning.max_tokens` and no effort they think at their default level.
+
+On Vertex AI, the effort does not reach Claude 5 models such as Opus 5.5 yet. They think at their default level, and the effort is named on `X-LangWatch-Params-Dropped`.
 
 Gemini 3 and later take the effort as a native thinking level. Earlier Gemini models get a budget from the same formula, against the model's own budget range.
 
@@ -64215,6 +64225,8 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
 
 Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
 
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
+
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
 ## Which tokens are captured
@@ -71892,6 +71904,8 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
 />
 
 Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
+
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
 
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
