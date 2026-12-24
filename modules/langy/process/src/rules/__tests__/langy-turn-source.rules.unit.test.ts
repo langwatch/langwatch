@@ -8,7 +8,7 @@ describe("langyTurnSourceOf", () => {
   it("reads a key the health canary minted as a health turn", () => {
     const key = generate(LANGY_HEALTH_CHECK_KEY_RESOURCE).toString();
 
-    expect(langyTurnSourceOf([key])).toBe("health");
+    expect(langyTurnSourceOf(key)).toBe("health");
   });
 
   it("reads a canary key minted outside prod, under its environment prefix, as a health turn", () => {
@@ -20,13 +20,13 @@ describe("langyTurnSourceOf", () => {
     }).toString();
 
     expect(key.startsWith(`dev_${LANGY_HEALTH_CHECK_KEY_RESOURCE}_`)).toBe(true);
-    expect(langyTurnSourceOf([key])).toBe("health");
+    expect(langyTurnSourceOf(key)).toBe("health");
   });
 
   it("reads any other key, or no key, as a person's turn", () => {
-    expect(langyTurnSourceOf([generate("langy").toString()])).toBe("person");
-    expect(langyTurnSourceOf(["request_person"])).toBe("person");
-    expect(langyTurnSourceOf(["ci-follow-up:org/repo#1@abc"])).toBe("person");
-    expect(langyTurnSourceOf([])).toBe("person");
+    expect(langyTurnSourceOf(generate("langy").toString())).toBe("person");
+    expect(langyTurnSourceOf("request_person")).toBe("person");
+    expect(langyTurnSourceOf("ci-follow-up:org/repo#1@abc")).toBe("person");
+    expect(langyTurnSourceOf(undefined)).toBe("person");
   });
 });

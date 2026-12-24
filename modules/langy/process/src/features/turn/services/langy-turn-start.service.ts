@@ -1,3 +1,4 @@
+import { HandledError } from "@langwatch/handled-error";
 import {
   LangyAgentNotConfiguredError,
   LangyAgentUnavailableError,
@@ -123,7 +124,26 @@ export class LangyTurnStartService {
     conversationId: string;
     turnId: string;
   }): Promise<LangyTurnSource> {
-    return langyTurnSourceOf(await this.deps.admission.findRequestKeys(input));
+    return langyTurnSourceOf(await this.requestKeyOrUndefined(input));
+  }
+
+  /**
+   * A turn with no receipt carried no stored key, so it is a person's. Any other read failure
+   * propagates.
+   */
+  private async requestKeyOrUndefined(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string | undefined> {
+    try {
+      return await this.deps.admission.getRequestKey(input);
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "langy_turn_request_not_found") {
+        return undefined;
+      }
+      throw error;
+    }
   }
 
   /**

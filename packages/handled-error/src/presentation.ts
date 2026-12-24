@@ -6567,6 +6567,10 @@ const presentations = {
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
   },
+  langy_turn_request_not_found: {
+    title: "Turn request not found",
+    describe: () => "Langy has no record of how this turn was started.",
+  },
   langy_turn_result_undelivered: {
     title: "Langy's answer couldn't be saved",
     describe: () =>

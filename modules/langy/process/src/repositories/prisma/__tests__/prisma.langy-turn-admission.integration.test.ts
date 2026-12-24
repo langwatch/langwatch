@@ -74,12 +74,21 @@ describe.skipIf(!databaseUrl)("given a conversation whose turn holds admission",
       await admission.commit({ ...turn, claimToken: claim.claimToken });
 
       const read = { projectId: PROJECT_ID, conversationId };
-      await expect(admission.findRequestKeys({ ...read, turnId: "turn-keys" })).resolves.toEqual([
+      await expect(admission.getRequestKey({ ...read, turnId: "turn-keys" })).resolves.toBe(
         "idem-keys",
-      ]);
-      await expect(admission.findRequestKeys({ ...read, turnId: "turn-other" })).resolves.toEqual(
-        [],
       );
+    });
+
+    /** @scenario "The key a turn was admitted under reads back for that turn only" */
+    it("throws langy_turn_request_not_found for a turn with no receipt", async () => {
+      const admission = PrismaLangyTurnAdmissionRepository.create(connection.client);
+
+      const miss = admission.getRequestKey({
+        projectId: PROJECT_ID,
+        conversationId: `${CONVERSATION_ID}-keys`,
+        turnId: "turn-other",
+      });
+      await expect(miss).rejects.toMatchObject({ code: "langy_turn_request_not_found" });
     });
   });
 });

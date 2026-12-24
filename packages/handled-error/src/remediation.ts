@@ -1451,6 +1451,11 @@ const registry = {
   langy_worker_restarting: {
     tips: ["An update interrupted this reply; resend the message"],
   },
+  langy_turn_request_not_found: {
+    tips: [
+      "Internal lookup used for metrics; a person never sees this, as the turn is counted as a person's turn",
+    ],
+  },
   langy_turn_result_undelivered: {
     tips: [
       "The agent finished but its answer could not be saved while LangWatch was unreachable; resend the message",

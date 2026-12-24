@@ -1,3 +1,4 @@
+import { NotFoundError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { LANGY_MAX_TURN_MS } from "@langwatch/langy-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
@@ -159,18 +160,24 @@ export class MemoryLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
     if (receipt && matchesClaim(receipt, input)) this.store.turnRequests.delete(receiptKey);
   }
 
-  async findRequestKeys(input: {
+  async getRequestKey(input: {
     projectId: string;
     conversationId: string;
     turnId: string;
-  }): Promise<string[]> {
+  }): Promise<string> {
     const receipt = [...this.store.turnRequests.values()].find(
       (candidate) =>
         candidate.projectId === input.projectId &&
         candidate.conversationId === input.conversationId &&
         candidate.turnId === input.turnId,
     );
-    return receipt ? [receipt.requestId] : [];
+    if (!receipt) {
+      throw new NotFoundError("langy_turn_request_not_found", {
+        resource: "Langy turn request",
+        id: input.turnId,
+      });
+    }
+    return receipt.requestId;
   }
 
   async release(input: {

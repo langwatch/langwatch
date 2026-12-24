@@ -5,12 +5,12 @@ import { LANGY_HEALTH_CHECK_KEY_RESOURCE } from "@langwatch/langy-contract";
 export type LangyTurnSource = "health" | "person";
 
 /**
- * A turn sent under a key the health canary minted is a health check. Any other key, a key that is
- * no KSUID at all, or no stored key (sent before admission existed) is a person's. Callers choose
- * their own key, so `source` is for metrics only and must never decide access.
+ * A turn sent under a key the health canary minted is a health check. Any other key is a person's,
+ * including a non-KSUID key, or `undefined` (no stored key, sent before admission existed).
+ * `source` is for metrics only: callers choose their own key, so it must never decide access.
  */
-export function langyTurnSourceOf(idempotencyKeys: readonly string[]): LangyTurnSource {
-  return idempotencyKeys.some(isHealthCheckKey) ? "health" : "person";
+export function langyTurnSourceOf(idempotencyKey: string | undefined): LangyTurnSource {
+  return idempotencyKey !== undefined && isHealthCheckKey(idempotencyKey) ? "health" : "person";
 }
 
 function isHealthCheckKey(key: string): boolean {

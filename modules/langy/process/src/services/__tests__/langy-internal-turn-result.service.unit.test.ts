@@ -119,7 +119,7 @@ describe("LangyInternalService.ingestTurnResult", () => {
     /** @scenario "A turn result whose source cannot be read is not ingested, so the agent retries" */
     it("fails the call without ingesting or counting the result", async () => {
       const admission = createApiFixture<LangyTurnAdmissionRepository>({
-        findRequestKeys: async () => {
+        getRequestKey: async () => {
           throw new Error("database unavailable");
         },
       });
