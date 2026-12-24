@@ -9,27 +9,38 @@ import {
   Tooltip,
 } from "recharts";
 // Widget kit: paste it whole at the top of each widget file until widgets can share code.
-// Grey by default, one accent; amber (watch) and red (act) only for status, always with a word.
+// Grey by default, one accent (also "watch"), red for "act"; a status always has a word.
 const C = (n) => `var(--chakra-colors-${n})`;
 const INK = C("fg");
 const GREY = C("fg-subtle");
 const RULE = C("border-muted");
-const ACCENT = C("blue-solid");
-// The one hex allowed: the frame passes no warning token yet, so amber falls back to
-// Okabe-Ito orange.
-const AMBER = "var(--chakra-colors-fg-warning, #E69F00)";
+const ACCENT = C("chart-1");
 const RED = C("fg-error");
 const SERIES = [C("chart-1"), C("chart-2"), C("chart-3"), C("chart-4"), C("chart-5")];
 const STATUS = {
   ok: { color: GREY, icon: "●" },
-  watch: { color: AMBER, icon: "▲" },
+  watch: { color: ACCENT, icon: "▲" },
   act: { color: RED, icon: "■" },
 };
 
 const num = (v) =>
   v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v);
-const fmt = (v) => (v === null ? "–" : Math.round(v).toLocaleString());
-const pct = (v) => (v === null ? "–" : `${v < 10 ? v.toFixed(1) : Math.round(v)}%`);
+const fmt = (v) => (v == null ? "–" : Math.round(v).toLocaleString());
+const pct = (v) => (v == null ? "–" : `${v < 10 ? v.toFixed(1) : Math.round(v)}%`);
+
+/**
+ * A sum as text, "830+" when `query.completeness` says rows or prices are missing for `field`.
+ * Never for a rate or an average. A sum that prints as 0 says what is missing, never "0+".
+ */
+function total({ value, query, field, format = fmt }) {
+  const text = format(value);
+  if (value == null || !field) return text;
+  // The frame serves `@langwatch/charts` as the global LWCharts.
+  if (!LWCharts.isLowerBound({ completeness: query?.completeness, field })) return text;
+  if (text !== format(0)) return `${text}+`;
+  const isUnpriced = /cost/i.test(field) && query.completeness.unpriced?.count > 0;
+  return `${text}, ${isUnpriced ? "some requests not priced" : "some data still missing"}`;
+}
 
 /** "ok", "watch" or "act" against two thresholds; `higherIsWorse: false` when a drop is bad. */
 function statusOf({ value, watch, act, higherIsWorse = true }) {
@@ -40,11 +51,16 @@ function statusOf({ value, watch, act, higherIsWorse = true }) {
   return "ok";
 }
 
-/** One comparison line in plain words: "Up 12% from 1,075 last period". */
-function versus({ now, before, label = "last period", format = fmt }) {
+/**
+ * One comparison line: "Up 12% from 1,075 last period", or "1.9% → 2.4%" with `format: pct`.
+ * Pass both `queries`: while either is partial, a change could be only the missing data.
+ */
+function versus({ now, before, label = "last period", format = fmt, queries = [] }) {
+  if (queries.some((q) => q.completeness?.state === "partial")) return "Some data still missing";
   if (before == null) return `No data ${label} to compare with`;
   if (now == null) return `No data this period (${format(before)} ${label})`;
   if (now === before) return `Same as ${label} (${format(before)})`;
+  if (format === pct) return `${pct(before)} → ${pct(now)}`;
   const word = now > before ? "Up" : "Down";
   const change = before === 0 ? "" : ` ${Math.round((100 * Math.abs(now - before)) / before)}%`;
   return `${word}${change} from ${format(before)} ${label}`;
@@ -97,29 +113,23 @@ const Open = ({ onOpen, title, style, children }) =>
     <div style={style}>{children}</div>
   );
 
-/** Loading and broken faces for the queries; null once each has rows (an empty list too). */
+/**
+ * Null once every query answered, else `{ face }` to return. The frame draws the first load and
+ * failures, so `face` is null then; its skeleton goes at the first answer, so later ones say so.
+ */
 function gate(...queries) {
-  const failed = queries.find((q) => q.isError);
-  if (failed) {
-    LW.signal?.({ problem: false });
-    return (
-      <Root>
-        <Note color={RED}>Couldn't load: {failed.error.message}</Note>
-      </Root>
-    );
-  }
-  if (queries.some((q) => q.isLoading || q.data === null)) {
-    LW.signal?.({ problem: false });
-    return (
-      <Root>
-        <Note>Loading…</Note>
-      </Root>
-    );
-  }
-  return null;
+  if (queries.every((q) => q.data !== null)) return null;
+  LW.signal?.({ problem: false });
+  const isFrameDrawing = queries.some((q) => q.isError) || queries.every((q) => q.data === null);
+  const loading = (
+    <Root>
+      <Note>Loading…</Note>
+    </Root>
+  );
+  return { face: isFrameDrawing ? null : loading };
 }
 
-/** The empty face: say why there is nothing, e.g. "No evaluations ran in this period". */
+/** Rows arrived but give no ratio: say why, e.g. "No evaluation gave a verdict". */
 const empty = (why) => {
   LW.signal?.({ problem: false });
   return (
@@ -215,7 +225,7 @@ function Spark({ data, series, refY, refLabel, domain, xKey = "label" }) {
 }
 
 /** One bar of HBars: the value from zero, a dark tick at the previous period, a note. */
-function HBar({ name, value, prev, max, note, onOpen, title }) {
+function HBar({ name, value, text, format, prev, max, note, onOpen, title }) {
   return (
     <Open
       onOpen={onOpen}
@@ -245,7 +255,7 @@ function HBar({ name, value, prev, max, note, onOpen, title }) {
         />
         {prev === null || prev === undefined ? null : (
           <div
-            title={`Previous period: ${fmt(prev)}`}
+            title={`Previous period: ${format(prev)}`}
             style={{
               position: "absolute",
               top: -2,
@@ -258,7 +268,7 @@ function HBar({ name, value, prev, max, note, onOpen, title }) {
         )}
       </div>
       <span style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-        {fmt(value)}
+        {text}
         {note ? (
           <span style={{ marginLeft: 6, color: note.color || GREY }}>{note.text}</span>
         ) : null}
@@ -270,11 +280,11 @@ function HBar({ name, value, prev, max, note, onOpen, title }) {
 /**
  * Sorted horizontal bars from zero, labelled directly, at most 5 rows plus "other".
  * `prev(row)` draws the previous-period tick, `note(row)` a `{ text, color }` on the right,
- * `onOpen(row)` the bar's click handler, e.g. `(r) => toTraces({ model: r.model })`.
+ * `onOpen(row)` the click handler. `query`, `field` and `format` go to `total`.
  */
-function HBars({ rows, label, value, prev, note, onOpen, openTitle }) {
+function HBars({ rows, label, value, query, field, format = fmt, prev, note, onOpen, openTitle }) {
   const prevOf = (r) => (prev ? prev(r) : null);
-  const max = Math.max(1, ...rows.map((r) => Math.max(value(r), prevOf(r) ?? 0)));
+  const max = Math.max(0, ...rows.map((r) => Math.max(value(r), prevOf(r) ?? 0))) || 1;
   return (
     <div
       style={{
@@ -291,6 +301,8 @@ function HBars({ rows, label, value, prev, note, onOpen, openTitle }) {
           key={label(r)}
           name={label(r)}
           value={value(r)}
+          text={total({ value: value(r), query, field, format })}
+          format={format}
           prev={prevOf(r)}
           max={max}
           note={note ? note(r) : null}

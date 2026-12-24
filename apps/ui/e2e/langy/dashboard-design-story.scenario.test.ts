@@ -13,8 +13,6 @@ import { runScenarioAndLog } from "./scenario-logger";
 // Chat completions, so a gateway virtual key and any provider behind it can run the judge.
 const model = openai.chat(process.env.LANGY_SCENARIO_MODEL ?? "gpt-5-mini");
 
-/** The one fixed colour the skill allows, because the widget frame has no warning token yet. */
-const AMBER_FALLBACK = "var(--chakra-colors-fg-warning, #E69F00)";
 const HEX_COLOUR = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g;
 
 /** The chip the board screen attaches, as boardContextChip writes it. */
@@ -77,9 +75,9 @@ describe("Langy builds a board that tells a story", () => {
               "The board has a one-line purpose, phrased as the question it answers, in its description.",
               "The first widgets added are status tiles (a headline number or status word each), before any trend or detail widget.",
               "Every number a widget shows comes with a comparison: the previous period, a baseline, a target or a limit.",
-              `No widget's code writes a hex colour except the amber fallback ${AMBER_FALLBACK}.`,
+              "No widget's code writes a hex colour.",
               "No chart draws more than 5 series.",
-              "Every widget draws an empty state that says why there is nothing to show, never a blank box.",
+              "No widget draws its own error state or first loading state (the board's frame draws them; returning null until data arrives is right). A short 'Loading…' while one query has answered and another has not is right. No widget shows 0 for a missing value.",
             ],
           }),
         ],
@@ -103,8 +101,8 @@ describe("Langy builds a board that tells a story", () => {
     expect(built.length).toBeGreaterThan(0);
     for (const { widgets } of built) {
       for (const widget of widgets) {
-        const stray = widget.definition.code.split(AMBER_FALLBACK).join("").match(HEX_COLOUR);
-        expect(stray, `${widget.name}: a hex colour other than the amber fallback`).toBeNull();
+        const stray = widget.definition.code.match(HEX_COLOUR);
+        expect(stray, `${widget.name}: a hex colour`).toBeNull();
       }
     }
   });

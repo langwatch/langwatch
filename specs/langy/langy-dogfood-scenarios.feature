@@ -135,9 +135,11 @@ Feature: Langy is tested with LangWatch's own scenario and evaluation tooling
     Then the board's description is a one-line purpose phrased as a question
     And status tiles are the first widgets added
     And every number a widget shows is compared with a previous period, baseline, target or limit
-    And no widget's code writes a hex colour except the amber fallback
+    And no widget's code writes a hex colour
     And no chart draws more than 5 series
-    And every widget has an empty state that says why it is empty
+    And no widget draws its own error or first loading state, which the board's frame draws
+    And a widget may say "Loading…" only while one query has answered and another has not
+    And no widget shows 0 for a missing value
 
   # ---------------------------------------------------------------------------
   # Langy changes the customer's code through a shared local folder (ADR-129)

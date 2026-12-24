@@ -11,7 +11,7 @@ metadata:
 
 # Author a Dashboard Widget
 
-Turn a question ("show cost per model as a bar chart") into a widget on a dashboard: one React file rendering data pulled through named LangWatchQL queries. The loop is: **discover the schema → write the queries → write the widget → add it to a dashboard → prove it runs**.
+Turn a question ("show cost per model as a bar chart") into a widget on a dashboard: one React file rendering data pulled through named LangWatchQL queries. The loop is: **discover the schema → write the queries → write the widget → add it to a dashboard → prove it runs**. Read the Design section of Step 3 before you write the queries: it decides what each widget compares.
 
 A broad question ("Is our AI saving us time?", "Is quality holding?") still ends in a widget on the board. Pick the one or two numbers in the project's own traces that speak to it (traces handled per day, typical duration, the share that passed an evaluation), chart those, and say in your answer what the widget shows and what it cannot tell. Stay in this skill until the widget is on the board: do not switch to another skill or look for the answer outside the LangWatch data.
 
@@ -22,77 +22,6 @@ Reach for this instead of `lwql-charts` when the visualization is not a plain Ve
 LangWatchQL analytics is switched per project. If any command answers with error code `lwql_not_enabled`, the feature is off for this project — tell the user, do not retry.
 
 The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a `langwatch project ...` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
-
-## Design: a board tells a story
-
-A board answers one question, and each widget answers one part of it. If the reader has to read numbers to find the answer, the widget has failed. These rules sit on top of Step 3 (theme colours, filling the card, the loading, error and empty branches), which still holds.
-
-**Each widget**
-
-- **One question.** The widget's name states the takeaway or asks the question: "Error rate under the 2% limit" or "Is anyone waiting over 10 s?", never "Events by model".
-- **Readable in 3 seconds:** a headline number or a status word, plus one chart. No table on the face of the board: a list opens behind a click (`LW.navigate`) or goes in a detail widget at the bottom.
-- **Every number is compared** with the previous period, a baseline, a target or a limit. A number with no comparison is not shown. For the previous period, add a second query bounded by `subtractSeconds({dashboard_context_period_start:DateTime}, dateDiff('second', {dashboard_context_period_start:DateTime}, {dashboard_context_period_end:DateTime}))` and `{dashboard_context_period_start:DateTime}`.
-- **Colour carries meaning only.** Grey (`fg-subtle`) by default and one accent (`blue-solid`) for the takeaway. Amber means watch and red (`fg-error`) means act, each always paired with a word or icon so it reads without colour. Never red against green. When categories need their own hues, use `chart-1` to `chart-5` in order: the first four follow the Okabe-Ito colour-blind-safe order (orange, blue, green, yellow).
-- **At most 5 series** in a chart; fold the rest into "other" in the query.
-- **Every number opens its traces** with the same filter and the board's period (see Drill-down below).
-- **Empty and broken states say why:** "No evaluations ran in this period", "Last 3 days only: the full period is too large". Never a blank box, and never 0 for a value that is missing (show "–").
-- Grouping by a heavy attribute (a metadata key, a span attribute) can run out of query memory over a long period: cap it at about 3 days and say so in the widget.
-- Never show input, output, prompt text or any other content column. Show counts, rates, durations and names.
-
-**Each board**
-
-- **A one-line purpose at the top**, phrased as the question the board answers: set it as the board's description (`langwatch dashboard update <dashboardId> --description "Is the support agent healthy right now?"`).
-- **Order: problems first** (errors, slow or failing evaluations, anything near a limit), then activity, then detail.
-- **A top row of 3 to 5 status tiles** that answer "is anything wrong right now?", and 4 to 6 widgets in all.
-- **Layout cannot be set through the API today:** `widget add` puts each widget on the next free row, and position and size change only in the UI. So add widgets in board order, status tiles first, and tell the person in your reply to drag them into place.
-
-| Question | Chart | Notes |
-| --- | --- | --- |
-| Is anything wrong now? | Status tile (`StatusTile`) | Headline, status word, comparison |
-| Compare items | Sorted horizontal bars (`HBars`, `Leaderboard`) | Bars start at zero |
-| Trend over time | Line (`Spark`, `AreaTimeseries`) | A dashed reference line for the baseline or limit |
-| Part of a whole | Stacked bar (`StackedBars`) | Never a pie |
-| Spread or outliers | Histogram, or p50 and p95 | Never an average alone |
-| Relationship | Scatter | |
-| Activity by time and actor | Heatmap (`Heatmap`) | |
-| Many similar series | Small multiples | Lock all to the same scale |
-
-### Start from the kit
-
-`kit.jsx`, next to this file, holds the colour tokens, the status tiles, the comparison line (`versus`), reference lines, links to traces (`toTraces`) and the loading, broken and empty faces (`gate`, `empty`). Widgets cannot share code yet, so paste the whole kit at the top of each widget file and write the widget below it; this is temporary until shared widget code exists. Add any other Recharts names to the kit's import line rather than importing them a second time.
-
-The hex ban in Step 3 stands, with one exception the kit already carries: amber is `var(--chakra-colors-fg-warning, #E69F00)`, because the widget frame has no warning token yet.
-
-{/* Amber exception until the widget frame gets a warning token: https://github.com/langwatch/tasks/issues/1389 */}
-
-A status tile with a comparison and a link to its traces, below the pasted kit:
-
-```jsx
-const LIMIT = 2;
-
-export default function Widget() {
-  const now = LW.useChartQuery("errors_now", {});
-  const before = LW.useChartQuery("errors_before", {});
-  const g = gate(now, before);
-  if (g) return g;
-  const rate = (rows) => (rows[0] && num(rows[0].traces) ? (100 * num(rows[0].errors)) / num(rows[0].traces) : null);
-  const current = rate(now.data);
-  if (current === null) return empty("No traces in this period, so there is no error rate yet.");
-  const status = statusOf({ value: current, watch: LIMIT / 2, act: LIMIT });
-  return (
-    <StatusTile
-      status={status}
-      headline={pct(current)}
-      word={{ ok: "Healthy", watch: "Watch", act: "Over the limit" }[status]}
-      comparison={`${versus({ now: current, before: rate(before.data), format: pct })}. Limit ${LIMIT}%.`}
-      onOpen={toTraces({ status: "error" })}
-      openTitle="Open the failed traces"
-    />
-  );
-}
-```
-
-`errors_now` is `SELECT uniqExact(TraceId) AS traces, uniqExactIf(TraceId, HasError) AS errors FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)}`; `errors_before` is the same over the previous period.
 
 ## Step 1: Discover the schema before writing any SQL
 
@@ -155,7 +84,7 @@ const { data, isLoading, isError, error } = LW.useChartQuery("cost_by_model", {}
 - `isError` is `true` on failure; `error` is then an `Error` (`error.message`) — it never throws into the component. An undeclared param, a reserved-param misuse, or a SQL error all surface here instead of crashing the widget. `status` is `"pending" | "error" | "success"` if you prefer a single field to branch on.
 - The hook auto-refetches when the page's time window changes, and when `params` changes by value — pass a plain object, not one you rebuild with a different identity every render for no reason. Call the returned `refetch()` to re-run it manually (e.g. from a button).
 
-The board's frame draws the failed, no-traffic, missing and no-access states and the loading skeleton, so the widget draws only its chart and returns nothing while `data` is `null`. The hook also returns `completeness`: read it, never show a missing value as 0 (show "–"), and mark a lower bound with "+" ("$830+"). The exact contract is in `modules/analytics/browser/src/features/dashboards/WIDGET_STANDARD.md`.
+The board's frame draws the failed, no-traffic, missing and no-access states and the loading skeleton, so the widget draws only its chart and returns nothing while `data` is `null`. One exception: the skeleton goes at the first answer, so a widget with several queries shows a short "Loading…" while one has answered and another has not. The hook also returns `completeness`: read it, never show a missing value as 0 (show "–"), and mark a lower bound with "+" ("$830+"). The exact contract is in `modules/analytics/browser/src/features/dashboards/WIDGET_STANDARD.md`.
 
 Params are validated against the query's declared `parameters` before anything is forwarded to LangWatchQL — an undeclared key, or a required parameter with no default that is omitted, comes back through `error` rather than firing the request.
 
@@ -163,19 +92,73 @@ For code outside a component (or when you need a raw promise instead of hook sem
 
 ### Design
 
+- One question per widget, answered in 3 seconds: a headline number or a status word, plus one chart.
 - The title states the takeaway or asks the question ("Errors doubled since Monday"), not "Errors by day".
 - Every number has a comparison: the last period, a baseline or a target.
-- Colour carries meaning only: grey (`fg-subtle`) for everything, `chart-1` for the one thing the title is about, `fg-error` plus a word for "act". No amber token exists in the frame: for "watch" use `chart-1` plus a word. Never red against green.
+- Colour carries meaning only: grey (`fg-subtle`) for everything, `chart-1` for the one thing the title is about, `fg-error` plus a word for "act". No amber token exists in the frame: for "watch" use `chart-1` plus a word. When categories need their own hues, use `chart-1` to `chart-5` in order. Never red against green.
 - At most 5 series; group the rest as "Other".
 - Sorted horizontal bars to compare, lines for trends, never a pie or donut for more than 3 parts.
 - Tables only behind a click.
-- Light horizontal gridlines only, as the kit draws them; no vertical ones, and no legend that repeats the axis: label lines and bars directly. Bars start at zero.
+- Light horizontal gridlines only, as the `@langwatch/charts` components draw them (`kit.jsx` draws none); no vertical ones, and no legend that repeats the axis: label lines and bars directly. Bars start at zero.
 - A comparison is a second query over the same-length window just before the period (the reserved period names, shifted back by the period's length), or a baseline row in the same query.
 - Plain words and real names: "85% → 63%", model names, never codes or "-22.3 pts". No money headline unless the project set values.
 - Every number opens its traces (`LW.navigate("traces", ...)`, or `navigateTo` on `Leaderboard`). A widget that flags problems says "All clear" when there are none.
 - No description line or footnote: rigour (sample size, method, coverage) goes in the (i) hover, which shows the widget's description: set it with `--description` on `widget add` or `update`.
-- Never show prompt text or full commands.
-- Board: problems first, 4 to 6 cards, one time range for the whole board.
+- Never show input, output, prompt text or full commands.
+- Board: problems first, 4 to 6 cards, one time range for the whole board. The top row is 3 to 5 status tiles that answer "is anything wrong right now?", then activity.
+- The board's description is one line, phrased as the question it answers: `langwatch dashboard update <dashboardId> --description "Is the support agent healthy right now?"`.
+- `widget add` puts each widget on the next free row, and position and size change only in the UI. Add widgets in board order, status tiles first, and tell the person in your reply to drag them into place.
+
+### Pick the chart
+
+| Question | Chart | Notes |
+| --- | --- | --- |
+| Is anything wrong now? | Status tile (`StatusTile`) | Headline, status word, comparison |
+| Compare items | Sorted horizontal bars (`HBars`, `Leaderboard`) | |
+| Trend over time | Line (`Spark`, `AreaTimeseries`) | A dashed reference line for the baseline or limit |
+| Part of a whole | Stacked bar (`StackedBars`) | |
+| Spread or outliers | Histogram, or p50 and p95 | Never an average alone |
+| Relationship | Scatter | |
+| Activity by time and actor | Heatmap (`Heatmap`) | |
+| Many similar series | Small multiples | Lock all to the same scale |
+
+### Start from the kit
+
+`kit.jsx`, next to this file, holds the colour tokens, `StatusTile`, `HBars`, `Spark`, the comparison line (`versus`) and links to traces (`toTraces`). Widgets cannot share code yet, so paste the whole kit at the top of each widget file and write the widget below it. Add any other Recharts names to the kit's import line rather than importing them a second time.
+
+- `const wait = gate(...queries); if (wait) return wait.face;` leaves the first load and failures to the frame, and shows "Loading…" only between the first answer and the last.
+- `versus({ now, before, format, queries })` writes the comparison. Pass both queries: while either is partial it says "Some data still missing". With `format: pct` a rate reads "1.9% → 2.4%".
+- `empty(why)` is only for rows that arrived but give no ratio, such as a rate over 0 traces.
+- `total({ value, query, field, format })` prints a sum and adds the "+" when `query.completeness` says it is a lower bound. `field` is the view's column, such as `TotalCost`. `HBars` takes the same `query`, `field` and `format`. Never use it for a rate or an average.
+
+A status tile with a comparison and a link to its traces, below the pasted kit:
+
+```jsx
+const LIMIT = 2;
+
+export default function Widget() {
+  const now = LW.useChartQuery("errors_now", {});
+  const before = LW.useChartQuery("errors_before", {});
+  const wait = gate(now, before);
+  if (wait) return wait.face;
+  const rate = (rows) => (rows[0] && num(rows[0].traces) ? (100 * num(rows[0].errors)) / num(rows[0].traces) : null);
+  const current = rate(now.data);
+  if (current === null) return empty("No traces in this period, so there is no error rate yet.");
+  const status = statusOf({ value: current, watch: LIMIT / 2, act: LIMIT });
+  return (
+    <StatusTile
+      status={status}
+      headline={pct(current)}
+      word={{ ok: "Healthy", watch: "Watch", act: "Over the limit" }[status]}
+      comparison={`${versus({ now: current, before: rate(before.data), format: pct, queries: [now, before] })}. Limit ${LIMIT}%.`}
+      onOpen={toTraces({ status: "error" })}
+      openTitle="Open the failed traces"
+    />
+  );
+}
+```
+
+`errors_now` is `SELECT uniqExact(TraceId) AS traces, uniqExactIf(TraceId, HasError) AS errors FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)}`; `errors_before` is the same over the previous period.
 
 ### Colours and size: follow the dashboard
 
@@ -183,8 +166,7 @@ The widget runs in a frame on the dashboard, in the reader's light or dark theme
 
 - `--chakra-colors-fg` (text), `--chakra-colors-fg-subtle` (labels, axes), `--chakra-colors-border-muted` (tile borders)
 - `--chakra-colors-bg-card` and `--chakra-colors-border-card` (a tooltip or panel), `--chakra-colors-fg-error`, `--chakra-colors-fg-success`
-- `--chakra-colors-chart-1` to `--chakra-colors-chart-8` (series colours)
-- `--chakra-colors-blue-solid` (the one accent, see Design above)
+- `--chakra-colors-chart-1` to `--chakra-colors-chart-8` (series colours; `chart-1` is the accent)
 
 Never write a hex colour, `white` or a light background such as `#f8fafc`: a stat tile like that is a white block in dark mode. A tile has no background of its own, only a `1px solid var(--chakra-colors-border-muted)` border. `LW.theme` (`"light"` or `"dark"`) is there for anything the variables do not cover.
 
@@ -288,50 +270,36 @@ langwatch dashboard widget delete <dashboardId> <widgetId>
 
 ## Worked example: trend with a comparison
 
-Meets the Design rules: a grey line for the trend with the newest day in `chart-1`, a headline compared with the previous period, and no legend; gridlines are left to the kit. The headline and every point open the period's traces. While the report says `partial`, the headline says so in words instead of a percentage.
+Meets the Design rules: a grey line for the trend with the newest day in `chart-1`, a headline compared with the previous period, and no legend or gridlines. The headline opens the period's traces and a point opens its day's. While either query's report says `partial`, the comparison says so in words instead of a percentage.
 
-`widget.tsx`:
+`widget.tsx`, below the pasted kit (which already imports the Recharts names used here):
 
 ```jsx
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
-
-const color = (name) => `var(--chakra-colors-${name})`;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const openTraces = (startDate, endDate) => LW.navigate("traces", { startDate, endDate });
-const openDay = (row) => row && openTraces(row.start, row.start + DAY_MS);
-// A button styled as text keeps the browser's focus ring.
-const asText = { background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer" };
+const openDay = (row) =>
+  row && LW.navigate("traces", { startDate: row.start, endDate: row.start + DAY_MS });
 
 export default function Widget() {
-  const { timeWindow } = LW.useDashboardContext();
   const daily = LW.useChartQuery("daily_traces", {});
   const before = LW.useChartQuery("previous_traces", {});
-
-  if (daily.data === null || before.data === null) return null;
+  const wait = gate(daily, before);
+  if (wait) return wait.face;
 
   const rows = daily.data.map((row) => ({
     start: LW.parseTime(row.day).getTime(),
     day: LW.formatTime(row.day, { month: "short", day: "numeric" }),
-    traces: Number(row.traces),
+    traces: num(row.traces),
   }));
-  const total = rows.reduce((sum, row) => sum + row.traces, 0);
-  const previous = Number(before.data[0]?.traces ?? 0);
-  const change = previous > 0 ? Math.round(((total - previous) / previous) * 100) : null;
-  const versus =
-    change === null
-      ? ""
-      : `, ${Math.abs(change)}% ${change >= 0 ? "up" : "down"} on the previous period`;
-  const trend = daily.completeness?.state === "partial" ? ", some data still missing" : versus;
+  const current = rows.reduce((sum, row) => sum + row.traces, 0);
+  const previous = num(before.data[0]?.traces);
   const newest = rows.length - 1;
 
   return (
-    <div style={{ height: "100%", display: "flex", flexDirection: "column", gap: 4 }}>
-      <button
-        onClick={() => openTraces(timeWindow.start, timeWindow.end)}
-        style={{ ...asText, fontSize: 13, color: color("fg") }}
-      >
-        {total.toLocaleString()} traces{trend}
-      </button>
+    <Root>
+      <Open onOpen={toTraces()} title="Open the traces" style={{ fontSize: 13 }}>
+        {fmt(current)} traces
+      </Open>
+      <Note>{versus({ now: current, before: previous, queries: [daily, before] })}</Note>
       <div style={{ flex: 1, minHeight: 0 }}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
@@ -339,16 +307,16 @@ export default function Widget() {
             onClick={(chart) => openDay(rows[chart?.activeTooltipIndex])}
             style={{ cursor: "pointer" }}
           >
-            <XAxis dataKey="day" tick={{ fontSize: 10, fill: color("fg-subtle") }} />
+            <XAxis dataKey="day" tick={{ fontSize: 10, fill: GREY }} />
             <Tooltip
-              contentStyle={{ background: color("bg-card"), border: `1px solid ${color("border-card")}` }}
+              contentStyle={{ background: C("bg-card"), border: `1px solid ${C("border-card")}` }}
             />
             <Line
               dataKey="traces"
-              stroke={color("fg-subtle")}
+              stroke={GREY}
               dot={({ cx, cy, index }) =>
                 index === newest ? (
-                  <circle key={index} cx={cx} cy={cy} r={5} fill={color("chart-1")} />
+                  <circle key={index} cx={cx} cy={cy} r={5} fill={ACCENT} />
                 ) : (
                   <g key={index} />
                 )
@@ -357,7 +325,7 @@ export default function Widget() {
           </LineChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </Root>
   );
 }
 ```
