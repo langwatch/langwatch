@@ -186,7 +186,7 @@ describe("StatementMatchPreview", () => {
       renderPreview({}, { delivery: SLACK_WEBHOOK });
 
       expect(await screen.findByText(/Nothing matched in the last 7 days/)).toBeVisible();
-      expect(message()).toHaveTextContent("Shown with example data, not a real trace.");
+      expect(message()).toHaveTextContent("Example data");
       await waitFor(() => expect(message()).toHaveTextContent("The capital of France is Paris."));
     });
   });
@@ -218,6 +218,7 @@ describe("StatementMatchPreview", () => {
 
       expect(await screen.findByText(/A value alert watches one number/)).toBeVisible();
       await waitFor(() => expect(message()).toHaveTextContent("42"));
+      expect(message()).toHaveTextContent("Example data");
       expect(calls).toEqual([]);
     });
 
@@ -257,11 +258,9 @@ describe("StatementMatchPreview", () => {
     it("never shows the example message as if built from a match", async () => {
       renderPreview(twoTraces, { delivery: SLACK_WEBHOOK });
 
-      await waitFor(() =>
-        expect(message()).toHaveTextContent("Built from the first trace listed."),
-      );
-      expect(message()).not.toHaveTextContent("The capital of France");
       await waitFor(() => expect(message()).toHaveTextContent("Question t1"));
+      expect(message()).not.toHaveTextContent("The capital of France");
+      expect(message()).not.toHaveTextContent("Example data");
     });
 
     it("draws a Slack bot's blocks as text", async () => {

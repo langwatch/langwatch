@@ -38,12 +38,14 @@ export function matchedTracesFilter(traceIds: readonly string[]): string {
     .join(" OR ");
 }
 
-/** The text cut to `max` characters, marked when it was. */
+const CUT_MARK = "...";
+
+/** The text cut to `max` characters, ending in `...` when it was. */
 export function clippedText({ text, max }: { text: string; max: number }): string {
   const trimmed = text.trim();
   if (trimmed.length <= max) return trimmed;
   // A cut between the two halves of an emoji drops the half it leaves.
-  return `${trimmed.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+  return `${trimmed.slice(0, max - CUT_MARK.length).replace(/[\uD800-\uDBFF]$/, "")}${CUT_MARK}`;
 }
 
 function messageTextOf(input: {

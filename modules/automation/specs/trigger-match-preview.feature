@@ -23,8 +23,14 @@ Feature: The statement editor previews what an automation matches, before it is 
     Scenario: A query on evaluations previews the traces its results are on
       Given a query on evaluations whose results repeat a trace
       When the member previews its matches
-      Then each trace comes back once
+      Then each trace comes back once, by its newest result
       And results of offline runs are left out, as when the automation runs
+
+    @integration
+    Scenario: The newest matches are listed first
+      Given a query that matches more traces than the preview lists
+      When the member previews its matches
+      Then the newest of them come back, newest first, whatever their ids are
 
     @unit
     Scenario: A query matching nothing previews no traces
@@ -69,7 +75,7 @@ Feature: The statement editor previews what an automation matches, before it is 
       Given a query that matches nothing in the last 7 days
       When the statement is confirmed
       Then the editor says nothing matched in the last 7 days
-      And the message is shown with example data and says so
+      And the message is shown and marked as example data
 
     @integration
     Scenario: A failed preview says why and offers a retry
@@ -93,12 +99,25 @@ Feature: The statement editor previews what an automation matches, before it is 
 
   Rule: The message is shown as the chosen channel would get it
 
+    @unit
+    Scenario: A query automation delivers the message its preview showed
+      Given an automation made in the query editor without a template of its own
+      When a match is delivered by email, Slack or webhook
+      Then the message is the one the preview and Send a test render for that match
+
+    @unit
+    Scenario: An automation made from filters keeps the message it sends today
+      Given an automation made from filters, or one the migration moved to a query
+      When a match is delivered by email or an incoming Slack webhook
+      Then it is sent in the layout it had before
+
     @integration
     Scenario: The message preview follows the chosen channel
       Given a query that matches traces
       When the member picks email, Slack or a webhook
       Then the preview shows the email, the Slack message or the webhook's body built from the matched traces
       And one message per match shows the first trace only, a grouped message shows them all
+      And a message built from a real match carries no example data mark
 
     @integration
     Scenario: Adding to a dataset shows no message

@@ -13,7 +13,7 @@ describe("trigger match preview", () => {
 
   it("cuts text without leaving half an emoji", () => {
     expect(clippedText({ text: " short ", max: 10 })).toBe("short");
-    expect(clippedText({ text: "abc😀def", max: 5 })).toBe("abc…");
+    expect(clippedText({ text: "abc😀def", max: 7 })).toBe("abc...");
   });
 
   it("keeps a grouped message's text inside one budget", () => {

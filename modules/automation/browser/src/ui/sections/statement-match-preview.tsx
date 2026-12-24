@@ -58,43 +58,6 @@ function Titled({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** What the message is built from, so example data is never read as a real match. */
-function sourceWords({
-  isValue,
-  matches,
-  cadence,
-}: {
-  isValue: boolean;
-  matches: readonly MessageMatch[];
-  cadence: NotificationCadence;
-}): string {
-  if (isValue) return "An example alert with your threshold. The numbers in it are made up.";
-  if (matches.length === 0) return "Shown with example data, not a real trace.";
-  if (cadence === "immediate") return "Built from the first trace listed. Long text is cut here.";
-  return "Built from the traces listed, sent as one message. Long text is cut here.";
-}
-
-/** An email or incoming-webhook Slack message without its own template is sent more plainly. */
-function hasPlainerDelivery({
-  delivery,
-  templates,
-  isValue,
-}: {
-  delivery: DeliveryDraft;
-  templates: TriggerTemplateDraft | undefined;
-  isValue: boolean;
-}): boolean {
-  if (isValue) return false;
-  if (delivery.action === "SEND_EMAIL") {
-    return !templates?.emailSubjectTemplate && !templates?.emailBodyTemplate;
-  }
-  return (
-    delivery.action === "SEND_SLACK_MESSAGE" &&
-    delivery.slackChannelId === "" &&
-    !templates?.slackTemplate
-  );
-}
-
 function MessageBody({ message }: { message: RenderedMessage }) {
   switch (message.channel) {
     case "email":
@@ -136,29 +99,25 @@ function MessageState({ state }: { state: MessagePreviewState }) {
 
 function MessagePreview({
   state,
-  source,
+  isExample,
   isHiding,
-  isPlainer,
 }: {
   state: MessagePreviewState;
-  source: string;
+  /** Built from example data, so it is never read as a real match. */
+  isExample: boolean;
   isHiding: boolean;
-  isPlainer: boolean;
 }) {
   return (
     <VStack align="stretch" gap={2} data-testid="message-preview">
-      <Text textStyle="xs" color="fg.muted">
-        {source}
-      </Text>
+      {isExample && (
+        <Text textStyle="xs" color="fg.muted">
+          Example data
+        </Text>
+      )}
       <MessageState state={state} />
       {isHiding && (
         <Text textStyle="xs" color="fg.warning">
           The message that is sent includes the input and output hidden from you here.
-        </Text>
-      )}
-      {isPlainer && (
-        <Text textStyle="xs" color="fg.muted">
-          This is the message Send a test sends. A real match has the same text in a plainer layout.
         </Text>
       )}
     </VStack>
@@ -227,9 +186,8 @@ export function StatementMatchPreview({
         <Titled title="What it sends">
           <MessagePreview
             state={isSettled(state) ? message : { kind: "loading" }}
-            source={sourceWords({ isValue, matches, cadence })}
+            isExample={isSettled(state) && matches.length === 0}
             isHiding={hidesText(traces.slice(0, matches.length))}
-            isPlainer={hasPlainerDelivery({ delivery, templates, isValue })}
           />
         </Titled>
       )}

@@ -9,15 +9,13 @@ import {
 } from "@langwatch/automation-contract";
 
 import { selectsTraceId } from "../rules/automation-microbatch.rules.ts";
-import { withAddedConditions } from "../rules/trigger-statement.rules.ts";
+import { withAddedConditions, withRowTime } from "../rules/trigger-statement.rules.ts";
 import type { TriggerQueryService } from "./trigger-query.service.ts";
 
 /** How far back a preview looks. */
 const PREVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long the whole preview may take. */
 const PREVIEW_DEADLINE_MS = 15_000;
-/** Key pages read when rows repeat a trace, before the preview stops looking. */
-const PREVIEW_KEY_PAGES = 3;
 
 type TriggerMatchPreviewDeps = Readonly<{
   queries: Pick<TriggerQueryService, "describe">;
@@ -70,7 +68,7 @@ export class TriggerMatchPreviewService {
     };
   }
 
-  /** Distinct matched ids, one past the limit so the answer can say there are more. */
+  /** The newest matched ids, one past the limit so the answer can say there are more. */
   private async findMatchedTraceIds(input: {
     projectId: string;
     userId: string;
@@ -81,31 +79,17 @@ export class TriggerMatchPreviewService {
     const { analytics } = this.deps;
     const { projectId, userId, sql, fromMs, signal } = input;
     const { project, protections } = await analytics.resolveRunCaller({ userId, projectId });
-    const want = TRIGGER_MATCH_PREVIEW_LIMIT + 1;
-    const ids = new Set<string>();
-    let after: string | undefined;
-    for (let page = 0; page < PREVIEW_KEY_PAGES; page++) {
-      await analytics.assertLangWatchQLWithinBounds({ projectId });
-      signal.throwIfAborted();
-      const { rows } = await analytics.executeLangWatchQLPass({
-        project,
-        protections,
-        sql,
-        isInstantEvalsEnabled: false,
-        pass: {
-          kind: "keys",
-          keyColumns: [],
-          limit: want,
-          ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
-        },
-        window: { fromMs },
-      });
-      const pageIds = rows.map((row) => String(row.TraceId));
-      for (const id of pageIds) ids.add(id);
-      after = pageIds.at(-1);
-      if (rows.length < want || ids.size >= want) break;
-    }
-    return [...ids];
+    await analytics.assertLangWatchQLWithinBounds({ projectId });
+    signal.throwIfAborted();
+    const { rows } = await analytics.executeLangWatchQLPass({
+      project,
+      protections,
+      sql,
+      isInstantEvalsEnabled: false,
+      pass: { kind: "newest", limit: TRIGGER_MATCH_PREVIEW_LIMIT + 1 },
+      window: { fromMs },
+    });
+    return rows.map((row) => String(row.TraceId));
   }
 }
 
@@ -122,8 +106,13 @@ function findPreviewGaps({
 /** A query with no condition of its own: every online result matches it. */
 const EVERY_EVALUATION = `SELECT TraceId FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD}`;
 
+/** The statement a preview runs: online results only, as a trigger fires, and each row's time. */
+function statementAsRun(input: { sql: string; plan: TriggerMatchPlan }): string {
+  return withRowTime({ sql: onlineOnly(input), subject: input.plan.subject });
+}
+
 /** Offline and backfill results never fire a trigger, so a preview leaves them out as well. */
-function statementAsRun({ sql, plan }: { sql: string; plan: TriggerMatchPlan }): string {
+function onlineOnly({ sql, plan }: { sql: string; plan: TriggerMatchPlan }): string {
   if (plan.subject !== "evaluations") return sql;
   if (plan.conditions.every((condition) => condition.added)) return EVERY_EVALUATION;
   return withAddedConditions({ sql, plan, extra: [TRIGGER_EVALUATION_ORIGIN_GUARD] });

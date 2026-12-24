@@ -48,14 +48,14 @@ function resultOf(rows: Record<string, unknown>[]): LangWatchQLQueryResult {
 
 type Describe = (input: { query: string }) => Promise<TriggerQueryDescription>;
 
-/** A preview over pages of matched ids, keeping what it asked analytics. */
+/** A preview over the matched ids, keeping what it asked analytics. */
 function rig({
-  pages,
+  rows,
   describe: describeQuery,
   run,
   deadlineMs,
 }: {
-  pages?: string[][];
+  rows?: string[];
   describe?: Describe;
   run?: AnalyticsApi["executeLangWatchQLPass"];
   deadlineMs?: number;
@@ -72,7 +72,7 @@ function rig({
       calls.push("pass");
       passes.push(input);
       if (run) return run(input);
-      return resultOf((pages?.[passes.length - 1] ?? []).map((TraceId) => ({ TraceId })));
+      return resultOf((rows ?? []).map((TraceId) => ({ TraceId })));
     },
   });
   const service = TriggerMatchPreviewService.create({
@@ -109,7 +109,7 @@ describe("TriggerMatchPreviewService", () => {
     it("answers five ids, says there are more and runs as the member over a week", async () => {
       const { preview, passes, calls } = rig({
         describe: describedAs(),
-        pages: [["t1", "t2", "t3", "t4", "t5", "t6"]],
+        rows: ["t1", "t2", "t3", "t4", "t5", "t6"],
       });
 
       expect(await preview(TRACES_QUERY)).toEqual({
@@ -121,9 +121,9 @@ describe("TriggerMatchPreviewService", () => {
       expect(calls).toEqual(["caller:user-1", "bounds", "pass"]);
       expect(passes[0]).toMatchObject({
         ...MEMBER,
-        sql: TRACES_QUERY,
+        sql: "SELECT TraceId\n, OccurredAt AS lwql_row_time\nFROM traces WHERE TotalCost > 1",
         isInstantEvalsEnabled: false,
-        pass: { kind: "keys", limit: 6 },
+        pass: { kind: "newest", limit: 6 },
         window: { fromMs: NOW - WEEK_MS },
       });
     });
@@ -131,47 +131,37 @@ describe("TriggerMatchPreviewService", () => {
 
   describe("given a query on evaluations", () => {
     /** @scenario "A query on evaluations previews the traces its results are on" */
-    it("lists each trace once and leaves offline results out", async () => {
-      const { preview, passes } = rig({
-        pages: [
-          ["t1", "t1", "t1", "t1", "t2", "t2"],
-          ["t3", "t3"],
-        ],
-      });
+    it("asks for each trace once, by its newest result, and leaves offline results out", async () => {
+      const { preview, passes } = rig({ rows: ["t3", "t1"] });
 
       expect(await preview(rowsQuery("mon-1"))).toMatchObject({
-        traceIds: ["t1", "t2", "t3"],
+        traceIds: ["t3", "t1"],
         hasMore: false,
       });
+      expect(passes).toHaveLength(1);
+      expect(passes[0]?.pass).toEqual({ kind: "newest", limit: 6 });
       expect(passes[0]?.sql).toContain(`WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD} AND (`);
-      expect(passes[1]?.pass).toMatchObject({ after: { traceId: "t2", spanId: null } });
+      expect(passes[0]?.sql).toContain("ScheduledAt AS lwql_row_time");
     });
 
     it("reads every online result when the query has no condition", async () => {
       const { preview, passes } = rig({
         describe: describedAs({ plan: { subject: "evaluations", conditions: [] } }),
-        pages: [["t1"]],
+        rows: ["t1"],
       });
 
       expect(await preview("SELECT TraceId FROM evaluations")).toMatchObject({ traceIds: ["t1"] });
       expect(passes[0]?.sql).toBe(
-        `SELECT TraceId FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD}`,
+        "SELECT TraceId\n, ScheduledAt AS lwql_row_time\n" +
+          `FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD}`,
       );
-    });
-
-    it("stops after three pages when rows keep repeating a trace", async () => {
-      const same = Array.from({ length: 6 }, () => "t1");
-      const { preview, passes } = rig({ pages: [same, same, same, same] });
-
-      expect(await preview(rowsQuery("mon-1"))).toMatchObject({ traceIds: ["t1"] });
-      expect(passes).toHaveLength(3);
     });
   });
 
   describe("given a query that matches nothing", () => {
     /** @scenario "A query matching nothing previews no traces" */
     it("is ready with no traces", async () => {
-      const { preview } = rig({ describe: describedAs(), pages: [[]] });
+      const { preview } = rig({ describe: describedAs(), rows: [] });
 
       expect(await preview(TRACES_QUERY)).toMatchObject({
         status: "ready",

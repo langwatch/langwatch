@@ -388,6 +388,9 @@ export const LWQL_PASS_AFTER_TRACE_PARAMETER = "instant_eval_after_trace_id";
 export const LWQL_PASS_AFTER_SPAN_PARAMETER = "instant_eval_after_span_id";
 export const LWQL_PASS_SAMPLE_BUCKET_PARAMETER = "instant_eval_buckets";
 
+/** The column a statement outputs its rows' time under, for a `newest` pass to order by. */
+export const LWQL_PASS_ROW_TIME_COLUMN = "lwql_row_time";
+
 const passRowCountSchema = z.number().int().positive();
 const passKeyColumnsSchema = z.array(langWatchQLPassKeyColumnSchema).readonly();
 
@@ -407,6 +410,13 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       after: z.object({ traceId: z.string(), spanId: z.string().nullable() }).strict().optional(),
       /** "spread" pages in the row ids' hash order: any prefix is an even, stable sample. */
       order: z.literal("spread").optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** The newest traces, each once, by the time the statement outputs as `lwql_row_time`. */
+      kind: z.literal("newest"),
+      limit: passRowCountSchema,
     })
     .strict(),
   z
