@@ -4,10 +4,13 @@
  * @see modules/share/specs/share.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
+
+import type { TraceHostApi } from "../../../../../../behavior/trace-host.ts";
 
 const mocks = vi.hoisted(() => ({
   openDrawer: vi.fn(),
@@ -17,7 +20,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../../../../../behavior/trace-host.ts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTraceHost: () => ({ hasPermission: (permission: string) => mocks.granted.has(permission) }),
+  useTraceHost: () =>
+    createApiFixture<TraceHostApi>({
+      hasPermission: (permission) => mocks.granted.has(permission),
+    }),
 }));
 vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
   useOrganizationTeamProject: () => ({

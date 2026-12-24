@@ -69,7 +69,7 @@ function mountShare({ granted }: { granted: readonly AuthzPermission[] }) {
       },
       listForResource: async (query) => {
         listed.push(query);
-        return [];
+        return [mintedLink(query)];
       },
     }),
   );
@@ -190,12 +190,36 @@ describe("share.listForResource at the door", () => {
       });
     });
 
+    describe("and the caller may view traces but not share them", () => {
+      it("refuses and asks the app nothing", async () => {
+        const { status, body, listed } = await listOverTheWire({
+          input,
+          granted: ["traces:view"],
+        });
+
+        expect(status).toBe(403);
+        expect(body.error.data.code).toBe("FORBIDDEN");
+        expect(listed).toHaveLength(0);
+      });
+    });
+
     describe("and the caller may share and view traces", () => {
       /** @scenario "A member who may share and view traces still makes and lists links" */
-      it("answers the resource's links", async () => {
-        const { status, listed } = await listOverTheWire({ input, granted: SHARE_AND_VIEW });
+      it("lists the resource's links", async () => {
+        const { status, body, listed } = await listOverTheWire({
+          input,
+          granted: SHARE_AND_VIEW,
+        });
 
         expect(status).toBe(200);
+        expect(body.result.data).toEqual([
+          expect.objectContaining({
+            id: "share_1",
+            token: "token_1",
+            resourceType,
+            resourceId: "resource_1",
+          }),
+        ]);
         expect(listed).toEqual([input]);
       });
     });
