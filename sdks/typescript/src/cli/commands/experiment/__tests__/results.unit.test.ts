@@ -691,6 +691,20 @@ describe("experimentResultsCommand()", () => {
         expect(missingIndex).toEqual([0]);
       });
 
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists a row that failed before a target that then stored nothing", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...sampleResults,
+            targets: recorded("target_c"),
+            dataset: [{ index: 0, entry: { input: "q1" }, error: "boom" }],
+            evaluations: [],
+          },
+          options: { index: "0" },
+        });
+        expect(missingIndex).toEqual([0]);
+      });
+
       /** @scenario "Recorded targets that never store entries are not gaps" */
       it("owes no entry to a recorded comparison column", async () => {
         const missingIndex = await missingIndexOf({

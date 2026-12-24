@@ -230,15 +230,15 @@ const expectedTargetsOf = ({
 }): string[] => {
   if (target !== null) return [target];
   const stored = results.dataset.map(({ targetId }) => targetId ?? "");
-  if (stored.length > 0 && !stored.some(Boolean)) return [""];
+  const storedWithoutTarget = stored.length > 0 && !stored.some(Boolean);
   // The type rules out a metric that shares its target's name.
-  const judgedItself = new Set(
-    results.evaluations
-      .filter(({ evaluator, targetId }) => evaluator === targetId)
-      .map(({ evaluator }) => evaluator),
-  );
+  const owesNoEntry = ({ id, type }: { id: string; type?: string }): boolean =>
+    results.evaluations.some(
+      ({ evaluator, targetId }) =>
+        targetId === id && (storedWithoutTarget || (type === "evaluator" && evaluator === id)),
+    );
   const recorded = (results.targets ?? [])
-    .filter(({ id, type }) => !(type === "evaluator" && judgedItself.has(id)))
+    .filter((recordedTarget) => !owesNoEntry(recordedTarget))
     .map(({ id }) => id);
   const named = new Set([...recorded, ...stored].filter(Boolean));
   return named.size > 0 ? [...named] : [""];
