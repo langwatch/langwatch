@@ -689,6 +689,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a category verdict labelled "true" with no pass or fail
     Then its row reads "true", while a pass or fail verdict reads pass or fail
 
+  @unit
+  Scenario: A backtest's fail is red and its pass green, whether or not it agrees
+    Given verdicts compared with an expected answer or with the current version
+    Then a fail is red and a pass is green, and one that disagrees is outlined
+    And an answer that is neither is green when it agrees and red when it does not
+
   @integration
   Scenario: Backtest says why a run failed and offers Retry
     Given the backtest is refused because the dataset was not found
