@@ -46,8 +46,8 @@ Feature: Observability ops functions
   @unit
   Scenario: A label that holds code names keeps them, and nothing shaped like an id
     Given a counter whose lane label holds names registered in code
-    When Prometheus answers "traceSummary", "pm:automations" and "project_1A2b"
-    Then the first two are answered as they are, and the last reads "other"
+    When Prometheus answers "traceSummary", "pm:automations", "pm:simulation_run_execution", "pm:project_1a2b" and "project_1A2b"
+    Then the first three are answered as they are, and the last two read "other"
     And a camel case value under any other label still reads "other"
 
   @integration

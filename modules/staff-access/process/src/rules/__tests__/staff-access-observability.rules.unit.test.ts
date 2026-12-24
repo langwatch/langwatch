@@ -87,6 +87,8 @@ describe("the observability rules", () => {
       series: [
         series({ lane_name: "traceSummary", reason: "backlog_full" }, [[1, 1]]),
         series({ lane_name: "pm:automations", reason: "error" }, [[1, 2]]),
+        series({ lane_name: "pm:simulation_run_execution", reason: "error" }, [[1, 2]]),
+        series({ lane_name: "pm:project_1a2b", reason: "error" }, [[1, 2]]),
         series({ lane_name: "project_1A2b", reason: "backlogFull" }, [[1, 3]]),
         series({ reason: "error" }, [[1, 4]]),
       ],
@@ -95,6 +97,8 @@ describe("the observability rules", () => {
     expect(folded.rows.map((row) => row.labelValue)).toEqual([
       "traceSummary/backlog_full",
       "pm:automations/error",
+      "pm:simulation_run_execution/error",
+      "other/error",
       "other/other",
       "unset/error",
     ]);

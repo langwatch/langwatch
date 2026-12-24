@@ -102,8 +102,8 @@ function durationOf(seconds: number): string {
   return seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`;
 }
 
-/** A name registered in code: camel case, a process manager's lane after `pm:`. */
-const CODE_NAME = /^(?:pm:)?[a-z][A-Za-z0-9]{0,59}$/;
+/** A name registered in code: camel case, or a process manager's after `pm:`, also snake case. */
+const CODE_NAME = /^(?:(?:pm:)?[a-z][A-Za-z0-9]{0,59}|pm:(?=[a-z_]{1,60}$)[a-z]+(?:_[a-z]+)*)$/;
 
 export type FoldedSeries = Readonly<{
   labelValue: string;

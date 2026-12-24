@@ -118,7 +118,7 @@ const handoffTotal = counter(
 );
 const projectionRebuildTotal = counter(
   "es_projection_rebuild_total",
-  "Rebuilds of one aggregate's projection from its event history, one per history read, by why",
+  "Rebuilds of one aggregate's projection from its event history started, by why",
   ["projection_kind", "projection_name", "reason"],
 );
 const subscriberEnqueueTotal = counter(

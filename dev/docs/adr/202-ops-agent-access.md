@@ -419,11 +419,13 @@ hand-offs named no lane, no counter covered rebuilds, and neither was on the all
   histogram's are.
 - **A label may hold code names.** Projections, process managers and commands are named in camel
   case, which the plain-word rule reads as `other`. A label the allowlist lists under
-  `codeNames` also answers letters and digits only, up to 60, with an optional `pm:` prefix.
+  `codeNames` also answers letters and digits only, up to 60, with an optional `pm:` prefix;
+  after `pm:`, also lower-case words joined by `_`.
 
 ### Consequences
 
-- `es_handoff_total` counts missed events and `es_projection_rebuild_total` counts history reads:
-  one rebuild covers a backlog of missed events, so the second is usually far lower.
+- `es_handoff_total` counts missed events and `es_projection_rebuild_total` counts rebuilds
+  started: one covers a backlog of missed events, so the second is usually far lower. A rebuild may
+  read its history in many pages, or again when it is incomplete, so it is no count of queries.
 - Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
 - The counters say which projection and why, not which project: that stays with `platform.traces`.
