@@ -52,7 +52,7 @@ function makeTransport(
       conversationId: null,
       ...context,
     }),
-    onSendStart: vi.fn(() => 1),
+    onSendStart: vi.fn(() => ({ firstSendId: 1 })),
     onIds,
     onSignal: vi.fn(),
     onTurnSettled: vi.fn(),
@@ -256,6 +256,84 @@ describe("createLangyChatTransport", () => {
     });
   });
 
+  describe("when the kind on screen changes while the create waits for its ids", () => {
+    /** @scenario "A new chat is recorded as the kind it was sent as" */
+    it("hands the ids back with the kind the send asked for when it left", async () => {
+      let visibility: "private" | "team" = "private";
+      let answer!: (ids: { conversationId: string; turnId: string }) => void;
+      mutation.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { transport, onIds } = makeTransport(
+        {},
+        {
+          getContext: () => ({ projectId: "p1", conversationId: null, visibility }),
+        },
+      );
+
+      const sent = transport.sendMessages(options());
+      visibility = "team";
+      answer({ conversationId: "conv-1", turnId: "turn-1" });
+      await sent;
+
+      expect(onIds).toHaveBeenCalledWith(expect.objectContaining({ sentAs: "private" }));
+    });
+  });
+
+  describe("when the turn start is stopped before its ids arrive", () => {
+    it("ends the send at once and still hands its late ids to the panel, never streaming them", async () => {
+      let answer!: (ids: { conversationId: string; turnId: string }) => void;
+      mutation.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const onSendFailed = vi.fn(() => false);
+      const { transport, onIds } = makeTransport(
+        { conversationId: null, visibility: "team" },
+        { onSendFailed },
+      );
+      const controller = new AbortController();
+
+      const sent = transport.sendMessages(options({ abortSignal: controller.signal }));
+      controller.abort();
+      await expect(sent).rejects.toMatchObject({ name: "AbortError" });
+      expect(onIds).not.toHaveBeenCalled();
+
+      answer({ conversationId: "conv-1", turnId: "turn-1" });
+      await vi.waitFor(() =>
+        expect(onIds).toHaveBeenCalledWith({
+          conversationId: "conv-1",
+          turnId: "turn-1",
+          projectId: "p1",
+          sentTo: null,
+          sentAs: "team",
+          firstSendId: 1,
+          stopped: true,
+        }),
+      );
+      expect(onSendFailed).not.toHaveBeenCalled();
+      expect(subscription).not.toHaveBeenCalled();
+    });
+
+    it("hands its late failure to the panel as one that followed a stop", async () => {
+      let fail!: (error: Error) => void;
+      mutation.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+      const onSendFailed = vi.fn(() => false);
+      const { transport, onIds } = makeTransport({ conversationId: null }, { onSendFailed });
+      const controller = new AbortController();
+
+      const sent = transport.sendMessages(options({ abortSignal: controller.signal }));
+      controller.abort();
+      await expect(sent).rejects.toMatchObject({ name: "AbortError" });
+      expect(onSendFailed).not.toHaveBeenCalled();
+
+      fail(new Error("create failed"));
+      await vi.waitFor(() =>
+        expect(onSendFailed).toHaveBeenCalledWith({
+          conversationId: null,
+          firstSendId: 1,
+          aborted: true,
+        }),
+      );
+      expect(onIds).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when per-send context (model override + composer chips)", () => {
     /** @scenario "The captured context rides along with the turn I send" */
     it("threads only the present fields onto the turn input", async () => {
@@ -313,7 +391,7 @@ describe("createLangyChatTransport", () => {
       const { transport } = makeTransport(
         {},
         {
-          onSendStart: () => (calls.push("send start"), 1),
+          onSendStart: () => (calls.push("send start"), { firstSendId: 1 }),
           onIds: () => (calls.push("named"), true),
         },
       );

@@ -14,6 +14,7 @@ import {
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
 import {
   isFirstSendLeft,
+  isShownFirstSend,
   isTurnInPanelScope,
   type LangyContextChip,
   type LangyScope,
@@ -255,33 +256,45 @@ function isLeftFirstSend({
   return store.awaitingFirstSend?.id === firstSendId;
 }
 
-/** Whether a send is a new chat's first send whose record a later one took over, then left. */
-function isReplacedFirstSend({
+/** Whether a first send's chat is off screen: a later send took its record, or the panel moved. */
+function isUnshownFirstSend({
   store,
   firstSendId,
 }: {
   store: LangyStoreState;
   firstSendId: number | null;
 }): boolean {
-  return firstSendId !== null && isFirstSendLeft(store) && !isLeftFirstSend({ store, firstSendId });
+  if (firstSendId === null || isLeftFirstSend({ store, firstSendId })) return false;
+  return !isShownFirstSend({ state: store, firstSendId });
 }
 
-/** Where a send's failure shows. Nothing of a replaced first send is on screen. */
-function failureDestination({
-  store,
-  firstSendId,
-}: {
-  store: LangyStoreState;
-  firstSendId: number | null;
-}): "open chat" | "left first send" | "nowhere" {
-  if (isReplacedFirstSend({ store, firstSendId })) return "nowhere";
-  return isLeftFirstSend({ store, firstSendId }) ? "left first send" : "open chat";
+/** Whether a send continued a conversation the panel no longer shows. */
+function isSentToOtherChat({ store, sentTo }: { store: LangyStoreState; sentTo: string | null }) {
+  return sentTo !== null && sentTo !== store.activeConversationId;
 }
 
 /**
- * Where a send's ids are taken. "elsewhere" is another scope, or a chat a page's own chat has
- * replaced: its turn runs there, without this panel (ADR-232, decision 10). A "replaced first
- * send" is one whose record a later new chat's first send took over, before a page left that.
+ * Where a send's failure shows. Nothing of a first send no longer on screen does; a send to
+ * another conversation keeps its words there ("own chat").
+ */
+function failureDestination({
+  store,
+  firstSendId,
+  sentTo,
+}: {
+  store: LangyStoreState;
+  firstSendId: number | null;
+  sentTo: string | null;
+}): "open chat" | "left first send" | "own chat" | "nowhere" {
+  if (isLeftFirstSend({ store, firstSendId })) return "left first send";
+  if (isUnshownFirstSend({ store, firstSendId })) return "nowhere";
+  return isSentToOtherChat({ store, sentTo }) ? "own chat" : "open chat";
+}
+
+/**
+ * Where a send's ids are taken. Only the chat on screen opens them; any other is noted or left
+ * alone: "elsewhere" is another scope, or a chat a page's own chat has replaced (ADR-232,
+ * decision 10), "unshown first send" a first send whose chat is no longer on screen.
  */
 function idsDestination({
   store,
@@ -293,12 +306,12 @@ function idsDestination({
   inScope: boolean;
   sentTo: string | null;
   firstSendId: number | null;
-}): "open chat" | "left first send" | "replaced first send" | "elsewhere" {
+}): "open chat" | "left first send" | "unshown first send" | "other chat" | "elsewhere" {
   if (!inScope) return "elsewhere";
   if (isLeftFirstSend({ store, firstSendId })) return "left first send";
-  if (isReplacedFirstSend({ store, firstSendId })) return "replaced first send";
+  if (isUnshownFirstSend({ store, firstSendId })) return "unshown first send";
   if (isFirstSendLeft(store) && sentTo !== store.activeConversationId) return "elsewhere";
-  return "open chat";
+  return isSentToOtherChat({ store, sentTo }) ? "other chat" : "open chat";
 }
 
 /** Another chat's send since the left one keeps its own words here, for its own failure. */
@@ -322,22 +335,93 @@ function landLeftFirstSend({
 }): void {
   const store = useLangyStore.getState();
   forgetLeftFirstSendText({ store, lastSentTextRef });
-  useLangyMessageQueue.getState().adoptLeftFirstSend(ids.conversationId);
+  const firstSendId = store.awaitingFirstSend?.id;
+  if (firstSendId !== undefined) {
+    useLangyMessageQueue
+      .getState()
+      .adoptLeftFirstSend({ firstSendId, conversationId: ids.conversationId });
+  }
   store.noteLeftFirstSend(ids);
 }
 
-/** The left first send failed: no failure shows here, and its words wait held in the new chat. */
+/**
+ * A first send whose chat is no longer on screen got its ids: its conversation is noted as this
+ * tab's, with the kind it was sent as, and its words follow it, held. It never opens here.
+ */
+function noteUnshownFirstSend({
+  ids,
+  firstSendId,
+  sentAs,
+}: {
+  ids: TurnIds;
+  firstSendId: number;
+  sentAs: LangyConversationVisibility | undefined;
+}): void {
+  const { conversationId } = ids;
+  useLangyMessageQueue.getState().adoptLeftFirstSend({ firstSendId, conversationId });
+  useLangyStore.getState().noteUnopenedChat({ conversationId, visibility: sentAs, firstSendId });
+}
+
+/**
+ * The left first send failed: no failure shows here. Its words wait held in the page's chat while
+ * that is on screen; once another chat replaced it, no chat can take them, so they are dropped.
+ */
 function handBackLeftFirstSend({
   lastSentTextRef,
 }: {
   lastSentTextRef: RefObject<string | null>;
 }): void {
   const store = useLangyStore.getState();
-  const text = store.awaitingFirstSend?.text;
+  const waiting = store.awaitingFirstSend;
   forgetLeftFirstSendText({ store, lastSentTextRef });
-  if (text) holdUnsent({ text, conversationId: null });
-  useLangyMessageQueue.getState().returnLeftFirstSend();
+  const pageChatShown = store.activeConversationId === null && !store.leftChatReplaced;
+  if (waiting && pageChatShown) {
+    if (waiting.text) holdUnsent({ text: waiting.text, conversationId: null });
+    useLangyMessageQueue.getState().returnLeftFirstSend(waiting.id);
+  } else if (waiting) {
+    useLangyMessageQueue.getState().dropLeftFirstSend(waiting.id);
+  }
   store.abandonLeftFirstSend();
+}
+
+/** A send to a conversation the panel left failed: its words wait there, held, for Send now. */
+function holdInOwnChat({
+  conversationId,
+  lastSentTextRef,
+}: {
+  conversationId: string;
+  lastSentTextRef: RefObject<string | null>;
+}): void {
+  const text = lastSentTextRef.current;
+  lastSentTextRef.current = null;
+  if (text) holdUnsent({ text, conversationId });
+}
+
+/** Takes a send's failure: true when no failure shows on the chat on screen. */
+function takeSendFailure({
+  sent,
+  lastSentTextRef,
+}: {
+  sent: { conversationId: string | null; firstSendId: number | null; aborted: boolean };
+  lastSentTextRef: RefObject<string | null>;
+}): boolean {
+  const store = useLangyStore.getState();
+  const { conversationId, firstSendId, aborted } = sent;
+  const destination = failureDestination({ store, firstSendId, sentTo: conversationId });
+  const ownFirstSend = firstSendId !== null && store.awaitingFirstSend?.id === firstSendId;
+  if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
+  // Its chat is off screen and will never be named: the words set aside with it can go nowhere.
+  if (destination === "nowhere" && firstSendId !== null) {
+    useLangyMessageQueue.getState().dropLeftFirstSend(firstSendId);
+  }
+  // A first send that failed, stopped here first or not, is no longer waiting for its ids.
+  if (destination !== "left first send" && ownFirstSend) store.abandonLeftFirstSend();
+  // A stopped send may still have landed, so its words are not offered again.
+  if (destination === "own chat" && conversationId && !aborted) {
+    holdInOwnChat({ conversationId, lastSentTextRef });
+  }
+  if (destination === "left first send") return true;
+  return (destination === "nowhere" || destination === "own chat") && !aborted;
 }
 
 /**
@@ -352,7 +436,15 @@ function opensInOpenChat({
   strand,
 }: {
   ids: TurnIds;
-  sent: { scope: LangyScope | null; from: string; to: string | null; firstSendId: number | null };
+  sent: {
+    scope: LangyScope | null;
+    from: string;
+    to: string | null;
+    as: LangyConversationVisibility | undefined;
+    firstSendId: number | null;
+    /** Stopped here before its ids: nothing of it streams or shows in the chat on screen. */
+    stopped: boolean;
+  };
   lastSentTextRef: RefObject<string | null>;
   strand: () => void;
 }): boolean {
@@ -372,8 +464,12 @@ function opensInOpenChat({
     landLeftFirstSend({ ids, lastSentTextRef });
     return false;
   }
-  // Nothing of it is on screen: stranding, or dropping the held words, would hit the page's send.
-  if (destination === "replaced first send") return false;
+  // Nothing of it is on screen: stranding, or dropping the held words, would hit the open chat.
+  if (destination === "unshown first send" && sent.firstSendId !== null) {
+    noteUnshownFirstSend({ ids, firstSendId: sent.firstSendId, sentAs: sent.as });
+    return false;
+  }
+  if (destination === "other chat" || sent.stopped) return false;
   if (destination === "elsewhere") {
     // Its turn runs where it was sent, so the words are not handed back as a draft here.
     lastSentTextRef.current = null;
@@ -384,13 +480,12 @@ function opensInOpenChat({
 }
 
 /**
- * A page's chat shows none of the first send it left, and the new chat's queue waits with that
- * send. Watched here: the store records the leave but reaches neither the queue nor the engine.
+ * A page's chat shows none of the first send it left. Watched here: the store records the leave
+ * but never reaches the engine. The queue store sets that chat's words aside on its own.
  */
-function setAsideWhenPageLeavesFirstSend(strand: () => void): () => void {
+function strandWhenPageLeavesFirstSend(strand: () => void): () => void {
   return useLangyStore.subscribe((state, previous) => {
     if (!isFirstSendLeft(state) || isFirstSendLeft(previous)) return;
-    useLangyMessageQueue.getState().setAsideForLeftFirstSend();
     strand();
   });
 }
@@ -405,7 +500,7 @@ export interface LangyPanelTurnRefs {
   dispatchedTurnIdRef: RefObject<string | null>;
   /** The adopted turn this tab already reattached to. */
   resumedTurnIdRef: RefObject<string | null>;
-  /** Told once which conversation a queued kickoff's send created, then cleared. */
+  /** A queued kickoff's attach, taken by the next send to start and told only its own ids. */
   kickoffNamedRef: RefObject<((conversationId: string) => void) | null>;
   /** Clears the question a send left on screen once it turns out to belong elsewhere. */
   sendStrandedRef: RefObject<(() => void) | null>;
@@ -465,29 +560,41 @@ export function useLangyPanelTransport({
         onSendStart: () => {
           const store = useLangyStore.getState();
           sentScopeRef.current = store.activeConversationScope;
+          // Taken by this send alone: a later send's ids never name a kickoff's conversation.
+          const onConversationNamed = kickoffNamedRef.current;
+          kickoffNamedRef.current = null;
           // What a first send asks to be is read now: a page later picks for its own chat.
-          return store.recordSend({
+          const firstSendId = store.recordSend({
             visibility: turnContextRef.current?.visibility,
             text: lastSentTextRef.current,
           });
+          return { firstSendId, onConversationNamed };
         },
-        onIds: ({ conversationId, turnId, projectId: sentFrom, sentTo, firstSendId }) => {
-          // The conversation exists either way, so a kickoff still learns which one it made.
-          const named = kickoffNamedRef.current;
-          kickoffNamedRef.current = null;
-          named?.(conversationId);
+        onIds: ({
+          conversationId,
+          turnId,
+          projectId: sentFrom,
+          sentTo,
+          sentAs,
+          firstSendId,
+          stopped,
+        }) => {
           const opens = opensInOpenChat({
             ids: { conversationId, turnId },
-            sent: { scope: sentScopeRef.current, from: sentFrom, to: sentTo, firstSendId },
+            sent: {
+              scope: sentScopeRef.current,
+              from: sentFrom,
+              to: sentTo,
+              as: sentAs,
+              firstSendId,
+              stopped: stopped === true,
+            },
             lastSentTextRef,
             strand: () => sendStrandedRef.current?.(),
           });
           if (!opens) return false;
-          useLangyStore.getState().beginTurn({
-            conversationId,
-            turnId,
-            visibility: turnContextRef.current?.visibility,
-          });
+          // The kind it was sent as, not the one the composer shows now.
+          useLangyStore.getState().beginTurn({ conversationId, turnId, visibility: sentAs });
           dispatchedTurnIdRef.current = turnId;
           // The words are a bubble on screen now, so they are no longer a
           // draft to hand back.
@@ -496,12 +603,7 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
-        onSendFailed: ({ firstSendId }) => {
-          const store = useLangyStore.getState();
-          const destination = failureDestination({ store, firstSendId });
-          if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
-          return destination !== "open chat";
-        },
+        onSendFailed: (sent) => takeSendFailure({ sent, lastSentTextRef }),
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
         onNavigate: (entry) =>
           followNavigateInstruction({
@@ -529,7 +631,7 @@ export function useLangyPanelTransport({
     [utils, actionHandlersRef],
   );
 
-  useEffect(() => setAsideWhenPageLeavesFirstSend(() => sendStrandedRef.current?.()), []);
+  useEffect(() => strandWhenPageLeavesFirstSend(() => sendStrandedRef.current?.()), []);
 
   const refs: LangyPanelTurnRefs = {
     turnContextRef,

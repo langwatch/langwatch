@@ -95,8 +95,8 @@ const sentTexts = (sendMessage: ReturnType<typeof vi.fn>) =>
   sendMessage.mock.calls.map(([message]) => message.parts[0].text);
 
 afterEach(() => {
-  useLangyMessageQueue.setState({ messages: [], held: {} });
-  useLangyStore.setState({ turnPhase: "idle", draft: "" });
+  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });
+  useLangyStore.setState({ turnPhase: "idle", draft: "", awaitingFirstSend: null });
 });
 
 beforeEach(() => {
@@ -107,7 +107,7 @@ beforeEach(() => {
     historyLoadConversationId: "conv-1",
   });
   useLangyComposerImages.setState({ images: [], lastSent: [] });
-  useLangyMessageQueue.setState({ messages: [], held: {} });
+  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });
 });
 
 describe("given Langy is working on a turn", () => {
@@ -349,18 +349,22 @@ describe("given a message is queued during a new chat's first turn", () => {
 
   describe("when I open an existing conversation first", () => {
     /** @scenario A new chat's queued messages never go to a conversation I pick */
-    it("sends nothing there and holds the message with the new chat", async () => {
+    it("sends nothing there and the message waits with the new chat", async () => {
       const { hook, sendMessage, endTurn } = renderPanel();
+      // The new chat's first send is out and still waiting for the id that names the chat.
+      act(() => void useLangyStore.getState().recordSend({ text: "chart my evals" }));
       await act(() => hook.result.current.send("make it red", { askedFrom: "composer" }));
 
       await act(async () => useLangyStore.getState().selectConversation("conv-2"));
       await endTurn();
 
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(useLangyMessageQueue.getState().messages).toEqual([
-        expect.objectContaining({ conversationId: null, text: "make it red" }),
+      // Set aside with the new chat it was written in, so no later new chat takes it either.
+      expect(useLangyMessageQueue.getState().messages).toEqual([]);
+      expect(useLangyMessageQueue.getState().behindLeftFirstSend).toEqual([
+        expect.objectContaining({ text: "make it red" }),
       ]);
-      expect(useLangyMessageQueue.getState().held).toEqual({ "": true });
+      expect(useLangyMessageQueue.getState().held).toEqual({});
     });
   });
 });

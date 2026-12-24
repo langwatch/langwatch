@@ -101,6 +101,14 @@ Feature: Messages sent while Langy is working wait their turn
     Then the message is not sent to the conversation I opened
     And it waits with the new chat for Send now
 
+  @unit @integration
+  Scenario: Words queued behind a failed first send go once its new chat is left
+    Given a message is queued behind a new chat's first message
+    And that first message fails before the chat is named
+    Then the message shows in that chat, marked as not sent, with a way to copy it
+    When I start another new chat
+    Then the message shows nowhere and nothing of it is kept
+
   @unit
   Scenario: Queued messages wait while no project is open
     Given a message is queued while Langy works

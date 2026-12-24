@@ -1278,6 +1278,11 @@ const registry = {
       "Retry with a different conversation id, or omit `conversationId` to let the server generate one",
     ],
   },
+  langy_conversation_visibility_mismatch: {
+    tips: [
+      "Private words never go into a team conversation; start a new private conversation and send them there",
+    ],
+  },
   langy_model_not_configured: {
     tips: ["Pick a model in the project's model settings, then retry"],
   },

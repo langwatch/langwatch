@@ -8,6 +8,8 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stopAnswer: { resolve: () => void } = { resolve: () => undefined };
+/** Every stop the panel sent, as the server received it. */
+const stopsSent: { projectId: string; conversationId: string; turnId: string }[] = [];
 const invalidateMessages = vi.fn();
 
 vi.mock("../../../../behavior/langy-api.ts", () => ({
@@ -16,10 +18,12 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
     langy: {
       stopTurn: {
         useMutation: () => ({
-          mutateAsync: () =>
-            new Promise<{ stopped: boolean }>((resolve) => {
+          mutateAsync: (input: { projectId: string; conversationId: string; turnId: string }) => {
+            stopsSent.push(input);
+            return new Promise<{ stopped: boolean }>((resolve) => {
               stopAnswer.resolve = () => resolve({ stopped: true });
-            }),
+            });
+          },
         }),
       },
     },
@@ -52,6 +56,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
   beforeEach(() => {
     useLangyStore.getState().resetForScope({});
     invalidateMessages.mockClear();
+    stopsSent.length = 0;
   });
   afterEach(() => useLangyStore.getState().resetForScope({}));
 
@@ -111,6 +116,31 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       const after = useLangyStore.getState();
       expect(after.turnPhase).not.toBe("idle");
       expect(after.turnStatus).toBe("Sending");
+    });
+  });
+
+  describe("given a left first send's Stop failed in one project and the panel now names another", () => {
+    it("sends that Stop again to the project it was first sent from", async () => {
+      startStoppedTurn();
+      useLangyStore.setState({
+        leftTurnToStop: {
+          conversationId: "conv-team",
+          turnId: "turn-team",
+          projectId: "proj-1",
+          failed: true,
+        },
+      });
+      const { result } = renderHook(() =>
+        useLangyPanelStop({ projectId: "proj-2", fold: NOTHING_READ, stop: async () => {} }),
+      );
+
+      act(() => result.current());
+
+      expect(stopsSent).toContainEqual({
+        projectId: "proj-1",
+        conversationId: "conv-team",
+        turnId: "turn-team",
+      });
     });
   });
 });

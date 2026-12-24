@@ -71,34 +71,44 @@ export type LangyTurnSignalEntry =
  */
 export type LangyTurnSettleReason = "end" | "error" | "closed";
 
+/** What the panel hands a send as it starts, bound to that send alone. */
+export interface LangySendStarted {
+  /** A new chat's first send's id (null for any other), handed back to `onIds`/`onSendFailed`. */
+  firstSendId: number | null;
+  /** Told which conversation this send made: its own ids only (stopped too), never a failure. */
+  onConversationNamed?: ((conversationId: string) => void) | null;
+}
+
 export interface LangyChatTransportDeps {
   /** The client the turn's mutations and stream subscription go through. */
   client: LangyTurnClient;
   /** Read the current turn inputs at send time (owns projectId → fixes regenerate). */
   getContext: () => LangyTurnRequestContext;
-  /**
-   * A send is starting: the panel notes where it leaves from, for `onIds` to check against.
-   * A new chat's first send answers its id (null for any other), handed back to `onIds` and
-   * `onSendFailed`.
-   */
-  onSendStart: () => number | null;
+  /** A send is starting: the panel notes where it leaves from, for `onIds` to check against. */
+  onSendStart: () => LangySendStarted;
   /**
    * Adopt the conversation + turn the server started in `projectId` for a send to `sentTo` (null:
-   * a create). Answering `false` means the panel moved somewhere else while the send was in
-   * flight: the turn is not streamed here.
+   * a create), asked to be `sentAs`. `false` means the panel moved elsewhere while the send was
+   * in flight: not streamed here. A `stopped` send's late ids come too, never streamed here.
    */
   onIds: (ids: {
     conversationId: string;
     turnId: string;
     projectId: string;
     sentTo: string | null;
+    sentAs?: LangyConversationVisibility;
     firstSendId: number | null;
+    stopped?: boolean;
   }) => boolean;
   /**
-   * The send to `conversationId` (null: a create) failed before its ids; `true` means the panel
-   * took the failure, so none shows.
+   * The send to `conversationId` (null: a create) failed before its ids (`aborted`: after a stop
+   * ended this tab's wait for it); `true` means the panel took the failure, so none shows.
    */
-  onSendFailed?: (sent: { conversationId: string | null; firstSendId: number | null }) => boolean;
+  onSendFailed?: (sent: {
+    conversationId: string | null;
+    firstSendId: number | null;
+    aborted: boolean;
+  }) => boolean;
   /** Push a status/progress/milestone signal (drives StreamingStatusLine via the store). */
   onSignal: (signal: LangyTurnSignalEntry) => void;
   /**
@@ -150,26 +160,26 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
   const regenerations = new Map<string, number>();
   return {
     async sendMessages(options) {
-      const firstSendId = deps.onSendStart();
+      const { firstSendId, onConversationNamed } = deps.onSendStart();
       const ctx = deps.getContext();
       const idempotencyKey = turnIdempotencyKey({ options, regenerations });
+      const started = startTurn({ client: deps.client, ctx, options, idempotencyKey });
       let ids: StartTurnResponse;
       try {
-        ids = await startTurn({ client: deps.client, ctx, options, idempotencyKey });
+        ids = await untilAborted(started, options.abortSignal);
       } catch (error) {
-        const sent = { conversationId: ctx.conversationId, firstSendId };
+        if (options.abortSignal?.aborted === true) {
+          handOverStoppedSend({ deps, started, ctx, firstSendId, onConversationNamed });
+          throw error;
+        }
+        const sent = { conversationId: ctx.conversationId, firstSendId, aborted: false };
         if (deps.onSendFailed?.(sent)) return emptyTurnStream();
         throw error;
       }
-      const { conversationId, turnId } = ids;
-      const adopted = deps.onIds({
-        conversationId,
-        turnId,
-        projectId: ctx.projectId,
-        sentTo: ctx.conversationId,
-        firstSendId,
-      });
+      onConversationNamed?.(ids.conversationId);
+      const adopted = deps.onIds(landedIds({ ids, ctx, firstSendId }));
       if (!adopted) return emptyTurnStream();
+      const { conversationId, turnId } = ids;
 
       return subscribeTurnStream({
         client: deps.client,
@@ -212,6 +222,83 @@ function turnIdempotencyKey({
   const count = (regenerations.get(sentId) ?? 0) + 1;
   regenerations.set(sentId, count);
   return `${sentId}:${options.trigger}:${count}`;
+}
+
+/**
+ * Rejects with an AbortError as soon as the signal aborts, even while the create is still in
+ * flight: useChat's stop ends a send that is still waiting for its ids as well.
+ */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  const abortError = () => Object.assign(new Error("aborted"), { name: "AbortError" });
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    const stopListening = () => signal.removeEventListener("abort", onAbort);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work
+      .then(
+        (value) => {
+          stopListening();
+          resolve(value);
+        },
+        (error: unknown) => {
+          stopListening();
+          reject(error);
+        },
+      )
+      .catch(reject);
+  });
+}
+
+/** What `onIds` is handed for a send to `ctx` whose ids came back. */
+function landedIds({
+  ids,
+  ctx,
+  firstSendId,
+}: {
+  ids: StartTurnResponse;
+  ctx: LangyTurnRequestContext;
+  firstSendId: number | null;
+}): Parameters<LangyChatTransportDeps["onIds"]>[0] {
+  return {
+    conversationId: ids.conversationId,
+    turnId: ids.turnId,
+    projectId: ctx.projectId,
+    sentTo: ctx.conversationId,
+    ...(ctx.visibility ? { sentAs: ctx.visibility } : {}),
+    firstSendId,
+  };
+}
+
+/**
+ * A stop ends this tab's wait, not the request: the server may still start the turn. Its late
+ * ids or failure still reach the panel, which notes them; it never streams here.
+ */
+function handOverStoppedSend({
+  deps,
+  started,
+  ctx,
+  firstSendId,
+  onConversationNamed,
+}: {
+  deps: LangyChatTransportDeps;
+  started: Promise<StartTurnResponse>;
+  ctx: LangyTurnRequestContext;
+  firstSendId: number | null;
+  onConversationNamed: LangySendStarted["onConversationNamed"];
+}): void {
+  const { conversationId } = ctx;
+  started
+    .then(
+      (ids) => {
+        onConversationNamed?.(ids.conversationId);
+        void deps.onIds({ ...landedIds({ ids, ctx, firstSendId }), stopped: true });
+      },
+      () => void deps.onSendFailed?.({ conversationId, firstSendId, aborted: true }),
+    )
+    // Only a panel callback throwing lands here; the send's own failure went to onSendFailed.
+    .catch((error: unknown) => console.error("[Langy] stopped send hand-over failed", error));
 }
 
 /** Admits the turn: continues the open conversation, or creates one carrying only this send. */

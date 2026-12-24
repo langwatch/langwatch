@@ -3,6 +3,7 @@ import { withImageChipsAsNames } from "@langwatch/langy-contract";
 import { Pencil, X } from "lucide-react";
 
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
+import { LangyCopyButton } from "../../../../../ui/elements/langy-copy-button.tsx";
 import { useLangyComposerImages } from "../../../../composer/behavior/langy-composer-images.store.ts";
 import {
   discardQueuedMessage,
@@ -93,7 +94,8 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
 
 /**
  * The messages sent while Langy works, at the end of the thread until the turn ends. After a
- * failed or stopped turn they wait for Send now. Spec: specs/langy-queue-while-busy.feature
+ * failed or stopped turn they wait for Send now, and can be copied out as they read.
+ * Spec: specs/langy-queue-while-busy.feature
  */
 export function LangyQueuedMessages({
   live = true,
@@ -123,6 +125,10 @@ export function LangyQueuedMessages({
             The last turn didn't finish, so {queued.length === 1 ? "this wasn't" : "these weren't"}{" "}
             sent.
           </Text>
+          <LangyCopyButton
+            value={queued.map((message) => withImageChipsAsNames(message.text)).join("\n\n")}
+            label={queued.length === 1 ? "The queued message" : "The queued messages"}
+          />
           <Button size="xs" colorPalette="orange" disabled={!canSendNow} onClick={onSendNow}>
             Send now
           </Button>

@@ -2,7 +2,7 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import type { LangyConversationVisibility } from "@langwatch/langy-contract";
 import { useEffect, useEffectEvent } from "react";
 
-import { useLangyStore } from "../../../../behavior/langy.store.ts";
+import { hasLeftChat, isFirstSendLeft, useLangyStore } from "../../../../behavior/langy.store.ts";
 import { useLangyConversationCommands } from "../data/use-langy-conversation-commands.ts";
 import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 
@@ -42,6 +42,44 @@ function useQueuedPromptAsk({
     if (waitingOnModel || holdsFirstMessage) return;
     askQueuedPrompt(pendingPrompt);
   }, [pendingPrompt, projectId, isBusy, holdsFirstMessage, modelQueriesSettled, langyNeedsModel]);
+}
+
+type LangyStoreState = ReturnType<typeof useLangyStore.getState>;
+
+/**
+ * A leave the engine is stopped for. While a first send a page left waits, the engine carries it
+ * on (ADR-232, decision 10), and a page's own chat resets the engine where it sends.
+ */
+function stopsEngine({ state, previous }: { state: LangyStoreState; previous: LangyStoreState }) {
+  if (!hasLeftChat({ state, previous }) || isFirstSendLeft(state)) return false;
+  const pageChat =
+    state.activeConversationId === null && state.conversationEpoch === previous.conversationEpoch;
+  return !pageChat;
+}
+
+/**
+ * Leaving the chat on screen by any path (New chat, a pick, a link, a board, a kickoff, a scope
+ * change) stops its send and calls off its automatic retry, so neither goes on in the chat the
+ * panel moved to. Spec: specs/langy/team-conversation.feature
+ */
+export function useLangyLeaveStopsEngine({
+  resetEngine,
+  resetRecovery,
+}: {
+  resetEngine: (options: { clearMessages: boolean }) => void;
+  resetRecovery: () => void;
+}) {
+  const onLeave = useEffectEvent(() => {
+    resetEngine({ clearMessages: false });
+    resetRecovery();
+  });
+  useEffect(
+    () =>
+      useLangyStore.subscribe((state, previous) => {
+        if (stopsEngine({ state, previous })) onLeave();
+      }),
+    [],
+  );
 }
 
 /**
@@ -101,6 +139,7 @@ export function useLangyConversationNavigation({
     closeHistory();
   };
 
+  useLangyLeaveStopsEngine({ resetEngine, resetRecovery });
   useQueuedPromptAsk({
     projectId,
     isBusy,

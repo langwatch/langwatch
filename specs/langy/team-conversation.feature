@@ -516,15 +516,15 @@ Feature: Team and private Langy conversations
       And they have opened another conversation whose answer is still running
       When that first message fails to send
       Then that conversation's answer still shows as running, with its Stop
-      And the first message's words and the page's wait, held, in the page's new chat
-      And Send now there can send them
+      And neither the first message's words nor the page's wait in that conversation
+      And neither waits in a new chat they start next
 
     @integration
     Scenario: Words waiting in a new chat stay there when another chat is opened
       Given a team member's words wait in a new chat's queue behind its first message
       When they open a team conversation whose answer is still running
       And that answer ends
-      Then the words still wait, held, in the new chat
+      Then the words wait with the new chat they were written in, not in the team conversation
       And nothing is sent into the team conversation
 
     @integration
@@ -535,12 +535,82 @@ Feature: Team and private Langy conversations
       And none of them is sent
 
     @integration
+    Scenario: Words waiting in a new chat go with its first message when they open an older chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have typed more words, which wait under it
+      When they open an older private conversation of theirs from Recent chats
+      And the first message's id then arrives
+      Then the panel stays on the older conversation, its header and messages both that chat's
+      And the team conversation is noted as theirs, not opened
+      When they open the team conversation
+      Then it shows their first message, and the words wait, held, for Send now
+
+    @unit @integration
+    Scenario: A new chat's queued words never go into the next new chat
+      Given a team member's words wait in a private new chat's queue behind its first message
+      When they start a new team chat from the New chat menu
+      Then none of those words is sent in the team chat, or waits in its queue
+      And the words wait with the private chat they were written in
+
+    @unit @integration
+    Scenario: A new chat's queued words never go into a conversation picked from Recent chats
+      Given a team member's words wait in a private new chat's queue behind its first message
+      When they open a team conversation, then start a new team chat and send there
+      Then only the words typed in the team chat are sent
+      And the private chat's words wait with that chat
+
+    @integration
+    Scenario: A failed first send's words go once a new chat replaced the page's
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has started its own private chat
+      When they start a new team chat, and the first message then fails to send
+      Then none of its words waits in the new team chat, or is sent there
+      And nothing of it is kept, since no chat on screen can take it
+
+    @integration
+    Scenario: A first message's late ids never open its chat over the one on screen
+      Given a team member's first message in a new private chat is still waiting for its id
+      When they start a new team chat and its first answer comes back first
+      And the private chat's id arrives after that
+      Then the panel stays on the team chat
+      And the private chat is noted as theirs and private, never opened
+
+    @unit @integration
+    Scenario: A new chat is recorded as the kind it was sent as
+      Given a team member's first message in a new private chat is still waiting for its id
+      When the kind on screen changes to team before the id arrives
+      Then the chat is recorded as private, the kind it was sent as
+
+    @integration
+    Scenario: Leaving a chat stops its send, so its late ids never open it
+      Given a team member's message in an older conversation is still waiting for its id
+      When a board starts a new chat
+      Then that send is stopped
+      And the panel stays on the board's new chat when the id arrives
+
+    @integration
     Scenario: A guided kickoff during the first send goes on in its own conversation
       Given a team member's first message in a new team conversation is still waiting for its id
       When a guided kickoff opens another of their conversations, and the first message's id then arrives
       Then the panel stays on the kickoff's conversation, and the kickoff's message is sent there
       And the team conversation is noted as theirs, not opened
       And the kickoff's conversation shows none of the team conversation's words, and no Stop for its turn
+
+    @integration
+    Scenario: A guided kickoff learns only the conversation its own message made
+      Given a guided kickoff's first message in a new chat is still waiting for its id
+      When they start a new private chat from New chat and send their own question there
+      And that question's id arrives before the kickoff's
+      Then the guided onboarding is never told the private chat is its conversation
+      And it is told the kickoff's own conversation once that id arrives
+
+    @integration
+    Scenario: A first message left by New chat is forgotten once its id arrives
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new team chat from New chat
+      When the first message's id arrives and a page then writes a draft
+      Then nothing waits for that first message any more
+      And the next new team chat's first message is the one waiting for its id
 
     @integration
     Scenario: A page's context never joins a chat whose first message is still sending
@@ -801,6 +871,20 @@ Feature: Team and private Langy conversations
       When the conversation can no longer be read before or after the turn takes it
       Then the message is refused
       And nothing lands in the team conversation, not even as a private turn
+
+    @unit
+    Scenario: A send meant as private is refused when it names a team conversation
+      Given a team member's send asks for a private conversation
+      When the conversation it names is their existing team conversation
+      Then the send is refused as a visibility mismatch
+      And nothing they meant as private lands in the team conversation
+
+    @unit
+    Scenario: A retry never replays another conversation's turn
+      Given a send's retry key was stored for a turn in one conversation
+      When a send with that key names another existing conversation
+      Then it is refused as an idempotency mismatch
+      And the other conversation's ids are never handed back
 
     @unit
     Scenario: A resent message never lands in a conversation its turn did not decide for

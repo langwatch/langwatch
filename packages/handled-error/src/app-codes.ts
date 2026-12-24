@@ -572,6 +572,7 @@ export const APP_ERROR_CODES = [
   "langy_conversation_id_unadoptable",
   "langy_conversation_not_found",
   "langy_conversation_not_owned",
+  "langy_conversation_visibility_mismatch",
   "langy_credential_resolution",
   "langy_dispatch_rejected",
   "langy_egress_misconfigured",

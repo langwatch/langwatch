@@ -6280,6 +6280,10 @@ const presentations = {
     title: "This conversation belongs to someone else",
     describe: () => "You can view shared conversations but only the owner can continue them.",
   },
+  langy_conversation_visibility_mismatch: {
+    title: "That message wasn't sent to the team chat",
+    describe: () => "It was meant to be private. Start a new private chat and send it there.",
+  },
   langy_attachment_refused: {
     title: "Langy can't take that file",
     describe: (error) => {

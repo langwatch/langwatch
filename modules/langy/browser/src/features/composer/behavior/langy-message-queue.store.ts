@@ -5,7 +5,7 @@
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
 
-import { useLangyStore } from "../../../behavior/langy.store.ts";
+import { hasLeftChat, isFirstSendShown, useLangyStore } from "../../../behavior/langy.store.ts";
 import type { LangyDraftImage } from "./langy-composer-images.store.ts";
 
 export type LangyQueuedMessage = Readonly<{
@@ -19,12 +19,15 @@ export type LangyQueuedMessage = Readonly<{
 /** The key a conversation's hold is kept under: a conversation with no id yet is "". */
 const holdKey = (conversationId: string | null) => conversationId ?? "";
 
+/** Where a left new chat's words wait while its first send, `id`, waits for its ids. */
+export const firstSendKey = (id: number) => `first-send:${id}`;
+
 interface LangyMessageQueueState {
   messages: readonly LangyQueuedMessage[];
   held: Readonly<Record<string, true>>;
   /**
-   * The new chat's words, set aside when a page started its own chat over a first send still
-   * waiting for its ids: they belong to that send's conversation (ADR-232, decision 10).
+   * The words of new chats the panel left while their first send waited for its ids, each under
+   * that send's `firstSendKey`: they belong to it alone, never to the chat on screen (ADR-232).
    */
   behindLeftFirstSend: readonly LangyQueuedMessage[];
   enqueue: (message: LangyQueuedMessage) => void;
@@ -36,12 +39,16 @@ interface LangyMessageQueueState {
   release: (conversationId: string | null) => void;
   /** The conversation that had no id got one: its queued messages and hold follow it. */
   adopt: (conversationId: string) => void;
-  /** A page left the new chat's first send: the new chat's queue waits with that send. */
-  setAsideForLeftFirstSend: () => void;
-  /** The first send a page left got its id: the words set aside go with it, held for Send now. */
-  adoptLeftFirstSend: (conversationId: string) => void;
-  /** The first send a page left failed: the words set aside come back to the new chat, held. */
-  returnLeftFirstSend: () => void;
+  /** The panel left the new chat on screen: its queue, and its hold, wait with its first send. */
+  setAsideNewChat: (firstSendId: number) => void;
+  /** The panel left a new chat no send will ever name: its words can reach no chat, so go. */
+  dropNewChat: () => void;
+  /** A left first send failed off screen: the words set aside with it can reach no chat, so go. */
+  dropLeftFirstSend: (firstSendId: number) => void;
+  /** A left first send got its ids: its own words go with it, held for Send now. */
+  adoptLeftFirstSend: (args: { firstSendId: number; conversationId: string }) => void;
+  /** A left first send failed while its page's chat is on screen: its words come back there. */
+  returnLeftFirstSend: (firstSendId: number) => void;
   /** Everything queued belonged to the scope being left: drop it and its holds. */
   clear: () => void;
 }
@@ -71,33 +78,74 @@ function withAdopted({
   };
 }
 
-function withSetAside(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+function withSetAside({
+  state,
+  firstSendId,
+}: {
+  state: LangyMessageQueueState;
+  firstSendId: number;
+}): Partial<LangyMessageQueueState> {
   const newChat = state.messages.filter((queued) => queued.conversationId === null);
   if (newChat.length === 0) return {};
   const { [holdKey(null)]: _setAside, ...held } = state.held;
+  const conversationId = firstSendKey(firstSendId);
   return {
     messages: state.messages.filter((queued) => queued.conversationId !== null),
     held,
-    behindLeftFirstSend: [...state.behindLeftFirstSend, ...newChat],
+    behindLeftFirstSend: [
+      ...state.behindLeftFirstSend,
+      ...newChat.map((queued) => ({ ...queued, conversationId })),
+    ],
   };
 }
 
-/** The words set aside join `conversationId`'s queue, held: they never go out on their own. */
+/** The new chat's words, and its hold, dropped on purpose with their image previews. */
+function withNewChatDropped(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  const newChat = state.messages.filter((queued) => queued.conversationId === null);
+  if (newChat.length === 0) return {};
+  for (const message of newChat) discardQueuedMessage(message);
+  const { [holdKey(null)]: _dropped, ...held } = state.held;
+  return { messages: state.messages.filter((queued) => queued.conversationId !== null), held };
+}
+
+/** One left first send's set-aside words dropped on purpose with their image previews. */
+function withLeftFirstSendDropped({
+  state,
+  firstSendId,
+}: {
+  state: LangyMessageQueueState;
+  firstSendId: number;
+}): Partial<LangyMessageQueueState> {
+  const key = firstSendKey(firstSendId);
+  const own = state.behindLeftFirstSend.filter((queued) => queued.conversationId === key);
+  if (own.length === 0) return {};
+  for (const message of own) discardQueuedMessage(message);
+  return {
+    behindLeftFirstSend: state.behindLeftFirstSend.filter(
+      (queued) => queued.conversationId !== key,
+    ),
+  };
+}
+
+/** One first send's set-aside words join `conversationId`'s queue, held: never sent alone. */
 function withSetAsideMovedTo({
   state,
+  firstSendId,
   conversationId,
 }: {
   state: LangyMessageQueueState;
+  firstSendId: number;
   conversationId: string | null;
 }): Partial<LangyMessageQueueState> {
-  if (state.behindLeftFirstSend.length === 0) return {};
+  const key = firstSendKey(firstSendId);
+  const own = state.behindLeftFirstSend.filter((queued) => queued.conversationId === key);
+  if (own.length === 0) return {};
   return {
-    messages: [
-      ...state.messages,
-      ...state.behindLeftFirstSend.map((queued) => ({ ...queued, conversationId })),
-    ],
+    messages: [...state.messages, ...own.map((queued) => ({ ...queued, conversationId }))],
     held: { ...state.held, [holdKey(conversationId)]: true },
-    behindLeftFirstSend: [],
+    behindLeftFirstSend: state.behindLeftFirstSend.filter(
+      (queued) => queued.conversationId !== key,
+    ),
   };
 }
 
@@ -143,23 +191,33 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
         return { held };
       }),
     adopt: (conversationId) => set((s) => withAdopted({ state: s, conversationId })),
-    setAsideForLeftFirstSend: () => set(withSetAside),
-    adoptLeftFirstSend: (conversationId) =>
-      set((s) => withSetAsideMovedTo({ state: s, conversationId })),
-    returnLeftFirstSend: () => set((s) => withSetAsideMovedTo({ state: s, conversationId: null })),
+    setAsideNewChat: (firstSendId) => set((s) => withSetAside({ state: s, firstSendId })),
+    dropNewChat: () => set(withNewChatDropped),
+    dropLeftFirstSend: (firstSendId) =>
+      set((s) => withLeftFirstSendDropped({ state: s, firstSendId })),
+    adoptLeftFirstSend: ({ firstSendId, conversationId }) =>
+      set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId })),
+    returnLeftFirstSend: (firstSendId) =>
+      set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId: null })),
     clear: () => clearQueue({ state: get(), set }),
   }),
 });
 
 /**
- * The queue belongs to the panel's scope. A new chat's message has no conversation id yet, so
- * kept across a project switch it would start a chat in the next project instead.
- * Spec: specs/langy/team-conversation.feature
+ * The queue belongs to the panel's scope and each chat. A left new chat's words, under null, would
+ * go into the next chat: they wait with its first send while that may still name it, else nothing
+ * can reach them and they are dropped. Spec: specs/langy/team-conversation.feature
  */
 useLangyStore.subscribe((state, previous) => {
   if (state.activeConversationScope !== previous.activeConversationScope) {
     useLangyMessageQueue.getState().clear();
+    return;
   }
+  if (previous.activeConversationId !== null || !hasLeftChat({ state, previous })) return;
+  const waiting = previous.awaitingFirstSend;
+  const queue = useLangyMessageQueue.getState();
+  if (waiting && isFirstSendShown(previous)) queue.setAsideNewChat(waiting.id);
+  else queue.dropNewChat();
 });
 
 /** Drops a removed message's image previews, which nothing else holds. */

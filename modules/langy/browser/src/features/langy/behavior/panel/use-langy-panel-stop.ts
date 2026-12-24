@@ -33,7 +33,7 @@ type FoldRead = Pick<
   LangyMessagesResult,
   "readConversationId" | "isTurnInFlight" | "inFlightTurnId"
 >;
-type KeptStop = { conversationId: string; turnId: string };
+type KeptStop = { conversationId: string; turnId: string; projectId?: string };
 
 /** The record of the kept Stop's conversation runs that turn no longer. */
 function keptTurnEnded({ kept, fold }: { kept: KeptStop | null; fold: FoldRead }): boolean {
@@ -121,10 +121,12 @@ function sendLeftStop({
   dispatchStop: (request: StopRequest) => void;
   kept: KeptStop;
 }): void {
-  if (!projectId) return;
+  // A Stop that failed is resent to the project it was first sent from.
+  const sendTo = kept.projectId ?? projectId;
+  if (!sendTo) return;
   useLangyStore.getState().leftTurnStopSent();
   const { conversationId, turnId } = kept;
-  dispatchStop({ projectId, conversationId, turnId, streamsHere: false });
+  dispatchStop({ projectId: sendTo, conversationId, turnId, streamsHere: false });
 }
 
 /**
