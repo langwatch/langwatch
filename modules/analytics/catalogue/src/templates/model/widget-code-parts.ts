@@ -78,10 +78,11 @@ function bucketLabel(value) {
 }
 // The bucket's start as an ISO instant, which a click hands Langy beside the label.
 const bucketStart = (value) => utc(value).toISOString();
-// The span one point of a chart covers, in words: "hour", "day" or "week".
+// The span one point of a chart covers, in words: "minute", "hour", "day" or "week".
 function bucketUnit() {
   const seconds = LW.dashboardContext.granularitySeconds;
-  return seconds >= 604800 ? "week" : seconds >= 86400 ? "day" : "hour";
+  if (seconds >= 86400) return seconds >= 604800 ? "week" : "day";
+  return seconds >= 3600 ? "hour" : "minute";
 }`;
 
 /**
@@ -248,8 +249,9 @@ export const TRACE_LINK = `function TraceLink({ id }) {
 }`;
 
 /**
- * Rows over every bucket of the window, and the latest value a bucket has; reads `DATES`. A
- * report bucketed on other edges (a week from Monday) leaves the rows as they are.
+ * Rows over every bucket of the window, the latest value a bucket has, and which buckets are
+ * whole; reads `DATES`. A report bucketed on other edges (a week from Monday) leaves the rows
+ * as they are.
  */
 export const BUCKETS = `// series: keys, or { key, kind: "count" } for a count, whose empty bucket is a real 0.
 function withBuckets(query, series, rows = query.data) {
@@ -262,7 +264,20 @@ function withBuckets(query, series, rows = query.data) {
 // "Lately" is the last bucket with a value: an empty one never stands in for it.
 const latest = (points, key) =>
   [...points].reverse().find((point) => known(point[key]))?.[key] ?? null;
-const earliest = (points, key) => points.find((point) => known(point[key]))?.[key] ?? null;`;
+const earliest = (points, key) => points.find((point) => known(point[key]))?.[key] ?? null;
+// The window cuts today short, and often the first day. A day or a week may run up to an hour past
+// the period's end, for a period that ends at 23:59, but never past now.
+function isWhole({ at }) {
+  const { timeWindow, granularitySeconds } = LW.dashboardContext;
+  const slack = granularitySeconds >= 86400 ? 3600 : 0;
+  const start = Date.parse(at);
+  const end = start + granularitySeconds * 1000;
+  return start >= timeWindow.start && end <= Date.now() && end - slack * 1000 <= timeWindow.end;
+}
+const wholeOf = (points, key) => points.filter((point) => known(point[key]) && isWhole(point));
+// Whether a start and an end can be compared: with fewer than two whole buckets, no card shows
+// a change or flags one.
+const comparable = (points, key) => wholeOf(points, key).length > 1;`;
 
 /**
  * What a query's completeness report says about a sum or an average that reads cost. Uses

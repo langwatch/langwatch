@@ -5,9 +5,10 @@
  */
 
 import { type Trunk, TRUNK_PITCHES, TRUNK_QUESTIONS } from "@langwatch/analytics-catalogue";
-import { Heading, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Heading, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
+import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
 import { useTemplateLibraryFilters } from "../../behavior/use-template-library-filters.ts";
@@ -58,6 +59,11 @@ function FinderHeading({ trunk }: { trunk: Trunk | undefined }) {
   );
 }
 
+/** Holds the button's place, at its size, until the project's boards are known. */
+function AddTemplatePending() {
+  return <Skeleton width="150px" height="32px" borderRadius="md" aria-hidden />;
+}
+
 /**
  * The finder. At the organization level (`/dashboards/templates`) a template is always added
  * anew to the store project, Only me and numbered, so no card reads "Added" (ADR-002).
@@ -71,9 +77,13 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     storeProject: store.storeProject,
     existingNames: atOrganization ? store.namesInStore : saved.boards.map(({ name }) => name),
   });
+  const reader = useBoardReader();
   // At the organization level a board is made Only me in the store project, so it needs both
-  // grants there (ADR-002); with none, nothing makes a board.
-  const offersAdd = !atOrganization || (store.storeProject !== void 0 && store.mayShare);
+  // grants there (ADR-002); with none, nothing makes a board. In a project every copy is then
+  // updated (boards.update), so Add asks analytics:update beside analytics:create (AC184).
+  const offersAdd = atOrganization
+    ? store.storeProject !== void 0 && store.mayShare
+    : reader.mayCreate && reader.mayEdit;
 
   const addedHref = ({ board }: LibraryTemplate) => {
     if (atOrganization) return void 0;
@@ -83,22 +93,24 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     });
     return dashboardId && dashboardsPath({ projectSlug: saved.projectSlug, dashboardId });
   };
+  const cardAction = (template: LibraryTemplate) => {
+    const href = addedHref(template);
+    // In a project the footer row stays when it holds no button, so cards line up.
+    if (!offersAdd && !href) return atOrganization ? null : <Box />;
+    // Until the project's boards are known, Add could make a second one.
+    if (!atOrganization && saved.isLoading) return <AddTemplatePending />;
+    return (
+      <AddTemplateButton
+        name={template.board.name}
+        isCreating={fromTemplate.creatingId === template.board.id}
+        addedHref={href}
+        inProject={!atOrganization}
+        onCreate={() => void fromTemplate.add(template.board)}
+      />
+    );
+  };
   const renderCard = (template: LibraryTemplate) => (
-    <TemplateCard
-      key={template.board.id}
-      template={template}
-      actions={
-        offersAdd ? (
-          <AddTemplateButton
-            name={template.board.name}
-            isCreating={fromTemplate.creatingId === template.board.id}
-            addedHref={addedHref(template)}
-            inProject={!atOrganization}
-            onCreate={() => void fromTemplate.add(template.board)}
-          />
-        ) : null
-      }
-    />
+    <TemplateCard key={template.board.id} template={template} actions={cardAction(template)} />
   );
 
   return (
@@ -111,7 +123,15 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
       paddingX={{ base: 4, md: 8 }}
       paddingY={{ base: 5, md: 7 }}
     >
-      <FinderHeading trunk={filters.trunk} />
+      <VStack gap={2}>
+        <FinderHeading trunk={filters.trunk} />
+        {!atOrganization && !offersAdd && (
+          <Text textStyle="bodySm" color="fg.muted" textAlign="center">
+            Your role cannot add templates here: ask an admin of {reader.projectName} if you need
+            one.
+          </Text>
+        )}
+      </VStack>
       <TemplateGallery filters={filters} onFiltersChange={setFilters} renderCard={renderCard} />
     </VStack>
   );

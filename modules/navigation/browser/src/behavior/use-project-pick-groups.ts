@@ -8,6 +8,9 @@ import type { OpenBoard } from "../model/open-board.ts";
 import { isListedInSwitcher } from "../model/personal-team.ts";
 import { isOrganizationDashboardsPath } from "../model/products.ts";
 
+/** A From LangWatch board: its id names a catalogue template, which every project has. */
+const CURATED_BOARD_PATTERN = "/:project/dashboards/curated/:templateId";
+
 /** Project pick destination: swap project segment, drop trailing dynamic segments */
 export function projectSwitchHref({
   pathname,
@@ -27,7 +30,7 @@ export function projectSwitchHref({
   return `/${nextSlug}${kept.slice(prefix.length)}`;
 }
 
-/** Drops first dynamic segment past :project per routePattern */
+/** Drops first dynamic segment past :project per routePattern, unless it means the same anywhere */
 function dropExtraDynamicSegment({
   pathname,
   routePattern,
@@ -35,7 +38,7 @@ function dropExtraDynamicSegment({
   pathname: string;
   routePattern: string | undefined;
 }): string {
-  if (!routePattern) return pathname;
+  if (!routePattern || routePattern === CURATED_BOARD_PATTERN) return pathname;
   const patternSegments = routePattern.split("/");
   const pathSegments = pathname.split("/");
   if (patternSegments.length !== pathSegments.length) return pathname;

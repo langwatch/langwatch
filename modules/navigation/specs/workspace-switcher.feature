@@ -172,6 +172,13 @@ Feature: Workspace switcher
     And the extra segments are dropped
 
   @unit
+  Scenario: Picking a project from a From LangWatch board opens the same board
+    Given I am on a From LangWatch board of a project
+    When I pick another project from the switcher
+    Then the browser opens the same board on the target project
+    # Its id names a catalogue template every project has, unlike a stored board's id.
+
+  @unit
   Scenario: Picking a project from a non-project route falls back to project root
     Given I am on a route with no project segment
     When I pick another project from the switcher

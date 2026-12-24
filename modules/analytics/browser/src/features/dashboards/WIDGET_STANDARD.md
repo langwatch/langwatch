@@ -174,6 +174,17 @@ The chart kit is `@langwatch/charts` in widget code (`model/dashboard-widget/cha
     the hover says "No data on Oct 7" or the widget's own words (`gapLabel`). A stacked area
     has no bridge.
 - **Big numbers** never average in empty buckets: `averageOf({ rows, key, weight })` skips them.
+- **A change in a total** (tokens), or in conversation length, compares the first full day with
+  data with the last full day with data (`changeOver` in the template parts; hours and weeks
+  alike), and the label says so: "last full day against the first". A figure beside the change is
+  that last full day's. The window cuts today short until the reader's midnight, and often the
+  first day. A day or a week may end up to an hour after the period does, for a period that ends at
+  23:59, but never after now: a 23-hour day counts from 01:00.
+- **A usual level, and a flag for a low bucket** (requests), read whole buckets only (`wholeOf`):
+  a day that has just begun is not a quiet one.
+- **A rate or a percentile** reads its latest bucket (`latest`) and never waits for a whole one.
+- **A problem flag that compares** the start with the end is raised only when two whole buckets
+  exist (`comparable`). With fewer, the card shows no change either.
 - **Formatting.** Nothing turns null, NaN or undefined into 0 on the way to the screen.
   `toNumber` keeps null, and the kit prints "–" for a value it does not have. One exception,
   under Cost coverage.

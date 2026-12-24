@@ -53,6 +53,19 @@ describe("given the Where my agent breaks widgets", () => {
     expect(code).toContain("reached the user");
   });
 
+  /** @scenario "AC61d Where my agent breaks: a step's name is readable on a phone" */
+  it("wraps a step's whole name and says what the user saw only in the last column", () => {
+    const { code } = buildOf("up-where-fails");
+    const row = code.slice(code.indexOf("function FailureRows"), code.indexOf("FailureLegend"));
+    const name = row.split("\n").find((line) => line.includes('"{row.step}"'));
+    expect(name).toContain('overflowWrap: "anywhere"');
+    expect(name).toContain("minWidth: 96");
+    expect(row).not.toContain("ellipsis");
+    expect(row).not.toContain("times the user saw it");
+    expect(row).not.toContain("<style>");
+    expect(code).toMatch(/User saw it\s*<\/div>\s*<FailureRows/);
+  });
+
   /** @scenario "AC61b Where my agent breaks: a top-level span with nothing below it is a step" */
   it("counts a top-level span with no children as a step whose failure reached the user", () => {
     const { sql } = buildOf("up-where-fails");

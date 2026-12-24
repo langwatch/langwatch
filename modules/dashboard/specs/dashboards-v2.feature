@@ -640,6 +640,13 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And it lists no more rows than that card holds: 3 failing steps, 4 changed scenarios, 5 flaky scenarios
 
   @unit
+  Scenario: AC61d Where my agent breaks: a step's name is readable on a phone
+    Given the "up-where-fails" widget on a screen 390px wide
+    Then each step's whole name shows, on a second line when it is long, never cut at its end
+    And at every width the row leaves out "times the user saw it", which its last column shows under "User saw it"
+    And a card wide enough for both keeps them on one line
+
+  @unit
   Scenario: AC62 Where my agent breaks: loops and retries are read from repeated spans
     Given the "up-loops" widget
     Then a trace has looped when it calls one tool 3 or more times with the same input
@@ -2244,6 +2251,24 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given this project has a board named "Agent health", made before the template was renamed
     Then the "My agent at a glance" card shows "Added", linking to that board
     And a board made from a former per-kind focus template, such as "Release check: RAG focus", counts as that kind's variant
+
+  @integration
+  Scenario: Template card: Add waits until the project's boards are known
+    Given the templates page of a project whose dashboards have not loaded yet
+    Then no card offers "Add to this project", and its place in the footer row is kept
+    And once they load, each card shows "Added" or the add button
+
+  @integration
+  Scenario: Template card: Add is offered when the project's boards fail to load
+    Given the templates page of a project whose dashboards failed to load
+    Then each card offers "Add to this project"
+
+  @integration
+  Scenario: Templates library: a member who may not add dashboards is told so once
+    Given a member without analytics:create or without analytics:update in the project
+    Then no card offers "Add to this project"
+    And one sentence under the page's heading says their role cannot, and whom to ask
+    And a template already added still links to its board
 
   @integration
   Scenario: Template card: the category icon names its category and description on hover and focus

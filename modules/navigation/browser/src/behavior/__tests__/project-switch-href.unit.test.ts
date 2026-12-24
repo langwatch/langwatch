@@ -36,6 +36,20 @@ describe("projectSwitchHref", () => {
     });
   });
 
+  describe("given I am on a From LangWatch board", () => {
+    /** @scenario Picking a project from a From LangWatch board opens the same board */
+    it("keeps the board, whose id names the same template in every project", () => {
+      expect(
+        projectSwitchHref({
+          pathname: "/acme-app/dashboards/curated/money",
+          routePattern: "/:project/dashboards/curated/:templateId",
+          currentSlug: "acme-app",
+          nextSlug: "beta",
+        }),
+      ).toBe("/beta/dashboards/curated/money");
+    });
+  });
+
   describe("given I am on a route with no project segment", () => {
     /** @scenario Picking a project from a non-project route falls back to project root */
     it("opens the target project's root", () => {
@@ -87,6 +101,21 @@ describe("projectPickHref", () => {
         expect(pick(pathname, true)).toBe("/beta");
       },
     );
+  });
+
+  describe("given a From LangWatch board, which the shell does not count as an open board", () => {
+    /** @scenario Picking a project from a From LangWatch board opens the same board */
+    it("opens the same board in the next project", () => {
+      expect(
+        projectPickHref({
+          pathname: "/shop/dashboards/curated/money",
+          routePattern: "/:project/dashboards/curated/:templateId",
+          currentSlug: "shop",
+          nextSlug: "beta",
+          openBoard: null,
+        }),
+      ).toBe("/beta/dashboards/curated/money");
+    });
   });
 
   describe("given no board open", () => {
