@@ -66,6 +66,12 @@
       "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
+      "path": "../../entitlement/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../data-privacy/contract/tsconfig.build.json"
     },
     {
@@ -76,6 +82,12 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/filters/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/contract/tsconfig.build.json"
     },
     {
       "path": "../../analytics/client/tsconfig.build.json"

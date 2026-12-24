@@ -85,6 +85,7 @@ async function bootAuth({
           github: undefined,
           gitlab: undefined,
           microsoft: undefined,
+          claude: undefined,
         },
         cliRefreshTokenTtlSeconds: undefined,
         isSaas: true,

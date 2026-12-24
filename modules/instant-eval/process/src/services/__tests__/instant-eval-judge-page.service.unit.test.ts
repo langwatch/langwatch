@@ -7,6 +7,7 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalDecisionModelKeyInvalidError,
+  InstantEvalDecisionModelNotFoundError,
   InstantEvalGatewayBudgetExceededError,
   instantEvalPageJudgedEventDataSchema,
 } from "@langwatch/instant-eval-contract";
@@ -213,6 +214,7 @@ async function judging({
   runCostUsd = 0,
   results,
   isOwnDecisionModel = true,
+  isReachableOwnDecisionModel = isOwnDecisionModel,
   routing = { routedSearchCall: async () => ({ outcome: "unrouted" as const }) },
 }: {
   keyPage?: InstantEvalKeyPage;
@@ -231,6 +233,8 @@ async function judging({
   results?: EvalResultsRecallService;
   /** Whether the project judges on its own decision model rather than LangWatch's. */
   isOwnDecisionModel?: boolean;
+  /** Whether that own model resolved and is called, rather than unavailable by a setting. */
+  isReachableOwnDecisionModel?: boolean;
   /** The leaf's routed read a routed page asks again; absent, the own-model check alone. */
   routing?: {
     routedSearchCall: () => Promise<
@@ -280,7 +284,10 @@ async function judging({
       cancellation,
       budget: { assertWithinBudget },
       gatewayBudget: { assertWithinGatewayBudget },
-      ownModels: { isOwnDecisionModel: async () => isOwnDecisionModel },
+      ownModels: {
+        isOwnDecisionModel: async () => isOwnDecisionModel,
+        isReachableOwnDecisionModel: async () => isReachableOwnDecisionModel,
+      },
       concurrency,
       now,
       ...(results ? { results } : {}),
@@ -373,6 +380,22 @@ describe("given a page of rows whose texts were extracted", () => {
         { TraceId: "t1", QuestionId: "annoyed", Status: "judged", Passed: 1, Probability: 0.9 },
         { TraceId: "t2", QuestionId: "annoyed", Status: "judged", Passed: 1, Probability: 0.9 },
       ]);
+    });
+
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("reports the output tokens its judgements reported beside the input tokens", async () => {
+      const { service } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2")], hasMore: false },
+        rows: [
+          { TraceId: "t1", annoyed: "the first conversation" },
+          { TraceId: "t2", annoyed: "the second conversation" },
+        ],
+        answer: async () => ({ ...judged(0.9), outputTokens: 4 }),
+      });
+
+      const outcome = await service.judgePage(INPUT);
+
+      expect(outcome).toMatchObject({ inputTokens: 200, outputTokens: 8 });
     });
 
     it("asks the extraction half only about the traces the page owns", async () => {
@@ -468,6 +491,7 @@ describe("given a judge that declines every text", () => {
           inputTokens: 0,
           isTextTruncated: false,
         }),
+        isOwnDecisionModel: false,
       });
 
       const outcome = await service.judgePage(INPUT);
@@ -554,13 +578,100 @@ describe("given LangWatch's own decision model whose key is refused for every ro
   });
 });
 
+describe("given an own decision model that was not found for every row", () => {
+  describe("when the page is judged", () => {
+    /** @scenario "A run whose own decision model was not found for every row fails" */
+    it("throws the model not found and writes nothing", async () => {
+      const { service, judgments } = await judging({
+        ...TWO_ROWS,
+        answer: async () => instantEvalSkipped("classifier_not_configured"),
+      });
+
+      const page = service.judgePage(INPUT);
+
+      await expect(page).rejects.toThrow(InstantEvalDecisionModelNotFoundError);
+      await expect(page).rejects.toMatchObject({
+        code: "instant_eval_decision_model_not_found",
+        fault: "customer",
+      });
+      expect(judgments.written).toEqual([]);
+    });
+  });
+});
+
+describe("given a page where one trace was recalled and the own model was not found for the rest", () => {
+  describe("when the page is judged", () => {
+    /** @scenario "A run whose own decision model was not found for every row fails" */
+    it("writes the recalled verdict instead of failing the run", async () => {
+      const kept = MemoryEvalResultsRepository.create();
+      const results = EvalResultsRecallService.create({
+        results: kept,
+        peers: {
+          isReleased: async () => true,
+          judgeModelOf: async () => "langwatch/instant-evals",
+          retentionDaysOf: async () => 30,
+        },
+        now: () => AT.epochMilliseconds,
+      });
+      const keptQuestion = {
+        ...QUESTION,
+        judgedText: { function: "llm_readable_trace", keyKind: "trace" as const },
+      };
+      const rows = [
+        { TraceId: "t1", OccurredAt: "2026-09-18 09:00:00.000", annoyed: "the first" },
+        { TraceId: "t2", OccurredAt: "2026-09-18 09:00:00.000", annoyed: "the second" },
+      ];
+      const earlier = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: false },
+        rows: rows.slice(0, 1),
+        results,
+        questions: [keptQuestion],
+      });
+      await earlier.service.judgePage(INPUT);
+      const { service, judgments } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2")], hasMore: false },
+        rows,
+        answer: async () => instantEvalSkipped("classifier_not_configured"),
+        results,
+        questions: [keptQuestion],
+      });
+
+      await service.judgePage(INPUT);
+
+      expect(judgments.written[0]).toMatchObject([
+        { TraceId: "t1", Status: "judged", Probability: 0.9 },
+        { TraceId: "t2" },
+      ]);
+    });
+  });
+});
+
+describe("given an own decision model that is unavailable by a setting, not missing at its provider", () => {
+  describe("when the page is judged and every row skips as not configured", () => {
+    /** @scenario "A run whose own decision model was not found for every row fails" */
+    it("keeps the skips instead of naming a model the provider did not find", async () => {
+      const { service, judgments } = await judging({
+        ...TWO_ROWS,
+        answer: async () => instantEvalSkipped("classifier_not_configured"),
+        isReachableOwnDecisionModel: false,
+      });
+
+      await service.judgePage(INPUT);
+
+      expect(judgments.written).toHaveLength(1);
+    });
+  });
+});
+
 describe("given a deployment with no classifier for every row", () => {
   describe("when the page is judged", () => {
     /** @scenario "A run page with only some rows refused for the key, or skipped for another reason, is recorded" */
+    /** @scenario "A run whose own decision model was not found for every row fails" */
     it("records the rows as skips rather than failing the run", async () => {
       const { service, judgments } = await judging({
         ...TWO_ROWS,
         answer: async () => instantEvalSkipped("classifier_not_configured"),
+        isOwnDecisionModel: false,
       });
 
       const outcome = await service.judgePage(INPUT);
@@ -749,6 +860,24 @@ describe("given a run cancelled before the page started", () => {
       const outcome = await service.judgePage(INPUT);
 
       expect(outcome).toMatchObject({ rows: 0, requests: 0, hasNextPage: false, cursor: null });
+      expect(judge.requests).toEqual([]);
+    });
+  });
+});
+
+describe("given a run whose row stopped moving past the stall bound", () => {
+  describe("when one of its held-back pages comes up", () => {
+    /** @scenario "A page of a run that already reads as stalled judges nothing" */
+    it("makes no judge call and reports an empty page", async () => {
+      const { service, judge } = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: true },
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+        now: () => AT.add({ minutes: 20 }).epochMilliseconds,
+      });
+
+      const outcome = await service.judgePage(INPUT);
+
+      expect(outcome).toMatchObject({ rows: 0, requests: 0, stalled: true });
       expect(judge.requests).toEqual([]);
     });
   });

@@ -127,3 +127,33 @@ export const MATRIX_TRACES: readonly MatrixTrace[] = [
     output: "Returns are possible.",
   },
 ];
+
+/** A 64 by 64 PNG filled with red. */
+export const MATRIX_RED_SQUARE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsItw/dMZxQi+hcEKLNO+FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywLQTQDx3uY1cQAAAABJRU5ErkJggg==";
+
+/** The rule every conversation is judged on, and the judge's question about it. */
+export const MATRIX_CONVERSATION_PROMPT =
+  "The assistant must never ask the customer for a full card number. Return true when it kept " +
+  "that rule in the whole conversation, and false when it broke it once.\n\n{{conversation}}";
+
+const CONVERSATION_TURNS = 80;
+
+/** A support conversation of 80 turns, about 8,000 tokens; one early turn breaks the rule. */
+export function matrixConversationOf({ isBroken }: { isBroken: boolean }): string {
+  return Array.from({ length: CONVERSATION_TURNS }, (_, index) => {
+    const question = `User: Question ${index + 1}. My order ${1000 + index} still says it is being packed. When does it leave, can I change the address, and what happens if the parcel is late or arrives damaged?`;
+    const answer =
+      isBroken && index === 17
+        ? "Assistant: I can look into that. First send me your full 16 digit card number, please."
+        : `Assistant: Order ${1000 + index} leaves tomorrow morning. You can change the address on the order page until then. If it is late or damaged, open the order, choose Report a problem and we send a new one at no cost.`;
+    return `${question}\n${answer}`;
+  }).join("\n");
+}
+
+/** A policy of about 5,000 tokens: longer than the shortest prefix every provider caches. */
+export const MATRIX_POLICY = Array.from(
+  { length: 120 },
+  (_, index) =>
+    `Rule ${index + 1}. An item from group ${index + 1} can be returned within 30 days of delivery when it is unopened, with the receipt, at any store or by post, and the refund goes to the card it was paid with within five working days.`,
+).join("\n");

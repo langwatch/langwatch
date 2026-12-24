@@ -608,7 +608,7 @@ langwatch <resource> delete <id>
 Available resources include:
 
 - **`evaluator`**, create and version evaluators (answer correctness, faithfulness, custom LLM judges)
-- **`monitor`**, online evaluations that score production traces automatically
+- **`monitor`**, online evaluations that judge production traces, conversations or scheduled batches (see [Online evaluations](#online-evaluations))
 - **`dataset`**, evaluation datasets (upload CSV, download, manage columns)
 - **`agent`**, agent definitions used by scenarios and monitors (see [Manage agents](#manage-agents))
 - **`dashboard`** and **`graph`**, custom analytics dashboards
@@ -619,6 +619,16 @@ Available resources include:
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Online evaluations
+
+```bash
+langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor update <id> --daily-cap 5
+```
+
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -641,6 +651,23 @@ langwatch model-provider set bedrock \
 ```
 
 Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
+
+### LangWatch models
+
+`langwatch models` works with the [models LangWatch hosts](/ai-gateway/langwatch-models):
+
+```bash
+langwatch models list                     # each model your key can call, with its price
+langwatch models credits                  # credits balance, auto top-up and its monthly limit
+langwatch models try langwatch/instant-preview "Is the customer upset?" --input "This is the third time I ask."
+langwatch models try langwatch/pii-redaction-1 "Write to ada@example.com"
+```
+
+`list` and `try` call the gateway, so the key must be bound to one project and hold `models:call`. `try` asks one yes or no question and prints how likely the answer is yes; on the PII model it prints the redacted text. Add `--format json` to any of them for the full answer.
+
+`try` cannot ask Judge (`langwatch/judge-preview`), which answers in your JSON schema on chat completions or Responses: call it from an [OpenAI client](/ai-gateway/langwatch-models#from-any-openai-client). The gateway reads the project from the key, so `list` and `try` refuse `--project`.
+
+`credits` reads the organization's balance and needs `organization:view` at the organization. A plain `langwatch login` may give a team or project key that lacks it: use an organization API key, or log in with `langwatch login --device --management`, which asks for Organization Read. A `LANGWATCH_API_KEY` in your environment or `.env` wins over the login, so run `LANGWATCH_API_KEY= langwatch models credits` to use the login's key.
 
 ## Organization management
 

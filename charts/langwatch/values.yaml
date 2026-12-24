@@ -282,6 +282,8 @@ app:
   internalRoutesPrivateNetworkOnly: true
   ## @param app.internalRoutesExtraNetworks [string] Comma-separated CIDR ranges added to the private set /api/internal/* answers (INTERNAL_ROUTES_EXTRA_NETWORKS). Set it to the pod range when pods use IPv6 global or non-RFC 1918 addresses (EKS IPv6, GKE dual-stack, privately used public IPv4).
   internalRoutesExtraNetworks: ""
+  ## @param app.internalRoutesNetworks [string] Comma-separated CIDR ranges that replace the private set /api/internal/* answers, loopback always included (INTERNAL_ROUTES_NETWORKS). Set it to narrow internal routes to the ranges your gateway and Langy agent run in.
+  internalRoutesNetworks: ""
 
   # Encryption key for securing sensitive credentials
   # This key is used to encrypt/decrypt stored API keys and secrets
@@ -755,8 +757,8 @@ app:
   nextAuth:
     # Authentication provider to use. This value is passed to the app verbatim
     # as AUTH_PROVIDER, so it has to be one the app recognises:
-    #   email (default), google, github, gitlab, azure-ad, auth0, okta,
-    #   cognito, onelogin, oidc
+    #   email (default), google, github, gitlab, claude, azure-ad, auth0,
+    #   okta, cognito, onelogin, oidc
     # Note that Azure AD is 'azure-ad' here while its credentials live under
     # providers.azureAd below — the first is the app's provider id, the second
     # is this chart's key for the AZURE_AD_* variables.
@@ -807,6 +809,19 @@ app:
           ## @param app.nextAuth.providers.azureAd.tenantId.value [string] Azure AD tenant ID.
           value: ""
           ## @param app.nextAuth.providers.azureAd.tenantId.secretKeyRef [object] Secret ref for Azure AD tenant ID.
+          secretKeyRef: { name: "", key: "" }
+      # Claude OAuth integration
+      ## @extra app.nextAuth.providers.claude Claude OAuth configuration.
+      claude:
+        clientId:
+          ## @param app.nextAuth.providers.claude.clientId.value [string] Claude client ID.
+          value: ""
+          ## @param app.nextAuth.providers.claude.clientId.secretKeyRef [object] Secret ref for Claude client ID.
+          secretKeyRef: { name: "", key: "" }
+        clientSecret:
+          ## @param app.nextAuth.providers.claude.clientSecret.value [string] Claude client secret.
+          value: ""
+          ## @param app.nextAuth.providers.claude.clientSecret.secretKeyRef [object] Secret ref for Claude client secret.
           secretKeyRef: { name: "", key: "" }
       # AWS Cognito OAuth integration
       ## @extra app.nextAuth.providers.cognito AWS Cognito OAuth configuration.
@@ -1569,7 +1584,7 @@ langevals:
 # README. Sizing and measured memory: docs/self-hosting/configuration/sizing-and-scaling.mdx
 ## @section PII redaction model service
 piiRedactionModel:
-  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it.
+  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it. Strict redaction and the PII Detection evaluator and guardrail use it only with an Enterprise license.
   enabled: false
 
   # Like enabled, it forces release_pii_redaction_model_enabled: Strict
@@ -1655,11 +1670,11 @@ cronjobs:
   # See: https://kubespec.dev/batch/v1/CronJob#spec.jobTemplate.spec.template.spec.containers.image
   ## @extra cronjobs.image Cron job image.
   ## @param cronjobs.image.repository [string, default: curlimages/curl] Image repository.
-  ## @param cronjobs.image.tag [string, default: 8.23.0] Image tag.
+  ## @param cronjobs.image.tag [string, default: 8.24.0] Image tag.
   ## @param cronjobs.image.pullPolicy [string, default: IfNotPresent] Image pull policy.
   image:
     repository: curlimages/curl
-    tag: "8.23.0"
+    tag: "8.24.0"
     pullPolicy: IfNotPresent
 
   # Resource requirements for cron job pods
@@ -2164,7 +2179,7 @@ clickhouse:
   replicas: 1
   ## @param clickhouse.memory [string, default: 4Gi] Memory limit per ClickHouse pod. Image auto-tunes MAX_SERVER_MEMORY_USAGE (85%), per-query limits (20%), etc.
   memory: 4Gi
-  ## @param clickhouse.cpu [default: 2] CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc.
+  ## @param clickhouse.cpu [default: 2] CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc., and max_concurrent_queries (25 per core, at most 200; override with clickhouse.env.MAX_CONCURRENT_QUERIES), which also sizes the app and worker ClickHouse pools.
   cpu: 2
 
   ## @extra clickhouse.storage Hot storage configuration.

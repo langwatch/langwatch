@@ -21,6 +21,8 @@ const FAILURE_REASONS: Readonly<Record<string, string>> = {
   instant_eval_stalled: "This Instant Eval stopped before it finished.",
   instant_eval_decision_model_key_invalid:
     "Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers.",
+  instant_eval_decision_model_not_found:
+    "Your model provider could not find the model set for Instant Evals. Check its name in Settings, Model Providers.",
 };
 
 const UNKNOWN_REASON = "This Instant Eval could not finish.";

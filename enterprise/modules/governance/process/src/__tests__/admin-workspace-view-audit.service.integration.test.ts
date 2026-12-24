@@ -1,5 +1,8 @@
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import { ADMIN_WORKSPACE_VIEW_ACTION } from "@langwatch/enterprise-governance-contract";
+import {
+  ADMIN_WORKSPACE_VIEW_ACTION,
+  ADMIN_WORKSPACE_VIEW_DEDUP_MS,
+} from "@langwatch/enterprise-governance-contract";
 import { type OrganizationApi, TeamNotFoundError } from "@langwatch/organization-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { PROJECT_KIND, type ProjectApi } from "@langwatch/project-contract";
@@ -99,8 +102,9 @@ const teams = createApiFixture<OrganizationApi>({
 });
 
 describe.skipIf(!databaseUrl)("AdminWorkspaceViewAuditService", () => {
-  const service = () =>
+  const service = ({ clock }: { clock?: () => number } = {}) =>
     DefaultGovernanceAdminWorkspaceViewAuditService.create({
+      clock,
       auditLog,
       teams,
       targets: projects,
@@ -230,6 +234,39 @@ describe.skipIf(!databaseUrl)("AdminWorkspaceViewAuditService", () => {
         },
       });
       expect(after).toBe(first);
+    });
+
+    /** @scenario "Audit emission is idempotent within a 5-min window per (admin, target, kind)" */
+    it("writes a second row once the 5 minutes have passed", async () => {
+      const view = {
+        actorUserId: ADMIN_ID,
+        organizationId: ORG_ID,
+        targetTeamId: PERSONAL_TEAM_ID,
+        kind: "personal",
+      } as const;
+      const rows = () =>
+        prisma.auditLog.findMany({
+          where: {
+            userId: ADMIN_ID,
+            action: ADMIN_WORKSPACE_VIEW_ACTION,
+            targetId: PERSONAL_TEAM_ID,
+          },
+          orderBy: { createdAt: "desc" },
+        });
+      await service().recordView(view);
+      const before = await rows();
+      const lastRowAt = before[0]!.createdAt.getTime();
+
+      const atTheEdge = await service({
+        clock: () => lastRowAt + ADMIN_WORKSPACE_VIEW_DEDUP_MS,
+      }).recordView(view);
+      expect(atTheEdge.recorded).toBe(false);
+
+      const later = await service({
+        clock: () => lastRowAt + ADMIN_WORKSPACE_VIEW_DEDUP_MS + 1,
+      }).recordView(view);
+      expect(later.recorded).toBe(true);
+      await expect(rows()).resolves.toHaveLength(before.length + 1);
     });
 
     it("records a team workspace the admin is not a member of", async () => {

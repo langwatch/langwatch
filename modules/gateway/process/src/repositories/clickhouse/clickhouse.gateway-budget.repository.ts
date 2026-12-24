@@ -5,7 +5,7 @@
 import {
   type GatewayBudgetLedgerStatus,
   type GatewayBudgetResource,
-  type GatewayBudgetScopeType,
+  type GatewayLedgerScope,
   type GatewayBudgetWindow,
   computeBucketPeriodFloorMs,
   computeBudgetPeriodFloorMs,
@@ -39,7 +39,7 @@ const logger = createLogger("langwatch:gateway:budget-clickhouse-repository");
 type BudgetDebitRow = {
   tenantId: string;
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   virtualKeyId: string;
@@ -115,7 +115,7 @@ type PulledUsageTotals = {
 
 type ScopeSpend = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   /** The exact total, in the nano-USD integer the debits were priced in. */
   spentNanoUsd: number;
@@ -148,7 +148,7 @@ type BudgetBucketBoundary = {
  */
 type BudgetSpendTarget = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   match?: "exact" | "prefix";
@@ -1399,7 +1399,7 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
         });
   }
 
-  private static scopeToClickHouse(scope: GatewayBudgetScopeType): string {
+  private static scopeToClickHouse(scope: GatewayLedgerScope): string {
     switch (scope) {
       case "ORGANIZATION":
         return "org";
@@ -1415,6 +1415,8 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
         return "group";
       case "ATTRIBUTED_USER":
         return "attributed_user";
+      case "ONLINE_EVALUATION":
+        return "online_evaluation";
     }
   }
 

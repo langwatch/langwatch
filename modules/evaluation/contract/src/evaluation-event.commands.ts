@@ -40,6 +40,9 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
   computedOutput: z.string().nullable().optional(),
   // Which attempt this is, from 1; a retry after the evaluator service was not up sends the next
   attempt: z.number().int().positive().optional(),
+  // When attempt 1 failed, which the retry window counts from; absent on a first attempt and on a
+  // retry queued before retries named it
+  firstAttemptAt: z.number().int().optional(),
   // Sent by the one-minute micro-batch for a trace its statement matched (ADR-246)
   microbatch: z
     .object({
@@ -184,6 +187,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   origin: evaluationOriginSchema.nullish(),
   /** The conversation the evaluated trace belongs to; an older worker drops it. */
   conversationId: z.string().min(1).nullish(),
+  /** An error's cause or a skip's code, when the sender knows it; an older worker drops it. */
+  reason: z.string().nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

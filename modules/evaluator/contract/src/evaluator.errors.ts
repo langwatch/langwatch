@@ -144,6 +144,20 @@ export class EvaluatorWorkflowVersionNotPublishedError extends HandledError {
   }
 }
 
+/** The evaluator moved to another workflow, or stopped being a workflow one, mid pin change. */
+export class EvaluatorWorkflowChangedError extends HandledError {
+  declare readonly code: "evaluator_workflow_changed";
+
+  constructor(input: { evaluatorId: string; workflowId: string }) {
+    super("evaluator_workflow_changed", "This evaluator now uses another workflow", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { evaluatorId: input.evaluatorId, workflowId: input.workflowId },
+    });
+    this.name = "EvaluatorWorkflowChangedError";
+  }
+}
+
 /**
  * A second evaluator attached to a workflow that already has one: 400,
  * not the 409 `EvaluatorWorkflowAlreadyAssignedError` uses — the status
@@ -294,3 +308,24 @@ export class EvaluatorIdTakenError extends HandledError {
     this.name = "EvaluatorIdTakenError";
   }
 }
+
+/**
+ * The `error_type` each LangWatch engine names a failed run with, set where the run failed. A
+ * reader files a failure by these, never by the message a customer's own code wrote.
+ */
+
+/** The error types a code engine run records, one per way it can fail (ADR-242). */
+export const CODE_ENGINE_ERROR_TYPES = {
+  variableMissing: "CodeVariableMissing",
+  syntax: "CodeSyntaxError",
+  timeout: "CodeTimeout",
+  raised: "CodeRaised",
+  resultInvalid: "CodeResultInvalid",
+  engineFailed: "CodeEngineFailed",
+} as const;
+
+/** A code evaluator's failed run outside the code engine. */
+export const CODE_EVALUATOR_ERROR_TYPE = "CODE_EVALUATOR_ERROR";
+
+/** A workflow evaluator's failed run. */
+export const WORKFLOW_ERROR_TYPE = "WORKFLOW_ERROR";

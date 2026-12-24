@@ -5,6 +5,7 @@ import { toEpochMs } from "@langwatch/time";
 
 import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useModelNotices } from "./use-model-notices.ts";
 
 /** The monitor fields a row reads, as the list query hands them over the wire. */
 type ListedMonitor = Pick<
@@ -13,10 +14,13 @@ type ListedMonitor = Pick<
   | "name"
   | "checkType"
   | "level"
+  | "query"
   | "enabled"
   | "autoPausedReason"
+  | "autoPausedCause"
   | "executionMode"
   | "createdBy"
+  | "parameters"
 > & {
   evaluator: OnlineEvaluationSummaryRow["evaluator"];
   /** ISO, as the list query hands it over the wire. */
@@ -39,6 +43,7 @@ export function useOnlineEvaluationSummaries({
     { projectId: projectId ?? "", timeZone },
     { enabled: !!projectId && enabled },
   );
+  const modelNotices = useModelNotices({ projectId, monitors: enabled ? monitors : [] });
   const byMonitor = new Map(
     (summaries.data?.evaluations ?? []).map((summary) => [summary.monitorId, summary] as const),
   );
@@ -47,12 +52,15 @@ export function useOnlineEvaluationSummaries({
     name: monitor.name,
     checkType: monitor.checkType,
     level: monitor.level,
+    query: monitor.query,
     enabled: monitor.enabled,
     autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+    autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
     executionMode: monitor.executionMode,
     createdByName: monitor.createdBy?.name ?? null,
     createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,
     evaluator: monitor.evaluator,
+    modelNotice: modelNotices.get(monitor.id),
     summary: byMonitor.get(monitor.id),
   }));
   return { summaries, rows };

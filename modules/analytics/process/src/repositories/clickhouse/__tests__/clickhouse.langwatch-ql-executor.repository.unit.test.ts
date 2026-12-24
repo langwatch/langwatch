@@ -155,6 +155,20 @@ describe("given a pass's read of a trace-ids twin on a deployment that lacks it"
   });
 });
 
+describe("given a pass's read of the windowed twin on a deployment that lacks it", () => {
+  describe("when the server reports the twin as an unknown table function", () => {
+    /** @scenario "A pass reads traces as written while the windowed twin is not readable" */
+    it("refuses with lwql_unavailable, so the pass reads the statement as written", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.traces__window"));
+
+      const read =
+        "SELECT TraceId FROM analytics.traces__window(" +
+        "lwql_window_from = now(), lwql_window_to = now()) AS traces";
+      expect((await refusalOf(read)).code).toBe("lwql_unavailable");
+    });
+  });
+});
+
 /** The driver's error passed through untranslated, as an unmapped code 46 always was. */
 const UNMAPPED_UNKNOWN_FUNCTION = { code: "46", fault: undefined, httpStatus: undefined };
 

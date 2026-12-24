@@ -175,6 +175,13 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     Then the span input carries a system message with the recovered text marked as truncated
 
   @unit
+  Scenario: A cut through an emoji leaves no half character in the recovered text
+    Given a claude code api_request_body cut between the two halves of an emoji in the system prompt
+    When the span input is built from the request body
+    Then the recovered text ends before that emoji
+    And every whole emoji before the cut is kept
+
+  @unit
   Scenario: Tool definitions are surfaced from the request body
     Given a claude code api_request_body carrying a tools array
     When the span input is built from the request body

@@ -9,6 +9,7 @@ import {
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorModelCount,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -167,9 +168,7 @@ export class EvaluatorService {
   }
 
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
-    const parsed = evaluatorIdOrSlugInputSchema.parse(input);
-
-    return this.execution.resolve(parsed);
+    return this.execution.resolve(evaluatorIdOrSlugInputSchema.parse(input));
   }
 
   async findBySlug(input: { slug: string; projectId: string }): Promise<Evaluator[]> {
@@ -191,6 +190,10 @@ export class EvaluatorService {
     const evaluator = await this.options.repository.findByWorkflow(input);
 
     return evaluator ? [evaluator] : [];
+  }
+
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.options.repository.countByModel(input);
   }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
@@ -215,12 +218,11 @@ export class EvaluatorService {
       codeEvaluatorConfigSchema.parse(config);
     }
 
-    let workflowVersionId: string | null = null;
     if (input.workflowId) {
-      ({ publishedId: workflowVersionId } = await this.workflowVersions.getWorkflowPublication({
+      await this.options.workflows.assertInProject({
         workflowId: input.workflowId,
         projectId: input.projectId,
-      }));
+      });
       const existing = await this.findByWorkflow({
         workflowId: input.workflowId,
         projectId: input.projectId,
@@ -244,7 +246,6 @@ export class EvaluatorService {
       ...created,
       type: parsed.data,
       config,
-      ...(parsed.data === "workflow" && workflowVersionId ? { workflowVersionId } : {}),
       ...engine,
       author: evaluatorWriteAuthorOf(input.caller),
     });
@@ -283,11 +284,13 @@ export class EvaluatorService {
       }
     }
 
-    const pin = await this.workflowVersions.pinOnUpdate({
-      existing,
-      projectId: input.projectId,
-      data: input.data,
-    });
+    if (input.data.workflowId) {
+      await this.options.workflows.assertInProject({
+        workflowId: input.data.workflowId,
+        projectId: input.projectId,
+      });
+    }
+    const pin = this.workflowVersions.pinOnUpdate({ existing, data: input.data });
 
     const { failOn, decisionAsks } = input;
     const engine =

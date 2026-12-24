@@ -23,22 +23,30 @@ type MonitorSetup = Parameters<typeof MonitorModule.create>[0];
 export function monitorsOverMemory({
   evaluators,
   seed,
+  isEditorOn = false,
+  analytics = createApiFixture<AnalyticsApi>(),
 }: {
   evaluators: EvaluatorApi;
   seed: MonitorWithEvaluator[];
+  /** release_online_evaluations_editor, which a write naming a query needs. */
+  isEditorOn?: boolean;
+  /** Reads the statement of a write that names a query. */
+  analytics?: AnalyticsApi;
 }): MonitorApi {
   return MonitorModule.create({
     repositories: { monitors: MemoryMonitorRepository.create({ seed }) },
-    config: { publicBaseUrl: "https://app.langwatch.test" },
+    config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
       evaluators,
-      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      featureFlags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (key: string) => isEditorOn && key === "release_online_evaluations_editor",
+      }),
       workflows: createApiFixture<WorkflowApi>(),
-      projects: createApiFixture<ProjectApi>(),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: createApiFixture<NotificationService>(),
-      analytics: createApiFixture<AnalyticsApi>(),
+      analytics,
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorSetup["secrets"]>(),

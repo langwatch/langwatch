@@ -45,6 +45,108 @@ function contractCases(backend: Backend): void {
       ...overrides,
     });
 
+  describe("when staff count the evaluators saved on a model", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("counts what still runs per project, a labelled version included, and no archived one", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const onModel = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model } },
+        });
+      await onModel("kept");
+      await onModel("elsewhere", backend.otherProjectId());
+      await create({ id: backend.id("no-model") });
+      await create({ id: backend.id("old-shape"), config: { model } });
+      await create({ id: backend.id("old-embeddings"), config: { embeddings_model: model } });
+      const moved = await onModel("moved-on");
+      const labelled = await onModel("labelled");
+      const [first] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+      });
+      for (const label of ["production", "staging"]) {
+        await repository.assignLabel({
+          projectId: backend.projectId(),
+          evaluatorId: labelled.id,
+          label,
+          versionId: first?.id ?? "",
+          actorId: null,
+        });
+      }
+      for (const { id } of [moved, labelled]) {
+        await repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: { config: { settings: { model: "openai/gpt-6-luna" } } },
+        });
+      }
+      const archived = await onModel("archived");
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const counts = await repository.countByModel({ models: [model] });
+
+      expect(counts).toHaveLength(2);
+      expect(counts).toEqual(
+        expect.arrayContaining([
+          { model, projectId: backend.projectId(), evaluators: 4 },
+          { model, projectId: backend.otherProjectId(), evaluators: 1 },
+        ]),
+      );
+    });
+
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("names the workflow versions evaluators and labelled versions are pinned to", async () => {
+      const repository = backend.repository();
+      const pin = (suffix: string) => backend.id(`version-${suffix}`);
+      const pinned = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          type: "workflow",
+          workflowId: backend.id("workflow"),
+          workflowVersionId: pin(suffix),
+        });
+      await pinned("pinned");
+      await pinned("pinned-elsewhere", backend.otherProjectId());
+      const labelled = await pinned("pinned-label");
+      const unpinned = await pinned("unpinned");
+      const [first] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+      });
+      await repository.assignLabel({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+        label: "production",
+        versionId: first?.id ?? "",
+        actorId: null,
+      });
+      for (const { id } of [labelled, unpinned]) {
+        await repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: {},
+          workflowVersionId: null,
+        });
+      }
+      const archived = await pinned("pinned-archived");
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const ids = await repository.findPinnedWorkflowVersionIds();
+
+      expect(ids.filter((id) => id.startsWith(pin(""))).toSorted()).toEqual([
+        pin("pinned"),
+        pin("pinned-elsewhere"),
+        pin("pinned-label"),
+      ]);
+    });
+  });
+
   describe("when the project holds no evaluator", () => {
     /** @scenario "The memory and Postgres evaluator repositories answer alike" */
     it("answers absence with undefined rather than a refusal", async () => {
@@ -126,6 +228,29 @@ function contractCases(backend: Backend): void {
       expect(updated.config).toMatchObject({ cased: true });
     });
 
+    /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
+    it("refuses a pin write once the row left the workflow it was read on", async () => {
+      const created = await create({ type: "workflow", workflowId: "wf_1" });
+      await backend.repository().update({
+        id: created.id,
+        projectId: backend.projectId(),
+        data: { workflowId: "wf_2" },
+      });
+
+      await expect(
+        backend.repository().update({
+          id: created.id,
+          projectId: backend.projectId(),
+          data: {},
+          onWorkflowId: "wf_1",
+          workflowVersionId: null,
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
+      await expect(
+        backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
+      ).resolves.toMatchObject({ workflowId: "wf_2" });
+    });
+
     it("pushes a name and config onto a replica without answering a row", async () => {
       const created = await create();
 
@@ -140,6 +265,34 @@ function contractCases(backend: Backend): void {
       await expect(
         backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
       ).resolves.toMatchObject({ name: "Pushed" });
+    });
+  });
+
+  describe("when the project's evaluators are listed", () => {
+    /** @scenario "The project's evaluators are listed by name in natural order" */
+    it("orders them by name in natural order, then by id, and an edit does not move one", async () => {
+      const named = [
+        { id: backend.id("order-b"), name: "relevancy" },
+        { id: backend.id("order-c"), name: "10. Tone" },
+        { id: backend.id("order-d"), name: "9. Toxicity" },
+        { id: backend.id("order-a"), name: "Relevancy" },
+        { id: backend.id("order-f"), name: "2. Faithfulness" },
+        { id: backend.id("order-e"), name: "2. Faithfulness" },
+      ];
+      for (const evaluator of named) await create(evaluator);
+      await backend.repository().update({
+        id: backend.id("order-d"),
+        projectId: backend.projectId(),
+        data: { config: { evaluatorType: "langevals/exact_match", cased: true } },
+      });
+
+      const listed = await backend.repository().findAll({ projectId: backend.projectId() });
+
+      expect(listed.map((evaluator) => evaluator.id)).toEqual(
+        ["order-e", "order-f", "order-d", "order-c", "order-a", "order-b"].map((suffix) =>
+          backend.id(suffix),
+        ),
+      );
     });
   });
 
@@ -363,6 +516,23 @@ function contractCases(backend: Backend): void {
           actorId: null,
         }),
       ).rejects.toBeInstanceOf(EvaluatorVersionNotFoundError);
+    });
+  });
+
+  describe("when a scan for workflow pins reaches evaluators that hold none", () => {
+    /** @scenario "Scanning for pins pages past evaluators that hold none" */
+    it("returns no evaluator with the last id scanned, and no id past the end", async () => {
+      for (const suffix of ["a", "b", "c"]) {
+        await create({ id: backend.id(suffix), name: `Unpinned ${suffix}` });
+      }
+      const repository = backend.repository();
+
+      await expect(
+        repository.findWithWorkflowPins({ afterId: backend.id(""), limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: backend.id("b") });
+      await expect(
+        repository.findWithWorkflowPins({ afterId: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: null });
     });
   });
 

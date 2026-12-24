@@ -30,9 +30,12 @@ type App struct {
 	realtime   RealtimeSessionRegistry
 	voice      VoiceSupervisor
 	hosted     HostedServices
-	metrics    MetricsRecorder
-	breaker    CircuitBreaker
-	logger     *zap.Logger
+
+	modelsOrgLimiter RateLimiter
+	modelsOrgLimits  domain.RateLimits
+	metrics          MetricsRecorder
+	breaker          CircuitBreaker
+	logger           *zap.Logger
 
 	pipeline pipeline.Pipeline
 }
@@ -114,7 +117,10 @@ func (a *App) buildInterceptors() []pipeline.Interceptor {
 		if a.policy != nil {
 			checkModel = a.policy.CheckModel
 		}
-		chain = append(chain, pipeline.ModelResolve(a.models.Resolve, checkModel))
+		chain = append(chain,
+			pipeline.ModelResolve(a.models.Resolve, checkModel),
+			pipeline.PreOnly("langwatch_models_retry", refuseForwardedLangWatchRetry),
+		)
 	}
 	if a.cache != nil {
 		chain = append(chain, pipeline.Cache(a.evaluateCache))
@@ -294,6 +300,13 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 		gaps = discoveredGaps
 	}
 
+	// A virtual key with LangWatch models on is served them beside its own (ADR-270).
+	for _, hosted := range hostedModelList(cfg.HostedModels) {
+		if !seen[hosted.ID] {
+			seen[hosted.ID] = true
+			models = append(models, hosted)
+		}
+	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	return models, gaps, nil
 }
