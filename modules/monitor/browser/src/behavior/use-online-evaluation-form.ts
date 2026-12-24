@@ -8,7 +8,6 @@ import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monit
 import { useEffect, useRef, useState } from "react";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
-import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
@@ -24,6 +23,7 @@ import {
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
 import {
+  codeOverRename,
   DEFAULT_JUDGE,
   isSameJudge,
   judgeIssuesOf,
@@ -236,7 +236,8 @@ function useJudgeOverQuery({
   if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
   if (judgedLevel !== level) setJudgedLevel(level);
   const variables = given.map((variable) => variable.name);
-  const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
+  const renamed =
+    rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename, variables });
   const moved = withPromptOverLevel({ judge: renamed, from: judgedLevel, to: level });
   const judge = judgeOverQuery({ judge: moved, variables, level: isNew ? level : undefined });
   if (judge !== heldJudge) setJudge(judge);
@@ -244,9 +245,17 @@ function useJudgeOverQuery({
 }
 
 /** A renamed variable read under its new name by the prompt and the code. */
-function judgeWithRename({ judge, rename }: { judge: JudgeDraft; rename: VariableRename }) {
+function judgeWithRename({
+  judge,
+  rename,
+  variables,
+}: {
+  judge: JudgeDraft;
+  rename: VariableRename;
+  variables: readonly string[];
+}) {
   const prompt = promptWithRename({ prompt: judge.prompt, rename });
-  const code = codeWithRename({ code: judge.code, rename });
+  const code = codeOverRename({ code: judge.code, rename, variables });
   const messages = judge.messages.map((message) => {
     const content = promptWithRename({ prompt: message.content, rename });
     return content === message.content ? message : { ...message, content };

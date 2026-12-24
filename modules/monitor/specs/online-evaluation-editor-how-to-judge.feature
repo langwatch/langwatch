@@ -396,6 +396,18 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the code stays exactly as written
 
   @unit
+  Scenario: A rename to a word Python reserves leaves the code as it is
+    Given code reading output
+    When output is renamed to class
+    Then the code stays exactly as written, so the next rename still finds output
+
+  @unit
+  Scenario: Starter code stays a starter through a rename
+    Given the starter code nobody edited
+    When output is renamed to answer and the query then moves to a conversation
+    Then the starter is written again each time and reads only the variables the query gives
+
+  @unit
   Scenario: A rename the code cannot follow leaves the code as it is
     Given code that reads its variables through locals or eval, takes output again in a lambda, prints the name in an f-string or has no __call__
     When output is renamed to answer

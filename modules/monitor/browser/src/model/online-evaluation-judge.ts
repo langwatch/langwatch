@@ -24,7 +24,7 @@ import {
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { DEFAULT_LLM_JUDGE_MODEL } from "@langwatch/monitor-contract";
 
-import { isReservedInPython } from "./online-evaluation-code-names.ts";
+import { codeWithRename, isReservedInPython } from "./online-evaluation-code-names.ts";
 import {
   DEFAULT_QUERY_JUDGE,
   queryJudgeIssuesOf,
@@ -562,6 +562,22 @@ export function codeForVariables({
   const variable = starterVariableOf(variables);
   if (!isStarterCode(code) || variable === undefined) return withCodeInputs(code, variables);
   return starterCodeOf({ inputs: variables, variable });
+}
+
+/** The code after one variable is renamed. A starter is written again, so it stays a starter. */
+export function codeOverRename({
+  code,
+  rename,
+  variables,
+}: {
+  code: string;
+  rename: Readonly<{ from: string; to: string }>;
+  /** The query's variables, the new name among them. */
+  variables: readonly string[];
+}): string {
+  if (isReservedInPython(rename.to) || !isStarterCode(code))
+    return codeWithRename({ code, rename });
+  return codeForVariables({ code, variables });
 }
 
 /** Something that stops a save, on the part of How to judge it is about. */

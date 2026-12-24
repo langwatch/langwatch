@@ -39,12 +39,14 @@
    it. The test reads the last 7 days unless the member picks another range, of up to 90 days.
 4. **Keys, then page.** A `keys` pass asks for limit + 1 trace ids (the extra row says whether
    more matched); a `page` pass over those ids, hydrated with the statement's app-function calls,
-   gives each trace its variables by the names the query selects. Keys are ordered by trace id,
-   so the traces are a spread of the window, not the newest. A backtest compares with stored
-   verdicts, so its pass names `newestSinceMs`: newest first by each trace's own time, over the
-   last day and then the whole window when the day held too few. A statement may return several rows
-   for one trace (an `arrayJoin`); the test keeps distinct ids and reads on after the last key,
-   for up to 3 pages, then answers with what it has and says more matched.
+   gives each trace its variables by the names the query selects. A test with no picked range, and
+   a batch draft's latest closed window, order keys by trace id, so the traces are a spread of the
+   window, not the newest. A picked range, in a test, a preview or a backtest, names
+   `newestSinceMs`: newest first by each trace's own time, over the last day and then the whole
+   range when the day held too few. A picked range is cut to the days the project keeps its traces.
+   A statement may return several rows for one trace (an `arrayJoin`); the test keeps distinct ids
+   and reads on after the last key, for up to 3 pages, then answers with what it has and says more
+   matched.
 5. **The online run path, minus reporting.** Each trace runs through
    `EvaluationVerdictRunService.runDraft`, which hands `executeForData` a monitor run with the
    draft's engine and no trace, so the TypeScript judge, decision questions and code checks apply

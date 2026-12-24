@@ -124,6 +124,16 @@ describe("a query variable renamed in a code judge", () => {
   });
 });
 
+describe("a query variable renamed to a word Python reserves", () => {
+  /** @scenario "A rename to a word Python reserves leaves the code as it is" */
+  it.each(["class", "return", "self"])("leaves the code alone for %s", (to) => {
+    const rename = { from: "output", to };
+    expect(renamed(["return output"], rename)).toBe(
+      codeOf({ variable: "output", lines: ["return output"] }),
+    );
+  });
+});
+
 describe("the names a code judge uses for something else", () => {
   const inUse = (line: string, variables = ["input", "answer"]) =>
     namesInUseOf({ code: codeOf({ variable: "output", lines: [line] }), variables });
