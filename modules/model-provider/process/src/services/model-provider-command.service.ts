@@ -45,7 +45,6 @@ import {
   humanize,
   modelsForWrite,
   rateLimitsForWrite,
-  uniqueScopesOf,
 } from "../rules/model-provider-write.rules.ts";
 import { ModelProviderCredentialWriteService } from "./model-provider-credential-write.service.ts";
 import { ModelProviderKeyTargetService } from "./model-provider-key-target.service.ts";
@@ -147,16 +146,10 @@ export class ModelProviderCommandService {
 
   /** A key's new row: always added, whatever rows of that provider its scopes already hold. */
   async createForKey(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
-    const { organizationId, requestedBy } = input;
-    const named = input.scopes ?? [{ scopeType: "ORGANIZATION", scopeId: organizationId }];
-    const scopes = uniqueScopesOf(named);
-    await this.options.writeAuthorization.assertRequesterCanWrite({
-      requestedBy,
-      organizationId,
-      scopes,
-    });
+    const target = this.keyTargets.resolveNew(input);
+    await this.options.writeAuthorization.assertRequesterCanWrite(target);
 
-    return this.upsert({ ...input, scopes });
+    return this.upsert(target);
   }
 
   async delete(input: ModelProviderDeleteInput): Promise<void> {
