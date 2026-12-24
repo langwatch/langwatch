@@ -11,6 +11,10 @@ import {
 
 import { LangWatchQLAppFunctionStatementsService } from "../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import {
+  isAcceptedTenantSetting,
+  LWQL_MANAGED_TENANT_SETTING,
+} from "../rules/lwql-managed-server.rules.ts";
 import { keyMapEngineFor } from "../rules/lwql-pushed-key-map-engine.rules.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 
@@ -37,7 +41,8 @@ export interface LangWatchQLNames {
   keyMapTable: string;
   /**
    * Custom setting carrying the per-query tenant capability. Must start with
-   * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}.
+   * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}, or be the one
+   * name a managed server takes, which declares no prefix.
    */
   tenantSetting: string;
 }
@@ -166,10 +171,11 @@ export class LangWatchQLAccessModelService {
     sqlText.assertIdentifier(names.settingsProfile, "settingsProfile");
     sqlText.assertIdentifier(names.keyMapTable, "keyMapTable");
     sqlText.assertIdentifier(names.tenantSetting, "tenantSetting");
-    if (!names.tenantSetting.startsWith("custom_")) {
+    if (!isAcceptedTenantSetting(names.tenantSetting)) {
       throw new Error(
         `lwql provisioning: tenantSetting must start with "custom_" to match the declared ` +
-          `custom_settings_prefixes, got "${names.tenantSetting}"`,
+          `custom_settings_prefixes, or be ${LWQL_MANAGED_TENANT_SETTING} on a managed server, ` +
+          `got "${names.tenantSetting}"`,
       );
     }
 

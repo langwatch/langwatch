@@ -168,6 +168,19 @@ describe("clickHouseRunOptions()", () => {
     ).toBe(false);
   });
 
+  /** @scenario "Each server is migrated with its own cluster and database engine" */
+  it("tells goose that a target is managed", () => {
+    const options = clickHouseRunOptions({
+      url: "https://managed:8443/langwatch",
+      settings: { ...settings, clusterName: "default", managed: true },
+      upTo: undefined,
+      signal: undefined,
+      privateTarget: true,
+    });
+
+    expect(options).toMatchObject({ clusterName: "default", managed: true });
+  });
+
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */
   it("waits the full connect wait only for the shared target", () => {
     const url = "http://clickhouse:8123/langwatch";

@@ -8,7 +8,7 @@ import {
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
 } from "../organization-copy.config.ts";
-import { assertDistinctCopyServers } from "../organization-copy.servers.ts";
+import { assertDistinctCopyServers, findManagedCopyTarget } from "../organization-copy.servers.ts";
 
 const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
 
@@ -27,6 +27,7 @@ describe("given a staged route for the organization", () => {
         targetDatabase: "lw",
         targetVariable: "CLICKHOUSE_STAGED_URL__acme__org_1",
         targetStaged: true,
+        targetKind: "self-run",
         access: {
           address: "shared.internal:9440",
           secure: true,
@@ -236,6 +237,72 @@ describe("given an organization's server on another port of the shared server's 
       });
 
       expect(endpoints.sourceUrl).toBe("http://localhost:28123/langwatch");
+    });
+  });
+});
+
+describe("given an organization whose server is declared managed", () => {
+  const managed = { ...shared, CLICKHOUSE_SERVER_KIND__acme__org_1: "managed" };
+  const organization = { organizationId: "org_1", label: "acme" };
+  const staged = { ...managed, CLICKHOUSE_STAGED_URL__acme__org_1: "https://own:p%40ss@m:12/lw" };
+  const live = { ...managed, CLICKHOUSE_URL__acme__org_1: "https://own:p%40ss@m:12/lw" };
+
+  describe("when the copy resolves its endpoints", () => {
+    /** @scenario "A managed target is dialled by shared at the address the operator names" */
+    it("dials the managed server with its own credentials, never shared", () => {
+      const endpoints = resolveOrganizationCopyEndpoints({
+        source: { ...staged, CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440" },
+        ...organization,
+      });
+
+      expect(endpoints).toMatchObject({
+        targetKind: "managed",
+        access: { address: "native.m:9440", secure: true, user: "own", password: "p@ss" },
+      });
+    });
+
+    /** @scenario "A managed target is dialled by shared at the address the operator names" */
+    it("refuses a missing address and a URL that is not https", () => {
+      const resolve = (source: Record<string, string>) => () =>
+        resolveOrganizationCopyEndpoints({ source, ...organization });
+
+      expect(resolve(staged)).toThrow(/CLICKHOUSE_COPY_TARGET_ADDRESS is not set/);
+      expect(
+        resolve({
+          ...staged,
+          CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440",
+          CLICKHOUSE_STAGED_URL__acme__org_1: "http://own:pw@m:12/lw",
+        }),
+      ).toThrow(/not https/);
+    });
+  });
+
+  describe("when the copy back resolves its endpoints", () => {
+    /** @scenario "A managed target is dialled by shared at the address the operator names" */
+    it("asks for the managed server's native address instead of assuming its port", () => {
+      const resolve = (source: Record<string, string>) =>
+        resolveOrganizationCopyBackEndpoints({ source, ...organization });
+
+      expect(() => resolve(live)).toThrow(/CLICKHOUSE_COPY_SOURCE_ADDRESS is not set/);
+      expect(
+        resolve({ ...live, CLICKHOUSE_COPY_SOURCE_ADDRESS: "native.m:9440" }).access,
+      ).toMatchObject({ address: "native.m:9440", secure: true, user: "own" });
+    });
+  });
+});
+
+describe("given a managed server's own cluster", () => {
+  const reporting = (replicas: number) =>
+    ({ query: async () => ({ json: async () => [{ replicas }] }) }) as never;
+
+  describe("when the copy asks for its replicas", () => {
+    /** @scenario "The quorum of a managed target is counted from its replicas" */
+    it("answers the service's cluster and count, and refuses a server that reports none", async () => {
+      await expect(findManagedCopyTarget({ client: reporting(3) })).resolves.toEqual({
+        targetCluster: "default",
+        targetReplicas: 3,
+      });
+      await expect(findManagedCopyTarget({ client: reporting(0) })).rejects.toThrow(/no cluster/);
     });
   });
 });

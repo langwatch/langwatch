@@ -12,6 +12,11 @@ Feature: Moving an organization's ClickHouse data to its own server
   remoteSecure() over the native protocol, filtered to the organization's id and its project ids.
   The shared URL's credentials go into those statements only, never into a log or an error.
 
+  A managed target (CLICKHOUSE_SERVER_KIND__<label>__<orgId>=managed) has no remote() and must not
+  reach shared. The copy then runs on shared, which writes the rows to the target with
+  remoteSecure(), dialling the native TLS address in CLICKHOUSE_COPY_TARGET_ADDRESS. The copy back
+  runs on shared for every server, so no managed server ever opens a connection to shared.
+
   Materialized views: a view's target table is not copied when the view's source table is copied.
   The target server's own view fires on every copied insert and refills it, so copying the view's
   target as well would count each row twice in a rollup. A view whose source table is not copied
@@ -230,6 +235,53 @@ Feature: Moving an organization's ClickHouse data to its own server
     Given the target server rejects a copy statement and echoes it
     When the copy fails
     Then the error names the table and carries no source password
+
+  # ---------------------------------------------------------------------------
+  # Copying to a managed server
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A managed target is dialled by shared at the address the operator names
+    Given the server of "org_1" is declared managed
+    When the copy resolves its endpoints
+    Then shared dials CLICKHOUSE_COPY_TARGET_ADDRESS over TLS with the target URL's credentials
+    And it refuses when that address is missing or the target URL is not https
+    And the copy back asks for CLICKHOUSE_COPY_SOURCE_ADDRESS in the same way
+
+  @unit
+  Scenario: Every statement that reads shared's rows runs on shared
+    Given a managed target
+    When a table is copied, replaced or caught up
+    Then the statement that reads the organization's rows runs on shared and writes to the target
+    And every other statement runs on the target and names no remote server
+
+  # insert_quorum = 'auto' never returns on a managed server of one replica.
+  @unit
+  Scenario: The quorum of a managed target is counted from its replicas
+    Given a managed target whose cluster reports its replicas
+    When a helper table is written on it
+    Then the insert waits for a majority of them, and for none where there is one replica
+    And a server that reports no replica is refused
+
+  @integration
+  Scenario: Shared fills a managed server with only the organization's rows
+    Given a migrated source database holding rows for "org_1" and another organization
+    And a migrated, empty target database that the source writes to
+    When the full copy, a repeated delta and a repeated live delta run
+    Then the target holds every "org_1" row once and none of the other organization's
+    And the rows the target took itself after going live are kept
+
+  @unit @integration
+  Scenario: A copy that cannot reach the managed server writes nothing
+    Given shared cannot reach the address named for the managed server
+    When the copy runs
+    Then it fails naming the table it probed and no password, before any row is written or deleted
+
+  @integration
+  Scenario: A dry run plans against a server whose database does not exist yet
+    Given a staged server that holds no database for the organization
+    When the copy runs as a dry run
+    Then it reports the rows it would copy and creates no database
 
   # ---------------------------------------------------------------------------
   # Copying back to shared

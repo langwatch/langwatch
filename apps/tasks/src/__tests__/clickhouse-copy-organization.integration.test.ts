@@ -110,7 +110,6 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
     const server = new URL(source.url);
     server.pathname = "/";
     admin = createClient({ url: server.toString() });
-    await admin.command({ query: `CREATE DATABASE IF NOT EXISTS ${targetDatabase}` });
     for (const tenant of [ORG, ...Object.values(PROJECTS)]) {
       await admin.command({
         query: `INSERT INTO ${sourceDatabase}.trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', 'trace-${tenant}', now64(3), now64(3), now64(3)`,
@@ -150,10 +149,13 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
       });
     });
 
-    /** @scenario "The task is a dry run unless told otherwise" */
-    it("leaves the target without a table: a dry run never migrates it", async () => {
+    /**
+     * @scenario "The task is a dry run unless told otherwise"
+     * @scenario "A dry run plans against a server whose database does not exist yet"
+     */
+    it("leaves the target without a database: a dry run never migrates it", async () => {
       const result = await admin!.query({
-        query: "SELECT count() AS n FROM system.tables WHERE database = {database:String}",
+        query: "SELECT count() AS n FROM system.databases WHERE name = {database:String}",
         query_params: { database: targetDatabase },
         format: "JSONEachRow",
       });

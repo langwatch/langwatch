@@ -6,6 +6,7 @@
 export {
   ClickHouseMigrateTask,
   GooseClickHouseMigrationExecutor,
+  clickHouseSettingsFor,
   migrateClickHouseEndpoint,
   resolveClickHouseMigrationTaskConfig,
   resolveStagedClickHouseEndpoints,
@@ -37,7 +38,7 @@ export {
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
 } from "./organization-copy.errors.ts";
-export { assertDistinctCopyServers } from "./organization-copy.servers.ts";
+export { assertDistinctCopyServers, findManagedCopyTarget } from "./organization-copy.servers.ts";
 export type {
   CopySourceAccess,
   CopyWindow,
@@ -47,6 +48,7 @@ export type {
 } from "./organization-copy.report.ts";
 export {
   COPY_SOURCE_ADDRESS_VARIABLE,
+  COPY_TARGET_ADDRESS_VARIABLE,
   OrganizationCopyConfigurationError,
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,

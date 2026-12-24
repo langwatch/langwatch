@@ -82,6 +82,11 @@ export interface GooseOptions {
   database?: string; // Optional database override (takes precedence over URL path)
   /** `CLICKHOUSE_CLUSTER`, parsed by the caller; set, every engine is Replicated. */
   clusterName?: string;
+  /**
+   * The server is a managed service: it creates a Replicated database at a Keeper path of its own
+   * and refuses one it is given, so the database is created with no engine.
+   */
+  managed?: boolean;
   /** The system variables goose inherits (PATH, HOME, USER, SHELL, LANG, LC_ALL, TERM). */
   childEnvironment?: Readonly<Record<string, string | undefined>>;
   migrationsDir?: string;
@@ -110,6 +115,7 @@ export interface ClickHouseConfig {
   databaseUrl: string; // For bootstrap with database context
   gooseConnectionString: string; // HTTP connection string for goose
   clusterName: string | undefined; // If set, enables replication with this cluster name
+  managed: boolean; // If set, the server chooses the database engine's arguments
   /** Set during bootstrap: true if the 'local_primary' storage policy exists. */
   hasLocalPrimaryPolicy?: boolean;
   /**
@@ -165,10 +171,12 @@ export function parseConnectionUrl({
   connectionUrl: url,
   database: databaseOverride,
   clusterName,
+  managed,
 }: {
   connectionUrl?: string;
   database?: string;
   clusterName?: string;
+  managed?: boolean;
 }): ClickHouseConfig {
   if (!url) {
     throw new MigrationError("CLICKHOUSE_URL environment variable is not set", "preflight");
@@ -229,6 +237,7 @@ export function parseConnectionUrl({
     databaseUrl,
     gooseConnectionString,
     clusterName: clusterName || undefined,
+    managed: managed ?? false,
   };
 }
 
@@ -602,6 +611,16 @@ async function verifyDatabaseEngine(
   logger.debug({ database, engine: actualEngine }, "Database engine verified");
 }
 
+/** The engine clause a self-run cluster's database is created with; none anywhere else. */
+export function databaseEngineClauseOf({
+  config,
+}: {
+  config: Pick<ClickHouseConfig, "database" | "clusterName" | "managed">;
+}): string {
+  if (!config.clusterName || config.managed) return "";
+  return `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`;
+}
+
 async function executeBootstrapSQL(
   client: ClickHouseClient,
   sql: string,
@@ -674,7 +693,7 @@ async function readClusterReplicas({
   const replicas = Number((await result.json<{ replicas: number | string }>())[0]?.replicas ?? 0);
   if (replicas < 1) {
     throw new MigrationError(
-      `CLICKHOUSE_CLUSTER is "${clusterName}", but system.clusters defines no replicas for it.`,
+      `The ClickHouse cluster is "${clusterName}", but system.clusters defines no replicas for it.`,
       "bootstrap",
     );
   }
@@ -850,10 +869,9 @@ async function bootstrapDatabase({
 
     // Create database with appropriate engine
     // For replicated setup, use ON CLUSTER to ensure all nodes register the database
-    const databaseEngine = config.clusterName
-      ? `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`
-      : "";
-    const onCluster = config.clusterName ? `ON CLUSTER ${config.clusterName}` : "";
+    const databaseEngine = databaseEngineClauseOf({ config });
+    const onCluster =
+      config.clusterName && !config.managed ? `ON CLUSTER ${config.clusterName}` : "";
 
     await executeBootstrapSQL(
       client,
@@ -877,6 +895,9 @@ async function bootstrapDatabase({
         "bootstrap",
       );
     }
+
+    // The service chooses the engine itself: a plain one would keep each table on one node.
+    if (config.managed) await verifyDatabaseEngine(client, config.database, config.clusterName);
 
     // Pre-creates goose_db_version to avoid a race when workers start
     // simultaneously; schema must match goose's own table. For Replicated
@@ -956,9 +977,7 @@ function buildMigrationEnvVars({
 
     // ClickHouse vars
     CLICKHOUSE_DATABASE: config.database,
-    CLICKHOUSE_DATABASE_ENGINE: config.clusterName
-      ? `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`
-      : "",
+    CLICKHOUSE_DATABASE_ENGINE: databaseEngineClauseOf({ config }),
     CLICKHOUSE_ENGINE_MERGETREE: mergeTreeEngineOf({ replicated: Boolean(config.clusterName) }),
     CLICKHOUSE_ENGINE_REPLACING_PREFIX: config.clusterName
       ? "ReplicatedReplacingMergeTree("

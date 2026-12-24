@@ -205,6 +205,16 @@ export {
   type ClickHouseSchemaLockOptions,
 } from "./schema-lock.ts";
 
+export {
+  MANAGED_SERVER_CLUSTER,
+  parseServerKinds,
+  SERVER_KIND_ENV_PREFIX,
+  ServerKindUnreadableError,
+  serverKindOf,
+} from "./serverKind.ts";
+export type { ClickHouseServerKind, ServerKinds } from "./serverKind.ts";
+export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
+
 /** Every time-partitioned table's prunable columns — the one map the cold-scan
  * detector and the analytics-server JOIN bound guard both read, so they can't
  * drift apart. */

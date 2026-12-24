@@ -1,6 +1,6 @@
 /**
- * Copies one organization's rows from shared to its own server, or back, every write scoped to
- * its tenant ids; the target pulls them with remote() and the source password is never logged.
+ * Copies one organization's rows from shared to its own server, or back, scoped to its tenant ids.
+ * The target pulls them with remote(), or the source pushes them. No password is ever logged.
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -13,10 +13,17 @@ import {
   copyTablePrefix,
   type CopyTableRole,
   type CopyTableStatement,
+  type CopyTransport,
+  quorumSettingsOf,
   replaceStatements,
+  runsOnOf,
   stagedBaseOf,
 } from "./organization-copy.base.ts";
 import { columnsByTableOf, copyCatalogueOf } from "./organization-copy.catalogue.ts";
+import {
+  COPY_SOURCE_ADDRESS_VARIABLE,
+  COPY_TARGET_ADDRESS_VARIABLE,
+} from "./organization-copy.config.ts";
 import {
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
@@ -44,8 +51,15 @@ const COPY_SETTINGS = {
   max_execution_time: 0,
 } as const;
 
-/** On a Replicated target: a helper table's insert waits for a quorum of replicas. */
-const QUORUM_SETTINGS = { insert_quorum: "auto", insert_quorum_parallel: 0 } as const;
+/**
+ * A pushed insert reaches the target as blocks, not as an INSERT SELECT. It is written before it
+ * answers, and a block whose rows a replace deleted is taken again instead of dropped as a repeat.
+ */
+const PUSH_SETTINGS = {
+  async_insert: 0,
+  distributed_foreground_insert: 1,
+  insert_deduplicate: 0,
+} as const;
 
 /** On a Replicated target: a read of a helper table fails rather than miss a quorum insert. */
 const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
@@ -72,6 +86,8 @@ export class ClickHouseOrganizationCopy {
       refuseExistingRows: boolean;
       targetMigrated: boolean;
       targetCluster: string | undefined;
+      push: boolean;
+      targetReplicas: number | undefined;
     },
   ) {}
 
@@ -80,7 +96,13 @@ export class ClickHouseOrganizationCopy {
     target: ClickHouseClient;
     sourceDatabase: string;
     targetDatabase: string;
+    /** How the server that runs the copy dials the other: the source, or the target of a push. */
     access: CopySourceAccess;
+    /**
+     * The source writes its rows to the target, so nothing connects into the source: how shared
+     * fills a managed server, which has no remote() and must not reach it.
+     */
+    push?: boolean;
     /** The organization's id first, then every one of its project ids. */
     tenantIds: readonly string[];
     window: CopyWindow;
@@ -109,6 +131,11 @@ export class ClickHouseOrganizationCopy {
      * another replica ran is refused as unknown.
      */
     targetCluster?: string;
+    /**
+     * The target's replicas, where known: a quorum is then a number, and one replica needs none.
+     * A managed server of one replica never answers `insert_quorum = 'auto'`.
+     */
+    targetReplicas?: number;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
     // An empty id would match rows no organization owns.
@@ -131,6 +158,8 @@ export class ClickHouseOrganizationCopy {
       refuseExistingRows: options.refuseExistingRows ?? false,
       targetMigrated: options.targetMigrated ?? false,
       targetCluster: options.targetCluster === "" ? undefined : options.targetCluster,
+      push: options.push ?? false,
+      targetReplicas: options.targetReplicas,
     });
   }
 
@@ -441,10 +470,10 @@ export class ClickHouseOrganizationCopy {
     return this.options.refuseExistingRows && !this.windowed();
   }
 
-  /** The source table as the target server reads it over the native protocol. */
+  /** A table of the dialled server, as the other reads or writes it over the native protocol. */
   private remoteOf({
     table,
-    database = this.options.sourceDatabase,
+    database = this.options.push ? this.options.targetDatabase : this.options.sourceDatabase,
   }: {
     table: string;
     database?: string;
@@ -454,28 +483,53 @@ export class ClickHouseOrganizationCopy {
     return `${secure ? "remoteSecure" : "remote"}(${values.map((value) => literal({ value })).join(", ")})`;
   }
 
+  /** How `table`'s rows reach the target: pulled by it, or pushed to it by the source. */
+  private transportOf({ table }: { table: string }): CopyTransport {
+    const nameOf = (role: "live" | "base" | "pending") =>
+      role === "live"
+        ? table
+        : stagedBaseOf({ table, organizationId: this.organizationId(), role });
+    if (!this.options.push) {
+      return {
+        runsOn: "target",
+        source: this.remoteOf({ table }),
+        into: (role) => this.targetTable({ table: nameOf(role) }),
+        baseRead: this.targetTable({ table: nameOf("base") }),
+      };
+    }
+    const database = quoted({ identifier: this.options.sourceDatabase });
+    return {
+      runsOn: "source",
+      source: `${database}.${quoted({ identifier: table })}`,
+      into: (role) => `FUNCTION ${this.remoteOf({ table: nameOf(role) })}`,
+      baseRead: this.remoteOf({ table: nameOf("base") }),
+    };
+  }
+
   /**
-   * Reads one copied table through remote() before anything is written, so a target that cannot
-   * reach the source fails before a replace deletes a row.
+   * Reads one copied table through remote() before anything is written, so a server that cannot
+   * reach the other fails before a replace deletes a row.
    */
   private async probeSource({ planned }: { planned: OrganizationCopyReport }): Promise<void> {
     const first = planned.tables.find(({ plan }) => plan.action === "copy");
     if (first === undefined) return;
+    const { source, target, sourceDatabase, targetDatabase, push } = this.options;
+    const dialled = push ? target : source;
+    const database = push ? targetDatabase : sourceDatabase;
     try {
       const refusal = sourceIdentityRefusal({
         table: first.plan.table,
         address: this.options.access.address,
-        direct: await this.tableIdOf({
-          client: this.options.source,
-          table: first.plan.table,
-          database: this.options.sourceDatabase,
-        }),
+        direct: await this.tableIdOf({ client: dialled, table: first.plan.table, database }),
         remote: await this.tableIdOf({
-          client: this.options.target,
+          client: push ? source : target,
           table: first.plan.table,
-          database: this.options.sourceDatabase,
+          database,
           from: this.remoteOf({ table: "tables", database: "system" }),
         }),
+        side: push
+          ? { dialled: "target", variable: COPY_TARGET_ADDRESS_VARIABLE }
+          : { dialled: "source", variable: COPY_SOURCE_ADDRESS_VARIABLE },
       });
       if (refusal !== undefined) throw new Error(refusal);
     } catch (error) {
@@ -511,7 +565,7 @@ export class ClickHouseOrganizationCopy {
     plan: Extract<TableCopyPlan, { action: "copy" }>;
   }): Promise<void> {
     const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
-    const remote = this.remoteOf({ table: plan.table });
+    const transport = this.transportOf({ table: plan.table });
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: plan.table })}`;
     const { where, params } = this.filterOf({ plan, timeColumn: plan.timeColumn });
     const base = this.copyTableOf({ table: plan.table, role: "base" });
@@ -530,7 +584,7 @@ export class ClickHouseOrganizationCopy {
             pending,
             applying,
             done,
-            remote,
+            transport,
             columns: quotedColumns,
             where,
             catchUp: plan.catchUp,
@@ -547,12 +601,13 @@ export class ClickHouseOrganizationCopy {
           await this.deleteOrganizationRows(cleared);
         const marks = [pending, applying, done];
         const engine = this.copyTableEngine();
-        await run(replaceStatements({ into, base, marks, remote, columns, where, engine }));
+        await run(replaceStatements({ into, base, marks, transport, columns, where, engine }));
         return;
       }
       await run([
         {
-          query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
+          query: `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
+          ...runsOnOf(transport),
         },
       ]);
     } catch (error) {
@@ -570,21 +625,29 @@ export class ClickHouseOrganizationCopy {
     params: Record<string, unknown>;
     statements: readonly CopyTableStatement[];
   }): Promise<void> {
-    for (const { query, sync, apply, quorum, consistent } of statements) {
+    for (const statement of statements) {
+      const { query, runsOn, apply } = statement;
       const pendingId = apply ? await this.pendingIdOf({ table }) : undefined;
-      const replicated = this.targetReplicated;
-      await this.options.target.command({
+      const client = runsOn === "source" ? this.options.source : this.options.target;
+      await client.command({
         query,
         query_params: params,
         ...(pendingId === undefined ? {} : { query_id: applyQueryIdOf({ pendingId }) }),
-        clickhouse_settings: {
-          ...COPY_SETTINGS,
-          ...(sync ? { mutations_sync: "2" } : {}),
-          ...(replicated && quorum ? QUORUM_SETTINGS : {}),
-          ...(replicated && consistent ? CONSISTENT_SETTINGS : {}),
-        },
+        clickhouse_settings: this.settingsOf(statement),
       });
     }
+  }
+
+  private settingsOf({ runsOn, sync, quorum, consistent }: CopyTableStatement) {
+    const { targetReplicas } = this.options;
+    const replicated = this.targetReplicated;
+    return {
+      ...COPY_SETTINGS,
+      ...(runsOn === "source" ? PUSH_SETTINGS : {}),
+      ...(sync ? { mutations_sync: "2" } : {}),
+      ...(replicated && quorum ? quorumSettingsOf({ targetReplicas }) : {}),
+      ...(replicated && consistent ? CONSISTENT_SETTINGS : {}),
+    };
   }
 
   private pendingIdOf({ table }: { table: string }): Promise<string | undefined> {

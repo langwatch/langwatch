@@ -8,6 +8,7 @@ import { nowInstant } from "@langwatch/time";
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
 import { inbandExceptionOf } from "./statementShape.ts";
+import { THREAD_CAP_QUERY, threadCapOf, withinThreadCap } from "./threadCap.ts";
 import { wellFormedRows } from "./wellFormedRows.ts";
 
 /**
@@ -223,22 +224,58 @@ function targetTagged<Client extends RoutableStatementClient>(
     : new PrivateTargetSchemaError({ privateTarget, cause: error });
 }
 
+/**
+ * Lowers a statement's `max_threads` to what its organisation's own server allows, read from that
+ * server once and only for a statement naming it. The shared server's statements go unread and
+ * unchanged. A failed read leaves its statement as it is, and the next statement reads again.
+ */
+function threadCapped<Client extends RoutableStatementClient>(
+  connection: ClickHouseConnection<Client>,
+): <Request extends InsertRequest | QueryRequest>(
+  vendor: Client,
+  request: Request,
+) => Promise<Request> {
+  const caps = new WeakMap<Client, Promise<number | undefined>>();
+  const readCap = async (vendor: Client): Promise<number | undefined> => {
+    try {
+      const resultSet = await vendor.query({ query: THREAD_CAP_QUERY, format: "JSONEachRow" });
+      const rows = await resultSet.json();
+      return threadCapOf(Array.isArray(rows) ? rows : []);
+    } catch {
+      caps.delete(vendor);
+      return undefined;
+    }
+  };
+  return async (vendor, request) => {
+    const { settings } = request;
+    if (settings?.max_threads === undefined) return request;
+    if (connection.privateTargetOf(vendor) === undefined) return request;
+    const cap = caps.get(vendor) ?? readCap(vendor);
+    caps.set(vendor, cap);
+    return { ...request, settings: withinThreadCap({ settings, cap: await cap }) };
+  };
+}
+
 export function routingDriver<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
 ): QueryDriver {
+  const capped = threadCapped(connection);
   return {
-    async insert(request: InsertRequest): Promise<void> {
-      const vendor = await serverFor(connection, request);
+    async insert(asked: InsertRequest): Promise<void> {
+      const vendor = await serverFor(connection, asked);
+      const request = await capped(vendor, asked);
       await onTarget(connection, vendor, () => vendor.insert(insertParams(request)));
     },
 
-    async command(request: QueryRequest): Promise<void> {
-      const vendor = await serverFor(connection, request);
+    async command(asked: QueryRequest): Promise<void> {
+      const vendor = await serverFor(connection, asked);
+      const request = await capped(vendor, asked);
       await onTarget(connection, vendor, () => vendor.command(queryParams(request)));
     },
 
-    async execute<Row>(request: QueryRequest): Promise<QueryResult<Row>> {
-      const vendor = await serverFor(connection, request);
+    async execute<Row>(asked: QueryRequest): Promise<QueryResult<Row>> {
+      const vendor = await serverFor(connection, asked);
+      const request = await capped(vendor, asked);
 
       const started = nowInstant().epochMilliseconds;
       const rows = await onTarget(connection, vendor, async () => {
@@ -250,8 +287,9 @@ export function routingDriver<Client extends RoutableStatementClient>(
       return { rows, stats: { durationMs: nowInstant().epochMilliseconds - started } };
     },
 
-    async *stream<Row>(request: QueryRequest): AsyncGenerator<Row[]> {
-      const vendor = await serverFor(connection, request);
+    async *stream<Row>(asked: QueryRequest): AsyncGenerator<Row[]> {
+      const vendor = await serverFor(connection, asked);
+      const request = await capped(vendor, asked);
       try {
         const resultSet = await sendRead(vendor, request);
         for await (const batch of resultSet.stream<Row>()) {

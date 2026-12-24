@@ -1,0 +1,77 @@
+/**
+ * The reader's access model as the SQL path writes it: with the app's own PostgreSQL collection or
+ * the server's, and on the terms a managed server sets.
+ * @see specs/private-dataplane/clickhouse-managed-server.feature
+ */
+import { createHash } from "node:crypto";
+
+import {
+  DEFAULT_LWQL_RESOURCE_LIMITS,
+  type LangWatchQLResourceLimits,
+} from "@langwatch/analytics-contract/langwatch-ql-limits";
+
+import {
+  LangWatchQLAccessModelDefinitionService,
+  type LwqlAccessModelDefinition,
+} from "../../../services/langwatch-ql-access-model-definition.service.ts";
+import type { LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
+import {
+  LangWatchQLCollectionBindingService,
+  type LwqlAccessModelMode,
+  type LwqlPostgresSettings,
+} from "./langwatch-ql-collection-binding.service.ts";
+import { LangWatchQLExternalCollectionAccessModelService } from "./langwatch-ql-external-collection-access-model.service.ts";
+
+const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
+const collectionBinding = LangWatchQLCollectionBindingService.create();
+const externalCollectionAccessModel = LangWatchQLExternalCollectionAccessModelService.create();
+
+/** What a server asks of its reader beyond the shipped model; both absent on a self-run one. */
+export interface LwqlReaderTerms {
+  /** The profile's limits, where the server allows less than the shipped ones. */
+  readonly limits?: LangWatchQLResourceLimits;
+  /** System tables the server shows every user, which the reader is given no row of. */
+  readonly hiddenSystemTables?: readonly string[];
+}
+
+export class LangWatchQLReaderModelService {
+  static create(): LangWatchQLReaderModelService {
+    return new LangWatchQLReaderModelService();
+  }
+
+  private constructor() {}
+
+  build({
+    names,
+    restrictedPassword,
+    sourceDatabase,
+    ownCollection,
+    terms: { limits = DEFAULT_LWQL_RESOURCE_LIMITS, hiddenSystemTables = [] } = {},
+  }: {
+    names: LangWatchQLNames;
+    restrictedPassword: string;
+    sourceDatabase: string;
+    /** The collection the app writes itself; absent where the server's config holds it or none. */
+    ownCollection?: { postgres: LwqlPostgresSettings; mode: LwqlAccessModelMode } | undefined;
+    terms?: LwqlReaderTerms;
+  }): LwqlAccessModelDefinition {
+    const model =
+      ownCollection === undefined
+        ? externalCollectionAccessModel.build({ names, restrictedPassword, sourceDatabase, limits })
+        : accessModelDefinition.build({
+            names,
+            passwordSha256Hex: createHash("sha256").update(restrictedPassword).digest("hex"),
+            namedCollection: collectionBinding.namedCollectionValues({ names, ...ownCollection }),
+            sourceDatabase,
+            limits,
+          });
+    // Named by the reader too: a policy of the same name would replace another reader's.
+    const hidden = hiddenSystemTables.map((table) => ({
+      name: `${names.restrictedUser}_hidden_${table}`,
+      database: "system",
+      table,
+      predicate: "0",
+    }));
+    return { ...model, rowPolicies: [...model.rowPolicies, ...hidden] };
+  }
+}

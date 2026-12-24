@@ -1,0 +1,158 @@
+Feature: Keeping one organization's ClickHouse data on a managed ClickHouse service
+
+  An organization's own ClickHouse may be run by a managed service while the shared server stays
+  self-run. A managed service takes no server configuration: it chooses the Keeper paths and the
+  cluster name, it accepts only custom settings that start with SQL_, it holds users in its own
+  replicated store, and it refuses remote(), system.user_directories and system.zookeeper.
+
+  CLICKHOUSE_SERVER_KIND__<label>__<orgId>=managed declares it, beside the organization's route.
+  One process talks to both servers, so every difference is decided per server from this variable
+  and never from a setting of the whole process. No variable means a self-run server, which is
+  treated exactly as it was.
+
+  How rows move to and from a managed server is in clickhouse-organization-copy.feature.
+
+  Background:
+    Given a shared self-run ClickHouse configured via CLICKHOUSE_URL
+    And the organization "org_1" routed to a server of its own under the label "acme"
+
+  # ---------------------------------------------------------------------------
+  # The declaration
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: An organization's server is self-run unless declared managed
+    Given CLICKHOUSE_SERVER_KIND__acme__org_1 is "managed"
+    When the server kinds are read
+    Then the server of "org_1" is managed
+    And the server of every organization without the variable is self-run
+
+  @unit
+  Scenario: A server kind that cannot be read is refused, never guessed
+    Given CLICKHOUSE_SERVER_KIND__acme__org_1 has another value, or two variables name "org_1"
+    When the kind of the server of "org_1" is asked for
+    Then it is refused by name of the variables and without their values
+    And other organizations' kinds are still read
+
+  # ---------------------------------------------------------------------------
+  # Migrations
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: Each server is migrated with its own cluster and database engine
+    Given CLICKHOUSE_CLUSTER and cold storage are set for the shared server
+    When the migrate task or the upgrade runner migrates every live server
+    Then the shared server keeps that cluster, that Keeper path and cold storage
+    And the managed server is migrated on its own cluster, with no database engine named and no cold storage
+
+  @unit
+  Scenario: Migrations stop when a server's kind cannot be read
+    Given the server kind of "org_1" is unreadable
+    When the migrate task resolves its endpoints
+    Then it fails naming the variable, before any server is migrated
+
+  # ---------------------------------------------------------------------------
+  # Threads: a managed plan refuses a statement or profile that names more than it allows
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A statement asks a private server for no more threads than it allows
+    Given the server of "org_1" allows 2 threads
+    When statements that name 4 threads are routed to it
+    Then they are sent with 2, and the server's cap was read once
+    And a statement that names 1 thread is sent with 1
+
+  @unit
+  Scenario: The shared server is sent the threads a statement names
+    Given a statement that names 4 threads
+    When it is routed to the shared server
+    Then it is sent with 4 and no cap is read there
+
+  @unit
+  Scenario: The reader's profile stays within a managed server's thread cap
+    Given a managed server that allows 2 threads
+    When LangWatchQL is provisioned there and on a self-run server
+    Then the managed server's profile allows 2 threads
+    And the self-run server's profile keeps the shipped number, with no cap read
+
+  # ---------------------------------------------------------------------------
+  # LangWatchQL
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: The tenant setting is named per server
+    Given the shared server's tenant setting starts with custom_
+    When LangWatchQL is provisioned on a managed server and a query is routed to it
+    Then the row policies there and the query both name SQL_api_key_hash
+    And a self-run server's policies and queries keep the shared setting's name
+
+  @unit
+  Scenario: A query to a server whose kind cannot be read is refused
+    Given the server kind of "org_1" is unreadable
+    When a member of "org_1" runs a LangWatchQL query
+    Then the query is refused before it reaches any server
+
+  @unit
+  Scenario: A managed server's access model is written through SQL whatever the shared mode is
+    Given the shared server's access model is rendered into users.d files
+    When the private targets are planned
+    Then the managed server's plan writes its access model through SQL
+    And a self-run private server's plan keeps the shared mode
+
+  # The self-run guard reads system.user_directories and stays as it is on every self-run server.
+  @unit
+  Scenario: A managed server proves that users replicate by creating one
+    Given a managed server refuses system.user_directories
+    When LangWatchQL provisioning guards it
+    Then a throwaway user that no host may sign in as is created and seen on every replica, then dropped
+    And provisioning is refused when a replica does not show the user, or when more replicas exist than its cluster reaches
+    And the throwaway user is dropped after a refusal too
+
+  @unit
+  Scenario: App functions replicate where a throwaway function reaches every replica
+    Given a managed server refuses system.zookeeper
+    When provisioning decides whether app functions are safe there
+    Then a throwaway function is created, looked for on every replica and dropped
+    And app functions are left out when a replica does not show it
+
+  @integration
+  Scenario: The proof leaves nothing behind on a real server
+    Given a ClickHouse server whose users are created through SQL
+    When the managed guard proves users and functions on it
+    Then both proofs pass and no throwaway user or function remains
+
+  # The tenant setting is the reader's only free setting, so its value decides what it may read.
+  @integration
+  Scenario: A reader on a managed server sees only the organization its key hash names
+    Given a reader provisioned with SQL_api_key_hash and rows of two organizations on the server
+    When it reads with the first organization's key hash
+    Then it sees only the first organization's rows
+    And with no key hash, an empty one or an unknown one it sees no row
+    And no statement or setting without the other organization's key hash shows it that organization's rows
+
+  # A managed service lets a user with no grant read system.query_log, where a statement keeps its
+  # key hash. The validator refuses system tables first; this is the server's own refusal.
+  @unit
+  Scenario: The reader on a managed server is given no row of other users' statements
+    When LangWatchQL is provisioned on a managed server and on a self-run server
+    Then the managed server's reader has a policy that shows it no row of each system table holding statements
+    And those policies are written before the reader is granted any table
+    And the self-run server's reader gets none
+
+  @integration
+  Scenario: A managed reader finds no statement of another user in the query log
+    Given a managed reader that may select from system.query_log
+    When it counts the rows of system.query_log
+    Then it sees none
+    And another user still sees the log
+
+  # ---------------------------------------------------------------------------
+  # Operations
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A managed server without a backup log leaves the shared server's backup state alone
+    Given the managed server has no system.backup_log and the shared server has one
+    When storage statistics are collected twice
+    Then the shared server's backups are not reported as recovered
+    And the managed server's missing log is reported once

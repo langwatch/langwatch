@@ -69,7 +69,10 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import {
   OverloadedRefusal,
+  parseServerKinds,
   privateRouteNameOf,
+  SERVER_KIND_ENV_PREFIX,
+  serverKindOf,
   StatementBoundTelemetry,
 } from "@langwatch/process-stores";
 import { isAggregateProjectKind, ProjectApi } from "@langwatch/project-contract";
@@ -685,6 +688,8 @@ export class AnalyticsModule
     lwqlPrivateReaderPasswords: Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX),
     /** `LWQL_PRIVATE_KEY_MAP__<label>__<orgId>`: `pushed` or `postgres`, never a secret. */
     lwqlPrivateKeyMap: Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX),
+    /** `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`: `managed` or `self-run`, never a secret. */
+    clickhouseServerKind: Secret.family(SERVER_KIND_ENV_PREFIX),
   } as const;
 
   static async create(setup: AnalyticsSetup): Promise<AnalyticsModule> {
@@ -775,6 +780,10 @@ export class AnalyticsModule
     });
     const privateReader = await lwqlPrivateReaders(setup.secrets);
     const keyMapModes = await lwqlKeyMapModes(setup.secrets);
+    const serverKinds = await setup.secrets.into(
+      AnalyticsModule.secrets.clickhouseServerKind,
+      (family) => parseServerKinds(Object.fromEntries(family)),
+    );
     const keyMapModeOfOrganisation = ({ organizationId }: { organizationId: string }) =>
       keyMapModeOf({ organizationId, parsed: keyMapModes });
     const router = connection
@@ -784,6 +793,8 @@ export class AnalyticsModule
           createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
           privateReader,
           keyMapModeOf: keyMapModeOfOrganisation,
+          serverKindOf: ({ organizationId }) =>
+            serverKindOf({ organizationId, parsed: serverKinds }),
         })
       : null;
     const langWatchQL = LangWatchQLServiceClass.create({

@@ -5,8 +5,6 @@
  * @see specs/lwql/app-functions.feature
  */
 
-import { createHash } from "node:crypto";
-
 import type { LangWatchQLConnection } from "../../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlCollectionState } from "../../../repositories/langwatch-ql-provisioning.repository.ts";
 import { flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
@@ -33,7 +31,6 @@ import {
   type LwqlRelationsFound,
 } from "./langwatch-ql-clickhouse-drift.service.ts";
 import {
-  LangWatchQLCollectionBindingService,
   type LwqlAccessModelMode,
   type LwqlPostgresEndpoint,
   type LwqlPostgresSettings,
@@ -43,7 +40,6 @@ import {
   LangWatchQLEngineTableBindingService,
   type LwqlEngineTableBinding,
 } from "./langwatch-ql-engine-table-binding.service.ts";
-import { LangWatchQLExternalCollectionAccessModelService } from "./langwatch-ql-external-collection-access-model.service.ts";
 import {
   LangWatchQLKeyMapStatementsService,
   type LwqlPushedKeyMapTable,
@@ -55,6 +51,10 @@ import {
 } from "./langwatch-ql-postgres-mapping.service.ts";
 import { LangWatchQLPostgresViewsService } from "./langwatch-ql-postgres-views.service.ts";
 import { LWQL_POSTGRES_READER_ROLE } from "./langwatch-ql-production-provisioning.service.ts";
+import {
+  LangWatchQLReaderModelService,
+  type LwqlReaderTerms,
+} from "./langwatch-ql-reader-model.service.ts";
 import { LangWatchQLViewProvisioningService } from "./langwatch-ql-view-provisioning.service.ts";
 import { NO_FILLED_TABLES, SHIPPED_LWQL_DEDUP } from "./langwatch-ql-view-statements.service.ts";
 
@@ -68,9 +68,8 @@ const postgresMapping = LangWatchQLPostgresMappingService.create();
 const postgresViews = LangWatchQLPostgresViewsService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const keyMapStatements = LangWatchQLKeyMapStatementsService.create();
-const collectionBinding = LangWatchQLCollectionBindingService.create();
 const engineTableBinding = LangWatchQLEngineTableBindingService.create();
-const externalCollectionAccessModel = LangWatchQLExternalCollectionAccessModelService.create();
+const readerModel = LangWatchQLReaderModelService.create();
 
 /** The SaaS-convention names every self-provisioning distribution shares. */
 export const LWQL_SELF_PROVISION_DEFAULTS = {
@@ -230,6 +229,7 @@ export class LangWatchQLSelfProvisioningService {
     traceRemovalsGranted = true,
     filledTables = NO_FILLED_TABLES,
     pushedKeyMap,
+    readerTerms,
   }: {
     names: LangWatchQLNames;
     restrictedPassword: string;
@@ -266,6 +266,8 @@ export class LangWatchQLSelfProvisioningService {
      * table, collection or view over one, so nothing on the server reads LangWatch's PostgreSQL.
      */
     pushedKeyMap?: LwqlPushedKeyMapTable;
+    /** What a managed server asks of its reader. */
+    readerTerms?: LwqlReaderTerms;
   }): string[] {
     assertOwnDatabase({ names, sourceDatabase });
     const engineTable = engineTableBinding.bind({
@@ -293,15 +295,13 @@ export class LangWatchQLSelfProvisioningService {
         filledTables,
       });
     }
-    const definition =
-      externalCollection === undefined && !isPushed
-        ? accessModelDefinition.build({
-            names,
-            passwordSha256Hex: createHash("sha256").update(restrictedPassword).digest("hex"),
-            namedCollection: collectionBinding.namedCollectionValues({ names, postgres, mode }),
-            sourceDatabase,
-          })
-        : externalCollectionAccessModel.build({ names, restrictedPassword, sourceDatabase });
+    const definition = readerModel.build({
+      names,
+      restrictedPassword,
+      sourceDatabase,
+      ownCollection: externalCollection === undefined && !isPushed ? { postgres, mode } : undefined,
+      terms: readerTerms,
+    });
     const structural = accessModel.setupStatements({
       names,
       sourceDatabase,

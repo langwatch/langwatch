@@ -4,6 +4,8 @@
  * @see specs/lwql/api.feature
  */
 
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import type { ClickHouseServerKind } from "@langwatch/clickhouse-client";
 import {
   parseConnectionUrl,
   resolveClickHouseMigrationTaskConfig,
@@ -40,6 +42,7 @@ import {
   LangWatchQLProductionProvisioningService,
   LWQL_POSTGRES_READER_ROLE,
 } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
+import type { LwqlReaderTerms } from "../features/provisioning/services/langwatch-ql-reader-model.service.ts";
 import { LangWatchQLRemovalsGrantService } from "../features/provisioning/services/langwatch-ql-removals-grant.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
@@ -71,6 +74,7 @@ import {
   resolveLwqlSource,
   withChainedSecrets,
 } from "../rules/lwql-default-credentials.rules.ts";
+import { LWQL_MANAGED_HIDDEN_SYSTEM_TABLES } from "../rules/lwql-managed-server.rules.ts";
 import {
   type LwqlKeyMapMode,
   parsePrivateKeyMapModes,
@@ -78,6 +82,7 @@ import {
 import { parsePrivateReaderPasswords } from "../rules/lwql-private-reader.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
 import type { LangWatchQLFilledJoin } from "../services/langwatch-ql-catalog-shapes.service.ts";
+import { LangWatchQLManagedServerGuardService } from "../services/langwatch-ql-managed-server-guard.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import {
   assertRenderedPrivateServer,
@@ -89,6 +94,7 @@ import {
 
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
+const managedGuard = LangWatchQLManagedServerGuardService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
 const removalsGrant = LangWatchQLRemovalsGrantService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
@@ -614,6 +620,8 @@ export interface LwqlConvergencePlan {
   readonly connectionLimit?: number;
   /** A private server's organisation's key map mode; the shared server has none. */
   readonly keyMapMode?: LwqlKeyMapMode;
+  /** A private server's kind; absent is self-run, and the shared server always is. */
+  readonly serverKind?: ClickHouseServerKind;
   /** `LWQL_ACCESS_MODEL_MODE`, `LWQL_ACCESS_MODEL_SQL_SINGLE_NODE` and `CLICKHOUSE_CLUSTER`. */
   readonly settings: Readonly<Record<string, string | undefined>>;
   readonly openRepository: () => LangWatchQLProvisioningRepository;
@@ -1239,6 +1247,67 @@ async function proveRenderedCollectionUsable({
 }
 
 /**
+ * Refuses a private server its access model would reach only in part, and says whether the app
+ * functions reach every replica. A managed one refuses the system tables a self-run one is judged
+ * by, so there a throwaway user and function are created and read back on each replica.
+ */
+async function guardPrivateServer({
+  repository,
+  plan,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  plan: LwqlConvergencePlan;
+}): Promise<{ includeAppFunctions: boolean }> {
+  if (plan.serverKind === "managed") {
+    const statements = {
+      queryRows: (sql: string) => repository.queryRows(sql),
+      command: async (sql: string) => {
+        await repository.runStatements({ statements: [sql], failureLevel: "warn" });
+      },
+    };
+    await managedGuard.assertUsersReplicate(statements);
+    const includeAppFunctions = await managedGuard.functionsReplicate(statements);
+    if (!includeAppFunctions) {
+      logger.error(
+        "lwql self-provisioning skipped the app functions: a function created on this managed ClickHouse did not reach every replica; LangWatchQL app functions stay refused on it",
+      );
+    }
+    return { includeAppFunctions };
+  }
+  const includeAppFunctions = await appFunctionsProvisionable(repository);
+  // Rendered: the reader comes from the server's users.d, so no access entity is written here.
+  if (selfProvisioning.accessModelMode({ source: plan.settings }) === "sql") {
+    await clusterGuard.assertSafe({
+      query: (sql) => repository.queryRows(sql),
+      source: plan.settings,
+    });
+  } else {
+    await assertRenderedPrivateServer({ repository, names: plan.names });
+  }
+  return { includeAppFunctions };
+}
+
+/**
+ * What a managed server asks of its reader: a plan refuses a profile naming more threads than it
+ * allows, and its system logs are readable without a grant.
+ */
+async function readerTermsOn({
+  repository,
+  plan,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  plan: LwqlConvergencePlan;
+}): Promise<LwqlReaderTerms> {
+  if (plan.serverKind !== "managed") return {};
+  const limits = DEFAULT_LWQL_RESOURCE_LIMITS;
+  const cap = (await repository.readThreadCap()) ?? limits.maxThreads;
+  return {
+    limits: { ...limits, maxThreads: Math.min(limits.maxThreads, cap) },
+    hiddenSystemTables: LWQL_MANAGED_HIDDEN_SYSTEM_TABLES,
+  };
+}
+
+/**
  * In pushed mode the server reads no PostgreSQL: its collection is neither sought nor proven, and
  * its key map is a local table on the database's own engine, swapped where it holds another.
  */
@@ -1261,17 +1330,9 @@ export async function convergeLwqlPrivateRepository({
     }
   }
   const configStoreEntities = await repository.inventoryConfigStore({ names });
-  const includeAppFunctions = await appFunctionsProvisionable(repository);
-  // Rendered: the reader comes from the server's users.d, so no access entity is written here.
   const mode = selfProvisioning.accessModelMode({ source: plan.settings });
-  if (mode === "sql") {
-    await clusterGuard.assertSafe({
-      query: (sql) => repository.queryRows(sql),
-      source: plan.settings,
-    });
-  } else {
-    await assertRenderedPrivateServer({ repository, names });
-  }
+  const { includeAppFunctions } = await guardPrivateServer({ repository, plan });
+  const readerTerms = await readerTermsOn({ repository, plan });
   const sourceDatabase = plan.sourceDatabase();
   const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
   const filledTables = await filledTablesOn({ repository, sourceDatabase });
@@ -1297,6 +1358,7 @@ export async function convergeLwqlPrivateRepository({
         : { pushedKeyMap }),
       traceRemovalsGranted,
       filledTables,
+      readerTerms,
       ...(only === undefined ? {} : { only }),
     });
   const run = async (statements: readonly string[]) =>

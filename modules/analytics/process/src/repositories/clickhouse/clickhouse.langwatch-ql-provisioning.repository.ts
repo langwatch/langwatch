@@ -1,4 +1,5 @@
 import { createClient } from "@clickhouse/client";
+import { THREAD_CAP_QUERY, threadCapOf } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -424,6 +425,10 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
 
   queryRows(sql: string): Promise<Record<string, unknown>[]> {
     return this.client.rows(sql);
+  }
+
+  async readThreadCap(): Promise<number | undefined> {
+    return threadCapOf(await this.client.rows(THREAD_CAP_QUERY));
   }
 
   async findRowPolicies({ tables }: { tables: readonly string[] }): Promise<LwqlRowPolicy[]> {

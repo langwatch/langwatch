@@ -119,6 +119,8 @@ export abstract class LangWatchQLProvisioningRepository {
   }): Promise<ConfigStoreLwqlEntity[]>;
   abstract probeOwner(input: { names: LwqlAccessModelIdentity }): Promise<LwqlAccessModelOwner>;
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
+  /** The most threads the server lets a statement or a profile name; undefined where it has none. */
+  abstract readThreadCap(): Promise<number | undefined>;
   /** Every row policy on `tables` (`database.table`), as the server holds it. */
   abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
   /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */

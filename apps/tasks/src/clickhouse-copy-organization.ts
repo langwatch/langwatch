@@ -4,6 +4,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import {
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
+  findManagedCopyTarget,
   migrateClickHouseEndpoint,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
@@ -113,6 +114,17 @@ function clientOf({ url, password }: { url: string; password?: string | undefine
   });
 }
 
+/**
+ * The server's URL without its database, which every statement of the copy names itself: a dry
+ * run then plans against a server whose database only a real copy creates.
+ */
+function serverUrlOf({ url }: { url: string }): string {
+  const server = new URL(url);
+  server.pathname = "/";
+  server.searchParams.delete("database");
+  return server.toString();
+}
+
 /** The organization is recorded on another label than the one being copied back. */
 class RecordedLabelMismatchError extends Error {
   readonly code = "recorded_label_mismatch";
@@ -209,14 +221,19 @@ async function copyOut({
     organizationId: parsed.organizationId,
   });
   const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword });
-  const target = clientOf({ url: endpoints.targetUrl });
+  const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }) });
+  const isManaged = endpoints.targetKind === "managed";
   return {
     source,
     target,
     sourceDatabase: endpoints.sourceDatabase,
     targetDatabase: endpoints.targetDatabase,
     prepare: () =>
-      migrateClickHouseEndpoint({ url: endpoints.targetUrl, source: { ...input.environment } }),
+      migrateClickHouseEndpoint({
+        url: endpoints.targetUrl,
+        source: { ...input.environment },
+        serverKind: endpoints.targetKind,
+      }),
     copy: ClickHouseOrganizationCopy.create({
       source,
       target,
@@ -227,9 +244,10 @@ async function copyOut({
       window: { since: parsed.since, until: parsed.until },
       excluded: parsed.excluded,
       targetTakesWrites: !endpoints.targetStaged,
+      ...(isManaged ? { push: true, ...(await findManagedCopyTarget({ client: target })) } : {}),
     }),
     beforeWrite: undefined,
-    notes: [],
+    notes: isManaged ? ["the target is managed: shared writes the rows to it"] : [],
   };
 }
 

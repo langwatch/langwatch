@@ -127,7 +127,7 @@ function run({
   converge = async () => undefined,
   shared = SHARED_PLAN,
 }: {
-  endpoints: { organizationId?: string; url: string }[];
+  endpoints: { organizationId?: string; url: string; serverKind?: "managed" }[];
   keyPepper?: string | null;
   /** The reader password variables; by default each organisation has its own. */
   readerPasswords?: Record<string, string>;
@@ -1004,5 +1004,34 @@ describe("given key map variables that name no organisation or one with no route
         variable: "LWQL_PRIVATE_KEY_MAP__<label>__org-unrouted",
       },
     ]);
+  });
+});
+
+describe("given a managed private server beside a self-run one, and a rendered shared access model", () => {
+  /**
+   * @scenario "A managed server's access model is written through SQL whatever the shared mode is"
+   * @scenario "The tenant setting is named per server"
+   */
+  it("plans SQL mode and the managed tenant setting for the managed server alone", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      shared: { ...SHARED_PLAN, settings: { LWQL_ACCESS_MODEL_MODE: "rendered" } },
+    });
+    await done;
+
+    const [managed, selfRun] = converged.mock.calls.map(([plan]) => plan);
+    expect(managed).toMatchObject({
+      serverKind: "managed",
+      settings: { LWQL_ACCESS_MODEL_MODE: "sql" },
+      names: { tenantSetting: "SQL_api_key_hash" },
+    });
+    expect(selfRun).toMatchObject({
+      serverKind: "self-run",
+      settings: { LWQL_ACCESS_MODEL_MODE: "rendered" },
+      names: { tenantSetting: "custom_lwql_key_hash" },
+    });
   });
 });
