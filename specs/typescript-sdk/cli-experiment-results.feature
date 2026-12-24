@@ -137,7 +137,7 @@ Feature: CLI evaluation results command
   Scenario: Recorded targets that never store entries are not gaps
     Given an experiment whose latest run stored an entry for each named row
     When I run `langwatch experiment results <experiment> --index 0,1`
-    Then a recorded comparison column, which stores only verdicts, leaves `meta.missingIndex` empty
+    Then a recorded comparison column that stored its verdicts, and no entry, leaves `meta.missingIndex` empty
     And so does a target that only scores name, on a run whose rows were stored without a target
     And a row that failed before it reached its target is the only one listed
 

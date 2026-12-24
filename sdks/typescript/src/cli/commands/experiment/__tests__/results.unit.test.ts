@@ -676,12 +676,30 @@ describe("experimentResultsCommand()", () => {
         expect(missingIndex).toEqual([0, 1]);
       });
 
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists the rows of a target with no entry whose metric shares its name", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_c"),
+            evaluations: [
+              { evaluator: "target_c", targetId: "target_c", index: 0, status: "processed" },
+            ],
+          },
+          options: { index: "0" },
+        });
+        expect(missingIndex).toEqual([0]);
+      });
+
       /** @scenario "Recorded targets that never store entries are not gaps" */
       it("owes no entry to a recorded comparison column", async () => {
         const missingIndex = await missingIndexOf({
           results: {
             ...comparisonResults,
-            targets: recorded("target_a", "target_b", "target_comparison"),
+            targets: [
+              ...recorded("target_a", "target_b"),
+              { id: "target_comparison", name: "Judge", type: "evaluator" },
+            ],
           },
           options: { index: "0,1" },
         });

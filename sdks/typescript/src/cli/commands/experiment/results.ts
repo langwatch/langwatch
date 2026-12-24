@@ -231,12 +231,15 @@ const expectedTargetsOf = ({
   if (target !== null) return [target];
   const stored = results.dataset.map(({ targetId }) => targetId ?? "");
   if (stored.length > 0 && !stored.some(Boolean)) return [""];
-  const comparisons = new Set(
+  // The type rules out a metric that shares its target's name.
+  const judgedItself = new Set(
     results.evaluations
       .filter(({ evaluator, targetId }) => evaluator === targetId)
       .map(({ evaluator }) => evaluator),
   );
-  const recorded = (results.targets ?? []).map(({ id }) => id).filter((id) => !comparisons.has(id));
+  const recorded = (results.targets ?? [])
+    .filter(({ id, type }) => !(type === "evaluator" && judgedItself.has(id)))
+    .map(({ id }) => id);
   const named = new Set([...recorded, ...stored].filter(Boolean));
   return named.size > 0 ? [...named] : [""];
 };
