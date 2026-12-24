@@ -161,6 +161,8 @@ function cut(message: string): string {
 
 const CLICKHOUSE_CODE = /(?:^|\s)Code: (\d{1,4})\./;
 const CLICKHOUSE_NAME = /\(([A-Z][A-Z0-9_]+)\)/g;
+/** Where ClickHouse ends its error, after any statement it quoted: ". (NAME) (version 25.8)". */
+const CLICKHOUSE_CLOSING_NAME = /\. (\([A-Z][A-Z0-9_]+\))(?: \(version [^\n]*)?\s*$/;
 const PRISMA_CODE = /\bP[1-6]\d{3}\b/;
 /** SQLSTATE classes of Postgres; a five-character word of any other class is not one. */
 const SQLSTATE =
@@ -176,8 +178,9 @@ const VALUE_QUOTED = /"[^"]*"|(?<!\w)'[^']*'(?!\w)/g;
 export function findDatabaseCodes({ text }: { text: string }): string[] {
   const unquoted = text.replace(VALUE_QUOTED, WITHHELD);
   const diagnostic = unquoted.replace(QUOTED_TAIL, WITHHELD);
+  const named = `${diagnostic} ${CLICKHOUSE_CLOSING_NAME.exec(unquoted)?.[1] ?? ""}`;
   const clickhouse = CLICKHOUSE_CODE.exec(diagnostic)?.[1];
-  const names = [...unquoted.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
+  const names = [...named.matchAll(CLICKHOUSE_NAME)].flatMap(([, name = ""]) =>
     CLICKHOUSE_NAMES.has(name) ? [name] : [],
   );
   const prisma = PRISMA_CODE.exec(diagnostic.replace(QUOTED, WITHHELD))?.[0];
