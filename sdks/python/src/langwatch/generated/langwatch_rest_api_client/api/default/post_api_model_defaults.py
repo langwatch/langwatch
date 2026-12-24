@@ -105,7 +105,9 @@ def sync_detailed(
     | PostApiModelDefaultsResponse500
 ]:
     """Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST,
-    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher
+    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
+    the new one replaces it but keeps each key the old one set and this one leaves out (with several
+    scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
     scope.
 
     Args:
@@ -143,7 +145,9 @@ def sync(
     | None
 ):
     """Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST,
-    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher
+    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
+    the new one replaces it but keeps each key the old one set and this one leaves out (with several
+    scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
     scope.
 
     Args:
@@ -175,7 +179,9 @@ async def asyncio_detailed(
     | PostApiModelDefaultsResponse500
 ]:
     """Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST,
-    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher
+    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
+    the new one replaces it but keeps each key the old one set and this one leaves out (with several
+    scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
     scope.
 
     Args:
@@ -211,7 +217,9 @@ async def asyncio(
     | None
 ):
     """Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST,
-    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher
+    LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config,
+    the new one replaces it but keeps each key the old one set and this one leaves out (with several
+    scopes, only a key every scope sets to the same model); any other missing key inherits from a higher
     scope.
 
     Args:

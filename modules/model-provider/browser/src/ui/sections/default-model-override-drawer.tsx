@@ -1014,7 +1014,7 @@ function ReplacedConfigsNote({
   const isSingle = replacedNames.length === 1;
   return (
     // The note appears only after a scope is picked, and it is the one
-    // warning that saving overwrites another config. `<output>`
+    // warning that saving takes another config over. `<output>`
     // makes the insertion announced, so it reaches a screen reader user
     // before they save rather than not at all.
     <Text
@@ -1024,8 +1024,10 @@ function ReplacedConfigsNote({
       display="block"
       data-testid="replaced-configs-note"
     >
-      {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models. Saving replaces{" "}
-      {isSingle ? "that config" : "those configs"}.
+      {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models.{" "}
+      {isSingle
+        ? "Roles you pick here replace that config's models; roles left on Inherit keep them, as shown below."
+        : "Roles you pick here replace those configs' models; a role left on Inherit keeps its model only where every picked scope sets the same one, as shown below."}
     </Text>
   );
 }

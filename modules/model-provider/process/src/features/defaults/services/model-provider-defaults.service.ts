@@ -25,6 +25,7 @@ import {
   type NormalizeDefaultModel,
 } from "../../../rules/model-default-cascade.rules.ts";
 import { inheritedChain, projectChain } from "../../../rules/model-default-scope-chain.rules.ts";
+import { keptOnTakeover } from "../../../rules/model-default-takeover.rules.ts";
 import type { ModelProviderAuthorizationService } from "../../../services/model-provider-authorization.service.ts";
 import type { ModelProviderScopeService } from "../../../services/model-provider-scope.service.ts";
 import type { ModelProviderCatalog } from "../../../services/registry-model-provider-catalog.service.ts";
@@ -124,13 +125,64 @@ export class ModelProviderDefaultsService {
     const configs = (await this.getConfigs(input.projectId, context.organizationId)).filter(
       (config) => config.id !== input.excludeConfigId,
     );
-    const inherited = await this.resolveInherited({
-      projectId: input.projectId,
-      configs,
-      tiers,
-    });
+    const preview = input.excludeConfigId
+      ? { configs, tiers }
+      : ModelProviderDefaultsService.withKeptOnTakeover({
+          configs,
+          tiers,
+          scopes: input.scopes,
+          reference,
+          excluded,
+        });
+    const inherited = await this.resolveInherited({ projectId: input.projectId, ...preview });
 
     return { inherited, referenceScope: reference };
+  }
+
+  /**
+   * A new config keeps the roles its scopes already share (saving's own rule), so the preview
+   * reads them at the picked scope, ahead of the wider tiers, and nothing else held there.
+   */
+  private static withKeptOnTakeover({
+    configs,
+    tiers,
+    scopes,
+    reference,
+    excluded,
+  }: {
+    configs: ModelDefaultConfig[];
+    tiers: ModelDefaultScope[];
+    scopes: ModelDefaultScope[];
+    reference: ModelDefaultScope;
+    excluded: Set<string>;
+  }): { configs: ModelDefaultConfig[]; tiers: ModelDefaultScope[] } {
+    const held = scopes.map(
+      (scope) =>
+        configs
+          .filter((config) =>
+            config.scopes.some(
+              (own) => own.scopeType === scope.scopeType && own.scopeId === scope.scopeId,
+            ),
+          )
+          .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0] ??
+        null,
+    );
+    const kept = keptOnTakeover({ held: held.map((config) => config?.config ?? null), config: {} });
+    const [taken] = held;
+    if (!taken || Object.keys(kept).length === 0) return { configs, tiers };
+
+    const outsidePicked = configs.map((config) => ({
+      ...config,
+      scopes: config.scopes.filter((scope) => !excluded.has(`${scope.scopeType}:${scope.scopeId}`)),
+    }));
+    const keptConfig: ModelDefaultConfig = {
+      id: "kept-on-takeover",
+      config: kept,
+      scopes: [reference],
+      authorId: null,
+      createdAt: taken.createdAt,
+    };
+    return { configs: [keptConfig, ...outsidePicked], tiers: [reference, ...tiers] };
   }
 
   async getResolved(input: ModelDefaultResolveInput): Promise<ModelDefaultEffective> {

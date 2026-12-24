@@ -394,8 +394,8 @@ describe("<DefaultModelOverrideDrawer/> inherit direction and save integrity", (
   });
 
   describe("when adding a config for a scope that already has one", () => {
-    /** @scenario Adding a config for a scope that already has one says it will replace it */
-    it("shows a note that the existing config gets replaced", () => {
+    /** @scenario Adding a config for a scope that already has one says what it keeps and what it replaces */
+    it("shows a note that picked roles replace the config and Inherit keeps its models", () => {
       renderDrawer(undefined);
 
       expect(screen.queryByTestId("replaced-configs-note")).not.toBeInTheDocument();
@@ -404,7 +404,9 @@ describe("<DefaultModelOverrideDrawer/> inherit direction and save integrity", (
 
       const note = screen.getByTestId("replaced-configs-note");
       expect(note).toHaveTextContent("Acme already has default models");
-      expect(note).toHaveTextContent("Saving replaces that config");
+      expect(note).toHaveTextContent(
+        "Roles you pick here replace that config's models; roles left on Inherit keep them",
+      );
     });
   });
 });

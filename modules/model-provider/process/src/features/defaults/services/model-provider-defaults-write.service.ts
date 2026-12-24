@@ -13,6 +13,7 @@ import {
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../../../repositories/model-default.repository.ts";
+import { keptOnTakeover } from "../../../rules/model-default-takeover.rules.ts";
 import type { ModelProviderDecisionModelService } from "../../../services/model-provider-decision-model.service.ts";
 import type { ModelProviderScopeService } from "../../../services/model-provider-scope.service.ts";
 import type { ModelProviderWriteAuthorizationService } from "../../../services/model-provider-write-authorization.service.ts";
@@ -150,9 +151,8 @@ export class ModelProviderDefaultsWriteService {
   }
 
   /**
-   * The keys every one of the scopes already sets to the same model and the new config leaves
-   * unset. Taking a scope over detaches it from its config, so without these a role the scope
-   * had (the provider's default model, say) would be dropped instead of kept.
+   * Taking a scope over detaches it from its config, so without these a role the scope had
+   * (the provider's default model, say) would be dropped instead of kept.
    */
   private async keptOnTakeover({
     scopes,
@@ -162,14 +162,7 @@ export class ModelProviderDefaultsWriteService {
     config: Record<string, string>;
   }): Promise<Record<string, string>> {
     const held = await Promise.all(scopes.map((scope) => this.heldOn(scope)));
-    const [first, ...rest] = held;
-    if (!first || rest.some((other) => other === null)) return {};
-    return Object.fromEntries(
-      Object.entries(first).filter(
-        ([key, model]) =>
-          config[key] === undefined && rest.every((other) => other?.[key] === model),
-      ),
-    );
+    return keptOnTakeover({ held, config });
   }
 
   private async heldOn(scope: ModelDefaultScope): Promise<Record<string, string> | null> {
