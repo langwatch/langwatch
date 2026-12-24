@@ -413,6 +413,7 @@ describe("NurturingDeliveryService coding-agent signals", () => {
           userId: "admin-1",
           event: "coding_agent_first_session",
           properties: expect.objectContaining({ agent_type: "claude_code" }),
+          messageId: expect.any(String),
         }),
       ]);
     });
