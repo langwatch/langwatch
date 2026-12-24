@@ -2,6 +2,7 @@
 /**
  * @vitest-environment node
  * @see enterprise/modules/nurturing/specs/email-verified-sync.feature
+ * @see enterprise/modules/nurturing/specs/nurturing.feature
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -41,5 +42,98 @@ describe("the Customer.io person update", () => {
 
       expect(logError).toHaveBeenCalledOnce();
     });
+  });
+});
+
+/**
+ * Customer.io's Pipelines API as documented: without `X-Strict-Mode: 1` it answers 200 for a
+ * key it does not accept and drops the call; with the header it answers 401.
+ */
+function customerIoRefusingTheKey(): ReturnType<typeof vi.fn<typeof fetch>> {
+  return vi.fn<typeof fetch>(async (_url, init) => {
+    const strict = new Headers(init?.headers).get("X-Strict-Mode") === "1";
+    return strict
+      ? new Response(JSON.stringify({ errors: [{ reason: "unauthorized" }] }), { status: 401 })
+      : new Response(JSON.stringify({ success: true }), { status: 200 });
+  });
+}
+
+describe("a Customer.io key that Customer.io does not accept", () => {
+  /** @scenario "A Customer.io key that Customer.io refuses fails the call instead of looking delivered" */
+  it.each([
+    {
+      call: "batchOrThrow",
+      send: (channel: HttpCustomerIoChannel) =>
+        channel.batchOrThrow([{ type: "track", userId: "u1", event: "signed_up" }]),
+    },
+    {
+      call: "trackEventOrThrow",
+      send: (channel: HttpCustomerIoChannel) =>
+        channel.trackEventOrThrow({ userId: "u1", event: "signed_up" }),
+    },
+  ])("rejects $call with the refusal, logs it and reports it", async ({ send }) => {
+    const logError = vi.fn();
+    const capture = vi.fn();
+    const channel = HttpCustomerIoChannel.create({
+      config: { customerIoApiKey: "sk_not_accepted" },
+      fetchFn: customerIoRefusingTheKey(),
+      logger: { error: logError },
+      errorReporter: { capture },
+    });
+
+    await expect(send(channel)).rejects.toMatchObject({ status: 401 });
+
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 401 }),
+      expect.stringContaining("refused the API key"),
+    );
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 401 }),
+      expect.objectContaining({ status: 401 }),
+    );
+  });
+
+  it("resolves a fire-and-forget identify, but still logs and reports the refusal", async () => {
+    const logError = vi.fn();
+    const capture = vi.fn();
+    const channel = HttpCustomerIoChannel.create({
+      config: { customerIoApiKey: "sk_not_accepted" },
+      fetchFn: customerIoRefusingTheKey(),
+      logger: { error: logError },
+      errorReporter: { capture },
+    });
+
+    await expect(
+      channel.identifyUser({ userId: "u1", traits: { email: "u1@example.com" } }),
+    ).resolves.toBeUndefined();
+
+    expect(logError).toHaveBeenCalledOnce();
+    expect(capture).toHaveBeenCalledOnce();
+  });
+
+  it("asks for strict mode on every Pipelines call, and not on the Track API person update", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 }));
+    const channel = HttpCustomerIoChannel.create({
+      config: { customerIoApiKey: "sk_test" },
+      fetchFn,
+    });
+
+    await channel.identifyUser({ userId: "u1", traits: {} });
+    await channel.trackEvent({ userId: "u1", event: "signed_up" });
+    await channel.groupUser({ userId: "u1", groupId: "o1" });
+    await channel.batch([{ type: "track", userId: "u1", event: "signed_up" }]);
+    await channel.updatePersonOrThrow({ userId: "u1", traits: { email_verified: true } });
+
+    const strictByUrl = fetchFn.mock.calls.map(([url, init]) => [
+      String(url).replace(/^https:\/\/[^/]+/, ""),
+      new Headers(init?.headers).get("X-Strict-Mode"),
+    ]);
+    expect(strictByUrl).toEqual([
+      ["/v1/identify", "1"],
+      ["/v1/track", "1"],
+      ["/v1/group", "1"],
+      ["/v1/batch", "1"],
+      ["/api/v1/customers/u1", null],
+    ]);
   });
 });

@@ -157,8 +157,19 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     await this.postOrThrow(path, body).catch(() => undefined);
   }
 
+  /**
+   * Pipelines calls ask for strict mode: without it Customer.io answers 200 for a key it does not
+   * accept and drops the call (langwatch/langwatch#10940). Strict mode answers 401 for that key
+   * and 400 for an invalid call; a strict batch is taken or refused whole.
+   */
   private postOrThrow(path: CustomerIoPath, body: unknown): Promise<void> {
-    return this.sendOrThrow({ path, url: `${this.baseUrl}${path}`, method: "POST", body });
+    return this.sendOrThrow({
+      path,
+      url: `${this.baseUrl}${path}`,
+      method: "POST",
+      body,
+      strict: true,
+    });
   }
 
   /** Logs and reports a failure, then rejects with it. */
@@ -168,12 +179,15 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     method,
     body,
     logsFailure = true,
+    strict = false,
   }: {
     path: CustomerIoPath;
     url: string;
     method: "POST" | "PUT";
     body: unknown;
     logsFailure?: boolean;
+    /** Sends `X-Strict-Mode: 1`; the Track API has no such mode. */
+    strict?: boolean;
   }): Promise<void> {
     if (!this.apiKey) return;
 
@@ -186,9 +200,10 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         headers: {
           "Content-Type": "application/json",
           // Private (sk_) and public keys work only as a bearer token; Basic auth
-          // takes only the legacy write key, and Customer.io drops any other key
-          // without an error.
+          // takes only the legacy write key and, without strict mode, drops any other
+          // key without an error.
           Authorization: `Bearer ${this.apiKey}`,
+          ...(strict ? { "X-Strict-Mode": "1" } : {}),
         },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -204,7 +219,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         if (logsFailure) {
           this.logger.error(
             { path, status: response.status, responseBody: responseBody.slice(0, 500) },
-            `[CIO] <<< ${path} FAILED: HTTP ${response.status}`,
+            failureMessage(path, response.status),
           );
         }
         this.errorReporter?.capture(failure, { path, status: response.status });
@@ -218,4 +233,10 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     }
     if (failure) throw failure;
   }
+}
+
+function failureMessage(path: CustomerIoPath, status: number): string {
+  return status === 401
+    ? `[CIO] <<< ${path} FAILED: Customer.io refused the API key (HTTP 401)`
+    : `[CIO] <<< ${path} FAILED: HTTP ${status}`;
 }
