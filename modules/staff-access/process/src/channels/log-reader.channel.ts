@@ -26,6 +26,7 @@ export type LogGroup = Readonly<{
 /** How often the platform logged a listed message. It takes no query and answers no line. */
 export interface LogReaderChannel {
   /**
+   * Every group that holds a record: a read with too many is refused, never cut.
    * @throws {StaffObservabilityStoreUnavailableError} by reason, never the reader's words
    * @throws {StaffObservabilityBusyError} when the reader is at its limit
    */

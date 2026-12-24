@@ -430,8 +430,8 @@ text and the log store stays closed to the application.
 - **`org.logs` sends the approved organization's id and project ids** and leaves out any group of
   another project from the answer. It takes only messages whose records name a project.
 - **An answer has no next page.** Counts can grow between two reads, and a page would then skip a
-  group. It says `truncated`, and the caller asks again with a higher limit, up to the 500 groups
-  the reader answers.
+  group. It says `truncated`, and the caller asks again with a higher limit, up to 500 groups. The
+  reader answers every group or refuses the read, so the totals are complete either way.
 - **A range is at most 7 days of the last 90**, in buckets of 5 minutes, an hour or a day. A
   session has one log read at a time and a process two. The approval, the lease, the trail row and
   the refusals are those of the trace functions.

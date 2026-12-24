@@ -28,7 +28,7 @@ export const STAFF_ACCESS_LOG_LIMITS = {
   defaultStepSeconds: 3_600,
   maxBuckets: 1_000,
   maxGroupBy: 3,
-  /** The most groups the log reader answers. */
+  /** The most groups of one answer; the log reader itself answers every group or refuses. */
   maxGroups: 500,
   defaultGroups: 20,
   /** The projects one org.logs read covers. */
