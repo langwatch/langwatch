@@ -19,7 +19,9 @@ import (
 type translatedResponsesIterator struct {
 	*bifrostStreamIterator
 	events responsesEvents
-	queue  []*bfschemas.BifrostResponsesStreamResponse
+	// chat converts the chunks of a provider that answers in chat completions.
+	chat  chatAnswerStream
+	queue []*bfschemas.BifrostResponsesStreamResponse
 }
 
 func newTranslatedResponsesIterator(ch chan *bfschemas.BifrostStreamChunk, model string) *translatedResponsesIterator {
@@ -36,16 +38,32 @@ func (it *translatedResponsesIterator) Next(ctx context.Context) bool {
 	for len(it.queue) == 0 {
 		chunk := it.receive(ctx)
 		if chunk == nil {
-			return false
+			if len(it.queue) == 0 {
+				return false
+			}
+			break
 		}
-		if chunk.BifrostResponsesStreamResponse == nil {
+		switch {
+		case chunk.BifrostChatResponse != nil && chunk.BifrostError == nil:
+			it.queue = it.completeAll(it.chat.take(chunk.BifrostChatResponse))
+		case chunk.BifrostResponsesStreamResponse != nil:
+			it.queue = it.events.complete(chunk.BifrostResponsesStreamResponse)
+		default:
 			return it.take(chunk)
 		}
-		it.queue = it.events.complete(chunk.BifrostResponsesStreamResponse)
 	}
 	event := it.queue[0]
 	it.queue = it.queue[1:]
 	return it.take(&bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: event})
+}
+
+// completeAll completes the events of a chat chunk, or of a chat stream's end.
+func (it *translatedResponsesIterator) completeAll(events []*bfschemas.BifrostResponsesStreamResponse) []*bfschemas.BifrostResponsesStreamResponse {
+	var out []*bfschemas.BifrostResponsesStreamResponse
+	for _, event := range events {
+		out = append(out, it.events.complete(event)...)
+	}
+	return out
 }
 
 // receive waits for the conversion's next chunk, nil once there is none.
@@ -59,7 +77,9 @@ func (it *translatedResponsesIterator) receive(ctx context.Context) *bfschemas.B
 		return nil
 	case chunk := <-it.ch:
 		if chunk == nil {
-			it.done, it.err = true, it.endedEarly(ctx)
+			it.done = true
+			it.queue = it.completeAll(it.chat.end())
+			it.err = it.endedEarly(ctx)
 		}
 		return chunk
 	}
@@ -122,13 +142,19 @@ func (e *responsesEvents) complete(event *bfschemas.BifrostResponsesStreamRespon
 	switch event.Type {
 	case bfschemas.ResponsesStreamResponseTypeOutputItemAdded:
 		e.added[indexOf(event)] = true
+	case bfschemas.ResponsesStreamResponseTypeContentPartAdded:
+		if event.Part != nil && event.Part.Signature != nil {
+			e.thoughtAt(indexOf(event)).signature = event.Part.Signature
+		}
+	case bfschemas.ResponsesStreamResponseTypeFunctionCallArgumentsDone:
+		event.Arguments = argumentsOrObject(event.Arguments)
 	case bfschemas.ResponsesStreamResponseTypeOutputItemDone:
 		e.finishItem(event)
 	case bfschemas.ResponsesStreamResponseTypeOutputTextDelta:
 		out = append(out, e.announceText(event)...)
 	case bfschemas.ResponsesStreamResponseTypeReasoningSummaryTextDelta, bfschemas.ResponsesStreamResponseTypeReasoningSummaryTextDone:
 		e.collectThought(event)
-	case bfschemas.ResponsesStreamResponseTypeCompleted, bfschemas.ResponsesStreamResponseTypeIncomplete:
+	case bfschemas.ResponsesStreamResponseTypeCompleted, bfschemas.ResponsesStreamResponseTypeIncomplete, bfschemas.ResponsesStreamResponseTypeFailed:
 		out = append(out, e.closeText()...)
 		return e.number(append(out, e.finish(event)))
 	default:
@@ -180,12 +206,7 @@ func (e *responsesEvents) placePart(event *bfschemas.BifrostResponsesStreamRespo
 // collectThought keeps the reasoning text and its signature, which the
 // conversion leaves out of the events that end the item.
 func (e *responsesEvents) collectThought(event *bfschemas.BifrostResponsesStreamResponse) {
-	index := indexOf(event)
-	thought := e.thoughts[index]
-	if thought == nil {
-		thought = &reasoningItem{}
-		e.thoughts[index] = thought
-	}
+	thought := e.thoughtAt(indexOf(event))
 	event.SummaryIndex = bfschemas.Ptr(0)
 	if event.Signature != nil {
 		thought.signature = event.Signature
@@ -195,6 +216,15 @@ func (e *responsesEvents) collectThought(event *bfschemas.BifrostResponsesStream
 	} else if event.Delta != nil {
 		thought.text.WriteString(*event.Delta)
 	}
+}
+
+func (e *responsesEvents) thoughtAt(index int) *reasoningItem {
+	thought := e.thoughts[index]
+	if thought == nil {
+		thought = &reasoningItem{}
+		e.thoughts[index] = thought
+	}
+	return thought
 }
 
 // finishItem records a finished item for the final event. Signed reasoning takes
@@ -211,15 +241,16 @@ func (e *responsesEvents) finishItem(event *bfschemas.BifrostResponsesStreamResp
 			item.Content = &bfschemas.ResponsesMessageContent{ContentBlocks: []bfschemas.ResponsesMessageContentBlock{
 				{Type: bfschemas.ResponsesOutputMessageContentTypeReasoning, Text: &text, Signature: thought.signature},
 			}}
-		} else if text != "" && len(item.Summary) == 0 {
+		} else if text != "" && len(item.Summary) == 0 && item.Content == nil {
 			item.Summary = []bfschemas.ResponsesReasoningSummary{{Type: bfschemas.ResponsesReasoningContentBlockTypeSummaryText, Text: text}}
 		}
 	}
+	emptyArgumentsAsObject(item)
 	e.output[indexOf(event)] = *item
 }
 
 // finish gives the final event the items the stream ended with, in their order,
-// and an answer cut off by its token limit the event the SDKs expect for that.
+// and an answer that was cut off or failed the event the SDKs expect for that.
 func (e *responsesEvents) finish(event *bfschemas.BifrostResponsesStreamResponse) *bfschemas.BifrostResponsesStreamResponse {
 	e.finished = true
 	final := e.withResponse(event)
@@ -233,13 +264,13 @@ func (e *responsesEvents) finish(event *bfschemas.BifrostResponsesStreamResponse
 			response.Output = append(response.Output, e.output[index])
 		}
 	}
-	if final.Type == bfschemas.ResponsesStreamResponseTypeCompleted && response.StopReason != nil && *response.StopReason == "length" {
+	settleResponse(response)
+	switch *response.Status {
+	case "incomplete":
 		final.Type = bfschemas.ResponsesStreamResponseTypeIncomplete
-		response.IncompleteDetails = &bfschemas.ResponsesResponseIncompleteDetails{Reason: "max_output_tokens"}
-		response.Status = bfschemas.Ptr("incomplete")
-	}
-	if response.Status == nil && final.Type == bfschemas.ResponsesStreamResponseTypeCompleted {
-		response.Status = bfschemas.Ptr("completed")
+	case "failed":
+		final.Type = bfschemas.ResponsesStreamResponseTypeFailed
+	default:
 	}
 	return final
 }
@@ -279,7 +310,7 @@ func (e *responsesEvents) announceText(event *bfschemas.BifrostResponsesStreamRe
 		item := &textItem{id: "msg_" + rand.Text()}
 		e.open[index] = item
 		out = []*bfschemas.BifrostResponsesStreamResponse{
-			{Type: bfschemas.ResponsesStreamResponseTypeOutputItemAdded, OutputIndex: &index, Item: item.message("in_progress", nil)},
+			{Type: bfschemas.ResponsesStreamResponseTypeOutputItemAdded, OutputIndex: &index, Item: messageItem(item.id, "in_progress", nil)},
 			{Type: bfschemas.ResponsesStreamResponseTypeContentPartAdded, OutputIndex: &index, ContentIndex: bfschemas.Ptr(0), ItemID: &item.id, Part: outputTextPart("")},
 		}
 	}
@@ -298,7 +329,7 @@ func (e *responsesEvents) closeText() []*bfschemas.BifrostResponsesStreamRespons
 	for _, index := range slices.Sorted(maps.Keys(e.open)) {
 		item := e.open[index]
 		text := item.text.String()
-		message := item.message("completed", outputTextPart(text))
+		message := messageItem(item.id, "completed", outputTextPart(text))
 		out = append(out,
 			&bfschemas.BifrostResponsesStreamResponse{Type: bfschemas.ResponsesStreamResponseTypeOutputTextDone, OutputIndex: &index, ContentIndex: bfschemas.Ptr(0), ItemID: &item.id, Text: &text},
 			&bfschemas.BifrostResponsesStreamResponse{Type: bfschemas.ResponsesStreamResponseTypeContentPartDone, OutputIndex: &index, ContentIndex: bfschemas.Ptr(0), ItemID: &item.id, Part: outputTextPart(text)},
@@ -308,20 +339,6 @@ func (e *responsesEvents) closeText() []*bfschemas.BifrostResponsesStreamRespons
 		delete(e.open, index)
 	}
 	return out
-}
-
-func (t *textItem) message(status string, part *bfschemas.ResponsesMessageContentBlock) *bfschemas.ResponsesMessage {
-	blocks := []bfschemas.ResponsesMessageContentBlock{}
-	if part != nil {
-		blocks = append(blocks, *part)
-	}
-	return &bfschemas.ResponsesMessage{
-		ID:      &t.id,
-		Type:    bfschemas.Ptr(bfschemas.ResponsesMessageTypeMessage),
-		Role:    bfschemas.Ptr(bfschemas.ResponsesInputMessageRoleAssistant),
-		Status:  &status,
-		Content: &bfschemas.ResponsesMessageContent{ContentBlocks: blocks},
-	}
 }
 
 func outputTextPart(text string) *bfschemas.ResponsesMessageContentBlock {

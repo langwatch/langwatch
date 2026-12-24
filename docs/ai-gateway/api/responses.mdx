@@ -67,7 +67,8 @@ On a translated request:
 - On Mistral, a named `tool_choice` keeps only that tool.
 - An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`, and other models on Bedrock are refused.
 - On Bedrock, an image or file in a tool result goes to the models that take one. The others read in the tool result that it is missing.
-- An answer cut off by `max_output_tokens` has the status `incomplete`. If the provider's stream breaks off, the stream ends with an error event.
+- On Bedrock without a private endpoint, a request with tools and a `json_schema` is answered in the schema unless `tool_choice` is `required` or names a tool.
+- An answer cut off by `max_output_tokens` has the status `incomplete` with the reason `max_output_tokens`. One stopped by the provider's filter has the reason `content_filter`. If the provider's stream breaks off, the stream ends with an error event.
 - To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
 
 These are refused with `unsupported_parameter`, because the provider keeps no stored state or cannot run them:
@@ -79,7 +80,7 @@ These are refused with `unsupported_parameter`, because the provider keeps no st
 - `top_logprobs`, and `message.output_text.logprobs` in `include`.
 - `text.format` of type `json_object` on Anthropic and Bedrock. Use `json_schema`.
 
-On Anthropic, Bedrock, Gemini and Vertex AI, any other field without an equivalent is dropped and named on `X-LangWatch-Params-Dropped`, by the same rules as [chat](/ai-gateway/parameter-mapping). With `"drop_tuning_params": false` it is refused.
+On Anthropic, Bedrock, Gemini and Vertex AI, any other field without an equivalent is dropped and named on `X-LangWatch-Params-Dropped`, by the same rules as [chat](/ai-gateway/parameter-mapping). That includes chat's own names, such as `max_tokens` and `stop`. With `"drop_tuning_params": false` it is refused.
 
 ## Parameters the gateway changes or refuses
 
@@ -87,11 +88,11 @@ On Anthropic, Bedrock, Gemini and Vertex AI, any other field without an equivale
 |---|---|
 | `model` | Resolved through the key's aliases, allowlist and routing policy. Missing: `400 missing_model`. Outside the allowlist: `400 model_not_allowed`. On the codex lane, pinned to the bare model name. |
 | `stream` | Read to choose the streaming path. On the codex lane, pinned on towards the backend; a non-streaming call still gets one JSON body. |
-| `store` | Forwarded on OpenAI, Azure and xAI. Pinned off on the codex lane. A translated request stores nothing: `false` changes nothing, `true` is reported as dropped. |
+| `store` | Forwarded on OpenAI, Azure and xAI. Pinned off on the codex lane. A translated answer is not stored. `false` is accepted. On Anthropic, Bedrock, Gemini and Vertex AI `true` is reported as dropped, and on the other translated providers it has no effect. |
 | `previous_response_id`, `background`, `top_logprobs`, `max_tool_calls` | Refused on the codex lane with `400 unsupported_parameter`: the backend cannot honor them and dropping them would change what the call returns. |
 | `input`, `instructions`, `stream_options`, `include`, `tools`, `tool_choice`, `parallel_tool_calls`, `reasoning`, `text`, `prompt_cache_key` | Forwarded to the codex backend as written. |
 | `max_output_tokens`, `temperature`, `top_p`, `truncation`, `metadata`, `service_tier`, `user`, `safety_identifier`, `prompt_cache_options`, `prompt_cache_retention`, and any other field | Dropped on the codex lane and reported on `X-LangWatch-Params-Dropped`. |
-| `drop_tuning_params` | Consumed by the gateway. `false` turns every drop, on the codex lane or a translated request, into `400 unsupported_parameter`. |
+| `drop_tuning_params` | Consumed by the gateway. `false` turns every drop into `400 unsupported_parameter`, on the codex lane and on requests translated for Anthropic, Bedrock, Gemini and Vertex AI. |
 
 The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI, Azure and xAI the body is not read beyond `model` and `stream`.
 

@@ -92,9 +92,38 @@ Feature: The Responses API answers for every chat provider
 
   @unit
   Scenario: An answer that is cut off does not read as whole
-    When a converted stream ends at the token limit
-    Then its final event is response.incomplete with the reason max_output_tokens
+    When a converted answer ends at the token limit
+    Then its status is incomplete with the reason max_output_tokens
+    And a streamed one ends with response.incomplete
     And when the provider's stream breaks off before its end, the stream ends with an error
+
+  @unit
+  Scenario: A converted answer reads the same from every provider
+    Given a model on Anthropic, Bedrock, Gemini, Vertex, Mistral or a chat completions endpoint
+    When it answers with text and a tool call, is cut off by the token limit, or is stopped by the provider's filter
+    Then the answer has an id, the text and the tool call as separate items, and a status with its reason
+    And a tool call without parameters has the arguments {}
+    And a streamed answer ends with the same content
+
+  @unit
+  Scenario: Several tool calls in one streamed chunk all arrive
+    Given a chat completions endpoint that streams two tool calls together
+    When the converted stream is read
+    Then each call is an item of its own with its own arguments
+
+  @unit
+  Scenario: The first words of a Mistral answer are kept on a converted stream
+    Given a Mistral reasoning model that streams its first words as a list
+    When the converted stream is read
+    Then the reasoning and the whole answer arrive
+
+  @unit
+  Scenario: A JSON schema holds beside any tool choice
+    Given a model whose schema is sent as a tool it must call, on Bedrock or for Claude on Vertex
+    When the caller sends the schema with tools and a tool choice of none
+    Then the model must answer in the schema and no tool of the caller can be called
+    And with a required or named tool the model must call that tool
+    And on Vertex a choice of auto lets the model call a tool or answer in the schema
 
   @unit
   Scenario: Closing a converted stream stops the provider's stream

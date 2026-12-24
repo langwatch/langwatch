@@ -69,14 +69,18 @@ func policyLaneFor(provider bfschemas.ModelProvider) (policyLane, bool) {
 	}
 }
 
-// baseProviderType collapses derived provider keys (the per-endpoint
-// anthropic-compat providers) onto their base type so the policy treats
-// a self-hosted Anthropic-compatible server like the anthropic lane.
+// baseProviderType collapses derived provider keys (one per endpoint, for a
+// self-hosted Anthropic server or a Gemini credential with its own address)
+// onto their base type, so the policy treats them as that provider.
 func baseProviderType(provider bfschemas.ModelProvider) string {
-	if len(provider) > len(anthropicCompatPrefix) && string(provider[:len(anthropicCompatPrefix)]) == anthropicCompatPrefix {
+	switch {
+	case strings.HasPrefix(string(provider), anthropicCompatPrefix):
 		return string(bfschemas.Anthropic)
+	case strings.HasPrefix(string(provider), geminiCompatPrefix):
+		return string(bfschemas.Gemini)
+	default:
+		return string(provider)
 	}
-	return string(provider)
 }
 
 type disposition int
@@ -348,7 +352,7 @@ var paramPolicyTable = map[string]map[policyLane]paramRule{
 	},
 	"tool_choice": {
 		laneAnthropic: {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; allowed_tools refused"},
-		laneBedrock:   {disp: dispMapped, refine: refineToolChoice, note: "none maps by removing tools (Converse has no none mode), or as the model's own none for Claude and OpenAI models when the conversation holds tool calls; named must exist in tools; allowed_tools refused"},
+		laneBedrock:   {disp: dispMapped, refine: refineToolChoice, note: "none maps by removing tools (Converse has no none mode), or as the model's own none for Claude and OpenAI models when the conversation holds tool calls, where other models are refused; named must exist in tools; allowed_tools refused"},
 		laneGemini:    {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; allowed_tools refused"},
 	},
 	"parallel_tool_calls": {
@@ -579,30 +583,45 @@ func applyParamPolicy(target policyTarget, body []byte, params *bfschemas.ChatPa
 	}
 	sort.Strings(result.dropped)
 
-	applyPolicyMappings(base)
+	if refusal := applyPolicyMappings(base); refusal != nil {
+		return paramPolicyResult{}, refusal
+	}
 	return result, nil
 }
 
 // applyPolicyMappings performs the gateway-side mappings the table
 // classifies as mapped but the vendored translators get wrong.
-func applyPolicyMappings(rc ruleCtx) {
+func applyPolicyMappings(rc ruleCtx) *paramRefusalError {
 	params := rc.params
 	if params == nil {
-		return
+		return nil
 	}
 	// Bedrock: Converse has no tool_choice "none"; bifrost drops the field
 	// and the model may call tools it was told not to call. Removing the
 	// tools is the faithful translation of "never call a tool", except where the
 	// conversation needs them declared (see bedrock_tool_choice.go).
 	if rc.lane != laneBedrock || params.ToolChoice == nil || !toolChoiceIsNone(rc.body) {
-		return
+		return nil
 	}
 	params.ToolChoice = nil
-	if choice := bedrockNoneChoice(rc.model); choice != nil && holdsToolCalls(rc.body) {
-		params.ExtraParams = withBedrockToolChoice(params.ExtraParams, choice)
-		return
+	if !holdsToolCalls(rc.body) {
+		params.Tools = nil
+		return nil
 	}
-	params.Tools = nil
+	extra, refusal := bedrockNoneBesideToolCalls(rc, params.ExtraParams)
+	params.ExtraParams = extra
+	return refusal
+}
+
+// bedrockNoneBesideToolCalls adds the model's own "none" to a conversation that
+// holds tool calls. Bedrock wants the tools declared there, so a model without
+// such a word could call one, and the request is refused.
+func bedrockNoneBesideToolCalls(rc ruleCtx, extra map[string]any) (map[string]any, *paramRefusalError) {
+	choice := bedrockNoneChoice(rc.model)
+	if choice == nil {
+		return extra, refusedFunctionally("tool_choice", rc.laneLabel(), "the conversation holds tool calls, and this model could then call a tool all the same")
+	}
+	return withBedrockToolChoice(extra, choice), nil
 }
 
 func toolChoiceIsNone(body []byte) bool {

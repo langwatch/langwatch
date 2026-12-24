@@ -2,10 +2,10 @@ package providers
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -21,11 +21,10 @@ type converseResponses struct {
 }
 
 func (c converseResponses) input(ctx context.Context) (*bedrockruntime.ConverseInput, error) {
-	chat := c.bfReq.ToChatRequest()
-	if chat == nil {
-		return nil, classifyRequestBuildError(ctx, fmt.Errorf("responses body could not be converted for Bedrock"))
+	chat, err := chatFromResponses(ctx, c.bfReq)
+	if err != nil {
+		return nil, err
 	}
-	restoreResponsesAttachments(c.bfReq, chat)
 	return converseInputFromChat(ctx, chat, c.call.cred)
 }
 
@@ -42,11 +41,24 @@ func dispatchResponsesConverse(ctx context.Context, c converseResponses) (*domai
 	if err != nil {
 		return nil, wrapBedrockError(ctx, err)
 	}
+	resp := responsesFromChat(converseOutputToBifrost(out, c.call.model))
+	// Bedrock's own word: chat has none for a blocked or unreadable answer.
+	resp.StopReason, resp.Status, resp.IncompleteDetails = converseStop(resp.StopReason, out.StopReason), nil, nil
+	settleResponse(resp)
 	return &domain.Response{
-		Body:       publicWireBody(converseOutputToBifrost(out, c.call.model).ToBifrostResponsesResponse()),
+		Body:       publicWireBody(resp),
 		StatusCode: http.StatusOK,
 		Usage:      bedrockUsage(out.Usage),
 	}, nil
+}
+
+// converseStop is Bedrock's stop reason when it left the answer unfinished, and
+// chat's word for it otherwise.
+func converseStop(chat *string, own brtypes.StopReason) *string {
+	if _, unfinished := answerEndings[string(own)]; unfinished {
+		return bfschemas.Ptr(string(own))
+	}
+	return chat
 }
 
 func dispatchResponsesConverseStream(ctx context.Context, c converseResponses) (domain.StreamIterator, error) {

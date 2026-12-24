@@ -252,7 +252,10 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	} else if endpoint != "" {
 		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
 	}
-	if err := prepareBedrockMessages(bfCtx, bfReq, call.cred); err != nil {
+	if answersInChat(call) {
+		return r.dispatchResponsesAsChat(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
+	}
+	if err := prepareOwnConverter(bfCtx, bfReq, call.cred); err != nil {
 		return nil, err
 	}
 	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
@@ -262,11 +265,21 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 		}
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	settleResponse(resp)
 	return &domain.Response{
 		Body:       publicWireBody(resp),
 		StatusCode: http.StatusOK,
 		Usage:      extractResponsesUsage(resp),
 	}, nil
+}
+
+// prepareOwnConverter readies a request for a provider bifrost converts
+// Responses for itself: its schema, then Bedrock's attachments.
+func prepareOwnConverter(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, cred domain.Credential) error {
+	if err := settleResponsesSchema(bfReq); err != nil {
+		return classifyRequestBuildError(bfCtx, err)
+	}
+	return prepareBedrockMessages(bfCtx, bfReq, cred)
 }
 
 // dispatchResponsesTranslatedStream is the streaming sibling: the provider's
@@ -281,7 +294,10 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	} else if endpoint != "" {
 		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
 	}
-	if err := prepareBedrockMessages(bfCtx, bfReq, call.cred); err != nil {
+	if answersInChat(call) {
+		return r.dispatchResponsesAsChatStream(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
+	}
+	if err := prepareOwnConverter(bfCtx, bfReq, call.cred); err != nil {
 		return nil, err
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)

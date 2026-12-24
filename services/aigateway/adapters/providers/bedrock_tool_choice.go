@@ -40,6 +40,20 @@ func withBedrockToolChoice(extra map[string]any, choice any) map[string]any {
 	return extra
 }
 
+// withoutBedrockToolChoice takes back the choice withBedrockToolChoice added.
+func withoutBedrockToolChoice(extra map[string]any) {
+	fields, ok := bfschemas.SafeExtractOrderedMap(extra[bedrockFieldPaths])
+	if !ok || fields == nil {
+		return
+	}
+	fields.Delete("tool_choice")
+	if fields.Len() == 0 {
+		delete(extra, bedrockFieldPaths)
+		return
+	}
+	extra[bedrockFieldPaths] = fields
+}
+
 // bedrockToolChoiceField reads the choice withBedrockToolChoice added.
 func bedrockToolChoiceField(extra map[string]any) (any, bool) {
 	fields, ok := bfschemas.SafeExtractOrderedMap(extra[bedrockFieldPaths])

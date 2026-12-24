@@ -408,8 +408,13 @@ func (m bedrockFieldMapper) applyReasoning(ctx context.Context) error {
 }
 
 // applyExplicitThinkingBudget honors a caller-sent reasoning.max_tokens.
-// The sentinel -1 means "the minimum the provider accepts".
+// The sentinel -1 means "the minimum the provider accepts". Opus 4.7 and later
+// take no budget and think adaptively instead, as bifrost sends them.
 func (m bedrockFieldMapper) applyExplicitThinkingBudget(ctx context.Context) error {
+	if bfanthropic.IsOpus47Plus(m.model) {
+		m.fields["thinking"] = adaptiveThinking(m.model)
+		return nil
+	}
 	budget := *m.params.Reasoning.MaxTokens
 	if budget == -1 {
 		budget = anthropicMinimumThinkingBudget
@@ -421,6 +426,16 @@ func (m bedrockFieldMapper) applyExplicitThinkingBudget(ctx context.Context) err
 	}
 	m.fields["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
 	return nil
+}
+
+// adaptiveThinking lets the model decide how much to think. Opus 4.7 and later
+// leave the reasoning text out unless a summary of it is asked for.
+func adaptiveThinking(model string) map[string]any {
+	thinking := map[string]any{"type": "adaptive"}
+	if bfanthropic.IsOpus47Plus(model) {
+		thinking["display"] = "summarized"
+	}
+	return thinking
 }
 
 // applyThinkingEffort derives the thinking budget from reasoning_effort:
@@ -435,7 +450,7 @@ func (m bedrockFieldMapper) applyThinkingEffort(ctx context.Context) error {
 		return nil
 	}
 	if bfanthropic.SupportsAdaptiveThinking(m.model) {
-		m.fields["thinking"] = map[string]any{"type": "adaptive"}
+		m.fields["thinking"] = adaptiveThinking(m.model)
 		setOutputConfig(m.fields, "effort", bfanthropic.MapBifrostEffortToAnthropic(effort))
 		return nil
 	}

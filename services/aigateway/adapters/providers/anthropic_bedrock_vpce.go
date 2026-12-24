@@ -54,7 +54,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCE(
 	}
 
 	bfResp := converseOutputToBifrost(out, model)
-	body, err := assembleAnthropicMessageBody(bfCtx, bfResp.ToBifrostResponsesResponse(), model)
+	body, err := assembleAnthropicMessageBody(bfCtx, responsesFromChat(bfResp), model)
 	if err != nil {
 		return nil, err
 	}

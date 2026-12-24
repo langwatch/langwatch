@@ -15,12 +15,15 @@ import (
 func signedReasoningBlocks(details []bfschemas.ChatReasoningDetails) []brtypes.ContentBlock {
 	var blocks []brtypes.ContentBlock
 	for i := range details {
-		if details[i].Signature == nil || details[i].Text == nil {
+		if details[i].Signature == nil {
 			continue
 		}
+		// Claude may sign reasoning it leaves the text out of, and Bedrock wants
+		// the text field all the same.
+		text := stringOf(details[i].Text)
 		blocks = append(blocks, &brtypes.ContentBlockMemberReasoningContent{
 			Value: &brtypes.ReasoningContentBlockMemberReasoningText{
-				Value: brtypes.ReasoningTextBlock{Text: details[i].Text, Signature: details[i].Signature},
+				Value: brtypes.ReasoningTextBlock{Text: &text, Signature: details[i].Signature},
 			},
 		})
 	}

@@ -37,6 +37,9 @@ func applyResponsesPolicy(call translatedResponses, bfReq *bfschemas.BifrostResp
 	for _, field := range responsesPolicyFields(call.req.Body, lane) {
 		rc.value, rc.shownAs = field.value, field.name
 		verdict := classifyParam(rc, field.param)
+		if verdict.refusal == nil && !verdict.drop && !responsesMappedParams[field.param] {
+			verdict = lostOnResponses(rc)
+		}
 		if verdict.refusal != nil {
 			return nil, verdict.refusal
 		}
@@ -67,12 +70,9 @@ func applyBedrockResponsesMappings(rc ruleCtx, p *bfschemas.ResponsesParameters)
 		p.Tools = nil
 		return nil
 	}
-	choice := bedrockNoneChoice(rc.model)
-	if choice == nil {
-		return refusedFunctionally("tool_choice", rc.laneLabel(), "the conversation holds tool calls, and this model could then call a tool all the same")
-	}
-	p.ExtraParams = withBedrockToolChoice(p.ExtraParams, choice)
-	return nil
+	extra, refusal := bedrockNoneBesideToolCalls(rc, p.ExtraParams)
+	p.ExtraParams = extra
+	return refusal
 }
 
 // responsesPolicyTarget is the row's lane and model. Claude on Azure or Vertex
@@ -112,7 +112,7 @@ func responsesPolicyFields(body []byte, lane policyLane) []responsesPolicyField 
 			add("text.verbosity", "verbosity", value.Get("verbosity"))
 		case name == "reasoning":
 			add("reasoning.effort", "reasoning_effort", value.Get("effort"))
-		case !responsesCarriedFields[name] && !asksForNothing(name, value) && !(name == "user" && lane == laneAnthropic):
+		case !responsesCarriedFields[name] && !asksForNothing(name, value) && (name != "user" || lane != laneAnthropic):
 			add(name, name, value)
 		}
 		return true
@@ -120,11 +120,27 @@ func responsesPolicyFields(body []byte, lane policyLane) []responsesPolicyField 
 	return fields
 }
 
+// responsesMappedParams are the parameters a converted request carries when
+// their row lets them through. Chat carries more, such as stop and max_tokens.
+var responsesMappedParams = map[string]bool{
+	"temperature": true, "top_p": true, "tools": true, "tool_choice": true,
+	"response_format": true, "reasoning_effort": true, "service_tier": true,
+}
+
+// lostOnResponses is the verdict on a chat field the conversion leaves out.
+func lostOnResponses(rc ruleCtx) paramVerdict {
+	if rc.strict {
+		return paramVerdict{refusal: refusedStrictMode(rc.shownAs, rc.laneLabel(), "it has no place in a Responses request")}
+	}
+	return paramVerdict{drop: true}
+}
+
 // responsesCarriedFields are converted for every provider or refused by
 // refusedOnTranslatedLane, so the chat table has no say in them.
 var responsesCarriedFields = map[string]bool{
 	"input": true, "instructions": true, "max_output_tokens": true, "include": true, "top_logprobs": true,
 	"previous_response_id": true, "conversation": true, "background": true, "max_tool_calls": true, "prompt": true,
+	"model": true, "stream": true, "stream_options": true, "drop_tuning_params": true, "fallbacks": true,
 }
 
 // asksForNothing reports a value that names what a converted answer does anyway.
@@ -136,6 +152,8 @@ func asksForNothing(name string, value gjson.Result) bool {
 		return value.Type == gjson.True
 	case "truncation":
 		return value.String() == "disabled"
+	case "n":
+		return value.Int() == 1
 	default:
 		return false
 	}

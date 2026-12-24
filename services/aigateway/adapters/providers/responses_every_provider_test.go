@@ -136,3 +136,11 @@ func TestResponses_OnlyProvidersWithoutTheRouteAreConverted(t *testing.T) {
 		assert.Equal(t, tc.want, responsesNeedTranslation(tc.cred, tc.model), "%s/%s", tc.cred.ProviderID, tc.model)
 	}
 }
+
+// @scenario "A parameter a converted request drops is reported or refused"
+func TestResponses_AGeminiCredentialWithItsOwnAddressFollowsTheGeminiRules(t *testing.T) {
+	provider := mapProvider(domain.Credential{ProviderID: domain.ProviderGemini, APIKey: "k", Extra: map[string]string{"base_url": "https://gemini.example.com"}})
+	lane, ok := policyLaneFor(provider)
+	assert.True(t, ok, "%s has no parameter rules", provider)
+	assert.Equal(t, laneGemini, lane)
+}

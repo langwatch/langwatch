@@ -317,6 +317,48 @@ func TestResponsesConverse_ReasoningRoundTrip(t *testing.T) {
 	assert.NotContains(t, upstream.sent.Raw, "sig-1", "another model would refuse Claude's signature")
 }
 
+const signedOnly = `{"output":{"message":{"role":"assistant","content":[
+	{"reasoningContent":{"reasoningText":{"text":"","signature":"sig-1"}}},{"toolUse":{"toolUseId":"call_1","name":"look","input":{}}}]}},
+	"stopReason":"tool_use","usage":{"inputTokens":20,"outputTokens":5,"totalTokens":25}}`
+
+// @scenario "Reasoning from a private Bedrock endpoint goes back unchanged"
+func TestResponsesConverse_SignatureWithoutTextRoundTrip(t *testing.T) {
+	streamed := streamFromBedrock(
+		t, bedrockClaude, frameStart,
+		frameDelta("0", `{"reasoningContent":{"signature":"sig-1"}}`), frameBlockStop("0"),
+		converseFrame{"contentBlockStart", `{"contentBlockIndex":1,"start":{"toolUse":{"toolUseId":"call_1","name":"look"}}}`},
+		frameBlockStop("1"), frameStop("tool_use"), frameMetadata,
+	)
+	require.NoError(t, streamed.err)
+
+	upstream := newBedrockUpstream(t, "application/json", []byte(signedOnly))
+	router, cred := newLocalRouter(t), vpceBedrockCred(upstream.server.URL)
+	whole, err := router.Dispatch(context.Background(), bedrockResponsesRequest(bedrockClaude, `"input":"cats?","tools":[`+lookTool+`]`), cred)
+	require.NoError(t, err)
+
+	for shape, answer := range map[string]gjson.Result{"streamed": streamed.final, "whole": gjson.ParseBytes(whole.Body)} {
+		output := answer.Get("output").Array()
+		require.Len(t, output, 2, "%s: %s", shape, answer.Raw)
+		history := `"input":[{"role":"user","content":"cats?"},` + output[0].Raw + "," + output[1].Raw + `,{"type":"function_call_output","call_id":"call_1","output":"7"}],"tools":[` + lookTool + `]`
+		_, err := router.Dispatch(context.Background(), bedrockResponsesRequest(bedrockClaude, history), cred)
+		require.NoError(t, err)
+		block := upstream.sent.Get("messages.1.content.0.reasoningContent.reasoningText")
+		assert.Equal(t, "sig-1", block.Get("signature").String(), "%s: %s", shape, upstream.sent.Raw)
+		assert.Empty(t, block.Get("text").String())
+	}
+}
+
+// @scenario "Reasoning from a private Bedrock endpoint goes back unchanged"
+func TestResponsesConverse_AsksOpus47ForItsReasoning(t *testing.T) {
+	upstream := newBedrockUpstream(t, "application/json", []byte(reasonedToolCall))
+	router, cred := newLocalRouter(t), vpceBedrockCred(upstream.server.URL)
+	for _, reasoning := range []string{`{"effort":"low"}`, `{"max_tokens":2048}`} {
+		_, err := router.Dispatch(context.Background(), bedrockResponsesRequest("eu.anthropic.claude-opus-4-7", `"input":"hi","reasoning":`+reasoning), cred)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"type":"adaptive","display":"summarized"}`, upstream.sent.Get("additionalModelRequestFields.thinking").Raw)
+	}
+}
+
 // @scenario "A tool choice of none keeps the model from calling a tool"
 func TestResponses_ToolChoiceNoneOnBedrock(t *testing.T) {
 	const text = `{"output":{"message":{"role":"assistant","content":[{"text":"hi"}]}},"stopReason":"end_turn","usage":{"inputTokens":2,"outputTokens":1,"totalTokens":3}}`
@@ -412,6 +454,15 @@ func TestResponses_DroppedParameters(t *testing.T) {
 	assert.Equal(t, []string{"parallel_tool_calls", "service_tier", "top_p"}, pipeline.MetaFromContext(ctx).Snapshot().ParamsDropped)
 	assert.True(t, upstream.sent.Get("inferenceConfig.temperature").Exists())
 	assert.False(t, upstream.sent.Get("inferenceConfig.topP").Exists(), "Claude refuses the pair")
+
+	// Chat carries these three; a Responses body has other words or none for them.
+	const chatWords = `"input":"hi","max_tokens":9,"stop":["END"],"context_management":[{"type":"compaction"}]`
+	ctx = pipeline.NewMetaContext(context.Background())
+	_, err = router.Dispatch(ctx, bedrockResponsesRequest(bedrockClaude, chatWords), cred)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"context_management", "max_tokens", "stop"}, pipeline.MetaFromContext(ctx).Snapshot().ParamsDropped)
+	_, err = router.Dispatch(context.Background(), bedrockResponsesRequest(bedrockClaude, chatWords+`,"drop_tuning_params":false`), cred)
+	require.ErrorContains(t, err, "refusing to drop 'max_tokens' for bedrock/"+bedrockClaude)
 
 	_, err = router.Dispatch(context.Background(), bedrockResponsesRequest(bedrockGPT, `"input":"hi","parallel_tool_calls":false,"drop_tuning_params":false`), cred)
 	require.Error(t, err)
