@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import { createHash } from "node:crypto";
+
 import type {
   CioBatchCall,
   NurturingSignal,
@@ -86,7 +88,16 @@ export function fireCodingOrApp(signal: CodingOrAppSignal): CioBatchCall[] {
       ];
     case "usage_page_viewed":
       return [
-        { type: "track", userId, event: "usage_page_viewed", properties: { page: signal.page } },
+        {
+          type: "track",
+          userId,
+          event: "usage_page_viewed",
+          properties: { page: signal.page },
+          // A send with a lost reply is retried; Customer.io drops a repeated messageId.
+          messageId: createHash("sha256")
+            .update(`nurturing-once:usage_page_viewed:${userId}`)
+            .digest("hex"),
+        },
       ];
     case "langy_first_message_seen":
       return [{ type: "identify", userId, traits: { saw_langy_first_message: true } }];
