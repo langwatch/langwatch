@@ -205,7 +205,8 @@ every refusal: trigger create and update to a webhook are refused, email and Sla
 The platform's own traces answer most "why is this slow" and "where did this request go"
 questions, and reading them took a cloud key and a tunnel. Tempo takes no credentials inside the
 cluster, so every guard is ours. Operators' agents know TraceQL, so a fixed set of filters would
-lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose.
+lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose. (The amendment of
+2026-12-24 answers counts of listed messages without changing that.)
 
 ### Decision
 
@@ -399,3 +400,49 @@ their own organization. Every ops function read, and the only test path, `POST
   side; what it may change is decided by the owning module's operation.
 - Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
   scope (ADR-222), not with a write function.
+
+## Amendment 2026-12-24: log counts
+
+**Status:** Accepted
+
+### Context
+
+Some questions only the logs answer: when the workers kept stored events for re-drive, how often,
+and for which project. Counters do not name a project and answer nothing about the time before
+they were added. The amendment of 2026-12-01 left logs out, because a log line can hold customer
+text and the log store stays closed to the application.
+
+### Decision
+
+- **The application still cannot query the log store.** It asks a small log reader, a separate
+  service, which answers one question: how many records of one listed message there are per bucket
+  and field. The reader holds the texts and builds the query. The application sends ids and times,
+  so no caller and no code in the application can write a log query.
+- **`platform.logs` and `org.logs` take a message from a closed list** of 25
+  (`modules/staff-access/contract/src/staff-access-log-messages.ts`): hand-offs between the event
+  log and its projections, queue groups that stop, upgrade steps, evaluations and gateway
+  fallbacks. The reader and the contract each hold the list, and a message is answered once both do.
+  A test finds every text word for word in the file that logs it.
+- **An answer is counts per group and bucket.** A group is named by at most three listed fields:
+  project, service, level, and names from our own code such as a projection, a queue or a reason.
+  A value that is not an id or a code reads `other`. Both sides check this. No line, error text,
+  address or customer content is ever in an answer.
+- **`org.logs` sends the approved organization's id and project ids** and leaves out any group of
+  another project from the answer. It takes only messages whose records name a project.
+- **A range is at most 7 days of the last 90**, in buckets of 5 minutes, an hour or a day. A
+  session has one log read at a time and a process two. The approval, the lease, the trail row and
+  the refusals are those of the trace functions.
+- **The two sides may be of different versions.** Without `LOG_READER_ENDPOINT` and
+  `LOG_READER_TOKEN_FILE` the functions refuse `staff_observability_not_configured`. A reader
+  without the route refuses as `unsupported`, and one that does not know a message as `refused`.
+
+Two alternatives were rejected. Opening the log store to the application gives whoever controls
+the application every line. Counters alone name no project and hold no past.
+
+### Consequences
+
+- A new message is an entry here and one in the log reader, reviewed in both.
+- Records written before this change lack the project on some messages (hand-offs refused by a full
+  queue, hand-off lanes, dead-lettered jobs and blocked groups), so they count under `unset` in
+  `platform.logs` and are missing from `org.logs`.
+- A deployment without a log reader, such as a self-hosted one, loses nothing else.

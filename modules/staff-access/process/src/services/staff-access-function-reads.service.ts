@@ -18,6 +18,7 @@ import {
 import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { StaffAccessLogFunctionReadsService } from "../features/logs/services/staff-access-log-function-reads.service.ts";
 import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import {
   maskedEvaluatorId,
@@ -69,6 +70,7 @@ type ReadsDeps = Readonly<{
   experimentReplay: Pick<StaffAccessExperimentReplayFunctionService, "reads">;
   observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
+  logs: Pick<StaffAccessLogFunctionReadsService, "reads">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
   topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
   onlineEvaluationMove: Pick<StaffAccessOnlineEvaluationMoveReadsService, "reads">;
@@ -105,6 +107,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.experimentReplay.reads,
       ...deps.observability.reads,
       ...deps.platformTraces.reads,
+      ...deps.logs.reads,
       ...deps.providers.reads,
       ...deps.topics.reads,
       ...deps.onlineEvaluationMove.reads,

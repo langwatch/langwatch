@@ -126,7 +126,7 @@ describe("GroupQueueProcessor - failure logging", () => {
         });
         await queue.waitUntilReady();
 
-        await queue.send({ id: "job-1", groupId: "g1" });
+        await queue.send({ id: "job-1", groupId: "project_a/g1" });
 
         await vi.waitFor(
           () => {
@@ -137,6 +137,9 @@ describe("GroupQueueProcessor - failure logging", () => {
           { timeout: 5000, interval: 50 },
         );
 
+        expect(
+          lines.findLine("error", "Group blocked after exhausted retries, job re-staged"),
+        ).toMatchObject({ projectId: "project_a" });
         expect(
           loggedCauseStack(lines, "Job failed with non-retryable error, skipping retries"),
         ).toContain("invalidPayloadHandlerForStackAssertion");

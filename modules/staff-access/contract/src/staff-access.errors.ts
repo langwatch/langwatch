@@ -250,7 +250,7 @@ export class StaffFunctionBadInputError extends HandledError {
 }
 
 /** Which of the platform's observability stores a function reads. */
-export type StaffObservabilityStore = "prometheus";
+export type StaffObservabilityStore = "prometheus" | "logs";
 
 /** The deployment names no address for the store. */
 export class StaffObservabilityNotConfiguredError extends HandledError {
@@ -334,7 +334,32 @@ export type StaffObservabilityStoreFailure =
   | "unreadable"
   | "too_large"
   | "refused"
-  | "failed";
+  | "failed"
+  /** The credential the deployment holds is missing, or the store does not take it. */
+  | "unauthenticated"
+  /** The store in place does not have this read yet. */
+  | "unsupported";
+
+/** Another read is running: one at a time in a session, a few in all. */
+export class StaffObservabilityBusyError extends HandledError {
+  declare readonly code: "staff_observability_busy";
+
+  constructor({
+    store,
+    limit,
+  }: {
+    store: StaffObservabilityStore;
+    limit: "session" | "process" | "store";
+  }) {
+    super("staff_observability_busy", "Another read of this store is still running.", {
+      httpStatus: 429,
+      fault: "customer",
+      meta: { store, limit },
+      ...remediation("staff_observability_busy"),
+    });
+    this.name = "StaffObservabilityBusyError";
+  }
+}
 
 export class StaffObservabilityStoreUnavailableError extends HandledError {
   declare readonly code: "staff_observability_store_unavailable";

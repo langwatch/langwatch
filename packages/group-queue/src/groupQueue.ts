@@ -2856,6 +2856,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         deadJobIds,
@@ -3360,6 +3361,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         restagedAs: newStagedJobId,

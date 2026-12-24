@@ -130,6 +130,7 @@ describe("EventSourcingService - Store Events Flow", () => {
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({
           pipelineName: TEST_CONSTANTS.PIPELINE_NAME,
+          tenantId,
           lanes: [expect.objectContaining({ kind: "map", lane: "failing-handler" })],
         }),
         "Lanes failed to stage and the hand-off outbox could not record them; these reactions are lost",

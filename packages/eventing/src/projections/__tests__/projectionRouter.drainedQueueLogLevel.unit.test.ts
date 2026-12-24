@@ -100,7 +100,10 @@ describe("ProjectionRouter dispatch failure log level", () => {
         expect(failures).toMatchObject([{ kind: "subscriber", lane: "drainedSubscriber" }]);
         expect(loggedWith(errorSpy)).toEqual([]);
         expect(loggedWith(warnSpy)).toEqual([
-          [expect.objectContaining({ reason: expect.stringContaining("drain") }), DISPATCH_FAILED],
+          [
+            expect.objectContaining({ tenantId, reason: expect.stringContaining("drain") }),
+            DISPATCH_FAILED,
+          ],
         ]);
       });
     });
