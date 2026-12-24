@@ -1,4 +1,4 @@
-import type { Liquid, Template } from "liquidjs";
+import { Drop, type Liquid, type Template, toValue } from "liquidjs";
 
 import { createSandboxedLiquid } from "./sandboxed-liquid.ts";
 
@@ -25,7 +25,8 @@ let engine: Liquid | undefined;
  * refuses file inclusion, so `{% render %}` cannot read a file under the process working
  * directory.
  */
-function filterText(value: unknown): string {
+function filterText(input: unknown): string {
+  const value: unknown = toValue(input);
   if (value === null || value === undefined) return "";
   return typeof value === "string" ? value : JSON.stringify(value);
 }
@@ -150,6 +151,8 @@ function hasSegment(current: unknown, segment: PathSegment): current is object {
 function hasNestedPath(context: object, segments: PathSegment[]): boolean {
   let current: unknown = context;
   for (const segment of segments) {
+    // A drop answers every name itself, so none below it is a typo.
+    if (current instanceof Drop) return true;
     if (!hasSegment(current, segment)) return false;
     current = Object.getOwnPropertyDescriptor(current, segment)?.value;
   }

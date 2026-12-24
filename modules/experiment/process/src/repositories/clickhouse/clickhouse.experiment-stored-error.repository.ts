@@ -4,6 +4,7 @@ import {
 } from "@langwatch/clickhouse-client";
 import {
   SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorPage,
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
@@ -16,8 +17,23 @@ import {
 
 const TABLE_NAME = "experiment_run_items" as const;
 
-/** Sorts as (RunId, ProjectionId); never a NUL separator, which a jsonb checkpoint refuses. */
+/** Joined by a newline, never a NUL separator, which a jsonb checkpoint refuses. */
 const ROW_KEY = "concat(RunId, '\\n', ProjectionId)";
+
+/** The two halves of a row key; a projection id is a generated id, so it holds no newline. */
+function splitRowKey(key: string): { runId: string; projectionId: string } {
+  const at = key.lastIndexOf("\n");
+  return { runId: key.slice(0, Math.max(at, 0)), projectionId: key.slice(at + 1) };
+}
+
+/**
+ * One week's rows: the table's partition key, so a read opens that partition alone. The cold-scan
+ * check does not know the expression as a time bound, so these reads skip it.
+ */
+const IN_WEEK = "toYearWeek(OccurredAt) = {week:UInt32}";
+
+/** A second thread would read ahead past the page's last key. */
+const IN_ORDER_SETTINGS = { optimize_read_in_order: 1, max_threads: 1 };
 
 /** A dataset row of a run, as the trace erasure keys a verdict's cell. */
 const CELL_ROW_KEY = "concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex))";
@@ -135,15 +151,43 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     return rows.map((row) => row.tenantId);
   }
 
+  /** Reads the partition column alone, once per tenant: the pages then open one week each. */
+  async findWeeks({
+    tenantId,
+    afterWeek,
+  }: {
+    tenantId: string;
+    afterWeek: number;
+  }): Promise<number[]> {
+    const { rows } = await this.client.query<{ week: number }>({
+      tenantId,
+      sql: `
+        SELECT DISTINCT toYearWeek(OccurredAt) AS week
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND toYearWeek(OccurredAt) > {afterWeek:UInt32}
+        ORDER BY week
+      `,
+      params: { tenantId, afterWeek },
+      // It lists the weeks a sweep of every week walks: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.week);
+  }
+
   async findRowsWithSecretShapedErrors({
     tenantId,
+    week,
     afterKey,
     limit,
   }: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<ExperimentStoredErrorRow[]> {
+  }): Promise<StoredErrorPage<ExperimentStoredErrorRow>> {
+    const keys = await this.findCandidateKeys({ tenantId, week, afterKey, limit });
+    if (keys.length === 0) return { rows: [], nextKey: null };
     const { rows } = await this.client.query<ResultRead>({
       tenantId,
       sql: `
@@ -164,34 +208,80 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           EvaluationDetails AS evaluationDetails
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
+          AND RunId IN {runIds:Array(String)}
+          AND ProjectionId IN {projectionIds:Array(String)}
           AND (RunId, ProjectionId, OccurredAt) IN (
             SELECT RunId, ProjectionId, max(OccurredAt)
             FROM ${TABLE_NAME}
             WHERE TenantId = {tenantId:String}
-              AND (RunId, ProjectionId) IN (
-                SELECT DISTINCT RunId, ProjectionId
-                FROM ${TABLE_NAME}
-                WHERE TenantId = {tenantId:String}
-                  AND ${ROW_KEY} > {afterKey:String}
-                  AND ${CANDIDATE}
-                ORDER BY ${ROW_KEY}
-                LIMIT {limit:UInt32}
-              )
+              AND ${IN_WEEK}
+              AND RunId IN {runIds:Array(String)}
+              AND ProjectionId IN {projectionIds:Array(String)}
             GROUP BY RunId, ProjectionId
           )
-        ORDER BY key
-        LIMIT 1 BY key
+        ORDER BY RunId, ProjectionId
+        LIMIT 1 BY RunId, ProjectionId
       `,
       params: {
         tenantId,
-        afterKey,
-        limit,
-        pattern: SECRET_SHAPED_TEXT_RE2,
+        week,
+        runIds: [...new Set(keys.map((key) => splitRowKey(key).runId))],
+        projectionIds: [...new Set(keys.map((key) => splitRowKey(key).projectionId))],
         comparisonFields: [...COMPARISON_INPUT_FIELDS],
       },
-      // A result of any week may hold a stored error, so the sweep has no time bound.
       SKIP_COLD_SCAN_CHECK: true,
     });
+    return {
+      rows: await this.withTraces({ tenantId, rows }),
+      nextKey: keys.length < limit ? null : keys.at(-1)!,
+    };
+  }
+
+  /**
+   * The next keys with a version that may hold a key-shaped text, a key once per such version.
+   * Read in the table's sort order on one thread, so it stops at the `limit`th.
+   */
+  private async findCandidateKeys({
+    tenantId,
+    week,
+    afterKey,
+    limit,
+  }: {
+    tenantId: string;
+    week: number;
+    afterKey: string;
+    limit: number;
+  }): Promise<string[]> {
+    const { runId, projectionId } = splitRowKey(afterKey);
+    const { rows } = await this.client.query<{ key: string }>({
+      tenantId,
+      sql: `
+        SELECT ${ROW_KEY} AS key
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
+          AND RunId >= {runId:String}
+          AND (RunId > {runId:String} OR ProjectionId > {projectionId:String})
+          AND ${CANDIDATE}
+        ORDER BY RunId, ProjectionId
+        LIMIT {limit:UInt32}
+      `,
+      params: { tenantId, week, runId, projectionId, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
+      settings: IN_ORDER_SETTINGS,
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.key);
+  }
+
+  /** The rows with each verdict's traces, those of its cell's targets, from any week. */
+  private async withTraces({
+    tenantId,
+    rows,
+  }: {
+    tenantId: string;
+    rows: ResultRead[];
+  }): Promise<ExperimentStoredErrorRow[]> {
     const verdictRows = [
       ...new Set(rows.filter((row) => row.traceIds.length === 0).map((row) => row.rowKey)),
     ];
@@ -222,15 +312,18 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
   }
 
   /**
-   * The new version is 1 ms later. A row on its week's last millisecond is left as it is: a copy
-   * in its weekly partition could not outrank it, and one in the next would never replace it.
+   * The new version is 1 ms later, in the row's own week. A row on its week's last millisecond is
+   * left as it is: a copy in that week could not outrank it, and one in the next would never
+   * replace it.
    */
   async rewriteErrorTexts({
     tenantId,
+    week,
     row,
     signal,
   }: {
     tenantId: string;
+    week: number;
     row: ExperimentStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
@@ -243,11 +336,11 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
             AS inWeek
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
           AND RunId = {runId:String}
           AND ProjectionId = {projectionId:String}
       `,
-      params: { tenantId, runId: row.runId, projectionId: row.projectionId },
-      // One key's versions: no time bound applies.
+      params: { tenantId, week, runId: row.runId, projectionId: row.projectionId },
       SKIP_COLD_SCAN_CHECK: true,
     });
     if (latest[0]?.version !== row.version) return "replaced";
@@ -263,19 +356,25 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           SELECT *
           FROM ${TABLE_NAME}
           WHERE TenantId = {tenantId:String}
+            AND ${IN_WEEK}
             AND RunId = {runId:String}
             AND ProjectionId = {projectionId:String}
             AND toUnixTimestamp64Milli(OccurredAt) = {version:Int64}
           LIMIT 1
         )
       `,
-      params: { tenantId, runId: row.runId, projectionId: row.projectionId, version: row.version },
+      params: {
+        tenantId,
+        week,
+        runId: row.runId,
+        projectionId: row.projectionId,
+        version: row.version,
+      },
       // 64-bit integers and decimals as strings: a JavaScript number would round them.
       settings: {
         output_format_json_quote_64bit_integers: 1,
         output_format_json_quote_decimals: 1,
       },
-      // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
     const copy = copies[0];
@@ -305,18 +404,19 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           EvaluationDetails AS evaluationDetails
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
+          AND ${IN_WEEK}
           AND RunId = {runId:String}
           AND ProjectionId = {projectionId:String}
           AND OccurredAt = (
             SELECT max(OccurredAt)
             FROM ${TABLE_NAME}
             WHERE TenantId = {tenantId:String}
+              AND ${IN_WEEK}
               AND RunId = {runId:String}
               AND ProjectionId = {projectionId:String}
           )
       `,
-      params: { tenantId, runId: row.runId, projectionId: row.projectionId },
-      // One key's versions: no time bound applies.
+      params: { tenantId, week, runId: row.runId, projectionId: row.projectionId },
       SKIP_COLD_SCAN_CHECK: true,
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
@@ -331,13 +431,20 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
-    // Each row by its key: a verdict has no trace of its own, so it goes by its cell's.
+    // A target's version goes only with its own trace; a verdict has none, so it goes by its key.
+    const owned = rows.flatMap(({ key, traceIds }) => traceIds.map((trace) => `${key}\n${trace}`));
     await this.client.command({
       tenantId,
       table: TABLE_NAME,
       kind: "write",
-      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND ${ROW_KEY} IN {keys:Array(String)}`,
-      params: { tenantId, keys: rows.map((row) => row.key) },
+      sql: `
+        ALTER TABLE ${TABLE_NAME} DELETE
+        WHERE TenantId = {tenantId:String}
+          AND ${ROW_KEY} IN {keys:Array(String)}
+          AND ((ResultType = 'evaluator' AND ifNull(TraceId, '') = '')
+            OR concat(${ROW_KEY}, '\\n', ifNull(TraceId, '')) IN {owned:Array(String)})
+      `,
+      params: { tenantId, keys: rows.map((row) => row.key), owned },
       settings: { mutations_sync: 2 },
     });
   }

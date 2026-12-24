@@ -180,7 +180,7 @@ export class TraceProcessingRuntimeAdapter {
           redact: (input) => peers.dataPrivacy.redactSpans(input),
         },
         contentDrop: {
-          drop: (span, projectId) => peers.dataPrivacy.dropSpanContent({ span, projectId }),
+          drop: (input) => peers.dataPrivacy.dropSpanContent(input),
         },
         costEnrichment: this.#costEnrichment(),
         tokenEstimation: this.#tokenEstimation(),

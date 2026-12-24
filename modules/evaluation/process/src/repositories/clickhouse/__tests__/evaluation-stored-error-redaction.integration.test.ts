@@ -211,8 +211,10 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
       };
     const repository = ClickHouseEvaluationStoredErrorRepository.create({ client: raced });
 
+    const [week] = await repository.findWeeks({ tenantId: TENANT, afterWeek: 0 });
     const written = await repository.rewriteErrorTexts({
       tenantId: TENANT,
+      week: week!,
       signal: new AbortController().signal,
       row: {
         key: "eval_raced",
@@ -251,8 +253,11 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
     };
     const repository = ClickHouseEvaluationStoredErrorRepository.create({ client: cancelling });
 
+    const reader = ClickHouseEvaluationStoredErrorRepository.create({ client });
+    const [week] = await reader.findWeeks({ tenantId: TENANT, afterWeek: 0 });
     const rewrite = repository.rewriteErrorTexts({
       tenantId: TENANT,
+      week: week!,
       signal: cancel.signal,
       row: {
         key: "eval_cancelled",
@@ -335,6 +340,60 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
     expect(stored).toBe(
       `${"the judge kept retrying the call. ".repeat(40_000)}${"Error code: 401 - Incorrect API key provided: [redacted]"}`,
     );
+  });
+});
+
+const WEEKS_TENANT = `${randomUUID()}-stored-error-weeks`;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("given a leaked run stored in two weeks", () => {
+  const errors = async (evaluationId: string) => {
+    const result = await ch.query({
+      query: `
+        SELECT Error FROM evaluation_runs FINAL
+        WHERE TenantId = {tenantId:String} AND EvaluationId = {evaluationId:String}
+        ORDER BY ScheduledAt
+        SETTINGS do_not_merge_across_partitions_select_final = 1
+      `,
+      query_params: { tenantId: WEEKS_TENANT, evaluationId },
+      format: "JSONEachRow",
+    });
+    return ((await result.json()) as { Error: string }[]).map((row) => row.Error);
+  };
+  const redacted = "Error code: 401 - Incorrect API key provided: [redacted]";
+
+  afterAll(async () => {
+    if (ch) await deleteSeededTenantRows({ client: ch, tenantId: WEEKS_TENANT });
+  });
+
+  /** @scenario "The stored-error cleanup redacts a run's newest version in each week it is stored in" */
+  it("redacts both weeks, and keeps a copy that would tie with the other week's version", async () => {
+    ch = await startMigratedClickHouse();
+    const stored = (evaluationId: string, daysAgo: number, updatedMs: number) => ({
+      ...run(evaluationId, {
+        Error: LEAKED,
+        ScheduledAt: time(-daysAgo * DAY_MS),
+        UpdatedAt: time(updatedMs),
+      }),
+      TenantId: WEEKS_TENANT,
+    });
+    await ch.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [
+        stored("eval_two_weeks", 21, 0),
+        stored("eval_two_weeks", 0, 5000),
+        stored("eval_tied", 21, 0),
+        stored("eval_tied", 0, 1),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    const report = await sweep(false, []);
+
+    expect(await errors("eval_two_weeks")).toEqual([redacted, redacted]);
+    expect(await errors("eval_tied")).toEqual([LEAKED, redacted]);
+    expect(report.keptRows).toEqual([{ tenantId: WEEKS_TENANT, key: "eval_tied" }]);
   });
 });
 
