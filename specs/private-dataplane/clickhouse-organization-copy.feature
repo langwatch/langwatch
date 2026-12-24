@@ -61,11 +61,11 @@ Feature: Moving an organization's ClickHouse data to its own server
   # Staged routes
   # ---------------------------------------------------------------------------
 
-  @unit
+  @unit @integration
   Scenario: The Ops console can pause every tenant the copy names
     Given the copy names an organization id, and a project id that does not start with "project_"
     When the operator searches the queue's groups for one of them
-    Then the console offers to pause that tenant
+    Then the console offers to pause that tenant, also while no group is waiting
     And a search that is a group id or several words offers nothing
 
   @unit
