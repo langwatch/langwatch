@@ -11,15 +11,12 @@ import {
 } from "@langwatch/automation-contract";
 import { DispatchError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
-import { TraceNotFoundError, type TraceRecord } from "@langwatch/trace-contract";
+import type { TraceRecord } from "@langwatch/trace-contract";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
 import type { AutomationPersistCapRepository } from "../../../repositories/automation-persist-cap.repository.ts";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
-import {
-  AutomationTraceRecordUnavailableError,
-  type AutomationSettlementTraceRepository,
-} from "../../../repositories/automation-settlement-read.repository.ts";
+import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
 import { buildUnlistedTracesUrl } from "../../../rules/trigger-notify-ceiling.rules.ts";
@@ -32,6 +29,10 @@ import type { SlackDestinationService } from "../../slack/services/slack-destina
 import type { AutomationSettlementMatchConfirmation } from "./automation-settlement-match-confirmation.service.ts";
 import type { AutomationSettlementObservability } from "./automation-settlement-observability.service.ts";
 import { TriggerNotifyCeilingService } from "./trigger-notify-ceiling.service.ts";
+import {
+  TriggerSettlementCandidateService,
+  type ConfirmedNotificationCandidate,
+} from "./trigger-settlement-candidate.service.ts";
 import {
   TriggerSettlementEmailService,
   type SettlementNotificationCandidate,
@@ -66,14 +67,6 @@ type NotificationComposition = {
   tenantDailyCap: number;
 };
 
-/** A match as stored: `hydrateCandidates` hides restricted content before anything is sent. */
-type ConfirmedNotificationCandidate = {
-  traceId: string;
-  input: string | null;
-  output: string | null;
-  fullTrace: TraceRecord;
-};
-
 function fallbackTrace(input: {
   projectId: string;
   traceId: string;
@@ -93,12 +86,14 @@ function fallbackTrace(input: {
 }
 
 export class TriggerSettlementNotificationService {
+  private readonly candidates: TriggerSettlementCandidateService;
   private readonly email: TriggerSettlementEmailService;
   private readonly slack: TriggerSettlementSlackService;
   private readonly ceiling: TriggerNotifyCeilingService;
   private readonly subjects: TriggerSettlementSubjectGateService;
 
   private constructor(private readonly composition: NotificationComposition) {
+    this.candidates = TriggerSettlementCandidateService.create(composition);
     this.email = TriggerSettlementEmailService.create(composition);
     this.slack = TriggerSettlementSlackService.create(composition);
     this.ceiling = TriggerNotifyCeilingService.create(composition);
@@ -147,7 +142,10 @@ export class TriggerSettlementNotificationService {
     });
     const noticeOnly = candidates.length === 0 && unlisted > 0;
     if (noticeOnly && (await this.ceiling.noticeSentToday({ ...input, unlisted }))) return;
-    const triggerData = await this.hydrateCandidates(input.projectId, candidates);
+    const triggerData = await this.candidates.hydrate({
+      projectId: input.projectId,
+      candidates,
+    });
     const context = () => this.templateContext({ trigger, project, triggerData, unlisted });
 
     const result = await this.send({
@@ -172,31 +170,6 @@ export class TriggerSettlementNotificationService {
       digestSize: confirmed.length,
       result,
     });
-  }
-
-  private async hydrateCandidates(
-    projectId: string,
-    candidates: ConfirmedNotificationCandidate[],
-  ): Promise<SettlementNotificationCandidate[]> {
-    const contents = await Promise.all(
-      candidates.map(async (candidate) => {
-        const { traceId, fullTrace: fallback } = candidate;
-        const fullTrace = await this.readTrace({ projectId, traceId, fallback });
-        const { metadata, events: trackedEvents, spans } = fullTrace;
-        return { ...candidate, fullTrace, metadata, trackedEvents, spans };
-      }),
-    );
-    const readable = await this.composition.traces.hideRestrictedContent({ projectId, contents });
-
-    return readable.map(
-      ({ traceId, input, output, fullTrace, metadata, trackedEvents, spans }) => ({
-        traceId,
-        input: input ?? "",
-        output: output ?? "",
-        projectId,
-        fullTrace: { ...fullTrace, metadata, events: trackedEvents, spans },
-      }),
-    );
   }
 
   private templateContext({
@@ -339,39 +312,6 @@ export class TriggerSettlementNotificationService {
     }
 
     return candidates;
-  }
-
-  private async readTrace(input: {
-    projectId: string;
-    traceId: string;
-    fallback: TraceRecord;
-  }): Promise<TraceRecord> {
-    try {
-      return await this.composition.traces.getById({
-        projectId: input.projectId,
-        traceId: input.traceId,
-      });
-    } catch (error) {
-      if (error instanceof TraceNotFoundError) {
-        return input.fallback;
-      }
-
-      // A process that composes no full-record read still notifies. The record
-      // ENRICHES a candidate the fold state already produced — it supplies the
-      // metadata a custom template can interpolate and the event list a Slack
-      // digest lists — so losing it costs those fields, while failing here
-      // would cost the notification itself.
-      if (error instanceof AutomationTraceRecordUnavailableError) {
-        logger.debug(
-          { projectId: input.projectId, traceId: input.traceId },
-          "This process composes no full trace read; the digest continues on the settled fold state alone",
-        );
-
-        return input.fallback;
-      }
-
-      throw error;
-    }
   }
 
   private templateMatches(triggerData: SettlementNotificationCandidate[]): TemplateMatchInput[] {

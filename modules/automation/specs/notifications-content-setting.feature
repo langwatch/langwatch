@@ -2,6 +2,7 @@ Feature: Notifications follow the project's content setting
   An automation tells people about a trace by email, Slack or webhook, and a scheduled report
   lists traces. Nobody signs in to read a message, so its text is what the project shows to an
   anonymous viewer. Matching reads the stored trace, so the setting never changes what fires.
+  What each limit hides in the text is in modules/trace/specs/trace-viewer-protection.feature.
 
   @unit
   Scenario: Every notification channel hides the input and output the project restricts
@@ -10,6 +11,31 @@ Feature: Notifications follow the project's content setting
     When a matching trace settles
     Then the notification is sent
     And it reads "[REDACTED]" where the input and the output would be
+
+  # A tool result or an instruction can sit anywhere in captured text, in any format, so the text
+  # is hidden whole rather than searched.
+  @unit
+  Scenario: Every notification channel hides the whole text when tool calls are restricted
+    Given a project that restricts only its tool calls or only its system instructions
+    And a matching trace whose output is a list of messages with a tool result in it
+    When the matching trace settles
+    Then each email, Slack message and webhook reads "[REDACTED]" for the input and the output
+    And it shows neither the custom metadata nor the event details of the trace
+
+  @integration
+  Scenario: An email and a report follow the trace module's own answer on tool calls
+    Given a project that restricts only its tool calls
+    And a trace whose input and output are a list of messages with a tool result of several lines
+    When an alert email and a scheduled report quote the trace
+    Then both read "[REDACTED]" where its text would be, and neither shows the tool result
+    And without the restriction both show the stored text
+
+  @unit
+  Scenario: Metadata stays in a message when only the input or the output is restricted
+    Given a project that restricts trace input and output but nothing else
+    And an automation whose template quotes metadata that holds none of the restricted text
+    When a matching trace settles
+    Then the message shows that metadata unchanged
 
   @unit
   Scenario: Every match in a digest is hidden
@@ -46,6 +72,14 @@ Feature: Notifications follow the project's content setting
     When the report reads its traces
     Then it lists the same traces as without the restriction
     And each row reads "[REDACTED]" where the input and the output would be
+    And its time, status, model, cost and duration are unchanged
+
+  @unit
+  Scenario: A scheduled report hides the whole text when tool calls are restricted
+    Given a project that restricts only its tool calls or only its system instructions
+    And a scheduled report that lists traces
+    When the report reads its traces
+    Then each row reads "[REDACTED]" for the input and the output, as an alert does
 
   @unit
   Scenario: The default Slack message hides the event details the project restricts
@@ -63,11 +97,10 @@ Feature: Notifications follow the project's content setting
     And the slices and their values are the same as without the restriction
 
   @unit
-  Scenario: A message hides an event detail that quotes a restricted step
-    Given a project that restricts trace output
-    And a matching trace with a tracked event that quotes the output of one of its steps
+  Scenario: A message is written without the trace's steps, errors and evaluations
+    Given a matching trace with a step, an error and an evaluation
     When the matching trace settles
-    Then the trace's steps are read for the text to hide in that event
+    Then what is handed over for the message holds none of the three
 
   @unit
   Scenario: A grouped value alert hides the group names and still alerts per group

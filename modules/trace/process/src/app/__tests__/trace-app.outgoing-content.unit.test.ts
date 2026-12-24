@@ -80,6 +80,17 @@ function appUnder(policy: () => Promise<ResolvedDataPrivacy>) {
   return { app, getResolvedForProjects };
 }
 
+/** The contents as a message may show them under one policy. */
+function hide<Content extends TraceOutgoingContent>({
+  policy,
+  contents,
+}: {
+  policy: ResolvedDataPrivacy;
+  contents: readonly Content[];
+}): Promise<Content[]> {
+  return appUnder(async () => policy).app.hideRestrictedContent({ projectId: PROJECT, contents });
+}
+
 describe("trace text for a message whose reader is unknown", () => {
   describe("given a project that restricts input to its admins", () => {
     /** @scenario "Trace text for an unknown reader hides what the project restricts" */
@@ -106,17 +117,21 @@ describe("trace text for a message whose reader is unknown", () => {
     const outputRefs = "langwatch.reserved.media_refs.output";
 
     /** @scenario "Trace text for an unknown reader drops the files of hidden content" */
-    it.each(["Look at this", null])("drops the input's file links, input %j", async (input) => {
-      const { app } = appUnder(async () => restricting({ input: ADMINS_ONLY }));
+    it("drops the input's file links, also for a trace that stored no input", async () => {
+      const contents = ["Look at this", null].map((input) => ({
+        ...CONTENT,
+        input,
+        metadata: { [inputRefs]: "/api/files/in", [outputRefs]: "/out" },
+      }));
 
-      const [content] = await app.hideRestrictedContent({
-        projectId: PROJECT,
-        contents: [
-          { ...CONTENT, input, metadata: { [inputRefs]: "/api/files/in", [outputRefs]: "/out" } },
-        ],
-      });
+      const shown = await hide({ policy: restricting({ input: ADMINS_ONLY }), contents });
+      const underTools = await hide({ policy: restricting({ tools: ADMINS_ONLY }), contents });
 
-      expect(content?.metadata).toEqual({ [outputRefs]: "/out" });
+      expect(shown.map(({ metadata }) => metadata)).toEqual([
+        { [outputRefs]: "/out" },
+        { [outputRefs]: "/out" },
+      ]);
+      expect(underTools.map(({ metadata }) => metadata)).toEqual([{}, {}]);
     });
   });
 
@@ -165,46 +180,16 @@ describe("trace text for a message whose reader is unknown", () => {
       });
     });
 
-    /** @scenario "Trace text for an unknown reader hides an event that quotes a step's hidden output" */
-    it("redacts a detail that quotes the output of a step when only the output is hidden", async () => {
-      const quoting = {
-        ...CONTENT,
-        trackedEvents: [
-          {
-            ...EVENT,
-            event_details: { feedback: "it said: refund Ann in full", page: "checkout" },
-          },
-        ],
-        spans: [
-          {
-            span_id: "span-1",
-            trace_id: "trace-1",
-            type: "tool",
-            timestamps: { started_at: 1, finished_at: 2 },
-            input: { type: "text", value: "look up the order" },
-            output: { type: "text", value: "refund Ann in full" },
-          },
-        ],
-      };
-      const read = async (policy: ResolvedDataPrivacy) =>
-        appUnder(async () => policy).app.hideRestrictedContent({
-          projectId: PROJECT,
-          contents: [quoting],
-        });
+    /** @scenario "Trace text for an unknown reader hides event details that may hold a restricted part" */
+    it("redacts every detail, and keeps the event's name and metrics", async () => {
+      const events = await Promise.all(
+        (["input", "output", "tools", "system"] as const).map((category) =>
+          readEvent(restricting({ [category]: ADMINS_ONLY })),
+        ),
+      );
 
-      const [hidden] = await read(restricting({ output: ADMINS_ONLY }));
-
-      expect(hidden?.trackedEvents[0]?.event_details).toEqual({
-        feedback: REDACTED,
-        page: "checkout",
-      });
-      await expect(read(PLATFORM_DEFAULT_DATA_PRIVACY)).resolves.toEqual([quoting]);
-    });
-
-    it("redacts every detail when the input is hidden", async () => {
-      const event = await readEvent(restricting({ input: ADMINS_ONLY }));
-
-      expect(event?.event_details).toEqual({ feedback: REDACTED, page: REDACTED });
+      const hidden = { ...EVENT, event_details: { feedback: REDACTED, page: REDACTED } };
+      expect(events).toEqual([hidden, hidden, hidden, hidden]);
     });
 
     it("answers the same event when nothing is restricted", async () => {
@@ -212,89 +197,182 @@ describe("trace text for a message whose reader is unknown", () => {
     });
   });
 
-  describe("given a trace whose input and output quote each other", () => {
-    const SECRET = "refund Ann in full";
-    const QUOTE = `it said: ${SECRET}`;
-    const stepWith = (text: { input: string; output: string }) => ({
-      span_id: "span-1",
-      trace_id: "trace-1",
-      type: "tool" as const,
-      timestamps: { started_at: 1, finished_at: 2 },
-      input: { type: "text" as const, value: text.input },
-      output: { type: "text" as const, value: text.output },
-    });
-    const read = async (policy: ResolvedDataPrivacy, content: TraceOutgoingContent) => {
-      const [shown] = await appUnder(async () => policy).app.hideRestrictedContent({
-        projectId: PROJECT,
-        contents: [content],
-      });
-      return shown;
+  describe("given a project that hides tool calls or system instructions", () => {
+    const DROPPED: ResolvedCategory = { disposition: "drop", audience: EMPTY_AUDIENCE };
+    const call = {
+      role: "assistant",
+      tool_calls: [{ id: "c1", function: { name: "lookup", arguments: '{"iban":"NL91"}' } }],
     };
-    const SIDES = [
-      { hidden: "output", visible: "input" },
-      { hidden: "input", visible: "output" },
-    ] as const;
+    const messagesWith = (result: string) => [
+      { role: "system", content: "Never name the vault." },
+      call,
+      { role: "tool", tool_call_id: "c1", content: result },
+      { role: "assistant", content: "Your balance is fine." },
+    ];
+    const perLine = (result: string) =>
+      messagesWith(result)
+        .map((message) => JSON.stringify(message))
+        .join("\n");
+    /** The outputs a live try stored for a list of messages, by the tool result in it. */
+    const OUTPUTS = [
+      perLine("balance: 12 euros\nowner: Ann Smith"),
+      perLine("4417"),
+      perLine(`row ${"balance 12 euros; ".repeat(60)}`),
+      JSON.stringify(messagesWith("balance: 12 euros\nowner: Ann Smith")),
+      "lookup said 4417",
+    ];
 
-    /** @scenario "Trace text for an unknown reader hides visible text that quotes hidden text" */
-    it.each(SIDES)(
-      "redacts the $visible that quotes the trace's own hidden $hidden",
-      async ({ hidden, visible }) => {
-        const content = { ...CONTENT, [hidden]: SECRET, [visible]: QUOTE };
+    const expectHiddenWhole = async (categories: Partial<ResolvedDataPrivacy["categories"]>) => {
+      const row = { status: "ok", totalCost: 0.01, durationMs: 12, models: ["gpt-5-mini"] };
+      const alerts = OUTPUTS.map((output) => ({ ...CONTENT, input: output, output }));
+      const rows = OUTPUTS.map((output) => ({ ...row, input: output, output }));
+      const policy = restricting(categories);
 
-        const shown = await read(restricting({ [hidden]: ADMINS_ONLY }), content);
-
-        expect(shown?.[visible]).toBe(REDACTED);
-      },
-    );
-
-    it.each(SIDES)(
-      "redacts the $visible that quotes a step's hidden $hidden",
-      async ({ hidden, visible }) => {
-        const step = stepWith({ input: "look up", output: "found it", [hidden]: SECRET });
-        const content = { ...CONTENT, [visible]: QUOTE, spans: [step] };
-
-        const shown = await read(restricting({ [hidden]: ADMINS_ONLY }), content);
-
-        expect(shown?.[visible]).toBe(REDACTED);
-      },
-    );
-
-    it("answers the same text, spacing included, when nothing is restricted", async () => {
-      const content = {
-        ...CONTENT,
-        input: `{ "question":  "${SECRET}" }`,
-        output: SECRET,
-        spans: [stepWith({ input: SECRET, output: SECRET })],
-      };
-
-      await expect(read(PLATFORM_DEFAULT_DATA_PRIVACY, content)).resolves.toEqual(content);
-    });
-  });
-
-  describe("given a project that restricts an attribute and tool calls", () => {
-    /** @scenario "Trace text for an unknown reader hides restricted attributes and tool turns" */
-    it("redacts the metadata those attributes became and drops the tool turns", async () => {
-      const { app } = appUnder(async () =>
-        restricting({ tools: ADMINS_ONLY }, ["metadata.account", "langwatch.user_id"]),
+      for (const { input, output } of await hide({ policy, contents: alerts })) {
+        expect({ input, output }).toEqual({ input: REDACTED, output: REDACTED });
+      }
+      await expect(hide({ policy, contents: rows })).resolves.toEqual(
+        rows.map(() => ({ ...row, input: REDACTED, output: REDACTED })),
       );
-      const question = { role: "user", content: "What is my balance?" };
+    };
 
-      const [content] = await app.hideRestrictedContent({
-        projectId: PROJECT,
-        contents: [
-          {
-            ...CONTENT,
-            input: JSON.stringify([question, { role: "tool", content: "balance: 12" }]),
-          },
-        ],
+    /** @scenario "Trace text for an unknown reader is hidden whole when tool calls are restricted" */
+    it("hides input and output whole under a tools limit, whatever their shape", async () => {
+      await expectHiddenWhole({ tools: ADMINS_ONLY });
+      await expectHiddenWhole({ tools: DROPPED });
+    });
+
+    /** @scenario "Trace text for an unknown reader is hidden whole when system instructions are restricted" */
+    it("hides input and output whole under a system limit, whatever their shape", async () => {
+      await expectHiddenWhole({ system: ADMINS_ONLY });
+      await expectHiddenWhole({ system: DROPPED });
+    });
+
+    /** @scenario "Trace text for an unknown reader hides custom metadata that may hold a restricted part" */
+    it("puts custom metadata behind one entry and keeps the trace's own facts", async () => {
+      const own = {
+        user_id: "user-7",
+        thread_id: "thread-1",
+        customer_id: "customer-1",
+        labels: ["billing"],
+        topic_id: "topic-1",
+        model: "gpt-5-mini",
+        models: ["gpt-5-mini"],
+        sdk_name: "langwatch",
+      };
+      const facts = { name: "checkout", timestamp: 1, status: "ok", totalCost: 0.01, score: 0.5 };
+      const metadata: Record<string, unknown> = {
+        ...own,
+        tool_result: "4417",
+        "result 4417": true,
+        nested: { iban: "NL91" },
+      };
+      const contents = [{ ...CONTENT, ...facts, metadata }];
+
+      const shown = await Promise.all(
+        (["tools", "system"] as const).map((category) =>
+          hide({ policy: restricting({ [category]: ADMINS_ONLY }), contents }),
+        ),
+      );
+
+      const expected = {
+        ...CONTENT,
+        ...facts,
+        input: REDACTED,
+        output: REDACTED,
+        metadata: { ...own, [REDACTED]: REDACTED },
+      };
+      expect(shown).toEqual([[expected], [expected]]);
+    });
+
+    it("redacts a kept field that an attribute rule hides", async () => {
+      const [content] = await hide({
+        policy: restricting({ tools: ADMINS_ONLY }, ["langwatch.user_id"]),
+        contents: [CONTENT],
       });
 
       expect(content?.metadata).toEqual({
-        account: expect.stringContaining(REDACTED),
         user_id: expect.stringContaining(REDACTED),
         labels: ["billing"],
+        [REDACTED]: REDACTED,
       });
-      expect(JSON.stringify(content)).not.toContain("balance: 12");
+    });
+  });
+
+  describe("given metadata that quotes the only restricted side", () => {
+    /** @scenario "Trace text for an unknown reader redacts metadata that quotes the only restricted side" */
+    it("redacts the custom fields that quote it and keeps the others and the trace's own", async () => {
+      const kept = { account: "acc-42", user_id: "billing", labels: ["billing", "checkout"] };
+      const quoted = { question: "asked: billing", nested: { answer: "said: checkout" } };
+      const content = { input: "billing", output: "checkout", metadata: { ...kept, ...quoted } };
+
+      const [underInput] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [content],
+      });
+      const [underOutput] = await hide({
+        policy: restricting({ output: ADMINS_ONLY }),
+        contents: [content],
+      });
+
+      expect(underInput?.metadata).toEqual({ ...kept, ...quoted, question: REDACTED });
+      expect(underOutput?.metadata).toEqual({ ...kept, ...quoted, nested: { answer: REDACTED } });
+    });
+
+    /** @scenario "Trace text for an unknown reader redacts metadata that quotes the only restricted side" */
+    it("keeps a string that quotes nothing byte for byte", async () => {
+      const kept = {
+        version: "1.50",
+        order: "12345678901234567890",
+        spaced: '{ "page": "home",  "size": 1.50 }',
+        repr: "{'page': 'home', 'seen': True}",
+      };
+      const metadata = { ...kept, quoted: '{ "note": "billing" }' };
+
+      const [content] = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [{ input: "billing", metadata }],
+      });
+
+      expect(content?.metadata).toEqual({ ...kept, quoted: `{"note":"${REDACTED}"}` });
+    });
+  });
+
+  describe("given a side that quotes the only restricted one", () => {
+    const messages = (content: string) => JSON.stringify([{ role: "assistant", content }]);
+
+    /** @scenario "Trace text for an unknown reader redacts a quote of the hidden side" */
+    it("redacts the quote, in plain text and in a list of messages", async () => {
+      const quotesInput = `You asked: ${CONTENT.input}`;
+      const quotesOutput = `You said: ${CONTENT.output}`;
+
+      const underInput = await hide({
+        policy: restricting({ input: ADMINS_ONLY }),
+        contents: [quotesInput, messages(quotesInput)].map((output) => ({ ...CONTENT, output })),
+      });
+      const underOutput = await hide({
+        policy: restricting({ output: ADMINS_ONLY }),
+        contents: [quotesOutput, messages(quotesOutput)].map((input) => ({ ...CONTENT, input })),
+      });
+
+      expect(underInput.map(({ output }) => output)).toEqual([REDACTED, messages(REDACTED)]);
+      expect(underOutput.map(({ input }) => input)).toEqual([REDACTED, messages(REDACTED)]);
+    });
+  });
+
+  describe("given a chart's group value", () => {
+    /** @scenario "A fact about a trace for an unknown reader is hidden by its own attribute's rule alone" */
+    it("redacts it under a rule on its attribute, not under a tools limit", async () => {
+      const contents = [{ attributes: { span_type: "llm", "langwatch.span.type": "llm" } }];
+
+      const [ruled] = await hide({
+        policy: restricting({}, ["langwatch.span.type"]),
+        contents,
+      });
+      const [limited] = await hide({ policy: restricting({ tools: ADMINS_ONLY }), contents });
+
+      expect(ruled?.attributes["langwatch.span.type"]).toContain(REDACTED);
+      expect(limited?.attributes).toEqual(contents[0]?.attributes);
     });
   });
 
@@ -323,27 +401,27 @@ describe("trace text for a message whose reader is unknown", () => {
     ];
 
     /** @scenario "Trace text for an unknown reader hides the metadata a restricted attribute feeds" */
-    it.each(SOURCES)(
-      "redacts $field, filled from $attribute on the $on",
-      async ({ attribute, on, field, pattern = attribute }) => {
-        const held: NormalizedSpan["spanAttributes"] = { [attribute]: STORED };
-        const span = {
-          spanAttributes: on === "span" ? held : {},
-          resourceAttributes: on === "resource" ? held : {},
-        } as NormalizedSpan;
-        const metadata = mapAttributesToMetadata(extractTraceSpanAttributes(span), null, null);
-        const { app } = appUnder(async () => restricting({}, [pattern]));
+    it("redacts the field, whichever attribute filled it", async () => {
+      await Promise.all(
+        SOURCES.map(async ({ attribute, on, field, pattern = attribute }) => {
+          const held: NormalizedSpan["spanAttributes"] = { [attribute]: STORED };
+          const span = {
+            spanAttributes: on === "span" ? held : {},
+            resourceAttributes: on === "resource" ? held : {},
+          } as NormalizedSpan;
+          const metadata = mapAttributesToMetadata(extractTraceSpanAttributes(span), null, null);
 
-        const [content] = await app.hideRestrictedContent({
-          projectId: PROJECT,
-          contents: [{ metadata }],
-        });
+          const [content] = await hide({
+            policy: restricting({}, [pattern]),
+            contents: [{ metadata }],
+          });
 
-        expect(JSON.stringify(metadata[field])).toContain(STORED);
-        expect(content?.metadata[field]).toEqual(expect.stringContaining(REDACTED));
-        expect(JSON.stringify(content)).not.toContain(STORED);
-      },
-    );
+          expect(JSON.stringify(metadata[field]), attribute).toContain(STORED);
+          expect(content?.metadata[field], attribute).toEqual(expect.stringContaining(REDACTED));
+          expect(JSON.stringify(content), attribute).not.toContain(STORED);
+        }),
+      );
+    });
 
     it.each([
       { attribute: "gen_ai.request.model", field: "model" },
@@ -368,26 +446,29 @@ describe("trace text for a message whose reader is unknown", () => {
     });
 
     /** @scenario "Trace text for an unknown reader hides the thread a restricted session names" */
-    it.each([
-      "session.id",
-      "langwatch.session.id",
-      "pi.session.id",
-      "gcp.vertex.agent.session_id",
-      "thread.id",
-      "conversation.id",
-    ])("redacts thread_id when %s is restricted", async (pattern) => {
+    it("redacts thread_id, whichever session attribute is restricted", async () => {
       const metadata: Record<string, unknown> = { account: "acc-42", thread_id: "session-9" };
-      const { app } = appUnder(async () => restricting({}, [pattern]));
+      const patterns = [
+        "session.id",
+        "langwatch.session.id",
+        "pi.session.id",
+        "gcp.vertex.agent.session_id",
+        "thread.id",
+        "conversation.id",
+      ];
 
-      const [content] = await app.hideRestrictedContent({
-        projectId: PROJECT,
-        contents: [{ metadata }],
-      });
+      const shown = await Promise.all(
+        patterns.map((pattern) =>
+          hide({ policy: restricting({}, [pattern]), contents: [{ metadata }] }),
+        ),
+      );
 
-      expect(content?.metadata).toEqual({
-        account: "acc-42",
-        thread_id: expect.stringContaining(REDACTED),
-      });
+      expect(shown.flat().map((content) => content.metadata)).toEqual(
+        patterns.map(() => ({
+          account: "acc-42",
+          thread_id: expect.stringContaining(REDACTED),
+        })),
+      );
     });
   });
 
@@ -403,12 +484,13 @@ describe("trace text for a message whose reader is unknown", () => {
     };
 
     /** @scenario "Trace text for an unknown reader hides the models a restricted attribute names" */
-    it.each(["gen_ai.request.model", "gen_ai.response.model", "gen_ai.*"])(
-      "redacts them when %s is restricted",
-      async (pattern) => {
-        await expect(readModels([pattern])).resolves.toEqual([REDACTED]);
-      },
-    );
+    it("redacts them under a rule on either model attribute or a wildcard", async () => {
+      const patterns = ["gen_ai.request.model", "gen_ai.response.model", "gen_ai.*"];
+
+      const shown = await Promise.all(patterns.map((pattern) => readModels([pattern])));
+
+      expect(shown).toEqual([[REDACTED], [REDACTED], [REDACTED]]);
+    });
 
     it("keeps them when another attribute is restricted", async () => {
       await expect(readModels(["langwatch.user.id"])).resolves.toEqual(["gpt-5-mini", "claude"]);
@@ -443,12 +525,24 @@ describe("trace text for a message whose reader is unknown", () => {
 
   describe("given a project that restricts nothing", () => {
     /** @scenario "Trace text for an unknown reader is unchanged without a restriction" */
-    it("answers the same text", async () => {
-      const { app } = appUnder(async () => PLATFORM_DEFAULT_DATA_PRIVACY);
+    it("answers the same text, spacing included", async () => {
+      const contents = [{ ...CONTENT, input: '{ "question":  "balance?" }\n', output: "a\nb " }];
+
+      await expect(hide({ policy: PLATFORM_DEFAULT_DATA_PRIVACY, contents })).resolves.toEqual(
+        contents,
+      );
+    });
+
+    it("keeps an input or output that is null, empty or absent as it is", async () => {
+      const contents = [
+        { traceId: "trace-1", input: null, output: null },
+        { traceId: "trace-2", input: "", output: "" },
+        { traceId: "trace-3" },
+      ];
 
       await expect(
-        app.hideRestrictedContent({ projectId: PROJECT, contents: [CONTENT] }),
-      ).resolves.toEqual([CONTENT]);
+        hide({ policy: PLATFORM_DEFAULT_DATA_PRIVACY, contents }),
+      ).resolves.toStrictEqual(contents);
     });
   });
 

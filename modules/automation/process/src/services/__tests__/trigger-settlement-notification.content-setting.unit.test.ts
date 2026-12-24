@@ -10,6 +10,7 @@ import { REDACTED } from "../../__tests__/fixtures/content-restriction.fixture.t
 import {
   createSettlementFixture,
   settlementContext,
+  settlementSummary,
   settlementTrace,
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
@@ -126,13 +127,22 @@ async function settle({
 describe("the trace text a notification quotes", () => {
   describe("given a project that restricts trace input and output", () => {
     /** @scenario "Every notification channel hides the input and output the project restricts" */
-    it.each(CHANNELS)("sends $channel with the text redacted", async ({ trigger }) => {
-      const { deliveries, sent } = await settle({ trigger, restricted: true });
+    it("sends each channel's message with the text redacted", async () => {
+      for (const { channel, trigger } of CHANNELS) {
+        const { deliveries, sent } = await settle({ trigger, restricted: true });
 
-      expect(deliveries).toHaveLength(1);
-      expect(sent).not.toContain("input:trace-1");
-      expect(sent).not.toContain("output:trace-1");
-      expect(sent).toContain(REDACTED);
+        expect(deliveries, channel).toHaveLength(1);
+        expect(sent, channel).not.toContain("input:trace-1");
+        expect(sent, channel).not.toContain("output:trace-1");
+        expect(sent, channel).toContain(REDACTED);
+      }
+    });
+
+    /** @scenario "Metadata stays in a message when only the input or the output is restricted" */
+    it("shows the metadata a template quotes", async () => {
+      const { fixture } = await settle({ trigger: WEBHOOK_TRIGGER, restricted: true });
+
+      expect(fixture.delivery.webhooks[0]?.body).toBe(`${REDACTED} / ${REDACTED} / test;`);
     });
 
     /** @scenario "The default Slack message hides the event details the project restricts" */
@@ -146,24 +156,6 @@ describe("the trace text a notification quotes", () => {
       expect(deliveries).toHaveLength(1);
       expect(sent).toContain("thumbs_up_down");
       expect(sent).not.toContain("my card is 4242");
-    });
-
-    /** @scenario "A message hides an event detail that quotes a restricted step" */
-    it("hands over the trace's steps, whose hidden text an event may quote", async () => {
-      const { spans } = settlementTrace("trace-1");
-      let hide: unknown;
-      await settle({
-        trigger: SLACK_DEFAULT_TRIGGER,
-        restricted: true,
-        arrange: (fixture) => {
-          withTrackedEvent(fixture);
-          hide = vi.spyOn(fixture.traces, "hideRestrictedContent");
-        },
-      });
-
-      expect(hide).toHaveBeenCalledWith(
-        expect.objectContaining({ contents: [expect.objectContaining({ spans })] }),
-      );
     });
 
     /** @scenario "Every match in a digest is hidden" */
@@ -219,15 +211,78 @@ describe("the trace text a notification quotes", () => {
     });
   });
 
-  describe("given a project that restricts nothing", () => {
-    /** @scenario "A project that restricts nothing gets the same notification as before" */
-    it.each(CHANNELS)("sends $channel with the stored text", async ({ trigger }) => {
-      const { deliveries, sent } = await settle({ trigger, restricted: false });
+  describe("given a project that restricts tool calls", () => {
+    const MESSAGES = [
+      { role: "assistant", tool_calls: [{ function: { name: "lookup", arguments: "NL91" } }] },
+      { role: "tool", content: "balance: 12 euros\nowner: Ann Smith" },
+      { role: "tool", content: "4417" },
+      { role: "assistant", content: "All is well." },
+    ];
+    const HIDDEN_TEXTS = ["NL91", "12 euros", "Ann Smith", "4417", "my card is 4242", "vault-9"];
+
+    /** @scenario "Every notification channel hides the whole text when tool calls are restricted" */
+    it("sends each channel's message with input, output and custom metadata redacted", async () => {
+      const computedOutput = MESSAGES.map((message) => JSON.stringify(message)).join("\n");
+      for (const { channel, trigger } of CHANNELS) {
+        const { deliveries, sent } = await settle({
+          trigger,
+          restricted: false,
+          arrange: (fixture) => {
+            withTrackedEvent(fixture);
+            const { records, summaries } = fixture.traces;
+            const trace = records.get("trace-1") ?? settlementTrace("trace-1");
+            records.set("trace-1", { ...trace, metadata: { environment: "vault-9" } });
+            summaries.set(
+              "trace-1",
+              settlementSummary("trace-1", { computedInput: computedOutput, computedOutput }),
+            );
+            fixture.traces.hidesTools = true;
+          },
+        });
+
+        expect(deliveries, channel).toHaveLength(1);
+        expect(sent, channel).toContain(REDACTED);
+        for (const text of HIDDEN_TEXTS) expect(sent, channel).not.toContain(text);
+      }
+    });
+  });
+
+  describe("given a trace with a step, an error and an evaluation", () => {
+    /** @scenario "A message is written without the trace's steps, errors and evaluations" */
+    it("hands none of them over for the message", async () => {
+      const { deliveries, sent } = await settle({
+        trigger: SLACK_DEFAULT_TRIGGER,
+        restricted: false,
+        arrange: ({ traces }) => {
+          const trace = settlementTrace("trace-1");
+          traces.records.set("trace-1", {
+            ...trace,
+            spans: trace.spans.map((span) => ({
+              ...span,
+              output: { type: "text", value: "step says 4417" },
+            })),
+            error: { has_error: true, message: "failed on 4417", stacktrace: [] },
+            evaluations: [{ name: "check", details: "quotes 4417" }],
+          });
+        },
+      });
 
       expect(deliveries).toHaveLength(1);
-      expect(sent).toContain("input:trace-1");
-      expect(sent).toContain("output:trace-1");
-      expect(sent).not.toContain(REDACTED);
+      expect(sent).not.toContain("4417");
+    });
+  });
+
+  describe("given a project that restricts nothing", () => {
+    /** @scenario "A project that restricts nothing gets the same notification as before" */
+    it("sends each channel's message with the stored text", async () => {
+      for (const { channel, trigger } of CHANNELS) {
+        const { deliveries, sent } = await settle({ trigger, restricted: false });
+
+        expect(deliveries, channel).toHaveLength(1);
+        expect(sent, channel).toContain("input:trace-1");
+        expect(sent, channel).toContain("output:trace-1");
+        expect(sent, channel).not.toContain(REDACTED);
+      }
     });
 
     it("sends the default Slack message with the stored event details", async () => {
@@ -244,6 +299,20 @@ describe("the trace text a notification quotes", () => {
       const { fixture } = await settle({ trigger: WEBHOOK_TRIGGER, restricted: false });
 
       expect(fixture.delivery.webhooks[0]?.body).toBe("input:trace-1 / output:trace-1 / test;");
+    });
+
+    it("renders a trace that stored no input or output as empty text", async () => {
+      const { fixture } = await settle({
+        trigger: WEBHOOK_TRIGGER,
+        restricted: false,
+        arrange: ({ traces }) =>
+          traces.summaries.set(
+            "trace-1",
+            settlementSummary("trace-1", { computedInput: null, computedOutput: null }),
+          ),
+      });
+
+      expect(fixture.delivery.webhooks[0]?.body).toBe(" /  / test;");
     });
   });
 });

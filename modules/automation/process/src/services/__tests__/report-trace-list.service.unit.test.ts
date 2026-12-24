@@ -41,9 +41,11 @@ function listedTrace(traceId: string): TraceListItem {
 /** The rows of a report over two traces, on a project that restricts their text or not. */
 async function reportRows({
   restricted,
+  hidesTools,
   hiddenMetadata,
 }: {
   restricted: boolean;
+  hidesTools?: boolean;
   hiddenMetadata?: string[];
 }) {
   const readTraceList = vi.fn<TraceApi["readTraceList"]>(async () => ({
@@ -51,7 +53,7 @@ async function reportRows({
     totalHits: 2,
     nextCursor: null,
   }));
-  const hide = contentRestriction({ restricted, hiddenMetadata });
+  const hide = contentRestriction({ restricted, hidesTools, hiddenMetadata });
   const askedToHide = vi.fn();
   // vi.fn drops the method's type parameter, so the calls are recorded beside it.
   const hideRestrictedContent: TraceApi["hideRestrictedContent"] = (input) => {
@@ -126,6 +128,16 @@ describe("given a scheduled report with a trace query", () => {
       ]);
       expect(rows).toEqual(open.rows.map((row) => ({ ...row, input: REDACTED, output: REDACTED })));
       expect(askedToHide).toHaveBeenCalledWith(expect.objectContaining({ projectId: PROJECT_ID }));
+    });
+  });
+
+  describe("when the project restricts only its tool calls", () => {
+    /** @scenario "A scheduled report hides the whole text when tool calls are restricted" */
+    it("lists the same traces with input and output redacted, as an alert does", async () => {
+      const open = await reportRows({ restricted: false });
+      const { rows } = await reportRows({ restricted: false, hidesTools: true });
+
+      expect(rows).toEqual(open.rows.map((row) => ({ ...row, input: REDACTED, output: REDACTED })));
     });
   });
 

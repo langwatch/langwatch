@@ -7,17 +7,27 @@ function redactValues(record: Record<string, string>): Record<string, string> {
 }
 
 /**
- * Trace's answer for a message's text: `restricted` hides input, output and event details,
- * `hiddenMetadata` names the metadata an attribute rule hides: "model" hides the models too, and
- * either one hides text whose source nobody can name.
+ * Trace's answer for a message's text. `restricted` hides input, output and event details;
+ * `hidesTools`, a limit on tool calls, custom metadata too. `hiddenMetadata` names what an
+ * attribute rule hides, "model" the models too. Any of them hides text of no named source.
  */
 export function contentRestriction({
-  restricted,
+  restricted: hidesText,
+  hidesTools = false,
   hiddenMetadata = [],
 }: {
   restricted: boolean;
+  hidesTools?: boolean;
   hiddenMetadata?: readonly string[];
 }): TraceApi["hideRestrictedContent"] {
+  const restricted = hidesText || hidesTools;
+  const readable = (values: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        hiddenMetadata.includes(key) ? REDACTED : value,
+      ]),
+    );
   return async ({ contents }) =>
     contents.map((content) => ({
       ...content,
@@ -35,14 +45,8 @@ export function contentRestriction({
           }
         : {}),
       ...(content.metadata
-        ? {
-            metadata: Object.fromEntries(
-              Object.entries(content.metadata).map(([key, value]) => [
-                key,
-                hiddenMetadata.includes(key) ? REDACTED : value,
-              ]),
-            ),
-          }
+        ? { metadata: hidesTools ? { [REDACTED]: REDACTED } : readable(content.metadata) }
         : {}),
+      ...(content.attributes ? { attributes: readable(content.attributes) } : {}),
     }));
 }

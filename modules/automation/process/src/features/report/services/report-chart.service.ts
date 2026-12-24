@@ -22,7 +22,7 @@ import {
   bucketKeysOf,
   chartTypeOf,
   emptyChartOf,
-  groupValueMetadata,
+  groupValueAttributes,
   pieChartOf,
   redactSegments,
   seriesInputsOf,
@@ -241,7 +241,7 @@ async function buildChart({
     const readable = await deps.hideRestrictedContent({
       projectId,
       contents: chart.segments.map(({ label }) => ({
-        metadata: groupValueMetadata({ groupBy, label }),
+        attributes: groupValueAttributes({ groupBy, label }),
       })),
     });
     return [{ ...chart, segments: redactSegments({ segments: chart.segments, readable }) }];

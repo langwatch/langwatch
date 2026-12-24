@@ -443,12 +443,19 @@ describe("ValueAlertEvaluatorService", () => {
   });
 
   /** @scenario "A grouped value alert hides the group names and still alerts per group" */
-  it.each([
-    { rule: "an attribute", restriction: { restricted: false, hiddenMetadata: ["user_id"] } },
-    { rule: "only content", restriction: { restricted: true } },
-  ])("sends one alert per group without its name when $rule is restricted", async (given) => {
+  it("sends one alert per group without its name when an attribute is restricted", async () => {
+    await expectUnnamedAlertPerGroup({ restricted: false, hiddenMetadata: ["user_id"] });
+  });
+
+  it("sends one alert per group without its name when only content is restricted", async () => {
+    await expectUnnamedAlertPerGroup({ restricted: true });
+  });
+
+  async function expectUnnamedAlertPerGroup(
+    restriction: Parameters<typeof contentRestriction>[0],
+  ): Promise<void> {
     store.triggers.set("trigger-1", valueTrigger());
-    hideRestrictedContent = contentRestriction(given.restriction);
+    hideRestrictedContent = contentRestriction(restriction);
     rows = [
       { Model: "gpt-5", value: 0.5, n: 30 },
       { Model: "claude", value: 0.4, n: 30 },
@@ -466,7 +473,7 @@ describe("ValueAlertEvaluatorService", () => {
     expect(open.map((row) => row.groupKey).toSorted()).toEqual(
       [groupKey("claude"), groupKey("gpt-5")].toSorted(),
     );
-  });
+  }
 
   /** @scenario "A value alert hides its group names when the privacy settings cannot be read" */
   it("still sends the alert, without the group's name, when the settings read fails", async () => {

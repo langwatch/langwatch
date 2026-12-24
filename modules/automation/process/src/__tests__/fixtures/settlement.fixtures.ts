@@ -315,12 +315,15 @@ class SettlementTraceService extends AutomationSettlementTraceRepository {
   readonly recordErrors = new Map<string, unknown>();
   /** Whether the project restricts trace input and output. */
   restricted = false;
+  /** Whether it restricts tool calls. */
+  hidesTools = false;
 
   hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
     projectId: string;
     contents: readonly Content[];
   }): Promise<Content[]> {
-    return contentRestriction({ restricted: this.restricted })(input);
+    const { restricted, hidesTools } = this;
+    return contentRestriction({ restricted, hidesTools })(input);
   }
 
   classifyQuery(): never {

@@ -169,7 +169,8 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the reserved input media-reference attribute is still absent
 
   # An alert or a scheduled report quotes a trace to readers nobody identified:
-  # modules/automation/specs/notifications-content-setting.feature.
+  # modules/automation/specs/notifications-content-setting.feature. Its text is never searched for
+  # tool calls or instructions: a part that could be anywhere in a field hides the whole field.
 
   @unit
   Scenario: Trace text for an unknown reader hides what the project restricts
@@ -178,17 +179,49 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the input reads "[REDACTED]" and the output is unchanged
 
   @unit
-  Scenario: Trace text for an unknown reader hides restricted attributes and tool turns
-    Given a custom attribute and the tool calls of a project are restricted
+  Scenario: Trace text for an unknown reader is hidden whole when tool calls are restricted
+    Given a project that restricts or drops only its tool calls
+    And a trace whose output is a list of messages, one JSON text per line or one JSON array
+    And a tool result in it has several lines, is shorter than 8 characters or is one long line
     When a trace's text is prepared for a message whose reader is unknown
-    Then the metadata that came from that attribute is redacted
-    And the tool turns are gone from the conversation
+    Then its input and output read "[REDACTED]", in an alert and in a report's row
+
+  @unit
+  Scenario: Trace text for an unknown reader is hidden whole when system instructions are restricted
+    Given a project that restricts or drops only its system instructions
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input and output read "[REDACTED]", whether or not they hold an instruction
+
+  # The caller names custom metadata, so a name can hold content as well as a value can.
+  @unit
+  Scenario: Trace text for an unknown reader hides custom metadata that may hold a restricted part
+    Given a project that restricts its tool calls or its system instructions
+    When a trace's text is prepared for a message whose reader is unknown
+    Then all custom metadata reads as one "[REDACTED]" entry, with no name and no count
+    And the trace's user, thread, customer, labels, topic, model and SDK are unchanged
+    And so are its name, time, status, cost and scores
+
+  @unit
+  Scenario: Trace text for an unknown reader redacts metadata that quotes the only restricted side
+    Given a project that restricts only the input or only the output of its traces
+    And a trace with a custom metadata field that quotes the restricted side
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that field reads "[REDACTED]" and the other custom metadata is unchanged
+    And the trace's user, thread, customer, labels, topic, model and SDK are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader redacts a quote of the hidden side
+    Given a project that restricts only the input or only the output of its traces
+    And a trace whose other side quotes the restricted one
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the side that quotes it reads "[REDACTED]", as the app shows it to such a viewer
 
   @unit
   Scenario: Trace text for an unknown reader is unchanged without a restriction
     Given a project with no content restriction
     When a trace's text is prepared for a message whose reader is unknown
-    Then its input, output and metadata are unchanged
+    Then its input, output, metadata and events are unchanged
+    And an input or output that was never stored is still absent
 
   @unit
   Scenario: Trace text for an unknown reader is hidden when the privacy policy cannot be read
@@ -202,6 +235,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a trace whose input and output carry files
     When a trace's text is prepared for a message whose reader is unknown
     Then the links to the input's files are gone and the output's are kept
+    And both are gone when tool calls are restricted
 
   @unit
   Scenario: Trace text for an unknown reader keeps empty text empty
@@ -209,6 +243,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a trace whose stored input is empty text
     When a trace's text is prepared for a message whose reader is unknown
     Then the input is still empty
+
+  @unit
+  Scenario: Trace text for an unknown reader hides event details that may hold a restricted part
+    Given a project that restricts its trace input, its trace output, its tool calls or its system instructions
+    When the text of a trace with a tracked event is prepared for a message whose reader is unknown
+    Then every detail of the event reads "[REDACTED]"
+    And its name and its metrics are unchanged
 
   @unit
   Scenario: Trace text for an unknown reader hides restricted event attributes
@@ -238,99 +279,11 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the trace's models read "[REDACTED]"
 
   @unit
-  Scenario: Trace text for an unknown reader hides an event that quotes a step's hidden output
-    Given trace output on a project is visible to "Admins" only
-    And a trace with a tracked event whose detail quotes the output of one of its steps
-    When a trace's text is prepared for a message whose reader is unknown
-    Then that detail is redacted and the event's other details are unchanged
-
-  @unit
-  Scenario: Trace text for an unknown reader hides visible text that quotes hidden text
-    Given a project that restricts only the input or only the output of its traces
-    And a trace whose visible side quotes the hidden side of the trace or of one of its steps
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the visible side reads "[REDACTED]", as it does in the opened trace
-
-  @unit
-  Scenario: Trace text for an unknown reader hides visible text that quotes a restricted turn
-    Given a project that restricts only the tool calls or only the system instructions
-    And a trace whose visible output quotes a tool result, a tool argument or a system instruction
-    When a trace's text is prepared for a message whose reader is unknown
-    Then that output reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader hides visible text that quotes a tool step
-    Given a project that restricts only the tool calls
-    And a trace whose visible output quotes the arguments or the result of a tool step or tool block
-    When a trace's text is prepared for a message whose reader is unknown
-    Then that output reads "[REDACTED]"
-    And the tool step's own input and output read "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader hides what a tool call sent and returned
-    Given a project that restricts only the tool calls
-    And a trace whose visible input or output holds a tool call or a tool result in a message
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the arguments and the result read "[REDACTED]", numbers and field names included
-    And the tool's name, the call's id and the rest of the conversation are unchanged
-
-  @unit
-  Scenario: Trace text for an unknown reader hides developer instructions as system instructions
-    Given a project that restricts only the system instructions
-    And a trace whose input holds a "developer" turn that its visible output quotes
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the turn is gone from the conversation and the output reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader is prepared however deep it nests
-    Given a project that restricts a part of its traces
-    And a trace whose captured text nests thousands of levels deep
-    When a trace's text is prepared for a message whose reader is unknown
-    Then a deep text that quotes hidden text reads "[REDACTED]"
-    And a deep text that quotes nothing is unchanged
-
-  @unit
-  Scenario: Trace text for an unknown reader hides quotes of numbers, trimmed text and field names
-    Given a hidden value that is a long number in a list or ends in a new line
-    And visible text that quotes it, also as the name of a field
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the quote reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader hides visible text that quotes a restricted attribute
-    Given a project that restricts a custom attribute
-    And a trace whose visible output quotes that attribute's value
-    When a trace's text is prepared for a message whose reader is unknown
-    Then that output reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader keeps text that shares a short word with a hidden value
-    Given a restricted attribute or tool result as short as "ok", "1" or "user"
-    And visible text that uses the same word in a sentence
-    When a trace's text is prepared for a message whose reader is unknown
-    Then that text is unchanged
-    And a visible value equal to a short hidden word reads "[REDACTED]"
-
-  @unit
-  Scenario: Trace text for an unknown reader keeps a visible input under a wide attribute rule
-    Given a project whose attribute rule also matches the attribute its visible input is stored in
-    When a trace's text is prepared for a message whose reader is unknown
-    Then the input is unchanged
-
-  @unit
-  Scenario: Trace text for an unknown reader hides metadata that quotes hidden text
-    Given trace output on a project is visible to "Admins" only
-    And a trace with a metadata value and a metadata key that quote the hidden output
-    When a trace's text is prepared for a message whose reader is unknown
-    Then that value and that key read "[REDACTED]"
-    And the trace's other metadata is unchanged
-
-  @unit
-  Scenario: Trace text for an unknown reader hides an event name that quotes hidden text
-    Given trace output on a project is visible to "Admins" only
-    And a trace with a tracked event whose name and field names quote the hidden output
-    When a trace's text is prepared for a message whose reader is unknown
-    Then those names read "[REDACTED]" and an event that quotes nothing keeps its own
+  Scenario: A fact about a trace for an unknown reader is hidden by its own attribute's rule alone
+    Given a chart's group value, named by the attribute it comes from
+    When it is prepared for a message whose reader is unknown
+    Then it is redacted when the project restricts that attribute
+    And it is unchanged when the project restricts only its tool calls
 
   @unit
   Scenario: Trace text for an unknown reader hides text whose source is not named

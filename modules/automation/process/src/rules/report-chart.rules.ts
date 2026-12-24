@@ -120,7 +120,7 @@ const GROUP_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** A slice's group value under every name a privacy rule may hide it by. */
-export function groupValueMetadata({
+export function groupValueAttributes({
   groupBy,
   label,
 }: {
@@ -137,11 +137,11 @@ export function redactSegments({
   readable,
 }: {
   segments: ReportChart["segments"];
-  /** Each slice's `groupValueMetadata`, as an anonymous viewer may read it. */
-  readable: readonly { metadata: Record<string, unknown> }[];
+  /** Each slice's `groupValueAttributes`, as an anonymous viewer may read it. */
+  readable: readonly { attributes: Record<string, unknown> }[];
 }): ReportChart["segments"] {
   return segments.map((segment, index) => {
-    const values = Object.values(readable[index]?.metadata ?? {});
+    const values = Object.values(readable[index]?.attributes ?? {});
     const isShown = values.length > 0 && values.every((value) => value === segment.label);
     return isShown ? segment : { ...segment, label: `[REDACTED] ${index + 1}` };
   });

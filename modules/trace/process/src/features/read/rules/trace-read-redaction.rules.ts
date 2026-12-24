@@ -20,8 +20,6 @@ import {
   createAttributeRedactor,
   hiddenContentCategoryRules,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
-import { isNestedTooDeep, MAX_CONTENT_DEPTH } from "../../../rules/trace-content-depth.rules.ts";
-import { createQuoteMatcher } from "../../../rules/trace-quote-matcher.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
 // Stable display order for the content categories a drop policy can strip, so
@@ -125,7 +123,7 @@ const STRUCTURAL_KEYS: ReadonlySet<string> = new Set(["role", "type"]);
  * whole word: as a bare substring, a short word the content also used ("user") blanks unrelated
  * values that merely contain it ("user_selected").
  */
-export const MIN_CONTAINED_REDACTION_LENGTH = 8;
+const MIN_CONTAINED_REDACTION_LENGTH = 8;
 
 /**
  * Scripts whose words are cut by spaces and punctuation alone. Elsewhere (Han, kana, Thai, Hangul
@@ -145,122 +143,79 @@ function contentStrings(value: string): string[] {
   return value.trim() === "" ? [] : [value];
 }
 
-/** What a string encodes as JSON, or the object it holds as a Python repr; undefined for text. */
-function decodeString(value: string): unknown {
+/** A string's redactions: its parsed JSON or Python-repr object's strings, else itself. */
+function extractRedactionsForString(value: string): string[] {
   try {
-    return JSON.parse(value) as unknown;
+    const json = JSON.parse(value) as unknown;
+
+    return extractRedactionsForObject(json);
   } catch {
     // Try parsing as Python repr - only if it looks like an object
+    try {
+      const json_ = parsePythonInsideJson({ value });
+      if (typeof json_.value === "object" && json_.value !== null) {
+        return extractRedactionsForObject(json_.value);
+      }
+    } catch {
+      // Not valid Python repr either
+      return contentStrings(value);
+    }
+
+    return contentStrings(value);
   }
-  try {
-    const parsed: unknown = parsePythonInsideJson({ value }).value;
-
-    return typeof parsed === "object" && parsed !== null ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A node's own redactions, and the values in it still to be read. */
-function readContentNode(
-  node: unknown,
-  longNumbers: boolean,
-): { texts: string[]; children: unknown[] } {
-  const numberTexts = (text: string) =>
-    longNumbers && text.length >= MIN_CONTAINED_REDACTION_LENGTH ? [text] : [];
-
-  if (typeof node === "number") return { texts: numberTexts(String(node)), children: [] };
-  if (Array.isArray(node)) return { texts: [], children: node };
-  if (typeof node === "object" && node !== null) {
-    const children = Object.entries(node)
-      .filter(([key, value]) => !isStructuralValue(key, value))
-      .map(([, value]): unknown => value);
-
-    return { texts: [], children };
-  }
-  if (typeof node !== "string") return { texts: [], children: [] };
-
-  const decoded = decodeString(node);
-  if (decoded === undefined) return { texts: contentStrings(node), children: [] };
-  // The digits as written: a number longer than a double holds loses its last ones when parsed.
-  if (typeof decoded === "number") return { texts: numberTexts(node.trim()), children: [] };
-
-  return { texts: [], children: [decoded] };
 }
 
 /**
- * Every string value in an object, at any depth, to redact out of the fields that are visible.
- * Blank strings and the shape words under `role`/`type` carry no content and are skipped; numbers
- * are too, unless `longNumbers` asks for those as long as an identifier.
+ * Every string value in an object, so that when input and output are not visible they can be
+ * redacted out of the fields that are. Blank strings and the shape words under `role`/`type`
+ * are skipped: they carry no content.
  */
-export function extractRedactionsForObject(
-  object: unknown,
-  { longNumbers = false }: { longNumbers?: boolean } = {},
-): string[] {
-  const redactions: string[] = [];
-  const pending: unknown[] = [object];
-  while (pending.length > 0) {
-    const { texts, children } = readContentNode(pending.pop(), longNumbers);
-    for (const text of texts) redactions.push(text);
-    for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index]);
+export function extractRedactionsForObject(object: unknown): string[] {
+  if (typeof object === "string") {
+    return extractRedactionsForString(object);
   }
 
-  return redactions;
+  if (Array.isArray(object)) {
+    return object.flatMap((item) => extractRedactionsForObject(item));
+  }
+
+  if (typeof object === "object" && object !== null) {
+    return Object.entries(object)
+      .filter(([key, value]) => !isStructuralValue(key, value))
+      .flatMap(([, value]) => extractRedactionsForObject(value));
+  }
+
+  return [];
 }
 
 interface RedactionMatchers {
-  carriesLong: (value: string) => boolean;
+  long: string[];
   short: RegExp[];
 }
 
 const matchersByRedactions = new WeakMap<Set<string>, RedactionMatchers>();
-
-function compileMatchers(redactions: Iterable<string>): RedactionMatchers {
-  const long: string[] = [];
-  const short: RegExp[] = [];
-  for (const redaction of redactions) {
-    // Only a short string in a word-boundary script is matched as a whole word.
-    if (
-      redaction.length >= MIN_CONTAINED_REDACTION_LENGTH ||
-      !BOUNDARY_SCRIPT_ONLY.test(redaction)
-    ) {
-      long.push(redaction);
-      continue;
-    }
-    const escaped = redaction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    short.push(new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u"));
-  }
-
-  return { carriesLong: createQuoteMatcher(long), short };
-}
 
 /** The redaction set split by how each string is matched, compiled once per set. */
 function matchersFor(redactions: Set<string>): RedactionMatchers {
   const cached = matchersByRedactions.get(redactions);
   if (cached) return cached;
 
-  const matchers = compileMatchers(redactions);
+  const matchers: RedactionMatchers = { long: [], short: [] };
+  for (const redaction of redactions) {
+    // Only a short string in a word-boundary script is matched as a whole word.
+    if (
+      redaction.length >= MIN_CONTAINED_REDACTION_LENGTH ||
+      !BOUNDARY_SCRIPT_ONLY.test(redaction)
+    ) {
+      matchers.long.push(redaction);
+      continue;
+    }
+    const escaped = redaction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    matchers.short.push(new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u"));
+  }
   matchersByRedactions.set(redactions, matchers);
 
   return matchers;
-}
-
-/**
- * A redaction set where a `quoted` string redacts any value that carries it, and an `exact` one
- * only a value equal to it: a word such as "ok" says nothing about where the text came from.
- */
-export function createRedactions({
-  quoted,
-  exact,
-}: {
-  quoted: Iterable<string>;
-  exact: Iterable<string>;
-}): Set<string> {
-  const quotedStrings = new Set(quoted);
-  const redactions = new Set([...quotedStrings, ...exact]);
-  matchersByRedactions.set(redactions, compileMatchers(quotedStrings));
-
-  return redactions;
 }
 
 /**
@@ -269,81 +224,65 @@ export function createRedactions({
  */
 function carriesRedaction(value: string, redactions: Set<string>): boolean {
   if (redactions.has(value)) return true;
-  const { carriesLong, short } = matchersFor(redactions);
+  const { long, short } = matchersFor(redactions);
 
-  return carriesLong(value) || short.some((pattern) => pattern.test(value));
-}
-
-/** The object, array or string a value encodes as JSON or as a Python repr, if it does. */
-function parseEncodedValue(value: string): object | string | undefined {
-  const decoded = decodeString(value);
-  if (typeof decoded === "string") return decoded;
-
-  return typeof decoded === "object" && decoded !== null ? decoded : undefined;
-}
-
-/** Whether any text in a value carries hidden content, however deep it sits. */
-function carriesRedactionInside(value: unknown, redactions: Set<string>): boolean {
-  return extractRedactionsForObject(value, { longNumbers: true }).some((text) =>
-    carriesRedaction(text, redactions),
+  return (
+    long.some((redaction) => value.includes(redaction)) ||
+    short.some((pattern) => pattern.test(value))
   );
-}
-
-interface NestedValue<T> {
-  value: T;
-  redactions: Set<string>;
-  depth: number;
 }
 
 /**
- * A string value, redacted: nested strings are reached individually, a plain string is replaced
- * wholesale. Text that carries nothing hidden is answered as stored, not respaced by re-encoding.
+ * A string value, redacted: parsed as JSON or Python repr so nested strings are
+ * reached individually, and replaced wholesale when it merely contains a secret.
  */
-function redactString({ value, redactions, depth }: NestedValue<string>): string {
-  const isCarrier = carriesRedaction(value, redactions);
-  const parsed = parseEncodedValue(value);
-  if (parsed === undefined) {
-    return isCarrier ? "[REDACTED]" : value;
-  }
-  if (isNestedTooDeep(parsed)) {
-    return isCarrier || carriesRedactionInside(parsed, redactions) ? "[REDACTED]" : value;
-  }
-  const redacted = JSON.stringify(redactNested({ value: parsed, redactions, depth }));
+function redactString(value: string, redactions: Set<string>): string {
+  try {
+    const json = JSON.parse(value) as unknown;
 
-  return !isCarrier && redacted === JSON.stringify(parsed) ? value : redacted;
+    return JSON.stringify(redactObject(json, redactions));
+  } catch {
+    return redactUnparsedString(value, redactions);
+  }
 }
 
-/** A number, redacted when it is as long as an identifier and hidden as one. */
-function redactNumber(value: number, redactions: Set<string>): unknown {
-  const text = String(value);
-  if (text.length < MIN_CONTAINED_REDACTION_LENGTH) return value;
-
-  return carriesRedaction(text, redactions) ? "[REDACTED]" : value;
-}
-
-function redactNested({ value, redactions, depth }: NestedValue<unknown>): unknown {
-  if (typeof value === "string") return redactString({ value, redactions, depth });
-  if (typeof value === "number") return redactNumber(value, redactions);
-  if (typeof value !== "object" || value === null) return value;
-  if (depth >= MAX_CONTENT_DEPTH) {
-    return carriesRedactionInside(value, redactions) ? "[REDACTED]" : value;
+/** A string that is not JSON: redacted as a Python repr when it is one, else wholesale. */
+function redactUnparsedString(value: string, redactions: Set<string>): string {
+  try {
+    const parsed = parsePythonInsideJson({ value });
+    const isObject = typeof parsed.value === "object" && parsed.value !== null;
+    if (isObject) {
+      return JSON.stringify(redactObject(parsed.value, redactions));
+    }
+  } catch {
+    // Not valid Python repr either
   }
 
-  const redactChild = (child: unknown) =>
-    redactNested({ value: child, redactions, depth: depth + 1 });
-  if (Array.isArray(value)) return value.map((item) => redactChild(item));
-
-  return Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [
-      key,
-      isStructuralValue(key, child) ? child : redactChild(child),
-    ]),
-  );
+  return carriesRedaction(value, redactions) ? "[REDACTED]" : value;
 }
 
-/** Redacts sensitive values from an object; past the depth bound, a part is redacted whole. */
-export const redactObject = <T>(object: T, redactions: Set<string>): T =>
-  redactions.size === 0 ? object : (redactNested({ value: object, redactions, depth: 0 }) as T);
+/** Redacts sensitive values from an object. */
+export const redactObject = <T>(object: T, redactions: Set<string>): T => {
+  if (redactions.size === 0) {
+    return object;
+  }
+
+  if (typeof object === "string") {
+    return redactString(object, redactions) as T;
+  }
+
+  if (Array.isArray(object)) {
+    return object.map((item) => redactObject(item, redactions)) as T;
+  }
+
+  if (typeof object === "object" && object !== null) {
+    return Object.fromEntries(
+      Object.entries(object).map(([key, value]) => [key, redactObject(value, redactions)]),
+    ) as T;
+  }
+
+  return object;
+};
 
 /**
  * Extracts redaction strings from all span inputs.
@@ -544,7 +483,10 @@ export function applyTraceProtections(trace: Trace, protections: Protections): T
  * Every string a viewer may not read, gathered from the trace's own content and its spans', so
  * that a value hidden in one place cannot come back through a field that is visible.
  */
-function collectTraceRedactions(trace: Trace, protections: Protections): Set<string> {
+export function collectTraceRedactions(
+  trace: Pick<Trace, "input" | "output"> & { spans?: Span[] },
+  protections: Protections,
+): Set<string> {
   const redactions = new Set<string>([
     ...(!protections.canSeeCapturedInput ? extractRedactionsForObject(trace.input?.value) : []),
     ...(!protections.canSeeCapturedOutput ? extractRedactionsForObject(trace.output?.value) : []),
