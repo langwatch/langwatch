@@ -32,9 +32,44 @@ import {
 
 const NOTHING = "Nothing reaches the judge yet. Add a variable in What to evaluate.";
 
+const BACKTESTED = {
+  rows: [],
+  rowCount: 0,
+  agreement: { matched: 0, compared: 0 },
+  totalCostUsd: 0,
+  hasLateCosts: false,
+};
+
 const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   saved: undefined as unknown,
+}));
+
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: createApiFixture(
+    {
+      dataset: createApiFixture(
+        {
+          getAll: {
+            useQuery: () => ({
+              data: [
+                {
+                  id: "dataset_1",
+                  name: "Guest questions",
+                  columnTypes: [{ name: "question" }, { name: "expected" }],
+                },
+              ],
+              isLoading: false,
+              isError: false,
+              refetch: () => Promise.resolve(),
+            }),
+          },
+        } as never,
+        "datasetClient.dataset",
+      ),
+    } as never,
+    "datasetClient",
+  ),
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
@@ -62,6 +97,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
           evaluators: { listVersions: invalidate },
+          evaluations: {
+            previewOnlineEvaluationTest: {
+              fetch: () => Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null }),
+            },
+          },
         })) as never,
         monitors: createApiFixture(
           {
@@ -103,6 +143,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               totalCostUsd: 0,
               hasLateCosts: false,
             })),
+            backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),
+            backtestOnlineEvaluationOnTraces: mutation("backtestOnTraces", () => ({
+              ...BACKTESTED,
+              window: WINDOW,
+              hasMore: false,
+            })),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
@@ -125,6 +171,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
         traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
@@ -194,7 +244,7 @@ describe.each(CASES)("given $kind moved at $level level with $stored mappings", 
       level,
       mapped: { evaluatorType: moved.checkType, mappings: moved.mappings },
     });
-    expect(screen.getByTestId(`test-row-${TRACE_ID}`)).toHaveTextContent("How much is the stay?");
+    expect(screen.getByTestId(`test-trace-${TRACE_ID}`)).toHaveTextContent(TRACE_ID);
   });
 
   /** @scenario "Test it lists and judges what a moved evaluation reads" */
@@ -240,9 +290,67 @@ describe.each(CASES.filter((one) => !one.checkType.startsWith("custom/")))(
         draft: { level, evaluatorType: moved.checkType, mappings: moved.mappings },
       });
       expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
+      await user().click(screen.getByTestId(`test-row-${TRACE_ID}`));
+      expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(
+        "How much is the stay?",
+      );
     });
   },
 );
+
+describe("given Backtest on a moved evaluation", () => {
+  const judge = {
+    ...JUDGE,
+    mappings: null,
+    evaluator: judgeOf("langevals/llm_boolean", {
+      ...PROMPT,
+      prompt: "Does {{input}} name the price?",
+    }),
+  };
+  const pii = CASES.find((one) => one.checkType === "presidio/pii_detection" && !one.mappings)!;
+
+  async function openBacktest(moved: typeof judge | typeof pii) {
+    await open(saved(moved));
+    await user().click(screen.getByTestId("backtest-tab"));
+  }
+
+  /** @scenario "Backtest reads a moved evaluation's own inputs" */
+  it.each([
+    { kind: "an LLM judge", moved: judge },
+    { kind: "PII detection", moved: pii },
+  ])("sends $kind's own mappings on past traces", async ({ moved }) => {
+    await openBacktest(moved);
+    await user().click(await screen.findByTestId("run-backtest"));
+
+    await waitFor(() => expect(wrote("backtestOnTraces")).toHaveLength(1));
+    expect(wrote("backtestOnTraces")[0]).toMatchObject({
+      draft: { evaluatorType: moved.checkType, mappings: moved.mappings },
+    });
+  });
+
+  /** @scenario "Backtest reads a moved evaluation's own inputs" */
+  it.each([
+    { kind: "an LLM judge", moved: judge, waiting: "Point {{input}} at a column." },
+    { kind: "PII detection", moved: pii, waiting: "Point at least one variable at a column." },
+  ])("runs $kind on a dataset with its input alone", async ({ moved, waiting }) => {
+    await openBacktest(moved);
+    await user().click(await screen.findByText("Dataset"));
+    await user().selectOptions(await screen.findByTestId("backtest-dataset"), "dataset_1");
+
+    expect(screen.getByTestId("backtest-column-output")).toHaveDisplayValue("None, leave it out");
+    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent(waiting);
+    await user().selectOptions(screen.getByTestId("backtest-column-input"), "question");
+    await user().click(screen.getByTestId("run-backtest"));
+
+    await waitFor(() => expect(wrote("backtest")).toHaveLength(1));
+    expect(wrote("backtest")[0]).toMatchObject({
+      draft: { evaluatorType: moved.checkType },
+      datasetId: "dataset_1",
+      columns: { input: "question" },
+    });
+    expect(wrote("backtest")[0]?.columns).toEqual({ input: "question" });
+  });
+});
 
 describe("given a moved workflow evaluator", () => {
   /** @scenario "Test it lists and judges what a moved evaluation reads" */
@@ -262,7 +370,9 @@ describe("given a moved evaluation whose query a member edits", () => {
     await writeQuery("SELECT TraceId,\n  Output AS answer\nFROM traces");
 
     expect(screen.queryByTestId("own-inputs")).toBeNull();
-    expect(screen.getByTestId("how-to-judge")).toHaveTextContent("Put {{answer}} in the prompt");
+    expect(screen.queryByTestId("nothing-read")).toBeNull();
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    expect(screen.getByTestId("variable-note-answer")).toHaveTextContent("Not in the prompt");
     expect(wrote("preview").at(-1)).not.toHaveProperty("mapped");
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() => expect(wrote("test")).toHaveLength(1));

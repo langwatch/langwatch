@@ -55,6 +55,11 @@ interface SsoArrivalServiceDeps {
   notifications?: SsoArrivalNotifications;
 }
 
+type ArrivalProof = Pick<
+  SsoArrivalAdmission,
+  "user" | "account" | "assertedEmail" | "mintedSessionId"
+>;
+
 /**
  * Applies a connection's arrival answer after authentication, then adopts an
  * admitted member. The account and session are already committed, so an
@@ -74,12 +79,13 @@ export class SsoArrivalService {
     domain,
     account,
     assertedEmail,
+    mintedSessionId,
   }: SsoArrivalAdmission): Promise<void> {
     try {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
-      const proof = { user, account, assertedEmail };
+      const proof = { user, account, assertedEmail, mintedSessionId };
       if (!(await this.confirmedOnLiveConnection({ ...proof, decision, connectionId }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
@@ -259,7 +265,8 @@ export class SsoArrivalService {
     user,
     account,
     assertedEmail,
-  }: Pick<SsoArrivalAdmission, "user" | "account" | "assertedEmail">): Promise<boolean> {
+    mintedSessionId,
+  }: ArrivalProof): Promise<boolean> {
     if (!assertedEmail || !sameAddress(assertedEmail, user.email)) {
       logger.info(
         { userId: user.id },
@@ -273,9 +280,10 @@ export class SsoArrivalService {
       vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
       vouchingLinkWritten: true,
     };
+    const earlierSessions = { userId: user.id, exceptSessionId: mintedSessionId };
     try {
       if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
-        await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+        await this.deps.sessions.revokeAllBrowserSessions(earlierSessions);
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
       if (adoption.outcome === "already_confirmed") return true;
@@ -295,8 +303,8 @@ export class SsoArrivalService {
         },
         removedAccountIds: adoption.removedAccountIds,
       });
-      // Before this sign-in's session exists: the library creates it after the link hook.
-      await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+      // The SSO engine commits this sign-in's own session before the link hook runs, so it stays.
+      await this.deps.sessions.revokeAllBrowserSessions(earlierSessions);
       if (!retirement.complete) {
         logger.warn(
           { userId: user.id },
@@ -324,7 +332,8 @@ export class SsoArrivalService {
     decision,
     connectionId,
     ...proof
-  }: Pick<SsoArrivalAdmission, "user" | "account" | "assertedEmail" | "connectionId"> & {
+  }: ArrivalProof & {
+    connectionId: string;
     decision: { organizationId: string; live: boolean };
   }): Promise<boolean> {
     if (!(await this.confirmAddress(proof))) return false;

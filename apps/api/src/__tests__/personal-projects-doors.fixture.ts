@@ -209,8 +209,10 @@ export async function seedAcmeAndBirch({
     await prisma.auditLog.deleteMany({ where });
     await prisma.traceErasureRequest.deleteMany({ where });
     await prisma.retentionPolicy.deleteMany({ where });
-    await prisma.storedObjectOwner.deleteMany({ where: { tenantId: { in: projectIds } } });
-    await prisma.storedObject.deleteMany({ where: { tenantId: { in: projectIds } } });
+    for (const tenantId of projectIds) {
+      await prisma.storedObjectOwner.deleteMany({ where: { tenantId } });
+      await prisma.storedObject.deleteMany({ where: { tenantId } });
+    }
     await prisma.roleBinding.deleteMany({ where });
     await prisma.apiKey.deleteMany({ where });
     await prisma.customRole.deleteMany({ where });

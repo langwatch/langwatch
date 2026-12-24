@@ -36,6 +36,7 @@ import { type Instant, toDate } from "@langwatch/time";
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
@@ -137,14 +138,6 @@ function queryColumns(input: {
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
     ...(input.matchPlan === undefined ? {} : { matchPlan: jsonOrNull(input.matchPlan) }),
     ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
-  };
-}
-
-/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
-function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
-  return {
-    ...(input.systemCreated === false ? { systemCreated: false } : {}),
-    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
   };
 }
 
@@ -541,6 +534,7 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -569,7 +563,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...writtenMarks(input),
+          ...markColumnsOf(input),
           ...queryColumns(input),
         },
       }),
