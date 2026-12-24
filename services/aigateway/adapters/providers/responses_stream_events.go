@@ -142,6 +142,7 @@ type textItem struct {
 type reasoningItem struct {
 	text      strings.Builder
 	signature *string
+	announced *bfschemas.ResponsesMessage
 }
 
 // contentPart is a part as the conversion numbered it.
@@ -176,6 +177,10 @@ func (e *responsesEvents) complete(event *bfschemas.BifrostResponsesStreamRespon
 	switch event.Type {
 	case bfschemas.ResponsesStreamResponseTypeOutputItemAdded:
 		e.added[indexOf(event)] = true
+		if isItem(event.Item, bfschemas.ResponsesMessageTypeReasoning) {
+			announced := *event.Item
+			e.thoughtAt(indexOf(event)).announced = &announced
+		}
 	case bfschemas.ResponsesStreamResponseTypeContentPartAdded:
 		if event.Part != nil && event.Part.Signature != nil {
 			e.thoughtAt(indexOf(event)).signature = event.Part.Signature
@@ -269,6 +274,17 @@ func (e *responsesEvents) finishItem(event *bfschemas.BifrostResponsesStreamResp
 		return
 	}
 	thought := e.thoughts[indexOf(event)]
+	// Anthropic's conversion can end an announced reasoning item with an
+	// empty message shell. Reuse the announcement only when its identity
+	// matches, rather than interpreting arbitrary assistant text as reasoning.
+	if thought != nil && thought.announced != nil &&
+		isItem(item, bfschemas.ResponsesMessageTypeMessage) &&
+		stringOf(item.ID) != "" && stringOf(item.ID) == stringOf(thought.announced.ID) &&
+		(item.Content == nil || (item.Content.ContentStr == nil && len(item.Content.ContentBlocks) == 0)) {
+		restored := *thought.announced
+		restored.Status = item.Status
+		item, event.Item = &restored, &restored
+	}
 	if item.ResponsesReasoning != nil && thought != nil {
 		text := thought.text.String()
 		if thought.signature != nil {
