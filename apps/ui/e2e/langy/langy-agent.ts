@@ -239,6 +239,18 @@ interface TurnStreamState {
   sawTerminal: boolean;
 }
 
+export function newTurnStreamState(): TurnStreamState {
+  return {
+    assistantText: "",
+    textAfterLastTool: "",
+    sawTool: false,
+    toolSeq: 0,
+    streamError: null,
+    streamErrorCode: null,
+    sawTerminal: false,
+  };
+}
+
 interface TurnStreamCallbacks {
   onNavigate?: (href: string) => void;
   onNarration?: (text: string) => void;
@@ -269,6 +281,16 @@ function applySayToolEntry({
   if (toolEvent) onToolFrame?.(toolEvent);
 }
 
+/** Ends the passage in progress: it belongs in front of the call or page that comes next. */
+function closePassage({
+  state,
+  onNarration,
+}: { state: TurnStreamState } & Pick<TurnStreamCallbacks, "onNarration">): void {
+  if (state.textAfterLastTool.trim() !== "") onNarration?.(state.textAfterLastTool);
+  state.textAfterLastTool = "";
+  state.sawTool = true;
+}
+
 /** A settled-or-started tool call entry (README.md "langy-agent.ts"). */
 function applyToolEntry({
   entry,
@@ -281,10 +303,7 @@ function applyToolEntry({
   TurnStreamCallbacks,
   "onNarration" | "onSettledTool" | "onToolFrame"
 >): void {
-  // The passage running when this call started belongs in front of it.
-  if (state.textAfterLastTool.trim() !== "") onNarration?.(state.textAfterLastTool);
-  state.textAfterLastTool = "";
-  state.sawTool = true;
+  closePassage({ state, onNarration });
   const toolEvent = toolEventOf({ entry, turnId });
   if (toolEvent) onToolFrame?.(toolEvent);
   if (entry.phase !== "end") return;
@@ -339,6 +358,7 @@ function applyTurnStreamEntry({
     applyErrorEntry({ entry, state });
   }
   if (entry.type === "navigate" && typeof entry.href === "string") {
+    closePassage({ state, onNarration });
     onNavigate?.(entry.href);
   }
   if (entry.type === "ui" && typeof entry.actionId === "string" && typeof entry.kind === "string") {
@@ -350,7 +370,7 @@ function applyTurnStreamEntry({
 }
 
 /** One raw SSE frame's `data:` lines, folded into `state` (README.md "langy-agent.ts"). */
-function parseTurnStreamFrame({
+export function parseTurnStreamFrame({
   rawFrame,
   turnId,
   state,
@@ -421,15 +441,7 @@ async function streamTurnText({
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  const state: TurnStreamState = {
-    assistantText: "",
-    textAfterLastTool: "",
-    sawTool: false,
-    toolSeq: 0,
-    streamError: null,
-    streamErrorCode: null,
-    sawTerminal: false,
-  };
+  const state = newTurnStreamState();
   const parseFrame = (rawFrame: string) =>
     parseTurnStreamFrame({
       rawFrame,
@@ -455,7 +467,11 @@ async function streamTurnText({
   }
   buf += decoder.decode();
   if (buf.trim()) parseFrame(buf);
+  return turnTextOf(state);
+}
 
+/** The reply a finished stream left, or why it left none. */
+export function turnTextOf(state: TurnStreamState): TurnText {
   if (state.streamError) {
     const errorText: string = state.streamError;
     const message = `Langy turn error: ${errorText}`;
