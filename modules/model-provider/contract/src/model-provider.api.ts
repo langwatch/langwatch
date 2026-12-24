@@ -33,6 +33,8 @@ import type {
   ModelProviderCredentialVerdict,
   ModelProviderExecution,
   ModelProviderExecutionParameters,
+  ModelProviderEmbeddingInput,
+  ModelProviderEmbeddingResult,
   ModelProviderExecutionPrepareInput,
   ModelProviderJudgeStructuredInput,
   ModelProviderJudgeStructuredResult,
@@ -92,7 +94,8 @@ export interface ModelProviderWriteRequest {
   readonly customKeys?: Record<string, unknown> | null;
   readonly customModels?: Model[] | null;
   readonly customEmbeddingsModels?: Model[] | null;
-  readonly extraHeaders?: { key: string; value: string }[] | null;
+  readonly clearedSecrets?: string[];
+  readonly extraHeaders?: { key: string; value?: string; storedKey?: string }[] | null;
   readonly routingHandle?: string | null;
   readonly langySkipPermissionsModels?: string[] | null;
   readonly scopes?: ModelDefaultScope[];
@@ -303,6 +306,12 @@ export interface ModelProviderApi {
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.
    */
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }>;
+  /**
+   * Embeds texts with a feature's configured embeddings model, in calls of 100, 4 in flight.
+   * Throws `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when it fails,
+   * and `EmbeddingsSpentError` (that failure plus its cost) when priced batches answered first.
+   */
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult>;
   /** Streams one browser playground completion through the configured execution proxy. */
   runPlaygroundCompletion(
     input: ModelProviderPlaygroundRequest,
@@ -330,6 +339,7 @@ export interface ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict>;
   /** Starts the project's one live device sign-in, bound to `by` (ADR-002). */
   startCodexDeviceSignIn(

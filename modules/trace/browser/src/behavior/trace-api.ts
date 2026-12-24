@@ -12,6 +12,7 @@ import type {
 import { createModuleApi, type ContractApiMap, type OutputsFromMap } from "@langwatch/api/web";
 import type { CodingAgentTranscript } from "@langwatch/coding-agent-contract";
 import type { DataPrivacySnapshot } from "@langwatch/data-privacy-contract";
+import type { EvaluationInputs } from "@langwatch/evaluation-contract";
 import type { InstantEvalTraceResultWire, instantEvalTrpc } from "@langwatch/instant-eval-contract";
 import type {
   PresenceCursorEvent,
@@ -21,6 +22,10 @@ import type {
   PresenceProjectInput,
   PresenceUpdateInput,
 } from "@langwatch/presence-contract";
+import type {
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
+} from "@langwatch/project-contract";
 import type { MediaProbeResult } from "@langwatch/scenario-contract";
 import type { ShareLink, ShareResourceType, ShareVisibility } from "@langwatch/share-contract";
 import { type TimeInput } from "@langwatch/time";
@@ -706,6 +711,10 @@ export type TraceApiMap = {
     getHasFirstMessage: {
       query: { input: ProjectScope; output: { firstMessage: boolean } };
     };
+    /** Whether an aggregate leaves out projects that are closed to the reader (ADR-272). */
+    personalPrivacy: {
+      query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
+    };
   };
 
   evaluations: {
@@ -713,7 +722,7 @@ export type TraceApiMap = {
     getEvaluationInputs: {
       query: {
         input: ProjectScope & { evaluationId: string };
-        output: Record<string, unknown> | null;
+        output: EvaluationInputs;
       };
     };
   };

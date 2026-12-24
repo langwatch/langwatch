@@ -8,6 +8,7 @@ import { nowInstant } from "@langwatch/time";
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
 import { inbandExceptionOf } from "./statementShape.ts";
+import { wellFormedRows } from "./wellFormedRows.ts";
 
 /**
  * Anything a routed connection can run a statement against. Method shorthand
@@ -98,7 +99,7 @@ export function insertSettings(
 function insertParams(request: InsertRequest): Record<string, unknown> {
   return {
     table: request.table,
-    values: request.rows,
+    values: wellFormedRows(request.rows),
     ...(request.columns === undefined ? {} : { columns: [...request.columns] }),
     format: "JSONEachRow",
     clickhouse_settings: insertSettings(request.settings),

@@ -16,6 +16,7 @@ import type {
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
   RecordOnlineEvaluationCappedCommandData,
+  RecordOnlineEvaluationResumedCommandData,
   RecordBatchWindowSettledCommandData,
   RecordTraceRowsErasedCommandData,
   RecordTraceRowsEraseFailedCommandData,
@@ -64,6 +65,7 @@ function harness({
     recordEvaluationLifecycleCompleted: recorder<RecordEvaluationLifecycleCompletedCommandData>([]),
     recordMonitorErrorRateExceeded: recorder(reported),
     recordOnlineEvaluationCapped: recorder<RecordOnlineEvaluationCappedCommandData>([]),
+    recordOnlineEvaluationResumed: recorder<RecordOnlineEvaluationResumedCommandData>([]),
     recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
     recordBatchWindowSettled: recorder<RecordBatchWindowSettledCommandData>([]),
     recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
@@ -119,7 +121,84 @@ describe("MonitorErrorRateService", () => {
           windowMs: 60 * 60 * 1000,
           runs: 50,
           errors: 45,
-          topError: "Evaluator timed out",
+          topError: expect.stringContaining("did not answer in time"),
+        }),
+      ]);
+    });
+  });
+
+  describe("when a quiet monitor's provider refuses its key on every run", () => {
+    const REFUSED: EvaluationExecutionResult = {
+      status: "error",
+      error: "Error code: 401 - Incorrect API key provided: sk-bogus******7890",
+      details: "Error code: 401 - Incorrect API key provided: sk-bogus******7890",
+    };
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("records the fact on the tenth refused run, naming the cause", async () => {
+      const { settle, reported } = harness();
+
+      await settle(REFUSED, 9);
+      expect(reported).toEqual([]);
+
+      await settle(REFUSED, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("rejected its credentials"),
+        }),
+      ]);
+    });
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("waits for the usual volume when the errors are passing ones", async () => {
+      const { settle, reported } = harness();
+
+      await settle(ERROR, 20);
+
+      expect(reported).toEqual([]);
+    });
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("waits for the usual volume when the window mixes other errors, whatever the order", async () => {
+      const { settle, reported } = harness();
+
+      await settle(ERROR, 9);
+      await settle(REFUSED, 1);
+      expect(reported).toEqual([]);
+
+      await settle(REFUSED, 9);
+      await settle(ERROR, 1);
+
+      expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when a free organization's Instant Evals judge refuses every run", () => {
+    const FREE_EVALS_USED_UP: EvaluationExecutionResult = {
+      status: "error",
+      error:
+        "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals.",
+      details:
+        "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals.",
+    };
+
+    /** @scenario "A monitor whose free Instant Evals are used up is reported at ten runs" */
+    it("records the fact on the tenth refused run, saying the free evals are used up", async () => {
+      const { settle, reported } = harness();
+
+      await settle(FREE_EVALS_USED_UP, 9);
+      expect(reported).toEqual([]);
+
+      await settle(FREE_EVALS_USED_UP, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("free Instant Evals budget is used up"),
         }),
       ]);
     });
@@ -204,7 +283,10 @@ describe("MonitorErrorRateService", () => {
       expect(events).toEqual([
         expect.objectContaining({
           type: "lw.evaluation.reported",
-          data: expect.objectContaining({ status: "error", error: "Evaluator timed out" }),
+          data: expect.objectContaining({
+            status: "error",
+            error: expect.stringContaining("did not answer in time"),
+          }),
         }),
       ]);
       expect(reported).toEqual([]);

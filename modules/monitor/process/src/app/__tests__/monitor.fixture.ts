@@ -10,6 +10,8 @@ import {
   evaluatorSchema,
   type Evaluator,
   type EvaluatorApi,
+  type EvaluatorField,
+  type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -66,6 +68,25 @@ export class FakeMonitorEvaluators {
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {
     return this.#known.has(input.id) ? this.getById(input) : undefined;
+  }
+
+  /** Evaluators that read named inputs: their type and the input fields they declare. */
+  readonly withInputs: Record<string, { type: "workflow" | "code"; fields: EvaluatorField[] }> = {};
+
+  async findByIdWithFields(input: {
+    id: string;
+    projectId: string;
+  }): Promise<EvaluatorWithFields | undefined> {
+    const row = await this.findById(input);
+    if (!row) return undefined;
+    const declared = this.withInputs[input.id];
+
+    return {
+      ...row,
+      ...(declared ? { type: declared.type } : {}),
+      fields: declared?.fields ?? [],
+      outputFields: [],
+    };
   }
 
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
@@ -164,6 +185,8 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
+    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
+    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
@@ -178,7 +201,10 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
-    config: { publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test" },
+    config: {
+      publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
+      isSaas: input.isSaas ?? false,
+    },
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -187,12 +213,18 @@ export function createMonitorTestApp(
         createApiFixture<EvaluatorApi>({
           getById: (scope) => evaluators.getById(scope),
           findById: (scope) => evaluators.findById(scope),
+          findByIdWithFields: (scope) => evaluators.findByIdWithFields(scope),
           atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
           archive: (scope) => evaluators.archive(scope),
           copy: (copy) => replication.copy(copy),
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
+        resolveEnabledState: async (flagKey) =>
+          recoverySwitch.isEnabled(flagKey).then(
+            (on) => (on ? "on" : "off"),
+            () => "unreadable",
+          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),

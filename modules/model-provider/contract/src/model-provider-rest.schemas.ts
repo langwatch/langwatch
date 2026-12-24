@@ -7,6 +7,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { customModelEntrySchema } from "./custom-model.ts";
+import { modelProviderHeaderWriteSchema } from "./model-provider.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // `/api/model-providers`
@@ -27,7 +28,8 @@ const updateModelProviderInputSchemaDefinition = z.object({
   customEmbeddingsModels: z
     .union([z.array(customModelEntrySchema), z.array(z.string())])
     .optional(),
-  extraHeaders: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
+  clearedSecrets: z.array(z.string()).optional(),
+  extraHeaders: z.array(modelProviderHeaderWriteSchema).optional(),
   defaultModel: z.string().optional(),
 });
 export interface UpdateModelProviderInputSchema extends Named<

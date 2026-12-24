@@ -66,6 +66,26 @@ describe("digest's evaluation lanes", () => {
     });
   });
 
+  describe("when a batch holds backfill results", () => {
+    /** @scenario "Backfill results are not billed and do not count as product use" */
+    it("leaves the backfill results out of the digest", async () => {
+      const recorded = new RecordingBatches();
+      const lane = evaluationReportedLane(async (batch) => {
+        recorded.evaluations.push(batch);
+      });
+
+      await lane.handleBatch([
+        {
+          data: { evaluationId: "e1", evaluatorType: "t", passed: true, origin: "backfill" },
+          context: context("e1"),
+        },
+        { data: { evaluationId: "e2", evaluatorType: "t", passed: false }, context: context("e2") },
+      ]);
+
+      expect(recorded.evaluations).toEqual([[expect.objectContaining({ evaluationId: "e2" })]]);
+    });
+  });
+
   describe("when the source records a batch", () => {
     /** @scenario "A project's backed-up evaluations are recorded in one batch" */
     it("sends one batch of activities and leaves out a project with no organization", async () => {

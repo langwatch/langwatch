@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:177`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:190`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -159,23 +159,23 @@ prepareStudioEvent(input: { event: StudioClientEvent; projectId: string; /** Who
 A peer's inbound Studio event, prepared the same way before it re-enters the graph.
 
 ```typescript
-enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principal?: WorkflowRunPrincipal | undefined; }): Promise<StudioClientEvent>;
+enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principal?: WorkflowRunPrincipal | undefined; /** False where the caller retries a pending run key itself, so the waits never stack. */ waitForPendingGrant?: boolean; }): Promise<StudioClientEvent>;
 ```
 
 #### `executeStudioEventSync`
 
-One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`; the run's own failure is in the answer's `error`.
+One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`, an engine past `timeoutMs` (a default when absent) `WorkflowExecutionTimedOutError`; the run's own failure is in the answer's `error`.
 
 ```typescript
-executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; }): Promise<WorkflowRunAnswer>;
+executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; timeoutMs?: number; signal?: AbortSignal; }): Promise<WorkflowRunAnswer>;
 ```
 
 #### `getFields`
 
-The evaluator-fields shape a peer's guard and run read off this workflow.
+The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of the current version. Always says which version the workflow publishes.
 
 ```typescript
-getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields>;
+getFields(input: { workflowId: string; projectId: string; versionId?: string | null; }): Promise<WorkflowEvaluatorFields>;
 ```
 
 #### `prepareStudioDsl`

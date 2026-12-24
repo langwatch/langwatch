@@ -34,7 +34,13 @@
       "path": "../../user/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/system-migrations/tsconfig.build.json"
     },
     {
       "path": "../../project/contract/tsconfig.build.json"
@@ -53,6 +59,9 @@
     },
     {
       "path": "../contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/mail/tsconfig.build.json"
@@ -83,6 +92,9 @@
     },
     {
       "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/process/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

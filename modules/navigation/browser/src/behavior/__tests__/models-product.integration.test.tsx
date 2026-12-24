@@ -107,7 +107,7 @@ describe("the Models product", () => {
     it("offers its in-app pages to Quick Search and leaves out Docs", () => {
       const labels = pageCommandsFor(["models"]).map((command) => command.label);
 
-      expect(labels).toEqual(["Overview", "Usage", "API keys"]);
+      expect(labels).toEqual(["Overview", "Playground", "Usage", "API keys"]);
     });
   });
 
@@ -140,9 +140,15 @@ describe("given the Models sidebar entries", () => {
     }).result.current.map((item) => item.label);
   }
 
-  /** @scenario Usage and API keys are left out where the models API cannot be called */
-  it("lists Usage and API keys on LangWatch cloud and leaves both out on a self-hosted install", () => {
-    expect(visibleLabels({ isSaaS: true })).toEqual(["Overview", "Usage", "API keys", "Docs"]);
+  /** @scenario Playground, Usage and API keys are left out where the models API cannot be called */
+  it("lists Playground, Usage and API keys on LangWatch cloud and leaves them out on a self-hosted install", () => {
+    expect(visibleLabels({ isSaaS: true })).toEqual([
+      "Overview",
+      "Playground",
+      "Usage",
+      "API keys",
+      "Docs",
+    ]);
     expect(visibleLabels({ isSaaS: false })).toEqual(["Overview", "Docs"]);
   });
 });

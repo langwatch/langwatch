@@ -17,11 +17,6 @@ import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
-  deterministicResultOf,
-  isQueryEngine,
-} from "../../../rules/evaluation-deterministic.rules.ts";
-import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
-import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
   DRAFT_TEST_KEY_PAGES,
@@ -44,10 +39,15 @@ import {
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
-import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
-import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
-import { failedRun } from "./evaluation-draft-test-failure.service.ts";
+import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
+import { judgeDraftTrace } from "./evaluation-draft-test-judge.service.ts";
+import {
+  canReadMappings,
+  withMappedInputs,
+  type DraftMappings,
+} from "./evaluation-draft-test-mapped.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
 const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
@@ -67,6 +67,8 @@ type EvaluationDraftTestDeps = Readonly<{
     | "assertLangWatchQLWithinBounds"
   >;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
+  /** Builds the input of a query without variables from the draft's own mappings (ADR-274). */
+  execution: Pick<EvaluationExecutionService, "readInputs">;
   costs: Pick<EvaluationCostService, "recordEntry">;
   /** Whether the member holds `cost:view`, through the same protections trace reads use. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
@@ -82,7 +84,8 @@ type DraftRead = Readonly<{
   DraftReadBounds;
 
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
-type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
+type MatchedTraces = Omit<OnlineEvaluationTestPreview, "traces"> &
+  Readonly<{ traces: DraftTestTraceInput[]; tooLarge: ReadonlySet<string> }>;
 
 /**
  * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
@@ -124,7 +127,7 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit } = input;
+    const { projectId, level, query, schedule, limit, mapped } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const { window, traces, hasMore } = await this.matched({
       projectId,
@@ -132,10 +135,11 @@ export class EvaluationDraftTestService {
       query,
       schedule,
       limit,
+      mapped,
       userId: by.id,
       signal,
     });
-    return { window, traces, hasMore };
+    return { window, traces: traces.map(({ mapped: _input, ...trace }) => trace), hasMore };
   }
 
   private async run({
@@ -153,6 +157,7 @@ export class EvaluationDraftTestService {
       query: draft.query,
       schedule: draft.schedule,
       limit,
+      mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
       ...(traceIds === undefined ? {} : { traceIds }),
       ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
       userId: by.id,
@@ -188,6 +193,7 @@ export class EvaluationDraftTestService {
     traceIds: wanted,
     conversationIds: wantedConversations,
     schedule,
+    mapped,
     userId,
     signal,
   }: {
@@ -195,6 +201,7 @@ export class EvaluationDraftTestService {
     level: Draft["level"];
     query: string;
     schedule?: Draft["schedule"];
+    mapped: DraftMappings | undefined;
     limit: number;
     traceIds?: readonly string[];
     conversationIds?: readonly string[];
@@ -206,14 +213,16 @@ export class EvaluationDraftTestService {
     if (!(await bounded(this.deps.flag.isOn(projectId)))) {
       throw new OnlineEvaluationTestUnavailableError();
     }
-    const read = await bounded(this.readOf({ projectId, level, query, schedule, userId }));
-    const sql = query;
+    const hasMappings = canReadMappings({ level, mapped });
+    const read = await bounded(
+      this.readOf({ projectId, level, query, schedule, userId, hasMappings }),
+    );
     const matched =
       wanted === undefined
         ? await bounded(
             this.matchedTraceIds({
               read,
-              sql,
+              sql: query,
               want: limit + 1,
               signal,
               byConversation: draftReadsByConversation({ level, query }),
@@ -235,8 +244,8 @@ export class EvaluationDraftTestService {
       const page = await bounded(
         this.deps.analytics.hydrateLangWatchQLTextPage({
           ...this.passCaller(read),
-          sql,
-          calls: this.callsOf({ projectId, sql, read }),
+          sql: query,
+          calls: this.callsOf({ projectId, sql: query, read }),
           traceIds: pending,
           ...draftPageConversationIdsOf({
             level,
@@ -265,7 +274,18 @@ export class EvaluationDraftTestService {
         variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
       };
     });
-    return { window, traces, hasMore, tooLarge };
+    const built = await bounded(
+      withMappedInputs({
+        deps: this.deps,
+        projectId,
+        userId,
+        level,
+        mapped,
+        hasVariables: read.plan.variables.length > 0,
+        traces,
+      }),
+    );
+    return { window, traces: built, hasMore, tooLarge };
   }
 
   /**
@@ -326,12 +346,14 @@ export class EvaluationDraftTestService {
     query,
     schedule,
     userId,
+    hasMappings,
   }: {
     projectId: string;
     level: Draft["level"];
     query: string;
     schedule: Draft["schedule"];
     userId: string;
+    hasMappings: boolean;
   }): Promise<DraftRead> {
     const batchSchedule = level === "batch" ? draftBatchScheduleOf(schedule) : undefined;
     const described = await this.deps.monitors.describeQuery({
@@ -346,7 +368,11 @@ export class EvaluationDraftTestService {
       sql: query,
     });
     const issues = statement.valid
-      ? draftTestIssues({ selections: statement.selections, plan: described.matchPlan })
+      ? draftTestIssues({
+          selections: statement.selections,
+          plan: described.matchPlan,
+          hasMappings,
+        })
       : statement.issues.map((issue) => ({ field: "query" as const, ...issue }));
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
@@ -425,64 +451,12 @@ export class EvaluationDraftTestService {
     draft: Draft;
     userId: string;
     signal: AbortSignal;
-    input: Readonly<{ traceId: string; variables: Record<string, unknown> }>;
+    input: DraftTestTraceInput;
     tooLarge: ReadonlySet<string>;
   }): Promise<SingleEvaluationResult> {
     if (tooLarge.has(input.traceId)) return TOO_LARGE;
     if (signal.aborted) return OUT_OF_TIME;
-    return this.judgeOne({ projectId, draft, userId, signal, ...input });
-  }
-
-  /**
-   * One call; a failure is that trace's error, never the whole test's. A call still running at the
-   * deadline answers as out of time; it is told to stop, and its cost is written if it finishes.
-   */
-  private async judgeOne({
-    projectId,
-    draft,
-    userId,
-    traceId,
-    variables,
-    signal,
-  }: {
-    projectId: string;
-    draft: Draft;
-    userId: string;
-    traceId: string;
-    variables: Record<string, unknown>;
-    signal: AbortSignal;
-  }): Promise<SingleEvaluationResult> {
-    // A query engine's result is the row's own column: no evaluator call, no cost (ADR-247).
-    if (isQueryEngine(draft.engine))
-      return deterministicResultOf({ engine: draft.engine, variables });
-    const run = Promise.resolve()
-      .then(() =>
-        this.deps.runner.runDraft({
-          projectId,
-          evaluatorType: draft.evaluatorType,
-          data: evaluatorDataOfVariables({ evaluatorType: draft.evaluatorType, variables }),
-          settings: draft.settings,
-          engine: draft.engine,
-          ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),
-          ...(draft.evaluatorVersion === undefined
-            ? {}
-            : { evaluatorVersion: draft.evaluatorVersion }),
-          signal,
-        }),
-      )
-      .then((result) => {
-        void recordDraftTestCost({
-          costs: this.deps.costs,
-          projectId,
-          draft,
-          userId,
-          traceId,
-          result,
-        });
-        return result;
-      })
-      .catch((error: unknown) => failedRun({ projectId, traceId, error }));
-    return Promise.race([run, outOfTimeWhen(signal)]);
+    return judgeDraftTrace({ deps: this.deps, projectId, draft, userId, signal, input });
   }
 
   private deadlineMs(): number {

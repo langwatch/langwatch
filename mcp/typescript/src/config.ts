@@ -4,6 +4,8 @@ export interface McpConfig {
   apiKey: string | undefined;
   endpoint: string;
   projectId?: string;
+  /** The LangWatch gateway that serves LangWatch models; derived from the endpoint when unset. */
+  gatewayUrl?: string;
   /** Set by the hosted MCP server, so the platform tells its calls from a local server's. */
   hosted?: boolean;
 }
@@ -51,7 +53,12 @@ function normalizeEndpoint(endpoint: string): string {
   return trimmed.slice(0, end);
 }
 
-export function initConfig(args: { apiKey?: string; endpoint?: string; projectId?: string }): void {
+export function initConfig(args: {
+  apiKey?: string;
+  endpoint?: string;
+  projectId?: string;
+  gatewayUrl?: string;
+}): void {
   const state = getGlobalState();
   state.globalConfig = {
     apiKey: args.apiKey || process.env.LANGWATCH_API_KEY,
@@ -60,6 +67,10 @@ export function initConfig(args: { apiKey?: string; endpoint?: string; projectId
       normalizeEndpoint(process.env.LANGWATCH_ENDPOINT ?? "") ||
       "https://app.langwatch.ai",
     projectId: args.projectId ?? process.env.LANGWATCH_PROJECT_ID,
+    gatewayUrl:
+      normalizeEndpoint(args.gatewayUrl ?? "") ||
+      normalizeEndpoint(process.env.LANGWATCH_GATEWAY_URL ?? "") ||
+      undefined,
   };
 }
 

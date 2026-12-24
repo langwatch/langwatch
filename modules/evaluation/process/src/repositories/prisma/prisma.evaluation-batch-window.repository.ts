@@ -79,8 +79,21 @@ export class PrismaEvaluationBatchWindowRepository
     monitorIds: readonly string[];
   }): Promise<BatchLatestEnd[]> {
     if (monitorIds.length === 0) return [];
-    const rows = await this.database.$queryRaw<{ monitorId: string; periodEnd: Date }[]>`
-      SELECT "monitorId", max("periodEnd") AS "periodEnd"
+    const rows = await this.database.$queryRaw<
+      {
+        monitorId: string;
+        periodEnd: Date;
+        firstStart: Date;
+        firstEnd: Date;
+        firstStatus: string;
+        firstError: string | null;
+      }[]
+    >`
+      SELECT "monitorId", max("periodEnd") AS "periodEnd",
+        (array_agg("periodStart" ORDER BY "periodStart", "periodEnd"))[1] AS "firstStart",
+        (array_agg("periodEnd" ORDER BY "periodStart", "periodEnd"))[1] AS "firstEnd",
+        (array_agg("status" ORDER BY "periodStart", "periodEnd"))[1] AS "firstStatus",
+        (array_agg("error" ORDER BY "periodStart", "periodEnd"))[1] AS "firstError"
       FROM "OnlineEvaluationBatchWindow"
       WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
       GROUP BY "monitorId"
@@ -89,7 +102,16 @@ export class PrismaEvaluationBatchWindowRepository
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return rows.map((row) => ({ monitorId: row.monitorId, periodEndMs: row.periodEnd.getTime() }));
+    return rows.map((row) => ({
+      monitorId: row.monitorId,
+      periodEndMs: row.periodEnd.getTime(),
+      earliest: {
+        periodStartMs: row.firstStart.getTime(),
+        periodEndMs: row.firstEnd.getTime(),
+        status: statusOf(row.firstStatus),
+        error: row.firstError,
+      },
+    }));
   }
 
   async claim({
@@ -132,6 +154,26 @@ export class PrismaEvaluationBatchWindowRepository
       where: whereOf(key),
       data: { status, matched, sent, error, finishedAt: new Date(nowMs) },
     });
+  }
+
+  async reclaimCrashed({
+    periodStartMs,
+    nowMs,
+    error,
+    ...key
+  }: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string }): Promise<boolean> {
+    const claimed = await this.database.$executeRaw`
+      UPDATE "OnlineEvaluationBatchWindow"
+      SET "status" = 'running', "periodStart" = ${new Date(periodStartMs)},
+        "startedAt" = ${new Date(nowMs)}, "finishedAt" = NULL, "error" = NULL,
+        "matched" = 0, "sent" = 0, "reportedAt" = NULL
+      WHERE "projectId" = ${key.projectId}
+        AND "monitorId" = ${key.monitorId}
+        AND "periodEnd" = ${new Date(key.periodEndMs)}
+        AND "status" = 'failed'
+        AND "error" = ${error}
+    `;
+    return claimed === 1;
   }
 
   async release(key: BatchWindowKey): Promise<void> {

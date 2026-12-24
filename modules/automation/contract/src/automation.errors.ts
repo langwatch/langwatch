@@ -291,6 +291,34 @@ export class TriggerFilterKeyRequiredError extends HandledError {
   }
 }
 
+/** A condition value no result can hold: a state evaluations never report, or a score range
+ *  whose bounds are not two numbers with the lower first. Saved, it would never fire. */
+export class TriggerFilterValueUnmatchableError extends HandledError {
+  declare readonly code: "trigger_filter_value_unmatchable";
+
+  constructor({
+    field,
+    value,
+    reason,
+  }: {
+    field: string;
+    value: string;
+    reason: "unknown_state" | "invalid_score_range";
+  }) {
+    const fix =
+      reason === "unknown_state"
+        ? "Use one of: scheduled, in_progress, processed, error, skipped."
+        : 'Write it as two numbers, the lower one first, for example ["0.2", "0.8"].';
+    super(
+      "trigger_filter_value_unmatchable",
+      `The "${field}" condition holds "${value}", which no evaluation result can match, so ` +
+        `the automation would never fire. ${fix}`,
+      { meta: { field: "filters", filterField: field, value, reason }, httpStatus: 422 },
+    );
+    this.name = "TriggerFilterValueUnmatchableError";
+  }
+}
+
 /** An evaluation condition keyed by an Evaluator's id. Results carry the id of
  *  the monitor that ran, so it would never match; the monitors using that
  *  evaluator are named so the caller can key by one of them. */
@@ -972,5 +1000,19 @@ export class BatchAlertFlagUnreadableError extends Error {
   constructor(readonly projectId: string) {
     super("A batch alert's flag could not be read; the settled window is delivered again");
     this.name = "BatchAlertFlagUnreadableError";
+  }
+}
+
+/** A run asked for on a report that waits for its personal project's owner (ADR-272). */
+export class ReportHeldForOwnerError extends HandledError {
+  declare readonly code: "report_held_for_owner";
+
+  constructor() {
+    super(
+      "report_held_for_owner",
+      "This report is held, so nothing was sent. It goes out again once the project's owner saves it.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ReportHeldForOwnerError";
   }
 }

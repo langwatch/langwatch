@@ -1,9 +1,13 @@
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { MonitorApi } from "@langwatch/monitor-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
+import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
@@ -21,6 +25,10 @@ function process(role: "api" | "worker") {
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>({}) }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>({}) }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>({}) }),
+      testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>({}) }),
+      testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>({}) }),
+      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>({}) }),
+      testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>({}) }),
     ],
   });
 }
@@ -38,6 +46,7 @@ describe("topic app installation", () => {
         app.getNamesByIds({ projectIds: ["project-1"], ids: ["topic-1"] }),
       ).resolves.toEqual(new Map());
       await expect(app.getClusteringRunHistory({ projectId: "project-1" })).resolves.toEqual([]);
+      await expect(app.findDefaultEvaluations({ projectId: "project-1" })).resolves.toEqual([]);
     } finally {
       await runtime.stop();
     }

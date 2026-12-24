@@ -16,7 +16,7 @@ const UNPICKED_ENGINE = { kind: "decision" } as const;
 
 /** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
 export type EstimatedEngine = Readonly<{
-  kind: "llm_judge" | "decision" | "code" | "query";
+  kind: "llm_judge" | "decision" | "code" | "query" | "pii" | "specialised";
   model?: string;
   prompt?: string;
   questions?: number;

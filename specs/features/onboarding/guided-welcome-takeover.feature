@@ -200,13 +200,13 @@ Feature: Guided welcome flow and takeover screens
     And the pills can no longer be changed once connected
 
   @unit
-  Scenario: The recommended model is the newest main-tier model in the catalog
+  Scenario: The recommended model is the provider's pinned main-tier model
     Given the committed model catalog
     When the chat models are listed for OpenAI, Anthropic, Gemini or DeepSeek
-    Then the first pill is the provider's recommendation, the newest main-tier model the catalog carries
+    Then the first pill is the provider's recommendation, the main-tier model pinned for it
     And it is the model the provider's latest alias resolves to where one exists
     And no pill is a typed id: every pill is a bare name the catalog carries for that provider
-    # The catalog is synced weekly; a typed default went stale next to it.
+    # A person moves the pin; the weekly catalog sync does not.
 
   @integration
   Scenario: Bedrock and Custom take credentials and a typed model name

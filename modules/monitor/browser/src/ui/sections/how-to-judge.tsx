@@ -1,8 +1,7 @@
 /**
- * The editor's "How to judge" section: the engine, then its body. An LLM judge and a decision
- * model share a prompt, a result type and the answers that fail (a decision model adds questions
- * and reasons); code takes the query's variables; Deterministic reads a column of the query.
- * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ * The editor's "How to judge" section: the engine, then its body. LLM judge and Decision model
+ * share a prompt and answers; code takes the query's variables; Deterministic reads a column; PII
+ * detection picks kinds of personal data. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
 import { CodeTextarea } from "@langwatch/design-system/code-textarea";
@@ -24,6 +23,12 @@ import { allModelOptions } from "@langwatch/model-provider-contract";
 import { useId, type ReactNode } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
+import {
+  DATA_PRIVACY_SETTINGS_PATH,
+  usePiiModelUnavailability,
+  usePiiRedaction,
+} from "../../behavior/use-pii-redaction.ts";
+import { unofferedDecisionModelLabelOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
@@ -34,10 +39,13 @@ import {
   type JudgeEngineKind,
   type JudgeIssue,
 } from "../../model/online-evaluation-judge.ts";
+import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { DecisionQuestions } from "../blocks/decision-asks.tsx";
 import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
+import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
+import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
 import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
@@ -114,14 +122,14 @@ function DecisionModelField({
           </Button>
         </Alert.Root>
       )}
-      {models.status === "ready" && models.models.length === 0 && (
+      {models.status === "ready" && models.models.length === 0 && !judge.decisionModel && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
           This project has no decision model yet. Set one up in Model providers.
         </Text>
       )}
-      {models.status === "ready" && models.models.length > 0 && (
+      {models.status === "ready" && (models.models.length > 0 || !!judge.decisionModel) && (
         <HStack gap={2} flexWrap="wrap">
-          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="220px">
+          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="320px">
             <NativeSelect.Field
               aria-label="Decision model"
               aria-describedby={error ? errorId : undefined}
@@ -136,7 +144,9 @@ function DecisionModelField({
               ))}
               {judge.decisionModel &&
                 !models.models.some((model) => model.value === judge.decisionModel) && (
-                  <option value={judge.decisionModel}>{judge.decisionModel}</option>
+                  <option value={judge.decisionModel}>
+                    {unofferedDecisionModelLabelOf(judge.decisionModel)}
+                  </option>
                 )}
             </NativeSelect.Field>
             <NativeSelect.Indicator />
@@ -341,6 +351,52 @@ function CodeBody({
   );
 }
 
+/** PII detection's body, with what the PII model and Data privacy answer for this project. */
+function PiiBody({
+  projectId,
+  judge,
+  onChange,
+  error,
+}: {
+  projectId: string;
+  judge: JudgeDraft;
+  onChange: (judge: JudgeDraft) => void;
+  error?: string | undefined;
+}) {
+  const unavailable = usePiiModelUnavailability({ projectId, enabled: true });
+  const redaction = usePiiRedaction({ projectId, enabled: true });
+  return (
+    <PiiJudgeBody
+      pii={judge.pii}
+      onChange={(pii) => onChange({ ...judge, pii })}
+      error={error}
+      unavailable={unavailable}
+      redaction={redaction}
+      dataPrivacyHref={DATA_PRIVACY_SETTINGS_PATH}
+    />
+  );
+}
+
+/** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
+function TopicsBody({ error }: { error?: string | undefined }) {
+  return (
+    <VStack align="stretch" gap={2} data-testid="topics-body">
+      <Text textStyle="sm">
+        Each window, the conversations it matched are grouped into topics, and each one is labelled
+        with its topic. Topics found once keep their names, so one window compares with the next.
+      </Text>
+      <Text textStyle="xs" color="fg.muted">
+        It uses the embeddings and topic models set in Settings, so there is no model to pick here.
+      </Text>
+      {error && (
+        <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
+          {error}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
 /** The draft with the engine picked, its body seeded from the query where it reads one. */
 function withEngine({
   judge,
@@ -368,11 +424,17 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
+  ownInputs,
+  isBatch = false,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  /** What the judge reads while the query of a saved evaluation selects no variable. */
+  ownInputs?: OwnInputs | undefined;
+  /** Whether the evaluation runs at batch level, where Topic clustering is offered. */
+  isBatch?: boolean;
   /** Shown once Save was pressed. */
   issues: readonly JudgeIssue[];
   /** Why the saved evaluator cannot be edited here; the section then shows only that. */
@@ -386,6 +448,7 @@ export function HowToJudgeSection({
   return (
     <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
+        {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         {readOnlyReason ? (
           <Alert.Root status="info" size="sm" data-testid="judge-read-only">
             <Alert.Indicator />
@@ -399,6 +462,7 @@ export function HowToJudgeSection({
             <EnginePicker
               value={judge.engine}
               isMicrobatchEnabled={isMicrobatchEnabled}
+              isBatch={isBatch}
               onOpenDrawer={() => host.openOverlay({ drawer: "onlineEvaluation" })}
               onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
             />
@@ -436,6 +500,15 @@ export function HowToJudgeSection({
                 error={issueOf(issues, "column")}
               />
             )}
+            {judge.engine === "pii" && (
+              <PiiBody
+                projectId={projectId}
+                judge={judge}
+                onChange={onChange}
+                error={issueOf(issues, "pii")}
+              />
+            )}
+            {judge.engine === "topics" && <TopicsBody error={engineError} />}
             {judge.engine === "code" && (
               <CodeBody
                 judge={judge}

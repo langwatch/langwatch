@@ -30,6 +30,9 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/redaction/tsconfig.build.json"
+    },
+    {
       "path": "../contract/tsconfig.build.json"
     },
     {
@@ -63,6 +66,12 @@
       "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
+      "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/browser-host/tsconfig.build.json"
     },
     {
@@ -73,6 +82,12 @@
     },
     {
       "path": "../../analytics/client/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/filters/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

@@ -24,10 +24,12 @@ import { MemoryEvaluationBatchTallyRepository } from "./memory.evaluation-batch-
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
-import { MemoryEvaluationDailySpendRepository } from "./memory.evaluation-daily-spend.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
+import { MemoryEvaluationStoredErrorRepository } from "./memory.evaluation-stored-error.repository.ts";
+import { MemoryEvaluationStoredSizeRepository } from "./memory.evaluation-stored-size.repository.ts";
+import { MemoryEvaluationStuckRunRepository } from "./memory.evaluation-stuck-run.repository.ts";
 import { MemoryMonitorErrorRateRepository } from "./memory.monitor-error-rate.repository.ts";
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "./memory.online-evaluation-estimate-cache.repository.ts";
 import { MemoryOnlineEvaluationResultsRepository } from "./memory.online-evaluation-results.repository.ts";
@@ -238,13 +240,15 @@ export class MemoryEvaluationRepositories {
       monitorPerformance: MemoryMonitorPerformanceRepository.create({ runs }),
       analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
-      dailySpend: MemoryEvaluationDailySpendRepository.create(),
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
       batchWindows: MemoryEvaluationBatchWindowRepository.create(),
       batchTallies: MemoryEvaluationBatchTallyRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
+      storedErrors: MemoryEvaluationStoredErrorRepository.create(),
+      stuckRuns: MemoryEvaluationStuckRunRepository.create({ runs }),
+      storedSizes: MemoryEvaluationStoredSizeRepository.create(),
       inputs: MemoryEvaluationInputRepository.create(),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({
         objectStorage: memoryObjectStorage(),

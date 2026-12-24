@@ -39,6 +39,14 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the 3 windows before them do not run
 
   @unit
+  Scenario: Moving the hour of a batch evaluation reads no trace twice
+    Given a daily evaluation whose last window ended at 06:00
+    And a member then moved its hour to 18:00
+    When the clock ticks after 18:00
+    Then the next window runs from 06:00 to 18:00
+    And a schedule that names how many days a window reads keeps that whole length
+
+  @unit
   Scenario: A window that already ran is not run again
     Given the window that ended at 00:00 today ran
     When the clock ticks again before the next slot
@@ -75,6 +83,41 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then each of the two conversations is sent once, on its latest trace, with its conversation id
     And the conversation that went on after the window waits for the window its last trace is in
 
+  @unit
+  Scenario: A trace-level batch item carries the conversation its trace belongs to
+    Given a statement over traces, and two matching traces of which one belongs to a conversation
+    When the window runs
+    Then the trace in a conversation is sent with its conversation id
+    And the trace with no conversation is sent without one
+
+  @unit
+  Scenario: A window pages its keys in a stable order spread over the whole window
+    Given a batch window
+    When it pages its keys
+    Then each page is ordered by the hash of its row ids, then the ids
+    And a later page starts after the previous page's last row in that same order
+    And a window read again pages the same rows in the same order
+
+  @integration
+  Scenario: A capped window judges items from the whole window, not only its start
+    Given a window with traffic spread over 24 hours and more items than the cap
+    When its keys are paged up to the cap
+    Then the items picked come from across the 24 hours, not only its first hours
+    And reading the window again picks the same items
+
+  @unit
+  Scenario: A page whose conversations cannot be read still judges its traces
+    Given a statement over traces, and the conversations of a page fail to read
+    When the window runs
+    Then each trace of the page is still sent, without a conversation id
+
+  @unit
+  Scenario: A page refused by the LangWatchQL limit while reading its conversations sends nothing keyed by trace
+    Given a statement over traces, and the page's conversations read is refused by the per-minute limit
+    When the window runs
+    Then no trace of the page is sent without its conversation
+    And the window fails with the limit's reason
+
   @integration
   Scenario: The memory and Postgres batch window stores answer alike
     Given a window end claimed once
@@ -86,9 +129,9 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   Scenario: A window pages its items with keys passes
     Given 2,500 matching traces inside the window
     When the window runs
-    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last trace id
+    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last key read
     And a page pass reads the variables of each page before it is sent
-    And every count, keys and page pass counts against the project's per-minute LangWatchQL limit
+    And every count, keys, conversations and page read counts against the project's per-minute LangWatchQL limit
 
   @unit
   Scenario: A window that reaches the LangWatchQL limit after it began reading waits and goes on
@@ -124,7 +167,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Given the evaluation's last judged item spent its daily cap
     When the next window asks the cap before its first page
     Then the evaluation is recorded as capped for the day, as a capped judge call records it
-    And a probe refused only by calls still in flight records nothing
 
   @unit
   Scenario: The daily cap does not stop a window of a query-engine evaluation
@@ -194,11 +236,63 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then its run in evaluation_runs carries the end of its window
     And a run at trace or conversation level carries no window
 
+  # --- What a batch item's run stores of its inputs (ADR-267) ---
+
+  @unit
+  Scenario: A batch item's run stores only a preview of its inputs and the item they came from
+    When a batch item is judged
+    Then its run stores a preview of at most 16 KiB of its inputs, never the inputs themselves
+    And the preview sits in the stored-object marker with no object, as an oversized input's does
+    And the marker names the item's trace, its conversation, its evaluation and its window
+    And nothing is uploaded to object storage, however large the inputs are
+    And this holds when inline offloading is switched off by the operator
+
+  @unit
+  Scenario: A run at trace or conversation level keeps its inputs as before
+    When a trace-level run is judged with inputs under 1 MiB
+    Then its run stores the inputs inline, as the judge saw them
+
+  @unit
+  Scenario: A batch item's full inputs are read again from its trace or conversation
+    Given a batch item's run stored only its preview
+    When its inputs are read, by the trace drawer or a dataset row
+    Then the evaluation's statement is read again for that item inside its window
+    And the inputs are the variables that read selects, in full
+    And over conversations the read is bound to the item's conversation
+
+  @integration
+  Scenario: A window's items store previews and read their full inputs back over ClickHouse
+    Given a window over traces whose inputs are 100 KiB each
+    When its items are judged and their results reported
+    Then each result stores at most about 16 KiB of inputs
+    And reading an item's inputs again answers its 100 KiB of variables in full
+
+  @unit
+  Scenario: A batch item whose inputs cannot be read again shows its preview
+    Given a batch item's run stored only its preview
+    And its evaluation was deleted, or the read fails or is refused by the LangWatchQL limit
+    When its inputs are read
+    Then the preview is answered, marked as preview only
+
+  @unit
+  Scenario: A dataset row from a batch result waits for its inputs instead of writing none
+    Given an automation adds a batch result to a dataset with its variables
+    When reading the result's inputs again is refused by the LangWatchQL limit or fails
+    Then the read throws, so the job is retried and no row is written without its variables
+    And when the evaluation was deleted, the row gets no variables, as for inputs that are gone
+
+  @unit
+  Scenario: The previous release reads a batch item's stored inputs as a preview
+    Given a batch item's run stored only its preview
+    When a release from before the change reads its inputs
+    Then it reads the marker as a preview with no object to fetch
+    And the trace drawer shows that preview
+
   @unit
   Scenario: Each judged, capped, skipped or failed batch item counts toward its window
-    When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
+    When the items of a window are judged, skipped for the daily cap or a budget, skipped for another reason, or fail
     Then the window's counts, read from the runs that carry the window, are judged, capped, skipped and failed
-    And a daily cap skip is told apart by its reason code daily_cap_reached, not by its text
+    And a daily cap or budget skip is told apart by its reason code, daily_cap_reached or budget_exceeded, not by its text
     And only a run that ended with an error counts as failed
     And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
 

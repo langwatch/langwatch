@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:220`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:227`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -441,15 +441,15 @@ readThreadTraces(input: { projectId: string; threadId: string; protections: unkn
 
 #### `readThreadsTraces`
 
-Every trace of the named threads. `maxTraces` is the ceiling across all of them together: a caller asking for many threads at once sizes it by the threads, because a ceiling below what they hold drops the rest silently.
+The named threads' newest traces. `maxTraces` is the ceiling across all of them together; `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
 
 ```typescript
-readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; }): Promise<Trace[]>;
+readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
 ```
 
 #### `readThreadsTraceIds`
 
-The trace ids of the named threads, one list per thread, oldest first. Reads the trace summaries' keys only: no content, so it needs no protections. `maxTraces` is the ceiling across all of the threads together.
+The newest trace ids of the named threads, one list per thread, oldest first. Reads the trace summaries' keys only: no content, so it needs no protections. `maxTraces` is the ceiling across all of the threads together.
 
 ```typescript
 readThreadsTraceIds(input: { projectId: string; threadIds: string[]; maxTraces?: number; }): Promise<ThreadTraceIds[]>;
@@ -521,12 +521,28 @@ findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePla
 findExistingTraceIds(input: { projectId: string; traceIds: readonly string[]; }): Promise<string[]>;
 ```
 
+#### `countLateTraces`
+
+Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after they started, counted from each moment of `since` (epoch ms), in the order asked.
+
+```typescript
+countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+```
+
 #### `findTraceCosts`
 
 Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent.
 
 ```typescript
 findTraceCosts(input: { projectId: string; traceIds: readonly string[]; occurredAt: { from: number; to: number }; }): Promise<TraceCost[]>;
+```
+
+#### `findTraceHeadlines`
+
+Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent.
+
+```typescript
+findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
 ```
 
 #### `loadTraces`
@@ -1193,6 +1209,14 @@ Sends trace_processing's assignTopic command; refuses where this process registe
 assignTopic(input: AssignTopicCommandData): Promise<void>;
 ```
 
+#### `assignEvaluationTopic`
+
+Labels one trace with a topic its project's default topic evaluation found (ADR-266).
+
+```typescript
+assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
+```
+
 #### `deriveScenarioRoleMetrics`
 
 ```typescript
@@ -1233,6 +1257,22 @@ Ids and counts only (ADR-202): hot-tier conversations by how their topic label r
 
 ```typescript
 readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
+```
+
+#### `readTopicAssignmentPage`
+
+Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move.
+
+```typescript
+readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+```
+
+#### `readConversationPresence`
+
+Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids.
+
+```typescript
+readConversationPresence(input: { projectId: string; occurredSinceMs: number; occurredBeforeMs: number; }): Promise<TraceConversationPresence>;
 ```
 
 #### `countTracesInLastDay`
@@ -2331,7 +2371,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:278
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:311
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639

@@ -231,6 +231,38 @@ describe("FollowUpActionsBlock", () => {
       expect(reads.save).not.toHaveBeenCalled();
     });
 
+    /** @scenario "A just ticked action shows no issue before Save" */
+    it("shows no issue on a just ticked alert until Save, while still blocking", async () => {
+      reads.slack = [];
+      const { registered } = renderBlock({ monitorId: MONITOR });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      const emails = screen.getByRole("textbox", { name: "Email addresses" });
+      await userEvent.clear(emails);
+
+      await waitFor(() => expect(registered.blocked).toBe(true));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Add an email address/)).not.toBeInTheDocument();
+      const alert = screen.getByRole("checkbox", { name: "Send alert" });
+      expect(alert).not.toHaveAttribute("aria-describedby");
+      expect(alert).not.toBeInvalid();
+    });
+
+    /** @scenario "A just ticked action shows no issue before Save" */
+    it("shows the alert's issue next to it once Save was pressed", async () => {
+      reads.slack = [];
+      const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.clear(screen.getByRole("textbox", { name: "Email addresses" }));
+
+      await waitFor(() => expect(registered.blocked).toBe(true));
+      const issue = await screen.findByRole("alert");
+      expect(issue).toHaveTextContent("Add an email address");
+      expect(screen.getByRole("checkbox", { name: "Send alert" })).toHaveAttribute(
+        "aria-describedby",
+        issue.id,
+      );
+    });
+
     it("unblocks the editor once the dataset is picked", async () => {
       const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
       await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
@@ -448,6 +480,26 @@ describe("FollowUpActionsBlock", () => {
       await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
       expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
         expect.objectContaining({ valueAlert: expect.objectContaining({ threshold: 0.995 }) }),
+      ]);
+    });
+
+    /** @scenario "The alert offers the average score beside the pass rate" */
+    it("saves an average score alert under its line over its window", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "score");
+      const line = screen.getByRole("textbox", { name: "Average score line" });
+      await userEvent.clear(line);
+      await userEvent.type(line, "0.7");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "over" }), "1440");
+
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          query: expect.stringContaining("avg(Score) AS value"),
+          valueAlert: expect.objectContaining({ operator: "lt", threshold: 0.7, timePeriod: 1440 }),
+        }),
       ]);
     });
 

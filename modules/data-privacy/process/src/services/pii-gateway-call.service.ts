@@ -120,12 +120,20 @@ export class PiiGatewayCallService {
   }
 
   /**
-   * With credits released, a priced call nobody pays for is refused before the model runs with
-   * pii_credits_required (402): the door never falls back to the basic check. A failed read, or
-   * a bill named only because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
+   * With credits released (or paid-only, ADR-276), a priced call nobody pays for is refused
+   * before the model runs with pii_credits_required (402). A failed read, or a bill named only
+   * because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
    */
-  async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
-    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+  async #refuseUnpaid({
+    organizationId,
+    paidOnly,
+  }: {
+    organizationId: string;
+    paidOnly: boolean;
+  }): Promise<void> {
+    const payment = await this.deps.payers
+      .paymentOf({ organizationId, paidOnly })
+      .catch(() => null);
     if (payment?.kind === "not_released") return;
     if (payment?.kind === "paid" && !payment.balanceUnread) return;
     if (payment?.payer === "none") throw new PiiCreditsRequiredError();
@@ -154,13 +162,15 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
+    const paidOnly = input.paidOnly === true;
     const free =
-      this.deps.selfHosted ||
-      (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-        kind: "organization",
-        organizationId,
-      }));
-    if (!free) await this.#refuseUnpaid({ organizationId });
+      !paidOnly &&
+      (this.deps.selfHosted ||
+        (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
+          kind: "organization",
+          organizationId,
+        })));
+    if (!free) await this.#refuseUnpaid({ organizationId, paidOnly });
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });
@@ -168,7 +178,7 @@ export class PiiGatewayCallService {
     const text = readText(answer);
     const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
 
-    await this.deps.spend.record({
+    const { billed, mayLand } = await this.deps.spend.record({
       organizationId,
       projectId,
       texts: [input.text],
@@ -177,13 +187,13 @@ export class PiiGatewayCallService {
       priced: !free,
     });
     const characters = input.text.length;
+    // A fact refused for good is not charged, so the call answers zero; one that may still land,
+    // or did, answers its price.
+    const priceNanoUsd = billed || mayLand ? piiRedactionPriceNanoUsd({ characters, free }) : 0;
     return {
       entities,
       text,
-      usage: {
-        characters,
-        costUsd: piiRedactionPriceNanoUsd({ characters, free }) / NANO_USD_PER_USD,
-      },
+      usage: { characters, costUsd: priceNanoUsd / NANO_USD_PER_USD },
     };
   }
 }

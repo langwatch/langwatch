@@ -48,6 +48,7 @@ import {
   type RenderTracePeek,
 } from "./presentation.tsx";
 import { ResultColumnControl } from "./result-column-control.tsx";
+import { ResultColumnSortLabel } from "./result-column-sort-label.tsx";
 import { ResultRowViewBar } from "./result-row-view-bar.tsx";
 import { calculateMinTableWidth, getTableStyles, renderColumnTemplate } from "./table-utils.ts";
 
@@ -186,9 +187,15 @@ const buildComparisonColumns = ({
             }
           >
             <ColumnTypeIcon type="string" />
-            <Text textStyle="label" truncate>
-              {colName}
-            </Text>
+            <ResultColumnSortLabel
+              label={colName}
+              column={{ kind: "dataset", column: colName }}
+              rowView={rowView}
+            >
+              <Text textStyle="label" truncate>
+                {colName}
+              </Text>
+            </ResultColumnSortLabel>
           </ColumnHeader>
         ),
         size: 210,
@@ -248,9 +255,15 @@ const buildComparisonColumns = ({
               )
             }
           >
-            <Text textStyle="label" truncate>
-              {targetCol.displayName ?? targetCol.name}
-            </Text>
+            <ResultColumnSortLabel
+              label={targetCol.displayName ?? targetCol.name}
+              column={{ kind: "target", targetId }}
+              rowView={rowView}
+            >
+              <Text textStyle="label" truncate>
+                {targetCol.displayName ?? targetCol.name}
+              </Text>
+            </ResultColumnSortLabel>
           </ColumnHeader>
         ),
         size: 300,
@@ -378,7 +391,7 @@ const accumulateTargetScores = (
   target: BatchResultRow["targets"][string],
 ): void => {
   for (const ev of target.evaluatorResults) {
-    if (ev.score === null || ev.score === undefined) continue;
+    if (ev.status === "error" || ev.score === null || ev.score === undefined) continue;
     const slot = totals.get(ev.evaluatorId) ?? {
       sum: 0,
       count: 0,

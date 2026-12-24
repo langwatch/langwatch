@@ -28,9 +28,12 @@ level, customer copy says traces or conversations, never "runs".
 ## Decision
 
 1. **The window.** A window is the time from the schedule's previous cron slot to the slot that
-   just passed, in the schedule's time zone. The editor offers every hour, every day (00:00) and
-   every week (Monday 00:00), written as cron. `windowDays`, when a writer still sends it, sets the
-   window's length back from the slot instead. Analytics passes take a `timeWindow`, which binds the
+   just passed, in the schedule's time zone. The editor offers every hour, every day and every
+   week, written as cron. A new batch starts at the hour (and weekday) it was set up, so batches
+   do not all run at midnight; the member can move both. `windowDays`, which the editor offers too,
+   sets the window's length back from the slot instead. A window longer than the time between
+   slots overlaps the next one, so an item is judged in each; the editor says so next to the
+   estimate, which counts each item once. Analytics passes take a `timeWindow`, which binds the
    period parameters exactly as a dashboard binds them; the runtime never rewrites the statement.
 2. **The statement.** At batch level the statement reads `FROM traces` (one item per trace) or
    `FROM conversations` (one item per conversation, keyed by its latest trace), must output
@@ -55,17 +58,21 @@ level, customer copy says traces or conversations, never "runs".
    left out, so turning an hourly evaluation back on after a month does not judge 720 windows.
 5. **One window.** The command claims the window (a row per evaluation and window end), then runs a
    `count` pass (up to 100,000) for how many items match, then `keys` passes of 1,000 traces or 200
-   conversations, each going on after the last trace id, each followed by a `page` pass for the
-   variables. Every row is sent as `executeEvaluation` on its trace, carrying its variables and the
+   conversations, each followed by a `page` pass for the variables. The keys passes page in
+   `spread` order, `(cityHash64(row id), row id)`, each going on after the last row in that order,
+   so the items read are a sample spread over the whole window, and the same items on every read
+   of it. Every row is sent as `executeEvaluation` on its trace, carrying its variables and the
    window, and is judged as an online run. A window judges at most 10,000 items and then reads
-   "limited". Every count, keys and page pass counts against the project's LangWatchQL limit. A
+   "Limited, N of M judged"; under id order a capped window judged only the ids that sort first,
+   which is its first hours when ids carry a timestamp. Every count, keys, conversations and page
+   read counts against the project's LangWatchQL limit. A
    window that has not read yet, or whose caller cannot be resolved, is released for the next tick
    when refused; one that began reading waits for the limit and goes on after its last page, at
    most 10 minutes in all, then is released. Any other failure records the window as failed with
    what it matched and sent so far; it is not retried, and the next window runs on its own slot.
    Each tick also records as failed the windows of the listed evaluations still running after an
    hour, whether or not a new window is due.
-6. **The cap.** Before each page the command asks the daily cap (ADR-241) whether the evaluation
+6. **The cap.** The daily cap named here is now one of the budgets [ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) asks; the rest stands. Before each page the command asks the daily cap (ADR-241) whether the evaluation
    has budget left today. When it has none, the paging stops and the window is recorded as capped,
    with the items sent and matched; the probe that finds the day spent records the capped fact as a
    refused judge call does. A query engine calls no judge, so its windows skip the probe. A sent

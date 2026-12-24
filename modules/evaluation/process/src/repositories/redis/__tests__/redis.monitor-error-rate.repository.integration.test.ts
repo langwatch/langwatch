@@ -57,7 +57,7 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       }
       const counts = await workerA.record({ ...KEY, outcome: "processed", now: NOW + 120_000 });
 
-      expect(counts).toEqual({ runs: 51, errors: 45 });
+      expect(counts).toEqual({ runs: 51, errors: 45, setupErrors: 0 });
       expect(await workerB.findTopErrors({ ...KEY, now: NOW + 120_000 })).toEqual([
         "Evaluator timed out",
         "Rate limited",
@@ -80,9 +80,10 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
           ...KEY,
           outcome: "error",
           errorMessage: "Bad gateway",
+          isSetupError: true,
           now: later,
         }),
-      ).toEqual({ runs: 1, errors: 1 });
+      ).toEqual({ runs: 1, errors: 1, setupErrors: 1 });
       expect(await repository.findTopErrors({ ...KEY, now: later })).toEqual(["Bad gateway"]);
     });
   });

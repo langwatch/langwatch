@@ -3919,6 +3919,61 @@
       ]
     },
     {
+      "name": "OverseerAccessRequest",
+      "tableName": "OverseerAccessRequest",
+      "documentation": "An admin asked for overseer access to the organization's personal projects (modules/organization/\nspecs/overseer-access-request.feature). One row per organization; it never turns access on.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "requestedByUserId",
+          "columnName": "requestedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "requestedAt",
+          "columnName": "requestedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "staffNotifiedAt",
+          "columnName": "staffNotifiedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When LangWatch staff were told; null while they were not."
+        }
+      ]
+    },
+    {
       "name": "OrganizationSeatLease",
       "tableName": "OrganizationSeatLease",
       "documentation": "Held by the one seat-taking write running on an organization (seat-requests.feature). A\nrow past expiresAt is free to take; a holder deletes its own row when its write is done.",
@@ -8585,6 +8640,33 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "systemCreated",
+          "columnName": "systemCreated",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "batchStartsAt",
+          "columnName": "batchStartsAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "preconditionsAfterQuery",
+          "columnName": "preconditionsAfterQuery",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     },
@@ -8971,6 +9053,179 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The `topics_recorded` event that recorded this topic (its id in the\nevent log). Null means the row predates event ownership and has not\nbeen seeded onto the stream yet; the projection sets it on every row\nit writes."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "EvaluationTopic",
+      "tableName": "EvaluationTopic",
+      "documentation": "A topic an online evaluation's topic clustering found (ADR-262): its name, and the centroid and\np95 distance later windows assign by. Kept apart from `Topic`, which the daily clustering owns.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "name",
+          "columnName": "name",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "centroid",
+          "columnName": "centroid",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "p95Distance",
+          "columnName": "p95Distance",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "embeddingsModel",
+          "columnName": "embeddingsModel",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "TopicDefaultEvaluation",
+      "tableName": "TopicDefaultEvaluation",
+      "documentation": "The online evaluation a project's topics are read from (at most one per project), and the move\nfrom the daily topic clustering that created it: where its backfill got to and when it finished.",
+      "primaryKey": [
+        "projectId"
+      ],
+      "fields": [
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "evaluatorId",
+          "columnName": "evaluatorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The move's derived online evaluation id, written with the row; null once the move finished without one."
+        },
+        {
+          "name": "monitorCreated",
+          "columnName": "monitorCreated",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Whether the move created its online evaluation; it creates it only while this is false."
+        },
+        {
+          "name": "backfillAfter",
+          "columnName": "backfillAfter",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as\n`<since>..<before>|` when the evaluation is marked created, before the first page."
+        },
+        {
+          "name": "movedAt",
+          "columnName": "movedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "version",
+          "columnName": "version",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Bumped by every write; a write lands only on the version its pass last read (ADR-266)."
         },
         {
           "name": "createdAt",
@@ -10437,13 +10692,58 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The stable key a daily run matches a repeated finding by, so it renews the insight\nand files no twin. NULL for an insight saved from a chat and on a row folded before\nthe column existed."
+        },
+        {
+          "name": "actions",
+          "columnName": "actions",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Up to three `{ id, label, prompt }` a run proposed, the primary first. NULL on a row\nfolded before the column existed, which reads as none."
+        },
+        {
+          "name": "draft",
+          "columnName": "draft",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`{ body, header }` the card previews; NULL when there is none."
+        },
+        {
+          "name": "audience",
+          "columnName": "audience",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "person | team. A team insight is the project's, read by every reader, and its owner\ncolumn is NULL; every row folded before the column existed is \"person\"."
+        },
+        {
+          "name": "turnSource",
+          "columnName": "turnSource",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none."
+        },
+        {
+          "name": "turnSourceKey",
+          "columnName": "turnSourceKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by\nsource is an index probe and not a JSON comparison. NULL with `turnSource`."
         }
       ]
     },
     {
       "name": "InsightReaderProjection",
       "tableName": "InsightReaderProjection",
-      "documentation": "One reader's own state on one insight (seen, done, kept), folded from the same stream.\nAn insight has one reader today, its owner; a later forward may add more.",
+      "documentation": "One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the\nsame stream: a personal insight's owner, or each member reading a team insight.",
       "primaryKey": [
         "id"
       ],
@@ -10506,6 +10806,51 @@
           "name": "keptAt",
           "columnName": "keptAt",
           "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "postponedUntil",
+          "columnName": "postponedUntil",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Out of the reader's Inbox until then; NULL when not postponed."
+        },
+        {
+          "name": "postponedAt",
+          "columnName": "postponedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When they postponed it; NULL when not postponed."
+        },
+        {
+          "name": "actedAt",
+          "columnName": "actedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Their last press or comment on the card: when, action | comment, and the action a\npress named (NULL for a comment). NULL until they made one."
+        },
+        {
+          "name": "actionKind",
+          "columnName": "actionKind",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "actionId",
+          "columnName": "actionId",
+          "type": "String",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
@@ -10675,6 +11020,15 @@
           "documentation": ""
         },
         {
+          "name": "instructions",
+          "columnName": "instructions",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person's writing notes for the run: plain text, at most 500 characters. NULL when\nthey wrote none."
+        },
+        {
           "name": "lastRunId",
           "columnName": "lastRunId",
           "type": "String",
@@ -10736,6 +11090,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "conversationId",
+          "columnName": "conversationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The Langy conversation a card's actions and comments post into: the first one a settled\nrun named, kept. NULL until a run named one."
         },
         {
           "name": "consecutiveSkips",
@@ -11486,7 +11849,7 @@
           "type": "Float",
           "kind": "scalar",
           "isList": false,
-          "isOptional": false,
+          "isOptional": true,
           "documentation": ""
         },
         {
@@ -11504,7 +11867,7 @@
           "type": "Boolean",
           "kind": "scalar",
           "isList": false,
-          "isOptional": false,
+          "isOptional": true,
           "documentation": ""
         },
         {
@@ -11773,6 +12136,15 @@
           "name": "pausedAt",
           "columnName": "pausedAt",
           "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "savedById",
+          "columnName": "savedById",
+          "type": "String",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
@@ -15043,6 +15415,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "UserId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Who sent the message; null for an answer, an import, or a row from before it was kept."
         },
         {
           "name": "SourceEventId",
@@ -19868,6 +20249,15 @@
           }
         },
         {
+          "name": "workflowVersionId",
+          "columnName": "workflowVersionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The workflow version a workflow evaluator runs; null runs the published one."
+        },
+        {
           "name": "copiedFromEvaluatorId",
           "columnName": "copiedFromEvaluatorId",
           "type": "String",
@@ -19907,6 +20297,24 @@
             "references": [],
             "to": "Evaluator"
           }
+        },
+        {
+          "name": "templateId",
+          "columnName": "templateId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The shipped template this evaluator was made from and its version (ADR-265); never re-synced."
+        },
+        {
+          "name": "templateVersion",
+          "columnName": "templateVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         },
         {
           "name": "monitors",
@@ -20071,6 +20479,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "workflowVersionId",
+          "columnName": "workflowVersionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The workflow version this version runs; null runs the published one."
         },
         {
           "name": "commitMessage",
@@ -31583,6 +32000,97 @@
           "isList": false,
           "isOptional": true,
           "documentation": "When \"Your credits ran out\" went out for this, the newest purchase."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "CreditPurchaseDispute",
+      "tableName": "CreditPurchaseDispute",
+      "documentation": "One Stripe dispute on a credits purchase's payment (ADR-250 decision 18): each stamped once,\nat our clock. The purchase pays for nothing while any of its disputes is open.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "creditPurchaseId",
+          "columnName": "creditPurchaseId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "stripePaymentIntentId",
+          "columnName": "stripePaymentIntentId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "stripeDisputeId",
+          "columnName": "stripeDisputeId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Stripe's dispute id (dp_...)."
+        },
+        {
+          "name": "disputedAt",
+          "columnName": "disputedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "When we recorded the chargeback, or the win when its opening was never seen."
+        },
+        {
+          "name": "keptAt",
+          "columnName": "keptAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When we recorded the win; null while the dispute stops the credit."
         },
         {
           "name": "createdAt",

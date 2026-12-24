@@ -14,12 +14,15 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  redactedText,
 } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
+
+import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 
 /** The result columns a terminal event carries; an event written before them records none. */
 function resultColumnsOf(data: EvaluationResultColumns) {
@@ -43,6 +46,20 @@ const evaluationRunEvents = [
   evaluationReportedEventSchema,
   evaluationAttemptFailedEventSchema,
 ] as const;
+
+/**
+ * Details as folded: a verdict's explanation as the judge wrote it, anything else with its
+ * key-shaped strings redacted. A folded error keeps its own words, SDK-reported ones included.
+ */
+function keptOrRedactedDetails<T extends string | null>({
+  status,
+  details,
+}: {
+  status: string;
+  details: T;
+}): T {
+  return status === "processed" ? details : redactedText(details);
+}
 
 /**
  * Type-safe fold projection for evaluation run state. Implements FoldEventHandlers;
@@ -129,7 +146,8 @@ export class EvaluationRunFoldProjection
       traceId: event.data.traceId ?? null,
       isGuardrail: event.data.isGuardrail ?? false,
       status: "scheduled",
-      scheduledAt: event.occurredAt,
+      // The first schedule keeps the run's partition (week of ScheduledAt) for good.
+      scheduledAt: state.scheduledAt ?? event.occurredAt,
     };
   }
 
@@ -154,6 +172,9 @@ export class EvaluationRunFoldProjection
     event: EvaluationCompletedEvent,
     state: EvaluationRunData,
   ): EvaluationRunData {
+    // A run is completed at most once; a completion after a reported result is the stuck-run sweep
+    // racing that result, which keeps it (evaluation-stuck-run-sweep.feature).
+    if (isFinishedRunStatus(state.status)) return state;
     return {
       ...state,
       evaluationId: state.evaluationId || event.data.evaluationId,
@@ -163,10 +184,13 @@ export class EvaluationRunFoldProjection
       score: deriveVerdictScore(event.data),
       passed: deriveVerdictPassed(event.data),
       label: event.data.label ?? null,
-      details: event.data.details ?? null,
+      details: keptOrRedactedDetails({
+        status: event.data.status,
+        details: event.data.details ?? null,
+      }),
       inputs: event.data.inputs ?? null,
-      error: event.data.error ?? null,
-      errorDetails: event.data.errorDetails ?? null,
+      error: redactedText(event.data.error ?? null),
+      errorDetails: redactedText(event.data.errorDetails ?? null),
       completedAt: event.occurredAt,
       costId: event.data.costId ?? null,
       ...resultColumnsOf(event.data),
@@ -192,13 +216,19 @@ export class EvaluationRunFoldProjection
       score: deriveVerdictScore(event.data),
       passed: deriveVerdictPassed(event.data),
       label: event.data.label ?? null,
-      details: event.data.details ?? null,
+      details: keptOrRedactedDetails({
+        status: event.data.status,
+        details: event.data.details ?? null,
+      }),
       inputs: event.data.inputs ?? null,
-      error: event.data.error ?? null,
-      errorDetails: event.data.errorDetails ?? null,
+      error: redactedText(event.data.error ?? null),
+      errorDetails: redactedText(event.data.errorDetails ?? null),
       costId: event.data.costId ?? null,
       evaluatorVersion: event.data.evaluatorVersion ?? null,
       ...resultColumnsOf(event.data),
+      // From the event, never the fold's clock, so a refold keeps the partition; history is
+      // due at its trace, as the online run would have been (ADR-266 §7)
+      scheduledAt: state.scheduledAt ?? event.occurredAt,
       startedAt: event.occurredAt,
       completedAt: event.occurredAt,
       nextAttemptAt: null,
@@ -223,7 +253,7 @@ export class EvaluationRunFoldProjection
       startedAt: state.startedAt ?? event.occurredAt,
       attempts: Math.max(state.attempts ?? 0, event.data.attempt),
       lastAttemptAt: event.occurredAt,
-      lastAttemptError: event.data.error,
+      lastAttemptError: redactedText(event.data.error ?? null),
       nextAttemptAt: event.data.nextAttemptAt,
     };
   }

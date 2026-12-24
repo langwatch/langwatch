@@ -47,9 +47,12 @@ const WITH_CREDITS: ModelCallPayerRead = {
 
 function doorOver({
   released = true,
+  modelsApiReleased = true,
   payers = [WITH_CREDITS],
 }: {
   released?: boolean;
+  /** release_langwatch_models_api for the organisation. */
+  modelsApiReleased?: boolean;
   /** Billing's answers in turn; the last one repeats. */
   payers?: ModelCallPayerRead[];
 } = {}) {
@@ -61,6 +64,9 @@ function doorOver({
     usage: { characters: input.text.length, costUsd: 0 },
   }));
   const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(async () => released);
+  const isModelsApiReleased = vi.fn(
+    async (_input: { organizationId: string }) => modelsApiReleased,
+  );
   let asked = 0;
   const getModelCallPayer = vi.fn<BillingApi["getModelCallPayer"]>(async () => {
     const answer = payers[Math.min(asked, payers.length - 1)];
@@ -77,12 +83,18 @@ function doorOver({
       now: () => nowMs,
     }),
     isInstantRouted: async () => false,
+    isModelsApiReleased,
+    licenceOf: async () => "none" as const,
   });
-  const call = (operation: LangwatchModelsOperation, payload: unknown) =>
+  const call = (
+    operation: LangwatchModelsOperation,
+    payload: unknown,
+    virtualKeyId = "vk-models-project-1",
+  ) =>
     door.answer({
       operation,
       raw: JSON.stringify({
-        virtual_key_id: "vk-models-project-1",
+        virtual_key_id: virtualKeyId,
         organization_id: ORGANIZATION_ID,
         project_id: "project-1",
         payload,
@@ -93,6 +105,7 @@ function doorOver({
     judge,
     redactPii,
     isEnabled,
+    isModelsApiReleased,
     getModelCallPayer,
     advance: (ms: number) => {
       nowMs += ms;
@@ -259,6 +272,25 @@ describe("the LangWatch models door with release_model_credits on", () => {
     });
   });
 
+  describe("given a release read that has not answered when the door's deadline passes", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** @scenario "A release read that outlasts the call's deadline refuses with a retry" */
+    it("answers 503 hosted_service_unavailable and never asks the payer or the judge", async () => {
+      vi.useFakeTimers();
+      const { call, judge, getModelCallPayer, isModelsApiReleased } = doorOver();
+      isModelsApiReleased.mockImplementationOnce(() => new Promise(() => {}));
+
+      const answering = call("systemone", SYSTEM_ONE, "vk-customer");
+      await vi.advanceTimersByTimeAsync(75_000);
+      const answered = await answering;
+
+      expect([answered.status, codeOf(answered)]).toEqual([503, "hosted_service_unavailable"]);
+      expect(getModelCallPayer).not.toHaveBeenCalled();
+      expect(judge).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given billing that takes 20 seconds to answer", () => {
     afterEach(() => vi.useRealTimers());
 
@@ -331,5 +363,60 @@ describe("the LangWatch models door with release_model_credits off", () => {
     });
     expect(getModelCallPayer).not.toHaveBeenCalled();
     expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("billedAs");
+  });
+});
+
+describe("the LangWatch models door on a call from a LangWatch API key", () => {
+  /** @scenario "A LangWatch API key's call charges its budgets as before" */
+  it("names no virtual key on the judge call, so the project's managed key is not charged", async () => {
+    const door = doorOver({ payers: [WITH_CREDITS] });
+
+    await door.call("systemone", SYSTEM_ONE, "lwm_project-1");
+
+    expect(door.judge).toHaveBeenCalledTimes(1);
+    expect(door.judge.mock.calls[0]?.[0]).not.toHaveProperty("virtualKeyId");
+  });
+});
+
+describe("the LangWatch models door on a call from a virtual key", () => {
+  describe("given an organisation with prepaid credits", () => {
+    /** @scenario "The organisation's payer pays a virtual key's call" */
+    it("asks the payer for the organisation and bills the call as a model call", async () => {
+      const door = doorOver({ payers: [WITH_CREDITS] });
+
+      const answered = await door.call("systemone", SYSTEM_ONE, "vk-customer");
+
+      expect(answered.status).toBe(200);
+      expect(door.getModelCallPayer).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: ORGANIZATION_ID }),
+      );
+      expect(door.judge).toHaveBeenCalledWith(expect.objectContaining({ billedAs: "model_call" }));
+    });
+
+    /** @scenario "The door hands the key's id to the judge" */
+    it("names the key's id on the judge call, so its spend charges the key's budgets", async () => {
+      const door = doorOver({ payers: [WITH_CREDITS] });
+
+      await door.call("systemone", SYSTEM_ONE, "vk-customer");
+
+      expect(door.judge).toHaveBeenCalledWith(
+        expect.objectContaining({ virtualKeyId: "vk-customer" }),
+      );
+    });
+  });
+
+  describe("given an organisation without the LangWatch models release", () => {
+    /** @scenario "A virtual key's call is refused while its organisation has no LangWatch models" */
+    it("refuses System One and Decisions with model_not_allowed and never asks the judge", async () => {
+      const door = doorOver({ modelsApiReleased: false });
+
+      const systemOne = await door.call("systemone", SYSTEM_ONE, "vk-customer");
+      const decisions = await door.call("decisions", DECISIONS, "vk-customer");
+
+      expect([systemOne.status, codeOf(systemOne)]).toEqual([400, "model_not_allowed"]);
+      expect([decisions.status, codeOf(decisions)]).toEqual([400, "model_not_allowed"]);
+      expect(door.judge).not.toHaveBeenCalled();
+      expect(door.getModelCallPayer).not.toHaveBeenCalled();
+    });
   });
 });

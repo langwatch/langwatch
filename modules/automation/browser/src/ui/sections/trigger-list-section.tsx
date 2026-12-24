@@ -18,6 +18,7 @@ import {
   MetricHeader,
   SectionHeader,
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
+import { neverMatchingValuesOf } from "../../model/filter-chips.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import {
   classifyTriggerSubject,
@@ -31,14 +32,26 @@ type TriggerStats = RouterOutputs["automation"]["getTriggerStats"][number];
 
 const ALL = "all";
 
-/** A row's status: the evaluation's pause wins over the trigger's own state. */
+/** A stored condition no result can satisfy, named so the owner can fix it. */
+function NeverMatchesChip({ filters }: { filters: unknown }) {
+  const values = neverMatchingValuesOf(filters);
+  if (values.length === 0) return null;
+  return (
+    <Text textStyle="xs" color="orange.fg" overflowWrap="anywhere">
+      never matches: {values.join(", ")}
+    </Text>
+  );
+}
+
+/** A row's status: waiting for the owner, then the evaluation's pause, then the trigger's own. */
 function triggerStatusOf({
   trigger,
   firing,
 }: {
-  trigger: Pick<ListTrigger, "active" | "pausedReason" | "pausedWithEvaluation">;
+  trigger: Pick<ListTrigger, "active" | "heldForOwner" | "pausedReason" | "pausedWithEvaluation">;
   firing: boolean;
 }): { label: string; tone: "neutral" | "red" | "green" | "yellow" } {
+  if (trigger.heldForOwner) return { label: "Held", tone: "yellow" };
   if (trigger.pausedWithEvaluation) return { label: "Paused with the evaluation", tone: "yellow" };
   if (!trigger.active || trigger.pausedReason) return { label: "Paused", tone: "neutral" };
   if (firing) return { label: "Firing", tone: "red" };
@@ -210,9 +223,12 @@ function TriggerListSection({
                       />
                     </ListTable.Cell>
                     <ListTable.Cell>
-                      <Text textStyle="sm" data-testid="automation-condition">
-                        {condition}
-                      </Text>
+                      <VStack align="start" gap={1} minWidth={0}>
+                        <Text textStyle="sm" data-testid="automation-condition">
+                          {condition}
+                        </Text>
+                        <NeverMatchesChip filters={trigger.filters} />
+                      </VStack>
                     </ListTable.Cell>
                     <ListTable.Cell>
                       <VStack align="start" gap={0} minWidth={0} maxWidth="full">

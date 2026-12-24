@@ -31,9 +31,88 @@ Feature: Batch level in the online evaluation editor
 
   @unit
   Scenario: The period hint reads the schedule in plain words
-    When the hint is written for every hour, every day and every week
-    Then it reads "Every hour, over the hour before.", "Every day at 00:00, over the day before." and "Every Monday at 00:00, over the week before."
+    When the hint is written for every hour, every day at 16:00 and every Tuesday at 09:00
+    Then it reads "Every hour, over the hour before.", "Every day at 16:00, over the day before." and "Every Tuesday at 09:00, over the week before."
+    And a window of 14 days reads "over the 14 days before"
     And a schedule the editor does not offer reads its cron
+
+  @unit
+  Scenario: A new batch runs at the hour it was set up, never all at midnight
+    Given it is Wednesday 16:20 for the member, in a project whose minute is 0
+    When the member picks a daily batch
+    Then it runs every day at 16:00
+    And a weekly batch runs every Wednesday at 16:00
+
+  @unit
+  Scenario: New batches of different projects start at different minutes
+    Given each project has a stable minute, the one the topic clustering move gives it
+    When members of many projects set up a new batch in the same hour
+    Then each batch starts at its own project's minute of that hour, so they do not start together
+    And a custom schedule moved to an offered period takes the project's minute too
+
+  @unit
+  Scenario: A schedule off the hour keeps its minute
+    Given a batch stored as 37 14 * * *
+    Then its hint reads "Every day at 14:37, over the day before."
+    And picking another hour, weekday, window or period keeps the minute 37
+    And an hourly batch at that minute reads "Every hour at 37 minutes past, over the hour before."
+
+  @unit
+  Scenario: The day, the hour and the window of a batch can be changed
+    Given a weekly batch every Wednesday at 16:00
+    When the member picks Friday, 08:00 and a window of 14 days
+    Then the schedule runs every Friday at 08:00 over the 14 days before, so windows may overlap
+    And a stored cron the editor cannot show, such as 0 9 * * 1-5, stays a custom schedule
+
+  @integration
+  Scenario: The batch settings offer the day, the hour and the window
+    Given the member picked Batch and Weekly
+    Then the settings offer a weekday, an hour and a window, starting on today and this hour
+    And picking another hour changes the hint and the schedule a save sends
+
+  @integration
+  Scenario: Overlapping windows say an item can be judged more than once
+    Given the member picked a daily batch
+    When the member picks a window of 7 days
+    Then the editor says a trace can be judged up to 7 times and cost up to 7 times the estimate
+    And a window no longer than the time between batches says nothing
+
+  @unit
+  Scenario: A batch statement without its window bound is bounded for the member
+    Given a batch statement with no WHERE, with only the start bound, or with its own WHERE holding an OR
+    When it is sent to be checked, tested or saved
+    Then the window's start and end bounds are ANDed in before the member's conditions, which stay wrapped
+    And GROUP BY, ORDER BY and LIMIT stay after the WHERE
+    And a WHERE inside a subquery, a literal or a comment is not read as the statement's own
+    And a selected column named like a clause is not read as that clause
+    And a statement that already reads both bounds is sent as written
+
+  @unit
+  Scenario: A condition on a column named like a clause stays whole in a batch
+    Given a batch statement whose WHERE compares a column named format, limit or settings
+    When it is sent to be checked, tested or saved
+    Then the whole condition stays inside the wrapped WHERE
+    And a real LIMIT, FORMAT or SETTINGS after it stays after the WHERE
+
+  @unit
+  Scenario: A comment in a batch statement never swallows its closing parenthesis
+    Given a batch statement with a quote inside a comment, or a comment after its closing ;
+    When it is sent to be checked, tested or saved
+    Then the closing parenthesis sits on its own line after the comment
+    And the closing ; is left out
+
+  @unit @integration
+  Scenario: A saved statement the words cannot say gains no condition when its level changes
+    Given a saved evaluation over all traffic whose query holds a comment
+    When the member picks Batch or Conversation
+    Then the new statement reads the level's default variables with no application condition
+    And a new evaluation still starts from its live application
+
+  @integration
+  Scenario: A batch query typed without its window is never refused for it
+    Given the member picked Batch and typed a query over conversations with no WHERE
+    Then no "Bound the batch by its window" refusal shows
+    And Save sends the statement bounded by LastTraceAt
 
   @unit
   Scenario: A batch reads its status as N of M judged
@@ -41,6 +120,12 @@ Feature: Batch level in the online evaluation editor
     Then it reads "120 of 312 judged", "Capped, 120 of 312 judged", "Limited, 9,800 of 12,000 judged" and "Judging, 40 of 312 so far"
     And a failed one reads the reason it stopped, such as "Took longer than an hour"
     And items skipped and items that failed with an error are named apart, as in "318 of 346 judged, 28 skipped, 2 failed with an error"
+
+  @unit
+  Scenario: A batch still judging without a known total reads how many it judged so far
+    Given a batch still judging whose matched total is not known yet
+    Then it reads "Judging, 317 so far", never "317 of 0"
+    And once the total is known it reads "Judging, 317 of 1,200 so far"
 
   @unit
   Scenario: Test it at batch level names the window it reads
@@ -77,13 +162,13 @@ Feature: Batch level in the online evaluation editor
     When the member picks Batch
     Then the period offers Hourly, Daily and Weekly, with Daily picked
     And the item offers Trace and Conversation
-    And the hint reads "Every day at 00:00, over the day before."
+    And the hint names this hour at the project's minute, such as "Every day at 16:37, over the day before."
 
   @integration
   Scenario: Picking Batch over traces bounds the statement by the window
     When the member picks Batch
     Then the Query tab reads FROM traces and bounds OccurredAt by the period start and end
-    And Plain words reads "Every day's traces, the judge reads the input and the output."
+    And Plain words reads "Every day's traces from your live application, not tests or simulations, the judge reads the input and the output."
 
   @integration
   Scenario: Picking Conversation as the batch item reads the conversations view
@@ -98,6 +183,13 @@ Feature: Batch level in the online evaluation editor
     When the member saves it
     Then the online evaluation is written with level batch, the bounded statement and the weekly cron in the member's time zone
     And no end rule is sent
+
+  @integration
+  Scenario: A weekly batch of conversations saves from plain words alone
+    Given a new evaluation on Plain words
+    When the member opens the level, picks Batch, Weekly and Conversation, then closes it and saves
+    Then no refusal about the batch's window is shown at any step
+    And the online evaluation is written over conversations bounded by the week, with the weekly schedule
 
   @integration
   Scenario: At batch level the sample control and per-trace follow-up actions are hidden
@@ -119,6 +211,13 @@ Feature: Batch level in the online evaluation editor
     When the member opens its edit address
     Then the level settings show Batch, Weekly and Conversation
     And saving it again sends the same schedule
+
+  @integration
+  Scenario: Kept conditions on a batch-level evaluation say they do not apply
+    Given a saved batch-level evaluation that kept the condition "Input contains refund" from its earlier setup
+    When the member opens its edit address
+    Then the "Only when" block still shows the condition
+    And its note says a batch judges everything the query matches, so the conditions do not apply at Batch level
 
   @integration
   Scenario: The Batches section lists windows newest first
@@ -168,3 +267,10 @@ Feature: Batch level in the online evaluation editor
   Scenario: A trace-level evaluation has no Batches section
     When the member opens the Results tab of a trace-level evaluation
     Then no Batches section is shown
+
+  @integration
+  Scenario: Switching a saved conversation batch to Trace lists traces with the trace statement
+    Given a saved weekly batch that judges conversations
+    When the member switches the level to Trace
+    Then Test it lists traces with the statement over traces at trace level
+    And it sends no schedule and no window bounds

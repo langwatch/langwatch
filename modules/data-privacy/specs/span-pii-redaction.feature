@@ -648,6 +648,22 @@ Feature: Redacting personal data out of a span at ingestion
     And hyphens, apostrophes and characters outside the basic plane are read as the model reads them
 
   @unit
+  Scenario: A surname written first is masked whole after the model's name rule
+    Given the model found the name after "DE LA CRUZ, ", "GARCIA LOPEZ, " or "O'BRIEN, " and joined only the word next to the comma
+    When the text is cleared or evaluated, whole or cut into pieces
+    Then the whole surname and the name after it are masked as one person
+    And a lone word before the comma, as in "the CRM, Maria", is left as the model answered it
+    And "the ERP, then Maria" keeps "ERP"
+    And words before a surname count only before one in capitals, as particles or name-like capital words of four letters or more
+    And "do Friday, Maria", "SAP CRM, Maria", "HR SUPPORT, Maria", "PLEASE NOTE, Maria", "THE END, Maria" and "ACME CORP, Maria" are left as the model answered them
+
+  @unit
+  Scenario: A single evaluated text with a whole surname added gets a masked text that matches its findings
+    Given an uncut evaluator text whose answer joined only "CRUZ, Ana" of "DE LA CRUZ, Ana"
+    When it is evaluated
+    Then the findings hold "DE LA CRUZ, Ana" and the masked text masks it
+
+  @unit
   Scenario: Escaped line breaks are read as the model reads them when names are searched
     Given a cut piece of escaped JSON, where a name follows "\n", "\t", "\r" or their longer forms
     Then the escape is read as the character it stands for, at the same offsets
@@ -1027,3 +1043,11 @@ Feature: Redacting personal data out of a span at ingestion
     And a 200 answer that is not JSON is malformed, over HTTP and from the Lambda alike
     And an unplaceable split span is labelled pre_json, pre_space, schema, offsets, rebuild or no_masked, on the counter and its usage line
     And the label never holds an error message or a text
+
+  @unit
+  Scenario: A trace's spans share one PII model call
+    Given an organization routed to the PII redaction model at Strict
+    When a coalesced batch of one trace's spans is redacted
+    Then the spans go to the model in as few calls as fit 8,000 characters each, in order
+    And a span is never cut across two calls, and a span over 8,000 characters goes alone as before
+    And each span is priced alone, with the same request id and characters as when it was sent by itself

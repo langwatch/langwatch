@@ -2,7 +2,12 @@
  * Which model a connection ping runs, and how a refused generation is read.
  * Spec: specs/model-providers/credential-validation.feature
  */
-import { getModelsForProvider, type Model } from "@langwatch/model-provider-contract";
+import {
+  getModelsForProvider,
+  isPickableCatalogModel,
+  isShutDownModel,
+  type Model,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,7 +21,7 @@ const chatModel = (id: string): Model => ({ id, label: id, type: "chat" });
 
 const cheapestOpenAiChat = () =>
   getModelsForProvider("openai")
-    .filter((model) => model.mode === "chat")
+    .filter((model) => model.mode === "chat" && isPickableCatalogModel(model.id))
     .reduce((a, b) => (a.pricing.inputCostPerToken <= b.pricing.inputCostPerToken ? a : b));
 
 describe("given a chat provider", () => {
@@ -27,11 +32,45 @@ describe("given a chat provider", () => {
       expect(`openai/${first}`).toBe(cheapestOpenAiChat().id);
     });
 
+    /** @scenario "The connection test never pings a model its provider shut down" */
+    it("skips the models its provider shut down and the batch-priced tiers", () => {
+      const picked = findPingModels({ provider: "openai", customModels: [] });
+      expect(picked.filter((id) => isShutDownModel(`openai/${id}`))).toEqual([]);
+      expect(picked.filter((id) => id.endsWith(":batch"))).toEqual([]);
+      expect(picked).toContain("gpt-6-luna");
+    });
+
     it("matches the bare and the prefixed ids a row stores, once each", () => {
       const bare = cheapestOpenAiChat().id.split("/").slice(1).join("/");
       const row = (id: string) => ({ provider: "openai", customModels: [chatModel(id)] });
       expect(findPingModels(row(bare))).toEqual([bare]);
       expect(findPingModels(row(`openai/${bare}`))).toEqual([bare]);
+      expect(findPingModels(row("gpt-5"))).toEqual(["gpt-5"]);
+      expect(findPingModels(row("openai/gpt-5"))).toEqual(["gpt-5"]);
+    });
+
+    /** @scenario "The connection test never pings a model that answers in audio or images" */
+    it("skips catalogue models that answer in audio or images", () => {
+      const byId = new Map(
+        getModelsForProvider("gemini").map((model) => [
+          model.id.split("/").slice(1).join("/"),
+          model,
+        ]),
+      );
+      const picked = findPingModels({ provider: "gemini", customModels: [] });
+      expect(picked.length).toBeGreaterThan(0);
+      for (const id of picked) {
+        expect(byId.get(id)?.supportsAudioOutput ?? false).toBe(false);
+        expect(byId.get(id)?.supportsImageOutput ?? false).toBe(false);
+      }
+    });
+
+    it("leaves out a model the row names that answers in audio, keeping its unknown models", () => {
+      const row = {
+        provider: "gemini",
+        customModels: [chatModel("lyria-3-clip-preview"), chatModel("my-tuned-model")],
+      };
+      expect(findPingModels(row)).toEqual(["my-tuned-model"]);
     });
 
     it("falls to the row's own custom model when the catalogue knows none", () => {

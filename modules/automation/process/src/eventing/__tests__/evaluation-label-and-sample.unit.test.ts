@@ -22,10 +22,7 @@ import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/se
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationEvaluationTraceSummary } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
-import {
-  type AutomationTraceResultRows,
-  handleEvaluationAlertTriggerMatch,
-} from "../evaluation-alert-trigger-match.subscriber.ts";
+import { handleEvaluationAlertTriggerMatch } from "../evaluation-alert-trigger-match.subscriber.ts";
 
 type Match = Parameters<AutomationTriggerMatchRecorder["send"]>[0];
 
@@ -87,9 +84,6 @@ async function land(input: {
       }),
       queryFlag: fixedQueryFlag(true),
       microbatchQueue: recordingMicrobatchQueue(),
-      traceResults: createApiFixture<AutomationTraceResultRows>({
-        findTraceResultRows: async () => [],
-      }),
     },
     { occurredAt: now },
     {
@@ -148,6 +142,24 @@ describe("a passing result on a trace an ADD_LABEL trigger labelled", () => {
     });
 
     expect(writes).toEqual([]);
+  });
+});
+
+describe("a backfill result written for history", () => {
+  /** @scenario "Backfill results start no automation" */
+  it("matches no trigger and adds or removes no label", async () => {
+    const passing = await land({
+      triggers: [labelTrigger()],
+      row: row({ origin: "backfill" }),
+      held: labelled,
+    });
+    const failing = await land({
+      triggers: [labelTrigger()],
+      row: row({ origin: "backfill", passed: false }),
+    });
+
+    expect(passing).toEqual({ sent: [], writes: [] });
+    expect(failing).toEqual({ sent: [], writes: [] });
   });
 });
 

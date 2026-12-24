@@ -4,6 +4,7 @@
  */
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -82,6 +83,7 @@ export function createEvaluatorTestApp(
     /** Whether release_online_evaluations_editor is on; off unless the case says so. */
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
+    privacy?: Partial<DataPrivacyApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -116,6 +118,7 @@ export function createEvaluatorTestApp(
         workflows: createApiFixture<WorkflowApi>({
           assertInProject: async () => void 0,
           setWorkflowFlags: async () => void 0,
+          getById: async ({ id }) => ({ id, publishedId: null }) as never,
           ...input.workflows,
         }),
         modelProviders,
@@ -130,8 +133,12 @@ export function createEvaluatorTestApp(
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => testPlan(input.plan),
         }),
+        privacy: createApiFixture<DataPrivacyApi>({
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          ...input.privacy,
+        }),
       },
-      config: { publicBaseUrl: "https://langwatch.test" },
+      config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),
       secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     },

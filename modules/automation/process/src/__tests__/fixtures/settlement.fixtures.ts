@@ -33,7 +33,8 @@ import { AutomationSettlementDispatchService } from "../../features/settlement/s
 import { type Instant, Temporal, toDate } from "@langwatch/time";
 import { sealWith } from "./trigger-secrets.fixture.ts";
 import type { Monitor } from "@langwatch/monitor-contract";
-import { monitorGateOver } from "../testing.ts";
+import type { AutomationHolds } from "../../services/automation-owner-hold.service.ts";
+import { monitorGateOver, NOTHING_HELD } from "../testing.ts";
 
 function unavailable(): never {
   throw new Error("unused test capability");
@@ -198,6 +199,18 @@ class SettlementAutomationService implements AutomationSettlementLedgerRepositor
     return new Set(input.traceIds.filter((traceId) => this.claimed.has(traceId)));
   }
 
+  /** Earlier fires of a reused trace id, by trace id, as the tests set them. */
+  readonly lapsedFires = new Map<string, number>();
+
+  async findLapsedSends(input: { traceIds: string[] }): Promise<Map<string, number>> {
+    return new Map(
+      input.traceIds.flatMap((traceId) => {
+        const at = this.lapsedFires.get(traceId);
+        return at === undefined ? [] : [[traceId, at] as const];
+      }),
+    );
+  }
+
   async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     this.lastRuns.push(input);
   }
@@ -269,12 +282,14 @@ export const SETTLEMENT_PROJECT: Project = {
   lastCodingAgentPullRequestAt: null,
 };
 
-/** The two ProjectApi reads settlement makes, counting project reads. */
+/** The ProjectApi reads settlement makes, counting project reads. */
 export function createSettlementProjects(): SettlementProjects {
   const projects: SettlementProjects = Object.assign<ProjectApi, SettlementProjectReads>(
     createApiFixture<ProjectApi>(
       {
         getOrganizationId: () => Promise.resolve("organization-1"),
+        findPersonalWorkspaceOwner: async () => null,
+        findOrganizationId: () => Promise.resolve("organization-1"),
         findById: (id) => {
           projects.reads += 1;
           return Promise.resolve(id === SETTLEMENT_PROJECT.id ? SETTLEMENT_PROJECT : null);
@@ -404,8 +419,11 @@ class SettlementEvaluations extends AutomationSettlementEvaluationRepository {
 class SettlementWriter extends AutomationPersistActionRepository {
   readonly labelWrites: Record<string, unknown>[] = [];
   readonly annotationWrites: Record<string, unknown>[] = [];
-  readonly datasetWrites: { datasetRecords: { id: string }[]; matchesLooseNames?: boolean }[] =
-    [];
+  readonly datasetWrites: {
+    datasetRecords: { id: string }[];
+    matchesLooseNames?: boolean;
+    redelivered?: boolean;
+  }[] = [];
   readonly errors = new Map<string, unknown>();
 
   async addToAnnotationQueue(input: Record<string, unknown>): Promise<void> {
@@ -419,6 +437,7 @@ class SettlementWriter extends AutomationPersistActionRepository {
   async addToDataset(input: {
     datasetRecords: { id: string }[];
     matchesLooseNames?: boolean;
+    redelivered?: boolean;
   }): Promise<void> {
     const recordId = input.datasetRecords[0]?.id ?? "";
     const errorEntry = [...this.errors].find(([traceId]) => recordId.includes(traceId));
@@ -440,7 +459,10 @@ class SettlementObservability extends AutomationSettlementObservability {
   }
 }
 
-export function createSettlementFixture(trigger: TriggerSummary): {
+export function createSettlementFixture(
+  trigger: TriggerSummary,
+  holds: Pick<AutomationHolds, "isHeld"> = NOTHING_HELD,
+): {
   service: AutomationSettlementDispatchService;
   automation: SettlementAutomationService;
   projects: SettlementProjects;
@@ -490,6 +512,7 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     confirmation,
     persistActions,
     notifyCaps,
+    holds,
     monitorGate: monitorGateOver(monitors, () => clock.now()),
     delivery,
     emailCaps: AutomationEmailCapService.create({

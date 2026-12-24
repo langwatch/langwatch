@@ -31,6 +31,26 @@ Feature: Follow-up actions in the online evaluation editor
       And its rule is value under 0.9 over 60 minutes
 
     @unit
+    Scenario: The average score control writes a value statement and its rule
+      Given the evaluation "monitor_1"
+      When the alert is set to average score under 0.7 over 24 hours
+      Then its statement selects the average score AS value and the count AS n over the dashboard period
+      And its rule is value under 0.7 over 1440 minutes, with the default minimum results and cooldown
+
+    @unit
+    Scenario: A saved average score alert reads back into its controls
+      Given a trigger whose average score statement and rule the block wrote
+      When the block reads it back
+      Then it is drawn as average score under its line over its window
+
+    @integration
+    Scenario: The alert offers the average score beside the pass rate
+      Given a trace-level evaluation with follow-up actions open
+      When the alert's When picker is opened
+      Then it offers every fail, the pass rate and the average score
+      And picking the average score shows its line and window
+
+    @unit
     Scenario: A saved trigger the block printed reads back into its controls
       Given a trigger whose statement and rule the block wrote
       When the block reads it back
@@ -82,10 +102,18 @@ Feature: Follow-up actions in the online evaluation editor
       Then the row tells the editor it is blocked
       And "Pick a dataset." shows next to "Add to dataset" as an alert the tick points to
 
+    @integration
+    Scenario: A just ticked action shows no issue before Save
+      Given the member has no email address to default to
+      When the member ticks "Send alert" and its settings open with no address yet
+      Then nothing turns red and no "Add an email address." shows
+      But the row still tells the editor it is blocked
+      And once the member presses Save the issue shows next to "Send alert"
+
     @unit
-    Scenario: A webhook URL the save would refuse is marked before Save
+    Scenario: A webhook URL the save would refuse is caught by the editor
       Given the member ticked "Send alert" to a webhook on "https://hooks.example.com:8443/in"
-      Then "Only the default https port (443) is allowed." shows next to "Send alert"
+      Then the editor holds the save back, and once Save is pressed "Only the default https port (443) is allowed." shows next to "Send alert"
       And a plain http URL shows "The webhook URL must use https."
 
     @unit

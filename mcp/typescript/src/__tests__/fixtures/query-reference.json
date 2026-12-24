@@ -2658,6 +2658,14 @@
               "available": true
             },
             {
+              "name": "Origin",
+              "type": "String",
+              "description": "Which product surface produced the latest trace. Empty until it is known, which counts as application.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "Models",
               "type": "Array(String)",
               "description": "Every model used anywhere in the conversation, sorted, each once.",
@@ -10308,7 +10316,7 @@
             },
             {
               "name": "Score",
-              "type": "Float64",
+              "type": "Nullable(Float64)",
               "description": "Numeric score the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -10324,7 +10332,7 @@
             },
             {
               "name": "Passed",
-              "type": "Bool",
+              "type": "Nullable(Bool)",
               "description": "Pass/fail outcome the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -11810,6 +11818,7 @@
             "EvaluatorId",
             "WorkflowId",
             "CopiedFromEvaluatorId",
+            "TemplateId",
             "CreatedById",
             "UpdatedById"
           ],
@@ -11878,6 +11887,22 @@
               "name": "CopiedFromEvaluatorId",
               "type": "Nullable(String)",
               "description": "CopiedFromEvaluatorId",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateId",
+              "type": "Nullable(String)",
+              "description": "The shipped template this evaluator was made from and its version; never re-synced.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateVersion",
+              "type": "Nullable(Int32)",
+              "description": "TemplateVersion",
               "unit": null,
               "gates": [],
               "available": true
@@ -20259,6 +20284,14 @@
         "valueType": "categorical",
         "group": "eval",
         "facetable": true,
+        "knownValues": []
+      },
+      {
+        "name": "evaluatorRunAt",
+        "label": "Evaluator run time (epoch ms)",
+        "valueType": "range",
+        "group": "eval",
+        "facetable": false,
         "knownValues": []
       },
       {

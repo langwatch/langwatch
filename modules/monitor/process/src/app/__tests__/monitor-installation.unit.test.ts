@@ -13,6 +13,7 @@ import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { isDeclaredMigrationStep } from "@langwatch/upgrade/step";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
@@ -40,7 +41,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [monitorProcessModule],
-    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL } },
+    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL, isSaas: false } },
     stores: memoryStores(),
     peers: [
       testPeer({
@@ -51,6 +52,11 @@ function process(role: "api" | "worker") {
         token: EvaluatorApi,
         instance: createApiFixture<EvaluatorApi>({
           getById: async ({ id, projectId }) => evaluatorRow({ id, projectId }),
+          findByIdWithFields: async ({ id, projectId }) => ({
+            ...evaluatorRow({ id, projectId }),
+            fields: [],
+            outputFields: [],
+          }),
         }),
       }),
       testPeer({
@@ -108,6 +114,28 @@ describe("monitor app installation", () => {
           .service(MonitorApi)
           .platformUrl({ projectSlug: "acme", path: "/online-evaluations" }),
       ).toBe(`${PUBLIC_BASE_URL}/acme/online-evaluations`);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "The monitor module declares the move as an organization tenant step" */
+  it("declares monitor:move-to-queries as a background organization tenant step", async () => {
+    const runtime = await process("worker");
+
+    try {
+      expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual([
+        expect.objectContaining({
+          id: "monitor:move-to-queries",
+          kind: "tenant",
+          mode: "background",
+          tenants: "organization",
+          runsAutomaticallyOnSelfHosted: true,
+          enrolledAutomatically: false,
+          requiresOperatorConfirmation: false,
+          needsOldWritersGone: true,
+        }),
+      ]);
     } finally {
       await runtime.stop();
     }

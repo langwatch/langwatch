@@ -166,6 +166,8 @@ const evaluationReportedEventDataSchemaDefinition = z.object({
    * Absent where the producer did not check: the dependent subscriber then runs as before.
    */
   hasDependents: z.boolean().optional(),
+  /** From an online evaluation the system created, not a member; not billed (ADR-266). */
+  systemCreated: z.boolean().optional(),
   ...evaluationResultColumnsSchema.shape,
 });
 export interface EvaluationReportedEventDataSchema extends Named<

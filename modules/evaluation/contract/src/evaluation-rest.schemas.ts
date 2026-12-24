@@ -20,6 +20,8 @@ export type EvaluationMonitorSummary = Readonly<{
   checkType: string;
   parameters: unknown;
   enabled: boolean;
+  /** The saved evaluator the monitor runs; absent when it runs a bare check type. */
+  evaluatorId?: string | null | undefined;
   /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
   evaluatorVersion: number | null;
   /** The judge engine whose failing answers decide `passed`; null when it marks none. */
@@ -53,6 +55,8 @@ export type RunEvaluatorInput = Readonly<{
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
   workflowId?: string | null;
+  /** The saved evaluator being run, so a workflow evaluator runs the version it pinned. */
+  evaluatorId?: string | null;
   /** The version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
@@ -61,6 +65,8 @@ export type RunEvaluatorInput = Readonly<{
   guardrailDirection?: GuardrailCheckDirection | undefined;
   /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
   isGuardrail?: boolean | undefined;
+  /** The guardrail's online evaluation, which its judge calls' spend rows name (ADR-275). */
+  onlineEvaluation?: Readonly<{ id: string; name: string }> | undefined;
   /** The judge engine whose failing answers decide `passed` (ADR-238); absent, the result's own. */
   verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
@@ -78,6 +84,8 @@ export type GuardrailCheckInput = Readonly<{
   mappings?: unknown;
   /** The saved workflow a `workflow` evaluator runs; other check types name their own. */
   workflowId?: string | null | undefined;
+  /** The saved evaluator the guardrail runs, so a workflow evaluator runs its pinned version. */
+  evaluatorId?: string | null | undefined;
   direction: GuardrailCheckDirection;
   /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
   evaluatorVersion?: number | null;
@@ -121,8 +129,8 @@ export type DatasetEvaluationRow = Readonly<{
   projectId: string;
   data: Record<string, unknown>;
   status: string;
-  score: number;
-  passed: boolean;
+  score: number | null;
+  passed: boolean | null;
   label: string | null;
   details: string;
   cost: number;

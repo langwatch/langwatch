@@ -1,14 +1,16 @@
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { GroupQueueError } from "@langwatch/group-queue";
 import { generate } from "@langwatch/ksuid";
 import type { MonitorSummary } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { spanSchema } from "@langwatch/otlp/trace-request";
+import { nowInstant } from "@langwatch/time";
 import {
   BLANK_TRACE_ID_SKIPPED,
   MAX_PROCESSED_SPANS,
   originResolvedEventDataSchema,
-  passesTraceOriginGuards,
+  passesEvaluationTriggerGuards,
   SPAN_RECEIVED_EVENT_TYPE,
   SYNTHETIC_TRACE_SPAN_NAMES,
   traceAddressingOf,
@@ -27,11 +29,34 @@ import { buildTraceEvaluationFields } from "../rules/evaluation-trace-fields.rul
 /** Main's 30s quiet window per trace, before the trace's monitors are offered it. */
 export const TRACE_EVALUATION_TRIGGER_SETTLE_MS = 30_000;
 
+/** How long, from when trace appended the event, the trigger waits for a fold that lags. */
+export const TRACE_EVALUATION_TRIGGER_SUMMARY_WAIT_MS = 30 * 60_000;
+
+/** The shortest and the longest wait between two looks for the summary. */
+export const TRACE_EVALUATION_TRIGGER_SUMMARY_RETRY_MS = { min: 5_000, max: 5 * 60_000 } as const;
+
+/** Half the time waited so far, within bounds: about a dozen looks across the wait. */
+export function summaryRetryAfterMs(waitedMs: number): number {
+  const { min, max } = TRACE_EVALUATION_TRIGGER_SUMMARY_RETRY_MS;
+  return Math.min(Math.max(Math.floor(waitedMs / 2), min), max);
+}
+
 /**
- * Twelve retries: about 27 minutes of the queue's 500ms-doubling backoff, capped at 600s,
- * for a fold that lags the settle under a backlog.
+ * The trace's summary has not folded yet: a planned wait on trace's fold, so the queue re-runs
+ * the trigger after the named delay without spending an attempt or counting a failure.
  */
-export const TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS = 13;
+export class TraceSummaryNotFoldedError extends GroupQueueError {
+  constructor({ traceId, retryAfterMs }: { traceId: string; retryAfterMs: number }) {
+    super({
+      queueName: "evaluation",
+      operation: "traceEvaluationTrigger",
+      message: `trace ${traceId} has no folded summary yet; the evaluation trigger waits for it`,
+      retryAfterMs,
+      waiting: true,
+    });
+    this.name = "TraceSummaryNotFoldedError";
+  }
+}
 
 /** All of span_received the trigger reads: the span's name and its attributes. */
 export const traceEvaluationTriggerSpanSchema = z.object({
@@ -62,6 +87,8 @@ interface TraceEvaluationTriggerDeps {
   queueTraceEvaluation: (data: ExecuteEvaluationCommandData) => Promise<void>;
   /** How an operator sees the loop guard firing. */
   metrics: EvaluationLoopMetrics;
+  /** The clock the summary wait counts on, injected for test determinism. */
+  now?: () => number;
 }
 
 const CAUSALITY_LOOP_GUARD_DISABLED_FLAG = "ops_es_causality_loop_guard_disabled";
@@ -87,16 +114,17 @@ export function isDispatchableTraceSpan(
 /**
  * Evaluation's peer reaction to trace's span_received and origin_resolved: reads the folded
  * summary, applies the origin, cap and loop guards, then queues one evaluation per enabled
- * on-message monitor. A missing summary retries a bounded number of times, then completes.
+ * on-message monitor. A missing summary is waited for, bounded in time, then the job completes.
  */
-export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): (input: {
+export function createTraceEvaluationTrigger(
+  deps: TraceEvaluationTriggerDeps,
+): (input: {
   tenantId: string;
   traceId: string;
   event: TraceEvaluationTriggerEvent;
-  /** The queue's 1-based delivery attempt; absent counts as the first, so the job still retries. */
-  deliveryAttempt?: number;
 }) => Promise<void> {
-  return async ({ tenantId, traceId, event, deliveryAttempt }) => {
+  const now = deps.now ?? (() => nowInstant().epochMilliseconds);
+  return async ({ tenantId, traceId, event }) => {
     const addressing = traceAddressingOf({
       traceId,
       tenantId,
@@ -116,21 +144,22 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
       occurredAtMs: event.occurredAt,
     });
     if (!folded) {
-      // Bounded: unbounded retries once blocked a queue group per trace whose summary never folds.
-      const attempt = deliveryAttempt ?? 1;
-      if (attempt < TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS) {
-        throw new Error(
-          `Trace has no folded summary yet (attempt ${attempt}); retrying the evaluation trigger`,
-        );
+      // Bounded in time: a summary that never folds must not keep a trigger waiting forever.
+      const waitedMs = now() - (event.createdAt ?? event.occurredAt);
+      if (waitedMs <= TRACE_EVALUATION_TRIGGER_SUMMARY_WAIT_MS) {
+        throw new TraceSummaryNotFoldedError({
+          traceId,
+          retryAfterMs: summaryRetryAfterMs(waitedMs),
+        });
       }
       logger.warn(
-        { tenantId, observedTraceId: traceId, eventType: event.type, deliveryAttempt },
-        "Skipping evaluation dispatch: trace has no folded summary after the settle window and its retries",
+        { tenantId, observedTraceId: traceId, eventType: event.type, waitedMs },
+        "Skipping evaluation dispatch: trace has no folded summary after the settle window and its wait",
       );
       return;
     }
     const foldState = withResolvedOrigin(folded, event.origin);
-    if (!passesTraceOriginGuards(event, foldState)) return;
+    if (!passesEvaluationTriggerGuards({ event, foldState, now: now() })) return;
     if (hasReachedProcessingCap({ tenantId, traceId, foldState })) return;
     if (await causalityLoopGuardFired({ deps, event, foldState, tenantId, traceId })) return;
 

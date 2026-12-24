@@ -31,6 +31,15 @@ Feature: A conversation-level online evaluation is judged once per end
     Then its trace is queued for the micro-batch as the conversation's end
 
   @unit
+  Scenario: A quiet end the full queue refuses is judged by its thread command
+    Given the monitor's micro-batch queue is full
+    When the conversation's delayed thread command runs after its quiet minutes
+    Then nothing is queued, and the command judges the end itself on its stored preconditions
+    And it claims the end, so no other command judges it again
+    And a per-trace end check the full queue refuses is dropped, as before
+    And an evaluation whose own query the thread path cannot judge drops the end without claiming it, so a later end check can still judge it
+
+  @unit
   Scenario: A trace with no conversation is never judged at conversation level
     When a trace without a conversation id settles
     Then nothing is queued and nothing is judged
@@ -146,6 +155,15 @@ Feature: A conversation-level online evaluation is judged once per end
     Then it is dropped as already judged, with no run
 
   @unit
+  Scenario: A matched quiet end goes back to the thread path when the flag turned off
+    Given the micro-batch matched a conversation end
+    And release_online_evaluations_editor turned off before the end ran
+    When the end came from the quiet minutes
+    Then it is judged on the thread path, on its stored preconditions, as the thread command was
+    And it is dropped as already judged when another command already judged the same end
+    And an end the trace's end attribute marked is dropped, since the thread command still runs
+
+  @unit
   Scenario: A redelivered matched end is still judged
     Given a matched end whose mark its own run holds
     When the same command is delivered again
@@ -169,6 +187,13 @@ Feature: A conversation-level online evaluation is judged once per end
     When its results are read
     Then the conversation counts once, as a pass
     And the cost of both runs counts
+
+  @unit
+  Scenario: A thread-level evaluation without a query counts the latest result of each conversation too
+    Given a thread-level evaluation saved before conversation-level queries, with no query
+    When its results are read
+    Then each conversation counts once, by its latest run
+    And a trace-level evaluation keeps counting every run
 
   @unit
   Scenario: A stored conversation-level query over traces judges nothing until saved again

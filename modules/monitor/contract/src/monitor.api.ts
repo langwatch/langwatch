@@ -1,11 +1,17 @@
 import { moduleApi } from "@langwatch/module";
 
+import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
 import type {
   MonitorBatchSchedule,
   MonitorDescribeQueryInput,
   MonitorQueryDescription,
   MonitorStoredQuerySetting,
 } from "./monitor-query.ts";
+import type {
+  MonitorAppliedTemplates,
+  MonitorApplyTemplatesInput,
+  MonitorTemplateSpanNames,
+} from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
   Monitor,
@@ -57,6 +63,15 @@ export interface MonitorApi {
   findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
   /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
+  /**
+   * Turns evaluator templates on, an evaluator and an online evaluation each, after checking
+   * every one can be made (ADR-265).
+   * @throws MonitorTemplatesNotEnabledError without release_online_evaluations_editor.
+   * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
+   */
+  applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** The tool span names the project sent in the last 7 days, most sent first. */
+  findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */
   findById(input: MonitorIdInput): Promise<MonitorWithEvaluator | undefined>;
   /** The project's monitor carrying this slug, or none. */
@@ -97,6 +112,11 @@ export interface MonitorApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
+  /**
+   * The upgrade's move of an organization's online evaluations onto queries and engines; system
+   * only, no route. A dry run writes nothing and reports what it would do.
+   */
+  moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

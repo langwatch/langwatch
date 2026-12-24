@@ -1,6 +1,8 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { nowInstant } from "@langwatch/time";
-import type { StudioClientEvent } from "@langwatch/workflow-contract";
+import { WorkflowExecutionFailedError, type StudioClientEvent } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluatorRepository } from "../../repositories/evaluator.repository.ts";
@@ -54,10 +56,14 @@ function unusedRepository(): EvaluatorRepository {
     removeLabel: notUsedHere,
     findUnversioned: notUsedHere,
     backfillFirstVersion: notUsedHere,
+    findWithWorkflowPins: notUsedHere,
+    findVersionsRunning: notUsedHere,
+    clearWorkflowPins: notUsedHere,
+    appendEngineMove: notUsedHere,
   };
 }
 
-function buildService(codeExecution: EvaluatorCodeExecution) {
+function buildService(codeExecution: EvaluatorCodeExecution, logger = createTestLogger().logger) {
   const repository: EvaluatorRepository = {
     ...unusedRepository(),
     findById: async () => savedEvaluator,
@@ -71,6 +77,7 @@ function buildService(codeExecution: EvaluatorCodeExecution) {
     workflows,
     codeExecution,
     generateId: () => "fixed-id",
+    logger,
   });
 }
 
@@ -128,6 +135,104 @@ describe("EvaluatorCodeService execute", () => {
   });
 });
 
+describe("EvaluatorCodeService execute when the engine cannot start", () => {
+  /** @scenario "A code evaluator whose engine cannot start logs the runtime's error type" */
+  it("answers an error result and logs the evaluator, the engine and the runtime's error type", async () => {
+    const { logger, lines } = createTestLogger();
+    const service = buildService(
+      {
+        execute: () =>
+          Promise.reject(
+            new WorkflowExecutionFailedError({
+              meta: { upstreamStatus: 502, errorType: "Runtime.InvalidEntrypoint" },
+            }),
+          ),
+      },
+      logger,
+    );
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      data: { output: "boom" },
+    });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+    expect(lines.findLine("error", "Code evaluator run failed")).toMatchObject({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      evaluatorType: "code/evaluator_code_errors_test",
+      engine: "code",
+      code: "workflow_execution_failed",
+      upstreamStatus: 502,
+      errorType: "Runtime.InvalidEntrypoint",
+    });
+  });
+});
+
+describe("EvaluatorCodeService execute when the run key's grants have not landed", () => {
+  const enrichAsked: { waitForPendingGrant?: boolean }[] = [];
+  function refusingRunKey(refusal: Error): EvaluatorCodeService {
+    const started: StudioClientEvent[] = [];
+    return EvaluatorCodeService.create({
+      repository: { ...unusedRepository(), findById: async () => savedEvaluator },
+      workflows: {
+        enrichStudioEvent: (input: { waitForPendingGrant?: boolean }) => {
+          enrichAsked.push(input);
+          return Promise.reject(refusal);
+        },
+      } as never,
+      codeExecution: {
+        execute: async ({ event }) => {
+          started.push(event);
+          return { status: "success", result: { passed: true } };
+        },
+      },
+      generateId: () => "fixed-id",
+      logger: createTestLogger().logger,
+    });
+  }
+
+  const run = { projectId: "test-project-id", evaluatorId: savedEvaluator.id, data: {} };
+
+  /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+  /** @scenario "A queued online run waits for its run key in one place only" */
+  it("throws the retryable refusal to a caller that retries it, without waiting itself", async () => {
+    enrichAsked.length = 0;
+    const service = refusingRunKey(
+      new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 2_000 }),
+    );
+
+    await expect(service.execute({ ...run, waitForPendingGrant: false })).rejects.toMatchObject({
+      code: "authz_grant_not_confirmed",
+      retryable: true,
+    });
+    expect(enrichAsked[0]).toMatchObject({ waitForPendingGrant: false });
+  });
+
+  /** @scenario "A run outside the queue waits for its run key inside the run, then ends as an error" */
+  it("answers an error result once the workflow module's own wait gave up", async () => {
+    enrichAsked.length = 0;
+    const service = refusingRunKey(new AuthzGrantNotConfirmedError({ retryable: true }));
+
+    await expect(service.execute(run)).resolves.toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
+    });
+    expect(enrichAsked[0]).not.toHaveProperty("waitForPendingGrant");
+  });
+
+  /** @scenario "A run key refused for any other reason still ends as an error result" */
+  it("answers an error result when a retry would not help", async () => {
+    const service = refusingRunKey(new AuthzGrantNotConfirmedError({ retryable: false }));
+
+    await expect(service.execute(run)).resolves.toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
+    });
+  });
+});
+
 /** The code each run sent to the sandbox, read off the ephemeral workflow. */
 function codeSentBy(calls: StudioClientEvent[]): unknown[] {
   return calls.map((event) => {
@@ -151,6 +256,7 @@ describe("EvaluatorCodeService execute at a version", () => {
     config: { ...(savedEvaluator.config as Record<string, unknown>), code: "version one code" },
     engine: null,
     workflowId: null,
+    workflowVersionId: null,
     commitMessage: null,
     authorId: null,
     authorKind: null,

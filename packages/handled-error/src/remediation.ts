@@ -493,7 +493,9 @@ const registry = {
     docsPath: "/api-reference/api-keys/create-api-key",
   },
   api_key_permission_denied: {
-    tips: ["Re-create the API key with the required scope, or ask an admin to raise your role"],
+    tips: [
+      "Check that the key has this permission. A person's key also reaches only the projects its owner can open, so re-creating it does not widen that",
+    ],
     docsPath: "/api-reference/api-keys/create-api-key",
   },
   impersonation_cannot_mint_credential: {
@@ -624,7 +626,7 @@ const registry = {
   },
   custom_role_in_use: {
     tips: [
-      "Remove or reassign the role's assignments and bindings first; meta carries how many are holding it",
+      "Remove or reassign the role's assignments and bindings first; meta.userCount and meta.bindingCount say how many there are",
     ],
     docsPath: "/platform/rbac",
   },
@@ -1030,6 +1032,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  evaluation_response_timeout: {
+    tips: [
+      "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
+      "To grade traces you already send to LangWatch, set the evaluator up as an online evaluation instead of calling it inline",
+    ],
+    docsPath: "/evaluations/online-evaluation/overview",
+  },
   evaluator_input_too_large: {
     tips: [
       "Shorten the input sent to this evaluator; the payload exceeded the evaluator's size limit",
@@ -1046,6 +1055,29 @@ const registry = {
   },
   evaluator_not_found: {
     tips: ["Check the evaluator type against the list of available evaluators"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_workflow_not_published: {
+    tips: [
+      "Publish the evaluator's workflow in the workflow editor, then update the evaluator to the published version",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_workflow_changed: {
+    tips: ["Reopen the evaluator to see the workflow it uses now, then choose its version again"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_workflow_version_not_published: {
+    tips: [
+      "Reopen the evaluator to see the version its workflow publishes now, then update to that version",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_evaluator_inputs_unmapped: {
+    tips: [
+      'meta.fields lists the evaluator inputs with no mapping; add one under mappings.mapping for each, for example { "user_question": { "source": "input" } }',
+      "Or rename the evaluator's inputs to input, output or contexts and map those",
+    ],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_evaluator_required: {
@@ -1081,6 +1113,21 @@ const registry = {
       "meta.fields names each setting the evaluator rejected; correct those and send the request again",
       "Read the evaluator's own settings schema for what each field expects",
     ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_template_not_found: {
+    tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_template_needs_span: {
+    tips: [
+      "The template named in meta.templateId reads one span: send its name in templates[].span",
+      "List the tool span names the project sent lately and pick one",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_templates_not_enabled: {
+    tips: ["Templates come with the online evaluation editor; ask LangWatch to turn it on"],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_source_project_forbidden: {
@@ -1143,6 +1190,24 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  model_provider_key_required_for_new_endpoint: {
+    tips: [
+      "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "Send each extra header with its value again; a stored header value is not carried to a new endpoint",
+      "Name a stored key in clearedSecrets, or leave a header out of extraHeaders, to remove it instead",
+      "Leave the endpoint as it was to keep the stored key without retyping it",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
+  model_provider_header_value_required: {
+    tips: [
+      "Send the header with its value, for example { key: 'api-key', value: '...' }",
+      "To keep a stored value under a new name, send { key: 'new-name', storedKey: 'old-name' }",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
   model_call_incomplete: {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
@@ -1163,6 +1228,14 @@ const registry = {
       "If Auto top-up is on, check it in Plan & billing: it stops at its monthly limit and turns off when the card is declined",
       "Nothing was charged; send the same call again once credits are added",
     ],
+  },
+
+  models_playground_not_enabled: {
+    tips: [
+      "The Playground runs on LangWatch cloud once LangWatch models and prepaid credits are on for the organisation",
+      "Nothing was charged; the LangWatch models API reaches the same models from code",
+    ],
+    docsPath: "/ai-gateway/langwatch-models",
   },
 
   pii_credits_required: {
@@ -1366,10 +1439,22 @@ const registry = {
     ],
   },
   langy_turn_timeout: {
-    tips: ["Retry — or ask for a narrower slice: a shorter time range or a single trace"],
+    tips: [
+      "The reply hit its time limit; what it said and ran before the limit is kept, send a follow-up to continue",
+    ],
+  },
+  langy_turn_idle: {
+    tips: [
+      "The reply produced nothing for too long and was stopped; what it said and ran before that is kept, send a follow-up to continue",
+    ],
   },
   langy_worker_restarting: {
     tips: ["An update interrupted this reply; resend the message"],
+  },
+  langy_turn_result_undelivered: {
+    tips: [
+      "The agent finished but its answer could not be saved while LangWatch was unreachable; resend the message",
+    ],
   },
 
   // ---- billing ----
@@ -1461,6 +1546,12 @@ const registry = {
       "Check the key, and that the provider row is switched on, in Settings > Model Providers",
     ],
   },
+  instant_eval_decision_model_not_found: {
+    tips: [
+      "Every row of the run was answered that the project's own Instant Evals model or deployment does not exist",
+      "Check the model or deployment name in Settings > Model Providers",
+    ],
+  },
   instant_eval_estimate_unavailable: {
     tips: [
       "The statement was accepted; working out how many rows it matches is what failed",
@@ -1530,6 +1621,12 @@ const registry = {
     tips: [
       "Read `meta.cap` against `meta.maxCap`; the first is what this plan judges in one run and the second is the ceiling any plan offers",
       "Lower the requested limit, or split the selection across more than one run with a keyset predicate on (TraceId, SpanId) where the statement projects SpanId, and on TraceId alone where it does not",
+    ],
+  },
+  instant_eval_spend_not_recorded: {
+    tips: [
+      "The judgement was made but its charge could not be recorded, so no verdict was returned",
+      "Retry shortly; a queued online evaluation retries on its own under the same charge, so it is billed once",
     ],
   },
   lwql_app_function_key_cap: {

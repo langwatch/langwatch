@@ -20,6 +20,8 @@ export {
   type ScriptedStatements,
 } from "./idIndexedClientDouble.ts";
 export { type VendorStatements, vendorQueryClient } from "./vendorQueryClient.ts";
+export { filledTestRow } from "./filledTestRow.ts";
+export { routedTestQueryClient } from "./routedTestQueryClient.ts";
 export {
   cloneClickHouseDatabase,
   cloneClickHouseTemplate,
@@ -138,9 +140,9 @@ export interface TestClickHouseEndpoint {
 const routableIdSuffix = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 6);
 
 export function privateRouteOrgId(name: string): string {
-  if (name.includes("__")) {
+  if (name.includes("__") || name.startsWith("_")) {
     throw new Error(
-      `A private-route org id cannot be named "${name}": "__" separates the label from the organization in the env var name, so the parser would read back only what follows it.`,
+      `A private-route org id cannot be named "${name}": "__", or a leading "_" next to the label's, separates the label from the organization in the env var name, so the parser would read back only what follows it.`,
     );
   }
   return `${name}-${routableIdSuffix()}`;

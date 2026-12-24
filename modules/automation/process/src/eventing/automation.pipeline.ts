@@ -15,6 +15,7 @@ import {
   evaluationBatchWindowSettledEventDataSchema,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isBackfillEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -233,8 +234,8 @@ function settlePerAggregate(input: { lane: string; delay: number; ttlMs: number 
   };
 }
 
-/** Evaluation matching settles per trace: K settled evaluations of one trace wake it once. */
-function settlePerTrace(input: { lane: string; delay: number; ttlMs: number }) {
+/** Evaluation matching reads every settled result, one at a time per trace. */
+function settlePerResult(input: { lane: string; delay: number; ttlMs: number }) {
   return {
     delay: input.delay,
     deduplication: {
@@ -257,6 +258,18 @@ const GRAPH_ACTIVITY_OPTIONS = {
     replace: false,
   },
   groupKeyFn: graphTriggerActivityGroupKey,
+};
+
+/** Evaluation reports sweep like any activity, but a backfill result holds its own dedup slot. */
+const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
+  ...GRAPH_ACTIVITY_OPTIONS,
+  deduplication: {
+    ...GRAPH_ACTIVITY_OPTIONS.deduplication,
+    makeId: (event: Event) =>
+      isBackfillEvaluationReport(event)
+        ? `${graphTriggerActivityGroupKey(event)}:history:${event.aggregateId}`
+        : graphTriggerActivityGroupKey(event),
+  },
 };
 
 /** The whole process-manager topology, factored out so its inferred return type can be named. */
@@ -504,7 +517,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         costUsd: true,
         conversationId: true,
       }),
-      options: settlePerTrace({
+      options: settlePerResult({
         lane: "evaluationCompletedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
@@ -537,7 +550,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         costUsd: true,
         conversationId: true,
       }),
-      options: settlePerTrace({
+      options: settlePerResult({
         lane: "evaluationReportedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
@@ -585,13 +598,16 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     })
     .withPeerSubscriber("evaluationReportedGraphActivity", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
-      data: evaluationReportedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
-      handle: (_data, context) =>
-        deps.peerReactions.handleEvaluationGraphTriggerActivity(
+      data: evaluationReportedEventDataSchema.pick({ origin: true }),
+      options: EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS,
+      // A result written for history is no new activity, so it sweeps no graph trigger.
+      handle: async (data, context) => {
+        if (data.origin === "backfill") return;
+        await deps.peerReactions.handleEvaluationGraphTriggerActivity(
           { occurredAt: context.occurredAt },
           { tenantId: context.tenantId },
-        ),
+        );
+      },
     })
     // The delete re-reads the triggers still naming the monitor, so a redelivery writes nothing.
     .withPeerSubscriber("monitorDeletedFollowUps", {

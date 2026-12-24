@@ -30,6 +30,7 @@ import {
   type ConnectDeploymentView,
   type DomainClaimLicenseAuthority,
   type ConnectService,
+  type ConnectServiceAccess,
   type ConnectServiceState,
   type ConnectStatus,
   type ConnectUpstream,
@@ -746,6 +747,13 @@ export class LicensingModule implements LicensingApiContract {
     service: ConnectService;
   }): Promise<ConnectServiceState> {
     return this.#install.getServiceState(input);
+  }
+
+  getConnectServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess> {
+    return this.#install.getServiceAccess(input);
   }
 
   classifyThroughConnect(input: {

@@ -202,6 +202,14 @@ Redacts the span and its resource in place, at the level the ingest resolved.
 redactSpan(input: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; tenantId: string; }): Promise<void>;
 ```
 
+#### `redactSpans`
+
+Redacts several spans of one tenant in place, each at its own level. Spans that go to the PII model share calls of up to 8,000 characters, so a trace's spans cost one call, not one each.
+
+```typescript
+redactSpans(input: { spans: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; }[]; tenantId: string; }): Promise<void>;
+```
+
 #### `evaluatePiiOnModel`
 
 Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan. `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
@@ -216,6 +224,14 @@ Whether the project's organization can run the PII evaluator, for the picker (AD
 
 ```typescript
 getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
+```
+
+#### `turnOnPiiRedaction`
+
+Turns PII redaction on at Essential in the project's own rule where it resolves to off, and answers the level after; a level already on is left as it is (modules/data-privacy/adrs/002).
+
+```typescript
+turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
 ```
 
 #### `dropSpanContent`
@@ -306,7 +322,7 @@ type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/da
 
 ### `dataPrivacy`
 
-Contract `../contract/src/data-privacy.trpc.ts:97`, router `src/transport/data-privacy.trpc.ts:56`.
+Contract `../contract/src/data-privacy.trpc.ts:98`, router `src/transport/data-privacy.trpc.ts:56`.
 
 | Procedure                                | Kind     | Gate                                                                                                                                                                                                                                                          | Input                                           | Output                      |
 | ---------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------- |
@@ -317,21 +333,23 @@ Contract `../contract/src/data-privacy.trpc.ts:97`, router `src/transport/data-p
 | `dataPrivacy.setForOrganizationScope`    | mutation | Gate ≈ `WRITE_ON_ORGANIZATION_SCOPE`                                                                                                                                                                                                                          | inline                                          | `dataPrivacyPolicySchema`   |
 | `dataPrivacy.removeForOrganizationScope` | mutation | Gate ≈ `WRITE_ON_ORGANIZATION_SCOPE`                                                                                                                                                                                                                          | `dataPrivacyOrganizationScopeTargetInputSchema` | –                           |
 | `dataPrivacy.acceptPiiRedactionModel`    | mutation | Permission `organization:manage`                                                                                                                                                                                                                              | `dataPrivacyOrganizationInputSchema`            | –                           |
+| `dataPrivacy.getPiiRedactionLevel`       | query    | Permission `project:view`                                                                                                                                                                                                                                     | `dataPrivacyProjectScopeSchema`                 | inline                      |
+| `dataPrivacy.turnOnPiiRedaction`         | mutation | Permission `project:manage`                                                                                                                                                                                                                                   | `dataPrivacyProjectScopeSchema`                 | inline                      |
 
 ```typescript
 // dataPrivacy.getSnapshot
-// Input: dataPrivacyProjectScopeSchema, ../contract/src/data-privacy.trpc.ts:24
+// Input: dataPrivacyProjectScopeSchema, ../contract/src/data-privacy.trpc.ts:25
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
 
 // dataPrivacy.setForScope
-// Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }… (inline, ../contract/src/data-privacy.trpc.ts:114)
+// Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }… (inline, ../contract/src/data-privacy.trpc.ts:115)
 type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
 
 // dataPrivacy.removeForScope
-// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:80
+// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:81
 interface Input {
   projectId: string;
   scope: {
@@ -342,18 +360,18 @@ interface Input {
 }
 
 // dataPrivacy.getOrganizationSnapshot
-// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:32
+// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:33
 interface Input {
   organizationId: string;
 }
 type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
 
 // dataPrivacy.setForOrganizationScope
-// Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, config: dataPrivacyCo… (inline, ../contract/src/data-privacy.trpc.ts:137)
+// Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, config: dataPrivacyCo… (inline, ../contract/src/data-privacy.trpc.ts:138)
 type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
 
 // dataPrivacy.removeForOrganizationScope
-// Input: dataPrivacyOrganizationScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:95
+// Input: dataPrivacyOrganizationScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:96
 interface Input {
   organizationId: string;
   scope: {
@@ -364,7 +382,21 @@ interface Input {
 }
 
 // dataPrivacy.acceptPiiRedactionModel
-type Input = z.infer<typeof dataPrivacyOrganizationInputSchema>; // ../contract/src/data-privacy.trpc.ts:32
+type Input = z.infer<typeof dataPrivacyOrganizationInputSchema>; // ../contract/src/data-privacy.trpc.ts:33
+
+// dataPrivacy.getPiiRedactionLevel
+type Input = z.infer<typeof dataPrivacyProjectScopeSchema>; // ../contract/src/data-privacy.trpc.ts:25
+// Output: inline, ../contract/src/data-privacy.trpc.ts:158
+interface Output {
+  level: "STRICT" | "ESSENTIAL" | "DISABLED";
+}
+
+// dataPrivacy.turnOnPiiRedaction
+type Input = z.infer<typeof dataPrivacyProjectScopeSchema>; // ../contract/src/data-privacy.trpc.ts:25
+// Output: inline, ../contract/src/data-privacy.trpc.ts:163
+interface Output {
+  level: "STRICT" | "ESSENTIAL" | "DISABLED";
+}
 ```
 
 ## Sockets
@@ -385,10 +417,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:168`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:170`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:171`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:172`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:171`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:173`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:174`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:175`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

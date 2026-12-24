@@ -923,6 +923,26 @@ from .get_api_coding_agent_sessions_by_session_id_events_response_422 import (
 from .get_api_coding_agent_sessions_by_session_id_events_response_500 import (
     GetApiCodingAgentSessionsBySessionIdEventsResponse500,
 )
+from .get_api_credits_response_200 import GetApiCreditsResponse200
+from .get_api_credits_response_200_auto_top_up import GetApiCreditsResponse200AutoTopUp
+from .get_api_credits_response_200_auto_top_up_status import GetApiCreditsResponse200AutoTopUpStatus
+from .get_api_credits_response_200_payer import GetApiCreditsResponse200Payer
+from .get_api_credits_response_400 import GetApiCreditsResponse400
+from .get_api_credits_response_400_fault import GetApiCreditsResponse400Fault
+from .get_api_credits_response_400_meta import GetApiCreditsResponse400Meta
+from .get_api_credits_response_400_trace import GetApiCreditsResponse400Trace
+from .get_api_credits_response_401 import GetApiCreditsResponse401
+from .get_api_credits_response_401_fault import GetApiCreditsResponse401Fault
+from .get_api_credits_response_401_meta import GetApiCreditsResponse401Meta
+from .get_api_credits_response_401_trace import GetApiCreditsResponse401Trace
+from .get_api_credits_response_403 import GetApiCreditsResponse403
+from .get_api_credits_response_403_fault import GetApiCreditsResponse403Fault
+from .get_api_credits_response_403_meta import GetApiCreditsResponse403Meta
+from .get_api_credits_response_403_trace import GetApiCreditsResponse403Trace
+from .get_api_credits_response_500 import GetApiCreditsResponse500
+from .get_api_credits_response_500_fault import GetApiCreditsResponse500Fault
+from .get_api_credits_response_500_meta import GetApiCreditsResponse500Meta
+from .get_api_credits_response_500_trace import GetApiCreditsResponse500Trace
 from .get_api_dashboards_by_dashboard_id_response_200 import GetApiDashboardsByDashboardIdResponse200
 from .get_api_dashboards_by_dashboard_id_response_200_scope import GetApiDashboardsByDashboardIdResponse200Scope
 from .get_api_dashboards_by_dashboard_id_response_400 import GetApiDashboardsByDashboardIdResponse400
@@ -1261,6 +1281,41 @@ from .get_api_evaluators_response_200_item_fields_item import GetApiEvaluatorsRe
 from .get_api_evaluators_response_200_item_labels_item import GetApiEvaluatorsResponse200ItemLabelsItem
 from .get_api_evaluators_response_200_item_output_fields_item import GetApiEvaluatorsResponse200ItemOutputFieldsItem
 from .get_api_evaluators_response_200_item_updated_by_type_0 import GetApiEvaluatorsResponse200ItemUpdatedByType0
+from .get_api_evaluators_templates_response_200_item import GetApiEvaluatorsTemplatesResponse200Item
+from .get_api_evaluators_templates_response_200_item_judge_type_0 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_0_categories_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0CategoriesItem,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_0_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1_categories_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1CategoriesItem,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_2 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType2,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_3 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType3,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_3_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType3ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_level import GetApiEvaluatorsTemplatesResponse200ItemLevel
+from .get_api_evaluators_templates_response_200_item_span_type_0 import (
+    GetApiEvaluatorsTemplatesResponse200ItemSpanType0,
+)
+from .get_api_evaluators_templates_response_200_item_use_cases_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem,
+)
 from .get_api_evaluators_versions_response_200 import GetApiEvaluatorsVersionsResponse200
 from .get_api_evaluators_versions_response_200_data_item import GetApiEvaluatorsVersionsResponse200DataItem
 from .get_api_evaluators_versions_response_200_data_item_author_kind_type_0 import (
@@ -2684,6 +2739,58 @@ from .get_api_groups_response_200_data_item_bindings_item_scope_type import (
     GetApiGroupsResponse200DataItemBindingsItemScopeType,
 )
 from .get_api_groups_response_200_pagination import GetApiGroupsResponse200Pagination
+from .get_api_insights_by_id_reactions_response_200 import GetApiInsightsByIdReactionsResponse200
+from .get_api_insights_by_id_reactions_response_200_members_item import (
+    GetApiInsightsByIdReactionsResponse200MembersItem,
+)
+from .get_api_insights_by_id_reactions_response_200_members_item_action_kind_type_0 import (
+    GetApiInsightsByIdReactionsResponse200MembersItemActionKindType0,
+)
+from .get_api_insights_by_id_reactions_response_200_members_item_reaction_type_0 import (
+    GetApiInsightsByIdReactionsResponse200MembersItemReactionType0,
+)
+from .get_api_insights_by_id_response_200 import GetApiInsightsByIdResponse200
+from .get_api_insights_by_id_response_200_actions_item import GetApiInsightsByIdResponse200ActionsItem
+from .get_api_insights_by_id_response_200_audience import GetApiInsightsByIdResponse200Audience
+from .get_api_insights_by_id_response_200_board_type_0 import GetApiInsightsByIdResponse200BoardType0
+from .get_api_insights_by_id_response_200_board_type_0_widget_type_0 import (
+    GetApiInsightsByIdResponse200BoardType0WidgetType0,
+)
+from .get_api_insights_by_id_response_200_draft_type_0 import GetApiInsightsByIdResponse200DraftType0
+from .get_api_insights_by_id_response_200_filed_via import GetApiInsightsByIdResponse200FiledVia
+from .get_api_insights_by_id_response_200_replay_type_0 import GetApiInsightsByIdResponse200ReplayType0
+from .get_api_insights_by_id_response_200_replay_type_0_parameters import (
+    GetApiInsightsByIdResponse200ReplayType0Parameters,
+)
+from .get_api_insights_by_id_response_200_source_type_0 import GetApiInsightsByIdResponse200SourceType0
+from .get_api_insights_by_id_response_200_tone import GetApiInsightsByIdResponse200Tone
+from .get_api_insights_by_id_response_200_turn_source_type_0_type_0 import (
+    GetApiInsightsByIdResponse200TurnSourceType0Type0,
+)
+from .get_api_insights_by_id_response_200_turn_source_type_0_type_0_ref import (
+    GetApiInsightsByIdResponse200TurnSourceType0Type0Ref,
+)
+from .get_api_insights_response_200_item import GetApiInsightsResponse200Item
+from .get_api_insights_response_200_item_actions_item import GetApiInsightsResponse200ItemActionsItem
+from .get_api_insights_response_200_item_audience import GetApiInsightsResponse200ItemAudience
+from .get_api_insights_response_200_item_board_type_0 import GetApiInsightsResponse200ItemBoardType0
+from .get_api_insights_response_200_item_board_type_0_widget_type_0 import (
+    GetApiInsightsResponse200ItemBoardType0WidgetType0,
+)
+from .get_api_insights_response_200_item_draft_type_0 import GetApiInsightsResponse200ItemDraftType0
+from .get_api_insights_response_200_item_filed_via import GetApiInsightsResponse200ItemFiledVia
+from .get_api_insights_response_200_item_replay_type_0 import GetApiInsightsResponse200ItemReplayType0
+from .get_api_insights_response_200_item_replay_type_0_parameters import (
+    GetApiInsightsResponse200ItemReplayType0Parameters,
+)
+from .get_api_insights_response_200_item_source_type_0 import GetApiInsightsResponse200ItemSourceType0
+from .get_api_insights_response_200_item_tone import GetApiInsightsResponse200ItemTone
+from .get_api_insights_response_200_item_turn_source_type_0_type_0 import (
+    GetApiInsightsResponse200ItemTurnSourceType0Type0,
+)
+from .get_api_insights_response_200_item_turn_source_type_0_type_0_ref import (
+    GetApiInsightsResponse200ItemTurnSourceType0Type0Ref,
+)
 from .get_api_key_response_200 import GetApiKeyResponse200
 from .get_api_key_response_200_bindings_item import GetApiKeyResponse200BindingsItem
 from .get_api_key_response_200_bindings_item_role import GetApiKeyResponse200BindingsItemRole
@@ -2898,6 +3005,10 @@ from .get_api_monitors_response_200_item_match_plan_type_0_version import (
     GetApiMonitorsResponse200ItemMatchPlanType0Version,
 )
 from .get_api_monitors_response_200_item_schedule_type_0 import GetApiMonitorsResponse200ItemScheduleType0
+from .get_api_monitors_template_span_names_response_200 import GetApiMonitorsTemplateSpanNamesResponse200
+from .get_api_monitors_template_span_names_response_200_names_item import (
+    GetApiMonitorsTemplateSpanNamesResponse200NamesItem,
+)
 from .get_api_prompts_by_id_response_200 import GetApiPromptsByIdResponse200
 from .get_api_prompts_by_id_response_200_demonstrations import GetApiPromptsByIdResponse200Demonstrations
 from .get_api_prompts_by_id_response_200_demonstrations_inline import GetApiPromptsByIdResponse200DemonstrationsInline
@@ -3147,6 +3258,9 @@ from .get_api_simulation_runs_by_scenario_run_id_response_200 import GetApiSimul
 from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks import (
     GetApiSimulationRunsByScenarioRunIdResponse200Hooks,
 )
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_calls_item import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem,
+)
 from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup import (
     GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup,
 )
@@ -3205,6 +3319,9 @@ from .get_api_simulation_runs_by_scenario_run_id_response_404 import GetApiSimul
 from .get_api_simulation_runs_response_200 import GetApiSimulationRunsResponse200
 from .get_api_simulation_runs_response_200_runs_item import GetApiSimulationRunsResponse200RunsItem
 from .get_api_simulation_runs_response_200_runs_item_hooks import GetApiSimulationRunsResponse200RunsItemHooks
+from .get_api_simulation_runs_response_200_runs_item_hooks_calls_item import (
+    GetApiSimulationRunsResponse200RunsItemHooksCallsItem,
+)
 from .get_api_simulation_runs_response_200_runs_item_hooks_setup import (
     GetApiSimulationRunsResponse200RunsItemHooksSetup,
 )
@@ -7137,6 +7254,7 @@ from .post_api_dataset_evaluate_response_200_type_0_cost import PostApiDatasetEv
 from .post_api_dataset_evaluate_response_200_type_1 import PostApiDatasetEvaluateResponse200Type1
 from .post_api_dataset_evaluate_response_200_type_1_cost import PostApiDatasetEvaluateResponse200Type1Cost
 from .post_api_dataset_evaluate_response_200_type_2 import PostApiDatasetEvaluateResponse200Type2
+from .post_api_dataset_evaluate_response_200_type_2_kind import PostApiDatasetEvaluateResponse200Type2Kind
 from .post_api_dataset_evaluate_response_400 import PostApiDatasetEvaluateResponse400
 from .post_api_dataset_evaluate_response_401 import PostApiDatasetEvaluateResponse401
 from .post_api_dataset_evaluate_response_403 import PostApiDatasetEvaluateResponse403
@@ -7230,6 +7348,9 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_1_
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
+)
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_400 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400,
 )
@@ -7254,6 +7375,24 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404 import 
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404_meta import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404Meta,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499 import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504 import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_fault import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Fault,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Meta,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_trace import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Trace,
+)
 from .post_api_evaluations_by_evaluator_evaluate_body import PostApiEvaluationsByEvaluatorEvaluateBody
 from .post_api_evaluations_by_evaluator_evaluate_body_data import PostApiEvaluationsByEvaluatorEvaluateBodyData
 from .post_api_evaluations_by_evaluator_evaluate_body_settings_type_0 import (
@@ -7274,6 +7413,9 @@ from .post_api_evaluations_by_evaluator_evaluate_response_200_type_1_cost import
 from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2 import (
     PostApiEvaluationsByEvaluatorEvaluateResponse200Type2,
 )
+from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2_kind import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind,
+)
 from .post_api_evaluations_by_evaluator_evaluate_response_400 import PostApiEvaluationsByEvaluatorEvaluateResponse400
 from .post_api_evaluations_by_evaluator_evaluate_response_400_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse400Meta,
@@ -7289,6 +7431,20 @@ from .post_api_evaluations_by_evaluator_evaluate_response_403_meta import (
 from .post_api_evaluations_by_evaluator_evaluate_response_404 import PostApiEvaluationsByEvaluatorEvaluateResponse404
 from .post_api_evaluations_by_evaluator_evaluate_response_404_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse404Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_499 import PostApiEvaluationsByEvaluatorEvaluateResponse499
+from .post_api_evaluations_by_evaluator_evaluate_response_499_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse499Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504 import PostApiEvaluationsByEvaluatorEvaluateResponse504
+from .post_api_evaluations_by_evaluator_evaluate_response_504_fault import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Fault,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504_trace import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Trace,
 )
 from .post_api_evaluators_body import PostApiEvaluatorsBody
 from .post_api_evaluators_body_config import PostApiEvaluatorsBodyConfig
@@ -8704,6 +8860,9 @@ from .post_api_guardrails_by_evaluator_evaluate_response_200_type_1_cost import 
 from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2 import (
     PostApiGuardrailsByEvaluatorEvaluateResponse200Type2,
 )
+from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2_kind import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind,
+)
 from .post_api_guardrails_by_evaluator_evaluate_response_400 import PostApiGuardrailsByEvaluatorEvaluateResponse400
 from .post_api_guardrails_by_evaluator_evaluate_response_400_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse400Meta,
@@ -8719,6 +8878,20 @@ from .post_api_guardrails_by_evaluator_evaluate_response_403_meta import (
 from .post_api_guardrails_by_evaluator_evaluate_response_404 import PostApiGuardrailsByEvaluatorEvaluateResponse404
 from .post_api_guardrails_by_evaluator_evaluate_response_404_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse404Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_499 import PostApiGuardrailsByEvaluatorEvaluateResponse499
+from .post_api_guardrails_by_evaluator_evaluate_response_499_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse499Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504 import PostApiGuardrailsByEvaluatorEvaluateResponse504
+from .post_api_guardrails_by_evaluator_evaluate_response_504_fault import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Fault,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504_trace import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Trace,
 )
 from .post_api_model_defaults_body import PostApiModelDefaultsBody
 from .post_api_model_defaults_body_config import PostApiModelDefaultsBodyConfig
@@ -8783,6 +8956,13 @@ from .post_api_monitors_response_201_match_plan_type_0_variables_item_source_typ
 )
 from .post_api_monitors_response_201_match_plan_type_0_version import PostApiMonitorsResponse201MatchPlanType0Version
 from .post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
+from .post_api_monitors_templates_apply_body import PostApiMonitorsTemplatesApplyBody
+from .post_api_monitors_templates_apply_body_models import PostApiMonitorsTemplatesApplyBodyModels
+from .post_api_monitors_templates_apply_body_templates_item import PostApiMonitorsTemplatesApplyBodyTemplatesItem
+from .post_api_monitors_templates_apply_response_201 import PostApiMonitorsTemplatesApplyResponse201
+from .post_api_monitors_templates_apply_response_201_created_item import (
+    PostApiMonitorsTemplatesApplyResponse201CreatedItem,
+)
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
     PostApiOptimizationByWorkflowIdByVersionIdResponse200,
@@ -9385,6 +9565,7 @@ from .post_api_scenario_events_body_type_7 import PostApiScenarioEventsBodyType7
 from .post_api_scenario_events_body_type_8 import PostApiScenarioEventsBodyType8
 from .post_api_scenario_events_body_type_9 import PostApiScenarioEventsBodyType9
 from .post_api_scenario_events_body_type_9_hooks import PostApiScenarioEventsBodyType9Hooks
+from .post_api_scenario_events_body_type_9_hooks_calls_item import PostApiScenarioEventsBodyType9HooksCallsItem
 from .post_api_scenario_events_body_type_9_hooks_setup import PostApiScenarioEventsBodyType9HooksSetup
 from .post_api_scenario_events_body_type_9_hooks_setup_returned import PostApiScenarioEventsBodyType9HooksSetupReturned
 from .post_api_scenario_events_body_type_9_hooks_setup_state import PostApiScenarioEventsBodyType9HooksSetupState
@@ -11569,6 +11750,7 @@ from .rerun_run_plan_response_200_items_item_target_scenario_mappings_additional
     RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .rerun_run_plan_response_200_items_item_target_type import RerunRunPlanResponse200ItemsItemTargetType
+from .rerun_run_plan_response_200_shadowed_evaluators_item import RerunRunPlanResponse200ShadowedEvaluatorsItem
 from .rerun_run_plan_response_200_skipped_archived import RerunRunPlanResponse200SkippedArchived
 from .rerun_run_plan_response_404 import RerunRunPlanResponse404
 from .revoke_api_key_response_200 import RevokeApiKeyResponse200
@@ -11642,6 +11824,7 @@ from .run_run_plan_response_200_items_item_target_scenario_mappings_additional_p
     RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_run_plan_response_200_items_item_target_type import RunRunPlanResponse200ItemsItemTargetType
+from .run_run_plan_response_200_shadowed_evaluators_item import RunRunPlanResponse200ShadowedEvaluatorsItem
 from .run_run_plan_response_200_skipped_archived import RunRunPlanResponse200SkippedArchived
 from .run_test_suite_body import RunTestSuiteBody
 from .run_test_suite_body_parameters import RunTestSuiteBodyParameters
@@ -11680,6 +11863,7 @@ from .run_test_suite_response_200_items_item_target_scenario_mappings_additional
     RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_test_suite_response_200_items_item_target_type import RunTestSuiteResponse200ItemsItemTargetType
+from .run_test_suite_response_200_shadowed_evaluators_item import RunTestSuiteResponse200ShadowedEvaluatorsItem
 from .run_test_suite_response_200_skipped_archived import RunTestSuiteResponse200SkippedArchived
 from .run_test_suite_response_404 import RunTestSuiteResponse404
 from .sample_instant_eval_run_response_200 import SampleInstantEvalRunResponse200
@@ -12911,6 +13095,26 @@ __all__ = (
     "GetApiCodingAgentSessionsBySessionIdEventsResponse401",
     "GetApiCodingAgentSessionsBySessionIdEventsResponse422",
     "GetApiCodingAgentSessionsBySessionIdEventsResponse500",
+    "GetApiCreditsResponse200",
+    "GetApiCreditsResponse200AutoTopUp",
+    "GetApiCreditsResponse200AutoTopUpStatus",
+    "GetApiCreditsResponse200Payer",
+    "GetApiCreditsResponse400",
+    "GetApiCreditsResponse400Fault",
+    "GetApiCreditsResponse400Meta",
+    "GetApiCreditsResponse400Trace",
+    "GetApiCreditsResponse401",
+    "GetApiCreditsResponse401Fault",
+    "GetApiCreditsResponse401Meta",
+    "GetApiCreditsResponse401Trace",
+    "GetApiCreditsResponse403",
+    "GetApiCreditsResponse403Fault",
+    "GetApiCreditsResponse403Meta",
+    "GetApiCreditsResponse403Trace",
+    "GetApiCreditsResponse500",
+    "GetApiCreditsResponse500Fault",
+    "GetApiCreditsResponse500Meta",
+    "GetApiCreditsResponse500Trace",
     "GetApiDashboardsByDashboardIdResponse200",
     "GetApiDashboardsByDashboardIdResponse200Scope",
     "GetApiDashboardsByDashboardIdResponse400",
@@ -13073,6 +13277,19 @@ __all__ = (
     "GetApiEvaluatorsResponse200ItemLabelsItem",
     "GetApiEvaluatorsResponse200ItemOutputFieldsItem",
     "GetApiEvaluatorsResponse200ItemUpdatedByType0",
+    "GetApiEvaluatorsTemplatesResponse200Item",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0CategoriesItem",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1CategoriesItem",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType2",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType3",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType3ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemLevel",
+    "GetApiEvaluatorsTemplatesResponse200ItemSpanType0",
+    "GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem",
     "GetApiEvaluatorsVersionsResponse200",
     "GetApiEvaluatorsVersionsResponse200DataItem",
     "GetApiEvaluatorsVersionsResponse200DataItemAuthorKindType0",
@@ -13848,6 +14065,36 @@ __all__ = (
     "GetApiGroupsResponse200DataItemBindingsItemRole",
     "GetApiGroupsResponse200DataItemBindingsItemScopeType",
     "GetApiGroupsResponse200Pagination",
+    "GetApiInsightsByIdReactionsResponse200",
+    "GetApiInsightsByIdReactionsResponse200MembersItem",
+    "GetApiInsightsByIdReactionsResponse200MembersItemActionKindType0",
+    "GetApiInsightsByIdReactionsResponse200MembersItemReactionType0",
+    "GetApiInsightsByIdResponse200",
+    "GetApiInsightsByIdResponse200ActionsItem",
+    "GetApiInsightsByIdResponse200Audience",
+    "GetApiInsightsByIdResponse200BoardType0",
+    "GetApiInsightsByIdResponse200BoardType0WidgetType0",
+    "GetApiInsightsByIdResponse200DraftType0",
+    "GetApiInsightsByIdResponse200FiledVia",
+    "GetApiInsightsByIdResponse200ReplayType0",
+    "GetApiInsightsByIdResponse200ReplayType0Parameters",
+    "GetApiInsightsByIdResponse200SourceType0",
+    "GetApiInsightsByIdResponse200Tone",
+    "GetApiInsightsByIdResponse200TurnSourceType0Type0",
+    "GetApiInsightsByIdResponse200TurnSourceType0Type0Ref",
+    "GetApiInsightsResponse200Item",
+    "GetApiInsightsResponse200ItemActionsItem",
+    "GetApiInsightsResponse200ItemAudience",
+    "GetApiInsightsResponse200ItemBoardType0",
+    "GetApiInsightsResponse200ItemBoardType0WidgetType0",
+    "GetApiInsightsResponse200ItemDraftType0",
+    "GetApiInsightsResponse200ItemFiledVia",
+    "GetApiInsightsResponse200ItemReplayType0",
+    "GetApiInsightsResponse200ItemReplayType0Parameters",
+    "GetApiInsightsResponse200ItemSourceType0",
+    "GetApiInsightsResponse200ItemTone",
+    "GetApiInsightsResponse200ItemTurnSourceType0Type0",
+    "GetApiInsightsResponse200ItemTurnSourceType0Type0Ref",
     "GetApiKeyResponse200",
     "GetApiKeyResponse200BindingsItem",
     "GetApiKeyResponse200BindingsItemRole",
@@ -13956,6 +14203,8 @@ __all__ = (
     "GetApiMonitorsResponse200ItemMatchPlanType0VariablesItemSourceType0",
     "GetApiMonitorsResponse200ItemMatchPlanType0Version",
     "GetApiMonitorsResponse200ItemScheduleType0",
+    "GetApiMonitorsTemplateSpanNamesResponse200",
+    "GetApiMonitorsTemplateSpanNamesResponse200NamesItem",
     "GetApiPromptsByIdResponse200",
     "GetApiPromptsByIdResponse200Demonstrations",
     "GetApiPromptsByIdResponse200DemonstrationsInline",
@@ -14085,6 +14334,7 @@ __all__ = (
     "GetApiSimulationRunsBatchesListResponse200BatchesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200",
     "GetApiSimulationRunsByScenarioRunIdResponse200Hooks",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState",
@@ -14107,6 +14357,7 @@ __all__ = (
     "GetApiSimulationRunsResponse200",
     "GetApiSimulationRunsResponse200RunsItem",
     "GetApiSimulationRunsResponse200RunsItemHooks",
+    "GetApiSimulationRunsResponse200RunsItemHooksCallsItem",
     "GetApiSimulationRunsResponse200RunsItemHooksSetup",
     "GetApiSimulationRunsResponse200RunsItemHooksSetupReturned",
     "GetApiSimulationRunsResponse200RunsItemHooksSetupState",
@@ -15941,6 +16192,7 @@ __all__ = (
     "PostApiDatasetEvaluateResponse200Type1",
     "PostApiDatasetEvaluateResponse200Type1Cost",
     "PostApiDatasetEvaluateResponse200Type2",
+    "PostApiDatasetEvaluateResponse200Type2Kind",
     "PostApiDatasetEvaluateResponse400",
     "PostApiDatasetEvaluateResponse401",
     "PostApiDatasetEvaluateResponse403",
@@ -15994,6 +16246,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401",
@@ -16002,6 +16255,12 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Fault",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Trace",
     "PostApiEvaluationsByEvaluatorEvaluateBody",
     "PostApiEvaluationsByEvaluatorEvaluateBodyData",
     "PostApiEvaluationsByEvaluatorEvaluateBodySettingsType0",
@@ -16010,6 +16269,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type1",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse401",
@@ -16018,6 +16278,12 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse403Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse404",
     "PostApiEvaluationsByEvaluatorEvaluateResponse404Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse499",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse499Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Fault",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Trace",
     "PostApiEvaluatorsBody",
     "PostApiEvaluatorsBodyConfig",
     "PostApiEvaluatorsBodyType",
@@ -16700,6 +16966,7 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type1",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse401",
@@ -16708,6 +16975,12 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse403Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse404",
     "PostApiGuardrailsByEvaluatorEvaluateResponse404Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse499",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse499Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Fault",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Trace",
     "PostApiModelDefaultsBody",
     "PostApiModelDefaultsBodyConfig",
     "PostApiModelDefaultsBodyScopesItem",
@@ -16747,6 +17020,11 @@ __all__ = (
     "PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0",
     "PostApiMonitorsResponse201MatchPlanType0Version",
     "PostApiMonitorsResponse201ScheduleType0",
+    "PostApiMonitorsTemplatesApplyBody",
+    "PostApiMonitorsTemplatesApplyBodyModels",
+    "PostApiMonitorsTemplatesApplyBodyTemplatesItem",
+    "PostApiMonitorsTemplatesApplyResponse201",
+    "PostApiMonitorsTemplatesApplyResponse201CreatedItem",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200Error",
@@ -16999,6 +17277,7 @@ __all__ = (
     "PostApiScenarioEventsBodyType8",
     "PostApiScenarioEventsBodyType9",
     "PostApiScenarioEventsBodyType9Hooks",
+    "PostApiScenarioEventsBodyType9HooksCallsItem",
     "PostApiScenarioEventsBodyType9HooksSetup",
     "PostApiScenarioEventsBodyType9HooksSetupReturned",
     "PostApiScenarioEventsBodyType9HooksSetupState",
@@ -18163,6 +18442,7 @@ __all__ = (
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RerunRunPlanResponse200ItemsItemTargetType",
+    "RerunRunPlanResponse200ShadowedEvaluatorsItem",
     "RerunRunPlanResponse200SkippedArchived",
     "RerunRunPlanResponse404",
     "RevokeApiKeyResponse200",
@@ -18212,6 +18492,7 @@ __all__ = (
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunRunPlanResponse200ItemsItemTargetType",
+    "RunRunPlanResponse200ShadowedEvaluatorsItem",
     "RunRunPlanResponse200SkippedArchived",
     "RunTestSuiteBody",
     "RunTestSuiteBodyParameters",
@@ -18232,6 +18513,7 @@ __all__ = (
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunTestSuiteResponse200ItemsItemTargetType",
+    "RunTestSuiteResponse200ShadowedEvaluatorsItem",
     "RunTestSuiteResponse200SkippedArchived",
     "RunTestSuiteResponse404",
     "SampleInstantEvalRunResponse200",

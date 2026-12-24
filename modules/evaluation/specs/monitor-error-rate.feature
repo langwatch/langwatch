@@ -2,7 +2,8 @@ Feature: Evaluation tells when a monitor's runs are mostly errors
   Evaluation owns every run's outcome. For each on-message monitor it counts the runs that
   settled in the last hour, and how many of them settled as an error, per revision of the
   monitor (a change to the monitor starts the count again). When at least 50 runs settled and
-  at least 90% of them are errors, evaluation records one fact on its evaluation_lifecycle
+  at least 90% of them are errors (10 runs when every error in the hour is a setup error the project must fix:
+  a refused key, a disabled or retired model, no credit), evaluation records one fact on its evaluation_lifecycle
   pipeline. Monitor reacts from its own side (modules/monitor/specs/monitor-auto-pause.feature).
   A failed verdict (passed = false) is a working evaluator and never counts as an error;
   a skipped run counts as neither.
@@ -20,6 +21,24 @@ Feature: Evaluation tells when a monitor's runs are mostly errors
     Given an on-message monitor with 49 settled runs in the last hour, all of them errors
     When another error would be needed to reach 50 runs
     Then evaluation records nothing
+
+  @unit
+  Scenario: A quiet monitor whose project setup refuses every run is reported at ten runs
+    Given an on-message monitor that sees about 20 traces an hour
+    And its provider refuses the project's key on every run
+    When the 10th refused run settles in the hour
+    Then evaluation records that the monitor's error rate was exceeded
+    And the fact's most common error is the plain sentence of the refused key
+    But 20 runs that all timed out are still below the minimum volume
+    And a window that mixes refused runs with other errors waits for the usual volume
+
+  @unit
+  Scenario: A monitor whose free Instant Evals are used up is reported at ten runs
+    Given an on-message monitor that judges with LangWatch Instant in a free organization
+    And the organization's free Instant Evals are used up, so every run is refused
+    When the 10th refused run settles in the hour
+    Then evaluation records that the monitor's error rate was exceeded
+    And the fact's most common error says the free Instant Evals budget is used up
 
   @unit
   Scenario: Failed verdicts and skipped runs are not errors

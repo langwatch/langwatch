@@ -61,12 +61,35 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And a label outside the categories records an error, not a verdict
     And the model provider's own suite proves such a schema and deadline reach the model call
 
+  # A rerun of the same trace drifted at the provider's default temperature (a score moved by 0.13
+  # across five reruns, a wrong answer passed one time in three); at temperature 0 it did not.
+  @unit
+  Scenario: The judge asks for a deterministic verdict
+    When a pass/fail, a score and a category judge each run
+    Then each judgeStructured request asks for a deterministic verdict
+    And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
+
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
     When it judges a trace
-    Then the prompt lists both categories with their descriptions
+    Then the task lists both categories with their descriptions
+    And the system turn and the verdict tool's fields use langevals llm_category's wording, so a judge moved off langevals keeps its labels
     And the verdict schema only accepts "solved" or "unsolved"
+
+  @unit
+  Scenario: A category label in other case, spacing or quotes is read as that category
+    Given a category judge with the categories "not applicable" and "Pass"
+    When the judge answers "Not Applicable", " pass " or "\"Pass\""
+    Then the run records "not applicable" or "Pass", the category's own name
+    And an answer that matches no category, or two of them, is still refused
+
+  @unit
+  Scenario: A label outside the categories records which field the judge got wrong
+    Given a category judge whose model answers a label that is not one of its categories
+    When the LLM judge runs
+    Then the run records an error saying the judge returned no verdict
+    And the error names the label field and the categories it had to pick from, never the judged content
 
   @unit
   Scenario: A judge with nothing to read is skipped without a call
@@ -160,6 +183,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a score judge
     When it answers 0.7
     Then the run records the score 0.7 and no pass or fail
+
+  @unit
+  Scenario: A score judge that answers its number as text still records the score
+    Given a score judge whose model sends the score as the text "7", as gpt-6-luna on Bedrock does
+    When it answers
+    Then the run records the score 7 rather than an error
+    And the schema the model is sent still names the score as a number
 
   @unit
   Scenario: The judge's justification and cost are recorded on the run

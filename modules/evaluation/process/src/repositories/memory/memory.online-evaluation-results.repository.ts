@@ -1,18 +1,31 @@
-import type { EvaluationRunData } from "@langwatch/evaluation-contract";
+import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
 import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
 } from "../../rules/evaluation-batch.rules.ts";
-import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  bucketStartOf,
+  shownFailureReasons,
+  sumCounts,
+} from "../../rules/online-evaluation-results.rules.ts";
+import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
+  type OnlineEvaluationTopicCountsQuery,
+  type OnlineEvaluationTopicOutcomeQuery,
+  type OnlineEvaluationTopicOverlap,
+  type OnlineEvaluationTopicWindow,
+  type StoredLatestResult,
+  type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 
@@ -114,6 +127,129 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     });
   }
 
+  async findTopicOutcomeOverlap(
+    input: OnlineEvaluationTopicOutcomeQuery,
+  ): Promise<OnlineEvaluationTopicOverlap[]> {
+    const topics = this.topicItems(input);
+    return input.candidateMonitorIds.flatMap((monitorId) => {
+      if (monitorId === input.monitorId) return [];
+      const verdicts = this.verdictItems({ ...input, outcomeMonitorId: monitorId });
+      const sharedItems = [...verdicts.keys()].filter((key) => topics.has(key)).length;
+      return sharedItems > 0 ? [{ monitorId, sharedItems }] : [];
+    });
+  }
+
+  async findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]> {
+    const verdicts =
+      input.outcomeMonitorId && input.outcomeMonitorId !== input.monitorId
+        ? this.verdictItems({ ...input, outcomeMonitorId: input.outcomeMonitorId })
+        : new Map<string, boolean>();
+    const counts = new Map<string, TopicItemCounts>();
+    for (const [key, topic] of this.topicItems(input)) {
+      const known = counts.get(topic) ?? {
+        topic,
+        items: 0,
+        conversations: 0,
+        judged: 0,
+        passed: 0,
+      };
+      const verdict = verdicts.get(key);
+      counts.set(topic, {
+        topic,
+        items: known.items + 1,
+        conversations: known.conversations + (key.startsWith("conversation:") ? 1 : 0),
+        judged: known.judged + (verdict === undefined ? 0 : 1),
+        passed: known.passed + (verdict === true ? 1 : 0),
+      });
+    }
+    return [...counts.values()];
+  }
+
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    const counts = new Map<string, FailureReason>();
+    for (const run of counted) {
+      if (run.status !== "error" && run.status !== "skipped") continue;
+      const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
+      if (text === "") continue;
+      const key = `${run.status}\u0000${text}`;
+      const count = (counts.get(key)?.count ?? 0) + 1;
+      counts.set(key, { status: run.status, message: text, count });
+    }
+    return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
+  }
+
+  async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    return [...counted]
+      .flatMap((run): StoredLatestResult[] => {
+        const { status } = run;
+        if (status !== "processed" && status !== "error" && status !== "skipped") return [];
+        return [
+          {
+            evaluationId: run.evaluationId,
+            traceId: run.traceId ?? "",
+            conversationId: run.conversationId ?? null,
+            scheduledAt: run.scheduledAt ?? run.createdAt,
+            status,
+            passed: run.passed ?? null,
+            score: run.score ?? null,
+            label: run.label ?? null,
+            text: (status === "error" ? run.error : run.details) ?? null,
+          },
+        ];
+      })
+      .toSorted(
+        (left, right) =>
+          right.scheduledAt - left.scheduledAt || byteOrder(right.evaluationId, left.evaluationId),
+      )
+      .slice(0, input.limit);
+  }
+
+  /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
+  private latestPerItem(
+    input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
+  ): Map<string, EvaluationRunData> {
+    const latest = new Map<string, EvaluationRunData>();
+    for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
+      const key = itemKeyOf(run);
+      if (run.status !== "processed" || key === "") continue;
+      if (input.withVerdict && run.passed == null) continue;
+      const known = latest.get(key);
+      if (!known || compareLatest(run, known) > 0) latest.set(key, run);
+    }
+    return latest;
+  }
+
+  private topicItems(input: OnlineEvaluationTopicWindow): Map<string, string> {
+    return new Map(
+      [...this.latestPerItem(input)].map(([key, run]) => [key, run.label ?? OTHER_TOPIC_LABEL]),
+    );
+  }
+
+  private verdictItems(
+    input: OnlineEvaluationTopicWindow & { outcomeMonitorId: string },
+  ): Map<string, boolean> {
+    const runs = this.latestPerItem({
+      ...input,
+      monitorId: input.outcomeMonitorId,
+      withVerdict: true,
+    });
+    return new Map(
+      [...runs].flatMap(([key, run]) => (run.passed == null ? [] : [[key, run.passed] as const])),
+    );
+  }
+
   private windowRuns(input: {
     tenantId: string;
     monitorIds: readonly string[];
@@ -155,6 +291,18 @@ function countedRuns({
   }
   for (const run of latest.values()) counted.add(run);
   return counted;
+}
+
+/** Negative when `left` sorts first in byte order, as ClickHouse orders strings. */
+function byteOrder(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/** An item is its conversation, or its trace when it has none, the kind kept apart. */
+function itemKeyOf(run: EvaluationRunData): string {
+  if (run.conversationId) return `conversation:${run.conversationId}`;
+  return run.traceId ? `trace:${run.traceId}` : "";
 }
 
 /** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */

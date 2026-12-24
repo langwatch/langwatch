@@ -1368,7 +1368,7 @@ export const NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME = "evaluationRep
 const EVALUATION_REPORTED_DAY_EVENTS = [
   {
     type: EVALUATION_REPORTED_EVENT_TYPE,
-    data: evaluationReportedEventDataSchema.pick({ evaluationId: true }),
+    data: evaluationReportedEventDataSchema.pick({ evaluationId: true, origin: true }),
   },
 ] as const;
 
@@ -1428,10 +1428,10 @@ export function nurturingEvaluationReportedDaysMap(
     map: {
       name: NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME,
       eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
-      map: ({ tenantId, occurredAt }) => ({
-        projectId: String(tenantId),
-        day: utcDayOf(occurredAt),
-      }),
+      map: ({ tenantId, occurredAt, data }) =>
+        data.origin === "backfill"
+          ? null
+          : { projectId: String(tenantId), day: utcDayOf(occurredAt) },
       store: {
         append: (day) => evaluationDays.recordDays([day]),
         bulkAppend: (days) => evaluationDays.recordDays(days),

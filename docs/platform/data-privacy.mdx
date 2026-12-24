@@ -63,6 +63,8 @@ When a category or an attribute is **Restricted**, the **Restricted content is v
 
 An empty audience means no one can read the restricted content. A department limits where a rule applies. It cannot be picked as an audience.
 
+With [overseer access](/platform/rbac#overseer-access) on, an overseer reads another person's personal project as a **Viewer**, so content restricted to **Admins** stays hidden from them there, organization admins included.
+
 ## Custom attributes
 
 Add a row per span attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
@@ -81,6 +83,10 @@ PII redaction masks personal data in stored content and replaces each value with
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
 
 When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+
+Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
+
+To follow one person across a trace, replace the name with your own stable pseudonym before you send the span. Use one with letters, not only digits, since a run of digits can be redacted as a phone number. Check on a test trace that your PII level keeps it.
 
 ### Strict with the LangWatch PII Redaction Model
 

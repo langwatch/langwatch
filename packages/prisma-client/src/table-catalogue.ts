@@ -29,6 +29,7 @@ export const prismaTableCatalogue = {
   "OrganizationUser": "OrganizationUser",
   "SeatHold": "SeatHold",
   "SeatRequest": "SeatRequest",
+  "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
@@ -58,6 +59,8 @@ export const prismaTableCatalogue = {
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
   "Cost": "Cost",
   "Topic": "Topic",
+  "EvaluationTopic": "EvaluationTopic",
+  "TopicDefaultEvaluation": "TopicDefaultEvaluation",
   "Dataset": "Dataset",
   "DatasetRecord": "DatasetRecord",
   "DatasetVersion": "DatasetVersion",
@@ -232,6 +235,7 @@ export const prismaTableCatalogue = {
   "LicenseRenewalClaim": "LicenseRenewalClaim",
   "BlockedSeatChange": "BlockedSeatChange",
   "CreditPurchase": "CreditPurchase",
+  "CreditPurchaseDispute": "CreditPurchaseDispute",
   "CreditAutoTopUpAgreement": "CreditAutoTopUpAgreement",
   "CreditAutoTopUpAttempt": "CreditAutoTopUpAttempt",
   "CreditPaymentFailureNotice": "CreditPaymentFailureNotice",
@@ -688,6 +692,13 @@ export const prismaModelFieldCatalogue = {
     "seatPendingSince",
     "createdAt",
     "updatedAt"
+  ],
+  "OverseerAccessRequest": [
+    "organizationId",
+    "requestedByUserId",
+    "reason",
+    "requestedAt",
+    "staffNotifiedAt"
   ],
   "OrganizationSeatLease": [
     "organizationId",
@@ -1179,7 +1190,10 @@ export const prismaModelFieldCatalogue = {
     "schedule",
     "dailyCapUsd",
     "cappedUntil",
-    "matchPlan"
+    "matchPlan",
+    "systemCreated",
+    "batchStartsAt",
+    "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
     "id",
@@ -1222,6 +1236,27 @@ export const prismaModelFieldCatalogue = {
     "p95Distance",
     "automaticallyGenerated",
     "lastEventId",
+    "createdAt",
+    "updatedAt"
+  ],
+  "EvaluationTopic": [
+    "id",
+    "projectId",
+    "monitorId",
+    "name",
+    "centroid",
+    "p95Distance",
+    "embeddingsModel",
+    "createdAt"
+  ],
+  "TopicDefaultEvaluation": [
+    "projectId",
+    "evaluatorId",
+    "monitorId",
+    "monitorCreated",
+    "backfillAfter",
+    "movedAt",
+    "version",
     "createdAt",
     "updatedAt"
   ],
@@ -1388,7 +1423,12 @@ export const prismaModelFieldCatalogue = {
     "replayGranularitySeconds",
     "replayContext",
     "ownerUserId",
-    "findingKey"
+    "findingKey",
+    "actions",
+    "draft",
+    "audience",
+    "turnSource",
+    "turnSourceKey"
   ],
   "InsightReaderProjection": [
     "id",
@@ -1398,6 +1438,11 @@ export const prismaModelFieldCatalogue = {
     "seenAt",
     "archivedAt",
     "keptAt",
+    "postponedUntil",
+    "postponedAt",
+    "actedAt",
+    "actionKind",
+    "actionId",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -1417,6 +1462,7 @@ export const prismaModelFieldCatalogue = {
     "hour",
     "timezone",
     "maxInsights",
+    "instructions",
     "lastRunId",
     "lastRunAt",
     "lastRunOutcome",
@@ -1424,6 +1470,7 @@ export const prismaModelFieldCatalogue = {
     "lastRunFiled",
     "lastRunRenewed",
     "lastRunConversationId",
+    "conversationId",
     "consecutiveSkips",
     "skipStreakSlot",
     "createdAt",
@@ -1535,6 +1582,7 @@ export const prismaModelFieldCatalogue = {
     "active",
     "pausedReason",
     "pausedAt",
+    "savedById",
     "message",
     "deleted",
     "alertType",
@@ -1898,6 +1946,7 @@ export const prismaModelFieldCatalogue = {
     "MessageId",
     "Role",
     "Parts",
+    "UserId",
     "SourceEventId",
     "OccurredAt",
     "AcceptedAt",
@@ -2401,9 +2450,12 @@ export const prismaModelFieldCatalogue = {
     "engine",
     "workflowId",
     "workflow",
+    "workflowVersionId",
     "copiedFromEvaluatorId",
     "copiedFrom",
     "copiedEvaluators",
+    "templateId",
+    "templateVersion",
     "monitors",
     "gatewayGuardrails",
     "archivedAt",
@@ -2422,6 +2474,7 @@ export const prismaModelFieldCatalogue = {
     "config",
     "engine",
     "workflowId",
+    "workflowVersionId",
     "commitMessage",
     "authorId",
     "authorKind",
@@ -3728,6 +3781,17 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "CreditPurchaseDispute": [
+    "id",
+    "organizationId",
+    "creditPurchaseId",
+    "stripePaymentIntentId",
+    "stripeDisputeId",
+    "disputedAt",
+    "keptAt",
+    "createdAt",
+    "updatedAt"
+  ],
   "CreditAutoTopUpAgreement": [
     "id",
     "organizationId",
@@ -4228,6 +4292,7 @@ export const prismaRelationCatalogue = {
   },
   "SeatHold": {},
   "SeatRequest": {},
+  "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
   "OrganizationAccessNotice": {},
   "Team": {
@@ -4351,6 +4416,8 @@ export const prismaRelationCatalogue = {
     "parent": "Topic",
     "subtopics": "Topic"
   },
+  "EvaluationTopic": {},
+  "TopicDefaultEvaluation": {},
   "Dataset": {
     "project": "Project",
     "datasetRecords": "DatasetRecord",
@@ -4777,6 +4844,7 @@ export const prismaRelationCatalogue = {
   "LicenseRenewalClaim": {},
   "BlockedSeatChange": {},
   "CreditPurchase": {},
+  "CreditPurchaseDispute": {},
   "CreditAutoTopUpAgreement": {},
   "CreditAutoTopUpAttempt": {},
   "CreditPaymentFailureNotice": {},

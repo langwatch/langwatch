@@ -9,6 +9,7 @@ import {
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
   MonitorParametersUnusedError,
+  monitorApiCreateInputSchema,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
@@ -72,6 +73,17 @@ const create = {
   executionMode: "ON_MESSAGE" as const,
 };
 
+/** The public create input, which carries no id. */
+const wireCreate = {
+  projectId: "project_1",
+  name: "Monitor",
+  checkType: "hallucination",
+  preconditions: [],
+  settings: {},
+  sample: 1,
+  executionMode: "ON_MESSAGE" as const,
+};
+
 const update = {
   id: "monitor_1",
   projectId: "project_1",
@@ -90,6 +102,22 @@ describe("MonitorService", () => {
     const { service } = harness();
 
     await expect(service.create(create)).rejects.toBeInstanceOf(MonitorEvaluatorRequiredError);
+  });
+
+  /** @scenario "A module caller creates a monitor under the id it gives" */
+  it("creates under the id the caller gives, and mints one otherwise", async () => {
+    const { service } = harness({ id: "monitor_minted" });
+
+    const reserved = await service.create({
+      ...create,
+      id: "monitor_reserved",
+      evaluatorId: "evaluator_1",
+    });
+    const minted = await service.create({ ...create, evaluatorId: "evaluator_1" });
+
+    expect(reserved.id).toBe("monitor_reserved");
+    expect(minted.id).toBe("monitor_minted");
+    expect(monitorApiCreateInputSchema.parse({ ...wireCreate, id: "x" })).not.toHaveProperty("id");
   });
 
   /** @scenario "Updating a legacy monitor may preserve its missing evaluator" */
@@ -392,6 +420,22 @@ describe("MonitorService", () => {
 
         await expect(service.upsertForExperiment(published)).resolves.toBeDefined();
         expect(evaluators.archived).toEqual([]);
+      });
+    });
+
+    describe("when another evaluation in the project cannot be read", () => {
+      /** @scenario "Another evaluation that cannot be read does not block an experiment" */
+      it("still publishes the experiment and removes its evaluation", async () => {
+        const { service, repository } = harness();
+        const findAll = repository.findAll.bind(repository);
+        repository.findAll = () => Promise.reject(new Error("unreadable row"));
+
+        await expect(service.upsertForExperiment(published)).resolves.toMatchObject({
+          experimentId: "experiment_1",
+        });
+        await service.deleteForExperiment({ projectId: "project_1", experimentId: "experiment_1" });
+
+        await expect(findAll({ projectId: "project_1" })).resolves.toEqual([]);
       });
     });
 
