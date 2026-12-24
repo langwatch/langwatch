@@ -4,8 +4,10 @@ import { findModelById, servedModelIdOf } from "../catalog/model-catalog.ts";
 import { getStaticModelCostRates, deriveCacheWrite1hRate } from "../catalog/static-model-costs.ts";
 import {
   computeCost as estimateCostUnderOneRate,
+  customRateAttributesOf,
   estimateModelCost,
   findMatchingModelCost,
+  findMatchingOwnCostRule,
   isModelCostUnpriced,
   normalizeBedrockModelId,
   normalizeModelName,
@@ -785,6 +787,40 @@ describe("matchModelCostWithFallbacks", () => {
         outputCostPerToken: 0.000002,
       };
       expect(matchModelCostWithFallbacks(`bedrock/${arn}`, [...realCosts, rule])?.model).toBe(arn);
+    });
+
+    /** @scenario A project's own cost rule on the last part of an ARN still matches */
+    it("lets a project's own rule on the profile id price an application profile ARN", () => {
+      const arn =
+        "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6";
+      const rule: ModelCostRate = {
+        model: "ACME profile",
+        regex: "^a1b2c3d4e5f6$",
+        inputCostPerToken: 0.000001,
+        outputCostPerToken: 0.000002,
+      };
+      for (const model of [arn, `bedrock/${arn}`]) {
+        expect(customRateAttributesOf({ model, rates: [rule] })).toEqual({
+          "langwatch.model.inputCostPerToken": 0.000001,
+          "langwatch.model.outputCostPerToken": 0.000002,
+        });
+      }
+      const provisioned =
+        "arn:aws:bedrock:us-east-1:123456789012:provisioned-model/claude-sonnet-4-5";
+      expect(findMatchingModelCost(provisioned, realCosts)).toEqual([]);
+    });
+
+    /** @scenario A project's own cost rule on the last part of an ARN still matches */
+    it("walks at most eight parts of a span's model name, however many slashes it holds", () => {
+      const rule: ModelCostRate = { model: "ACME", regex: "^target$", inputCostPerToken: 0.000001 };
+      const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile";
+      expect(findMatchingOwnCostRule(`${arn}/${"x/".repeat(6)}target`, [rule])[0]?.model).toBe(
+        "ACME",
+      );
+      expect(findMatchingOwnCostRule(`${arn}/${"x/".repeat(7)}target`, [rule])).toEqual([]);
+      expect(findMatchingModelCost(`${"x/".repeat(8)}target`, [rule])).toEqual([]);
+      const huge = `${arn}/${"x/".repeat(100_000)}target`;
+      expect(findMatchingOwnCostRule(huge, [...realCosts, rule])).toEqual([]);
     });
 
     /** @scenario A Bedrock ARN that names a model reads that model's catalogue entry */
