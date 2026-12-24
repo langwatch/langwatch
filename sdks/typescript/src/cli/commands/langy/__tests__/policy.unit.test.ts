@@ -25,6 +25,7 @@ import {
   looksLikeAPath,
   parseCommand,
   type PolicyDecision,
+  MAX_COMMAND_LENGTH,
 } from "../policy";
 
 const ROOT = "/work/acme";
@@ -63,6 +64,8 @@ const at = (
     realpath,
     isDirectory,
     isGitDirectory,
+    // The fixture is a repository: its `.git/hooks` is what `hooks-link` points at.
+    isGitRepository: () => true,
     homedir: HOME,
   });
 
@@ -1878,10 +1881,19 @@ describe("when a command is read against the plain grammar", () => {
   });
 
   /** @scenario "A line is read where bash ends it" */
-  it("decides a very long line in one pass", () => {
+  it("asks at once for a line over the length limit, in every mode, and decides one at it", () => {
+    const over = `echo ${"a".repeat(MAX_COMMAND_LENGTH - 4)}`;
+    expect(over).toHaveLength(MAX_COMMAND_LENGTH + 1);
     const started = Date.now();
+    for (const options of [{}, { grants: ["echo *"] }, { skipPermissions: true }]) {
+      expect(bash(over, options)).toMatchObject({
+        kind: "ask",
+        reason: expect.stringContaining("too long"),
+      });
+    }
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(bash(`echo ${"a".repeat(MAX_COMMAND_LENGTH - 5)}`)).toEqual({ kind: "run" });
     expect(bash(`echo ${"{".repeat(100_000)}`).kind).toBe("ask");
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   /** @scenario "A word the shell fills in when it runs asks" */

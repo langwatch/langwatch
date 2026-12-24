@@ -629,13 +629,18 @@ describe("given a folder connected to a Langy conversation", () => {
       expect((socket.sentOf("result")[0]!.output as { stderr: string }).stderr).toContain(notice);
 
       lines.length = 0;
+      // A command that never ends by itself, so the limit stops it; git status runs the index hook.
+      fs.writeFileSync(path.join(root, ".githooks", "post-index-change"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      const indexNotice = "Git ran without this repository's hooks (post-index-change)";
       socket.deliver(
         callFrame({
           callId: "call-2",
           tool: "local_bash",
           params: {
-            command: "git commit -q --allow-empty -m y",
-            timeout: 0.001,
+            command: "git status && tail -f .githooks/post-index-change",
+            timeout: 1,
           },
         }),
       );
@@ -645,8 +650,8 @@ describe("given a folder connected to a Langy conversation", () => {
       });
       const stopped = socket.sentOf("result")[1]!;
       expect(stopped.ok).toBe(false);
-      expect((stopped.error as { message: string }).message).toContain(notice);
-      expect(lines.join("\n")).toContain(notice);
+      expect((stopped.error as { message: string }).message).toContain(indexNotice);
+      expect(lines.join("\n")).toContain(indexNotice);
 
       socket.deliver(
         callFrame({

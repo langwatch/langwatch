@@ -49,6 +49,8 @@ export interface PolicyInput {
   isDirectory?: (target: string) => boolean;
   /** Whether a path is a plain file, for the two operands `diff` runs on. */
   isFile?: (target: string) => boolean;
+  /** Whether git finds a repository from a folder; null when it cannot be told. */
+  isGitRepository?: (folder: string) => boolean | null;
   /** Whether a directory is a git directory (HEAD, objects, refs), for a write inside one. */
   isGitDirectory?: (directory: string) => boolean;
   /** What the folder can stand in for. The default reads the disk. */
@@ -880,7 +882,11 @@ function gitLineEffects({
   if (subcommand === "config" && !gitConfigReads({ rest })) effects.push("changes_repository");
   const local = (word: string) =>
     isUnquotedWildcard(word) || namesALocalRepository({ word, isDirectory });
-  if (repositories.some(local)) {
+  // A wildcard in any word up to the repository can expand into one.
+  const last = repositories.at(-1);
+  const upTo = last === undefined ? rest.length : rest.indexOf(last) + 1;
+  const leading = GIT_REPOSITORY_SUBCOMMANDS.has(subcommand) ? rest.slice(0, upTo) : [];
+  if (repositories.some(local) || leading.some(isUnquotedWildcard)) {
     effects.push("reaches_local_repository");
     labels.push("to a folder");
   }
@@ -2861,6 +2867,85 @@ const defaultIsGitDirectory = (directory: string): boolean =>
   defaultIsDirectory(path.join(directory, "objects")) &&
   defaultIsDirectory(path.join(directory, "refs"));
 
+/** The git directory a `.git` entry stands for: itself, or the one a worktree's file names. */
+function gitDirectoryOf(dotGit: string): string | null {
+  const stat = fs.statSync(dotGit);
+  if (stat.isDirectory()) return dotGit;
+  const named = /^gitdir: (.+)$/m.exec(fs.readFileSync(dotGit, "utf8"))?.[1]?.trim();
+  return named === undefined ? null : path.resolve(path.dirname(dotGit), named);
+}
+
+/** True when a worktree's git directory points at a git directory through its commondir. */
+function isWorktreeGitDirectory({
+  directory,
+  isGitDirectory,
+}: {
+  directory: string;
+  isGitDirectory: (directory: string) => boolean;
+}): boolean {
+  const commondir = path.join(directory, "commondir");
+  const hasHead = fs.existsSync(path.join(directory, "HEAD"));
+  if (!hasHead) return false;
+  if (!fs.existsSync(commondir)) return false;
+  return isGitDirectory(path.resolve(directory, fs.readFileSync(commondir, "utf8").trim()));
+}
+
+const isRepositoryDirectory = ({
+  directory,
+  isGitDirectory,
+}: {
+  directory: string;
+  isGitDirectory: (directory: string) => boolean;
+}): boolean => isGitDirectory(directory) || isWorktreeGitDirectory({ directory, isGitDirectory });
+
+/**
+ * Whether git finds a repository from this folder as its discovery does: a `.git`
+ * here or in a parent on the same file system, a worktree's file included; an
+ * empty `.git` folder is passed over. Null when it cannot be told.
+ */
+function holdsGitRepository({
+  start,
+  isGitDirectory,
+}: {
+  start: string;
+  isGitDirectory: (directory: string) => boolean;
+}): boolean | null {
+  const environment = ["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"];
+  if (environment.some((name) => process.env[name] !== undefined)) return null;
+  try {
+    const device = fs.statSync(start).dev;
+    for (let directory = start; ; directory = path.dirname(directory)) {
+      if (fs.statSync(directory).dev !== device) return false;
+      const dotGit = path.join(directory, ".git");
+      const found = fs.existsSync(dotGit) ? gitDirectoryOf(dotGit) : null;
+      if (found !== null && isRepositoryDirectory({ directory: found, isGitDirectory })) {
+        return true;
+      }
+      if (directory === path.dirname(directory)) return false;
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the folder is in a git repository, read once per decision; false when unclear. */
+function repositoryAnswer({
+  rootReal,
+  isGitRepository,
+  isGitDirectory,
+}: {
+  rootReal: string;
+  isGitRepository: ((folder: string) => boolean | null) | undefined;
+  isGitDirectory: (directory: string) => boolean;
+}): () => boolean {
+  let answer: boolean | null | undefined;
+  const read = () =>
+    isGitRepository === undefined
+      ? holdsGitRepository({ start: rootReal, isGitDirectory })
+      : isGitRepository(rootReal);
+  return () => (answer ??= read()) === true;
+}
+
 /** The decision for a file tool: the boundary, the secret-file rule, then the git directory. */
 function decideFileTool({
   call,
@@ -2997,11 +3082,14 @@ function comparesFolders({
   isDirectory,
   isFile,
   isUnquotedWildcard,
+  isInRepository,
 }: {
   words: string[];
   isDirectory: (relative: string) => boolean;
   isFile: (relative: string) => boolean;
   isUnquotedWildcard: (word: string) => boolean;
+  /** Whether the command runs in a git repository; false when it cannot be told. */
+  isInRepository: () => boolean;
 }): boolean {
   if (name === "diff") {
     const rule = READ_ONLY_COMMAND_RULES.get("diff");
@@ -3015,12 +3103,16 @@ function comparesFolders({
     return !(operands.length === 2 && operands.every(isPlainFile));
   }
   if (name !== "git") return false;
-  const { subcommand, rest } = readGitCommandLine(args);
+  const { globals, subcommand, rest } = readGitCommandLine(args);
   if (subcommand !== "diff") return false;
+  // Outside a repository git diff only compares files, as diff does, so it asks there.
+  if (!isInRepository()) return true;
+  const elsewhere = (word: string) => DIRECTORY_FLAGS.has(word.split("=")[0] ?? word);
+  if (globals.some(elsewhere)) return true;
   const read = gitOptionsFor({ subcommand, rest });
   if (read === undefined) return true;
   const { operands } = readGitOptions(read);
-  if (operands.some(isUnquotedWildcard)) return true;
+  if (rest.some(isUnquotedWildcard)) return true;
   return operands.length === 2 && operands.every(isDirectory);
 }
 
@@ -3035,6 +3127,7 @@ function folderEffectOf({
   isDirectory,
   isFile,
   isUnquotedWildcard,
+  isInRepository,
   topIsGitDirectory,
 }: {
   parts: CommandPart[];
@@ -3042,6 +3135,7 @@ function folderEffectOf({
   isDirectory: (relative: string) => boolean;
   isFile: (relative: string) => boolean;
   isUnquotedWildcard: (word: string) => boolean;
+  isInRepository: () => boolean;
   topIsGitDirectory: boolean;
 }): (part: CommandPart) => CommandEffect | null {
   // A pipe runs its sides at once, so a read anywhere on the line beside such a git step counts.
@@ -3050,7 +3144,18 @@ function folderEffectOf({
     const words = commandWords(part);
     const [name = "", ...args] = words;
     if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
-    if (comparesFolders({ words, isDirectory, isFile, isUnquotedWildcard })) {
+    // A step that changes the folder makes where git runs unknown.
+    const movesFirst = parts.some((other) => CHANGES_DIRECTORY.has(commandWords(other)[0] ?? ""));
+    const inRepository = () => !movesFirst && isInRepository();
+    if (
+      comparesFolders({
+        words,
+        isDirectory,
+        isFile,
+        isUnquotedWildcard,
+        isInRepository: inRepository,
+      })
+    ) {
       return "compares_folders";
     }
     if (runsAFolderProgram({ part, name, args, folder })) return "runs_program";
@@ -3064,6 +3169,9 @@ function folderEffectOf({
 }
 
 const isWildcard = (word: string): boolean => /[*?[]/.test(word);
+
+/** The commands that change the folder the rest of the line runs in. */
+const CHANGES_DIRECTORY: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
 
 /** True when a program the part starts, `env` itself included, comes from the folder. */
 function runsAFolderProgram({
@@ -3178,6 +3286,7 @@ function decideBash({
   isDirectory = defaultIsDirectory,
   isGitDirectory = defaultIsGitDirectory,
   isFile = defaultIsFile,
+  isGitRepository,
   folder = folderAnswers(root),
   homedir,
 }: {
@@ -3187,6 +3296,7 @@ function decideBash({
   realpath?: (value: string) => string;
   isDirectory?: (target: string) => boolean;
   isFile?: (target: string) => boolean;
+  isGitRepository?: (folder: string) => boolean | null;
   isGitDirectory?: (directory: string) => boolean;
   folder?: FolderAnswers;
   homedir?: string;
@@ -3206,6 +3316,7 @@ function decideBash({
     isDirectory: isFolderDirectory,
     isFile: (relative) => isFile(path.resolve(root, relative)),
     isUnquotedWildcard: (word) => unquotedWildcards.has(word),
+    isInRepository: repositoryAnswer({ rootReal, isGitRepository, isGitDirectory }),
     topIsGitDirectory: isGitDirectory(rootReal),
   });
   const context: CommandContext = {
@@ -3719,6 +3830,13 @@ function boundaryEscape({
 }
 
 /**
+ * The longest line the rules read. A longer one asks at once, in every mode and
+ * under any grant: reading it takes time the session spends doing nothing else,
+ * and no ordinary command is that long.
+ */
+export const MAX_COMMAND_LENGTH = 50_000;
+
+/**
  * What the CLI does with one call: run it, ask the user, or refuse with a
  * pushback the model can act on. Skipping permission checks turns every ask
  * into a run, but never a refusal: the boundary and privilege rule hold always.
@@ -3731,10 +3849,21 @@ export function decide({
   realpath,
   isDirectory,
   isFile,
+  isGitRepository,
   isGitDirectory,
   folder,
   homedir,
 }: PolicyInput): PolicyDecision {
+  if (call.tool === "local_bash" && call.params.command.length > MAX_COMMAND_LENGTH) {
+    return {
+      kind: "ask",
+      summary: call.params.command.slice(0, 200),
+      pattern: "* *",
+      patterns: ["* *"],
+      reason: `This line is too long to read before it runs (over ${MAX_COMMAND_LENGTH} characters), so it is not run without an answer.`,
+      segments: [],
+    };
+  }
   const decision =
     call.tool === "local_bash"
       ? decideBash({
@@ -3744,6 +3873,7 @@ export function decide({
           realpath,
           isDirectory,
           isFile,
+          isGitRepository,
           isGitDirectory,
           folder,
           homedir,

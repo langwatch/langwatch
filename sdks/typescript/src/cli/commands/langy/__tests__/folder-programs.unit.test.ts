@@ -165,6 +165,7 @@ describe("given a shared folder on disk", () => {
   describe("when git may change the files on the same line", () => {
     /** @scenario "A file a git command on the same line may replace asks" */
     it("asks to read a file before, after or piped with it, and runs what names no file", () => {
+      execFileSync("git", ["init", "-q"], { cwd: root });
       expectAsk(
         [
           "git checkout main && cat src/app.ts",
@@ -209,6 +210,7 @@ describe("given a shared folder on disk", () => {
   describe("when a comparison is given folders", () => {
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
     it("asks for whole folders and runs for two files", () => {
+      execFileSync("git", ["init", "-q"], { cwd: root });
       expectAsk(["diff src docs", "git diff src docs", "env LC_ALL=C diff . src", "diff s* d*"]);
       expectAsk(["diff -r src docs", "diff -N src docs", "git diff --no-index src/app.ts README"]);
       expectRun(["diff src/app.ts src/app.ts", "git diff main src", "git diff --stat"]);
@@ -216,8 +218,69 @@ describe("given a shared folder on disk", () => {
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
     it("asks for git diff with an option value before two folders, or a wildcard the shell expands", () => {
+      execFileSync("git", ["init", "-q"], { cwd: root });
       expectAsk(["git diff -I x src docs", "git diff src/*.ts docs/*", "git diff s?c d?cs"]);
       expectRun(["git diff -- 'src/*.ts'", "git diff HEAD -- src/app.ts"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("asks for git diff with a wildcard the shell expands in any word after the subcommand", () => {
+      fs.mkdirSync(path.join(root, "d1"));
+      fs.mkdirSync(path.join(root, "d2"));
+      const wildcards = [
+        "git diff -I d?",
+        "git diff --src-prefix d*",
+        "env LC_ALL=C git diff -I d?",
+        "git -P diff -I d?",
+        "git diff -I ./d?",
+        "git diff -I d[1-3] --",
+      ];
+      expectAsk(wildcards);
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      expectAsk(wildcards);
+      expectRun(["git diff -- '*.ts'"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("asks for git diff outside a git repository, whatever its words", () => {
+      fs.writeFileSync(path.join(root, "README.md"), "x\n");
+      fs.writeFileSync(path.join(root, "other.md"), "y\n");
+      const outside = [
+        "git diff",
+        "git diff README.md other.md",
+        "git diff -I x README.md other.md",
+      ];
+      expectAsk(outside);
+      fs.mkdirSync(path.join(root, ".git"));
+      expectAsk(outside);
+      fs.rmSync(path.join(root, ".git"), { recursive: true });
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      const inside = ["git diff", "git diff --stat", "git diff -- src"];
+      expectRun(inside);
+      expectAsk(["cd src && git diff", "git -C src diff"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("runs git diff in a worktree and in a folder below the top of a repository", () => {
+      const repository = path.join(top, "repo");
+      fs.mkdirSync(path.join(repository, "sub"), { recursive: true });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], {
+          cwd: repository,
+          stdio: "ignore",
+        });
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "start");
+      git("worktree", "add", "-q", path.join(top, "wt"), "-b", "wt");
+      for (const folder of [path.join(top, "wt"), path.join(repository, "sub")]) {
+        const decision = decide({
+          call: { tool: "local_bash", params: { command: "git diff" } },
+          root: folder,
+          grants: new Set(),
+          skipPermissions: false,
+        });
+        expect(decision, folder).toEqual({ kind: "run" });
+      }
     });
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
@@ -374,6 +437,17 @@ describe("given a shared folder on disk", () => {
       expect(bash("git mv src/pre-commit .gi[t]/hooks/")).toMatchObject({
         kind: "ask",
         pattern: "git mv into the git directory with a wildcard",
+      });
+      expect(bash("git pull ./backup.git main")).toMatchObject({ pattern: "git pull to a folder" });
+      expect(bash("git ls-remote ./backup.git")).toMatchObject({
+        pattern: "git ls-remote to a folder",
+      });
+      expect(bash("git ls-remote --sort backu*")).toMatchObject({
+        kind: "ask",
+        pattern: expect.stringContaining("to a folder"),
+      });
+      expect(bash("git add .git/hooks/pre-c*")).toMatchObject({
+        pattern: expect.stringContaining("into the git directory"),
       });
       for (const command of ["git remote add x backu*", "git remote -v add x backu*"]) {
         expect(bash(command), command).toMatchObject({

@@ -182,7 +182,9 @@ the folder.
   such as `'EOF'`. Anything else asks, under a session grant too: a variable, a
   brace list, `$'...'`, a tilde that names a user, a `#`, a lone `&`, a
   subshell, `<<<`, an unquoted delimiter. Skip mode still runs it. The rest of
-  the rules read the words of a command that fits.
+  the rules read the words of a command that fits. A line over
+  `MAX_COMMAND_LENGTH` (50,000 characters) asks at once, in every mode and under
+  any grant, since reading it would hold up the session.
 - **A wildcard runs only where it cannot stand for an option.** For git and for
   a read-only command with an option that writes or runs a program (`sort`,
   `uniq`, `diff`, `file`, `tree`, `date`), any word that starts with a wildcard
@@ -276,8 +278,11 @@ the folder.
   the folder is itself laid out as a bare repository, whatever the git version.
 - **Reads that could show a file the secret rule covers ask:** `diff` runs only
   on exactly two written paths that are plain files, its operands read with
-  `readGitOptions`; a folder, a wildcard, one word or three ask. `git diff` over
-  two folders or with a wildcard the shell expands, `git diff --no-index`,
+  `readGitOptions`; a folder, a wildcard, one word or three ask. Outside a git
+  repository, as git's own discovery finds one, `git diff` only compares files,
+  so it asks whatever its words. Inside one, `git diff` over two folders or with
+  a wildcard the shell expands in any word after the subcommand asks, as do
+  `git diff --no-index`,
   `git add -f`, `git stash -a`, and `git show <rev>:<path>` of a secret file.
   The message file of `git commit -F` is judged the same way. `printf` runs only
   with a written format that prints, and `date` only when it reads.
