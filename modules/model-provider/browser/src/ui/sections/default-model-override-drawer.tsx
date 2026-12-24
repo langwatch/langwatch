@@ -1031,24 +1031,28 @@ function ReplacedConfigsNote({
       data-testid="replaced-configs-note"
     >
       {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models.{" "}
-      {replacedConfigsCopy({ everyScopeHasOne, pickedOne: scopes.length === 1, isSingle })}
+      {replacedConfigsCopy({
+        keepsRoles: !editingId && everyScopeHasOne,
+        pickedOne: scopes.length === 1,
+        isSingle,
+      })}
     </Text>
   );
 }
 
-/** What saving keeps (keptOnTakeover): nothing once a picked scope has no config of its own. */
+/** What saving keeps (keptOnTakeover): nothing on an edit, or once a picked scope has no config. */
 function replacedConfigsCopy({
-  everyScopeHasOne,
+  keepsRoles,
   pickedOne,
   isSingle,
 }: {
-  everyScopeHasOne: boolean;
+  keepsRoles: boolean;
   pickedOne: boolean;
   isSingle: boolean;
 }): string {
   const that = isSingle ? "that config" : "those configs";
-  if (!everyScopeHasOne)
-    return `Saving replaces ${that}. Not every picked scope has one, so roles left on Inherit come from the wider scopes, as shown below.`;
+  if (!keepsRoles)
+    return `Saving replaces ${that}; roles left on Inherit come from the wider scopes, as shown below.`;
   if (pickedOne)
     return "Roles you pick here replace that config's models; roles left on Inherit keep them, as shown below.";
   return `Roles you pick here replace ${that}' models; a role left on Inherit keeps its model only where every picked scope sets the same one, as shown below.`;

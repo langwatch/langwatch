@@ -423,5 +423,16 @@ describe("<DefaultModelOverrideDrawer/> inherit direction and save integrity", (
       expect(note).toHaveTextContent("Saving replaces that config");
       expect(note).toHaveTextContent("roles left on Inherit come from the wider scopes");
     });
+
+    /** @scenario Adding a config for a scope that already has one says what it keeps and what it replaces */
+    it("says nothing is kept when an edited config takes another config's scope", () => {
+      renderDrawer("cfg_proj");
+
+      fireEvent.click(screen.getByTestId("pick-org-scope"));
+
+      const note = screen.getByTestId("replaced-configs-note");
+      expect(note).toHaveTextContent("Acme already has default models");
+      expect(note).toHaveTextContent("roles left on Inherit come from the wider scopes");
+    });
   });
 });
