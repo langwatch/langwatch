@@ -35,6 +35,17 @@ export const answerAsWebshopFounder: QuestionAnswerPicker = ({ question, options
   return { other: "I'm not sure, do what you think is best." };
 };
 
+const ASKS_TO_SPEND = /charge|spend|\bcosts?\b|attempts?\b/i;
+const ASKS_ABOUT_THE_DATA = /expected (?:answer|output|value)|golden|dataset/i;
+
+/** The same user, but "do what you think is best" would let Langy edit the dataset. */
+export const answerAsDatasetOwner: QuestionAnswerPicker = (ask) => {
+  if (!ASKS_TO_SPEND.test(ask.question) && ASKS_ABOUT_THE_DATA.test(ask.question)) {
+    return { other: "Leave the data as it is, I will check those rows myself." };
+  }
+  return answerAsWebshopFounder(ask);
+};
+
 /** Watches the conversation and clicks Langy's question cards as the webshop founder. */
 export function watchAsWebshopFounder(adapter: LangyAdapter): ConversationWatcher {
   return watchLangyConversation({ adapter, answerQuestion: answerAsWebshopFounder });

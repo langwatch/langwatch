@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangyAdapter } from "./langy-agent";
-import { answerAsWebshopFounder, replyUnlessClicked } from "./optimization-user";
+import {
+  answerAsDatasetOwner,
+  answerAsWebshopFounder,
+  replyUnlessClicked,
+} from "./optimization-user";
 
 const langy = { state: { currentTurnId: "turn_2" } } as LangyAdapter;
 
@@ -104,6 +108,28 @@ describe("replyUnlessClicked", () => {
       const executor = await runReply("turn_1");
       expect(executor.user).toHaveBeenCalledWith("go ahead");
       expect(executor.agent).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe("answerAsDatasetOwner", () => {
+  describe("when Langy asks about changing an expected answer", () => {
+    it("keeps the dataset as it is", async () => {
+      const answer = await answerAsDatasetOwner({
+        question: "Shall I correct the expected answer of row 5?",
+        options: [{ label: "Yes, fix it" }, { label: "No" }],
+      });
+      expect(answer).toEqual({ other: "Leave the data as it is, I will check those rows myself." });
+    });
+  });
+
+  describe("when Langy asks to spend on runs over the dataset", () => {
+    it("agrees", async () => {
+      const answer = await answerAsDatasetOwner({
+        question: "Your dataset has 20 rows. May I spend up to three attempts on it?",
+        options: [{ label: "No" }, { label: "Yes, go ahead" }],
+      });
+      expect(answer).toEqual(["Yes, go ahead"]);
     });
   });
 });
